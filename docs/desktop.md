@@ -131,9 +131,10 @@ window.
   home: skills, agents, extensions, rules and memory files, and no project
   items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
-  The toolbar has a search box, a kind control with a count on each kind, the
-  folder menu and Reload. Reload reads again while the current list stays on
-  screen. Items are grouped under In this folder, Your home and Built in, with
+  The toolbar has a search box, a kind control with a count on each kind, and
+  an icon-only Reload button. The folder menu is in the In this folder section.
+  Reload reads again while the current list stays on screen. Items are grouped
+  under In this folder, Your home and Built in, with
   a count on each section. The first six items in each section show in two
   columns; a line naming the next items opens the rest. A row shows the kind's
   icon, the name, a one-line description and the command or path. A check marks

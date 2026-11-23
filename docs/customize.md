@@ -15,8 +15,9 @@ a reusable definition in your editor.
 Open Plugins from the sidebar, the Go menu, or the command palette. The page
 reads what a session in the selected folder loads.
 
-The toolbar holds a search field, a kind control, and Reload. The kind control
-lists Plugins, Skills, Agents, Extensions, Instructions, and Memory with counts,
+The toolbar holds a search field, a kind control, and an icon-only Reload
+button. The kind control lists Plugins, Skills, Agents, Extensions,
+Instructions, and Memory with counts,
 and the search field follows the selected kind. The page opens on Skills. Add
 appears on Plugins with Install from folder, described as "A plugin folder".
 On Extensions, Add offers Install from file.

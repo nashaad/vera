@@ -617,9 +617,8 @@ export function PluginsPage() {
                             </button>
                         ))}
                     </div>
-                    <button type="button" className="ghost-btn" onClick={() => setReload(reload + 1)}>
+                    <button type="button" className="ghost-btn plugins-reload" aria-label="Reload" title="Reload" onClick={() => setReload(reload + 1)}>
                         <RefreshIcon />
-                        Reload
                     </button>
                     {kind === "extensions" || kind === "plugins" ? (
                         <AddMenu extensions={extensions} kind={kind} pluginBusy={pluginBusy || bridge === undefined} choosePlugin={() => { void choosePlugin(); }} />

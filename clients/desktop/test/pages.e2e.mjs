@@ -214,6 +214,10 @@ try {
     // Plugins reads the folder from the host and stacks what it finds by where it loads.
     await openPage("customize");
     await page.locator(".plugin-section").first().waitFor({ timeout: 20_000 });
+    const reload = page.getByRole("button", { name: "Reload", exact: true });
+    if (await reload.count() !== 1 || await reload.getAttribute("title") !== "Reload" || (await reload.innerText()).trim() !== "") {
+        throw new Error("Reload is not an accessible icon-only button");
+    }
     const sections = await page.locator(".plugin-section").evaluateAll((blocks) => blocks.map((block) => block.getAttribute("data-section")));
     if (sections.join(",") !== "folder,home,builtin") throw new Error(`Plugins stacks the sections ${sections.join(", ")}`);
     const sectionCounts = async () => Object.fromEntries(await page.locator("[data-plugin-section-count]").evaluateAll((counts) => counts.map((count) => [count.getAttribute("data-plugin-section-count"), count.textContent.trim()])));

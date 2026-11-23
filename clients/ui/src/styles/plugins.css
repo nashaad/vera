@@ -1,18 +1,35 @@
+main[data-page="customize"] .page-inner[data-wide="true"] {
+    max-width: clamp(calc(var(--vera-space) * 200), 56.5vw, calc(var(--vera-space) * 240));
+}
+
 main[data-page="customize"] .plugins-toolbar {
     align-items: center;
+    flex-wrap: wrap;
     gap: calc(var(--vera-space) * 2);
-    margin-bottom: calc(var(--vera-space) * 4);
+    margin-bottom: calc(var(--vera-space) * 7);
 }
 
 .plugins-search {
-    flex: 0 1 calc(var(--vera-space) * 64);
-    min-width: calc(var(--vera-space) * 36);
+    flex: 0 1 calc(var(--vera-space) * 42);
+    min-width: min(100%, calc(var(--vera-space) * 32));
+}
+
+.plugins-toolbar:has(.plugins-add) .plugins-search {
+    flex-basis: calc(var(--vera-space) * 32);
+}
+
+.plugins-reload {
+    flex: 0 0 auto;
+    justify-content: center;
+    width: calc(var(--vera-space) * 8);
+    padding: 0;
 }
 
 .plugins-kinds {
     display: inline-flex;
-    flex: 1 1 auto;
+    flex: 1 1 calc(var(--vera-space) * 65);
     min-width: 0;
+    max-width: 100%;
     padding: calc(var(--vera-space) * 0.75);
     overflow-x: auto;
     background: var(--vera-surface);
@@ -24,8 +41,8 @@ main[data-page="customize"] .plugins-toolbar {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: calc(var(--vera-space) * 1.5);
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5);
+    gap: calc(var(--vera-space) * 0.75);
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 1.25);
     color: var(--vera-text-muted);
     font: inherit;
     font-size: var(--vera-font-size-label);
@@ -65,12 +82,19 @@ main[data-page="customize"] .plugins-toolbar {
     margin-left: auto;
 }
 
+.plugins-add > .solid-btn {
+    color: var(--vera-surface);
+    background: var(--vera-text);
+    border-color: var(--vera-text);
+    border-radius: calc(var(--vera-space) * 99);
+}
+
 .plugins-add .folder-menu {
     width: calc(var(--vera-space) * 60);
 }
 
-.plugin-section {
-    margin-bottom: calc(var(--vera-space) * 7);
+main[data-page="customize"] .plugin-section {
+    margin-bottom: calc(var(--vera-space) * 10);
 }
 
 .plugin-section-head {
@@ -89,7 +113,7 @@ main[data-page="customize"] .plugins-toolbar {
 }
 
 .plugin-section-title b {
-    font-size: var(--vera-font-size-body);
+    font-size: calc(var(--vera-font-size) * 15 / 13);
     font-weight: 500;
 }
 
@@ -183,15 +207,11 @@ main[data-page="customize"] .plugins-toolbar {
 
 .plugins-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--vera-space) * 95)), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--vera-space) * 85)), 1fr));
     gap: 0 calc(var(--vera-space) * 6);
     margin: 0;
     padding: 0;
     list-style: none;
-}
-
-.plugins-toolbar {
-    flex-wrap: wrap;
 }
 
 .plugin-row {
@@ -208,10 +228,10 @@ main[data-page="customize"] .plugins-toolbar {
 .plugin-row-main {
     display: flex;
     align-items: center;
-    gap: calc(var(--vera-space) * 3);
+    gap: calc(var(--vera-space) * 3.5);
     width: 100%;
     min-width: 0;
-    padding: calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 8) calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 2.5);
+    padding: calc(var(--vera-space) * 1.25) calc(var(--vera-space) * 8) calc(var(--vera-space) * 1.25) calc(var(--vera-space) * 2.5);
     color: inherit;
     font: inherit;
     text-align: left;
@@ -236,6 +256,11 @@ main[data-page="customize"] .plugins-toolbar {
     color: var(--vera-text-muted);
     background: var(--vera-surface-raised);
     border-radius: 50%;
+}
+
+.plugin-row .plugin-tile {
+    width: calc(var(--vera-space) * 9.25);
+    height: calc(var(--vera-space) * 9.25);
 }
 
 .plugin-tile svg,
@@ -263,24 +288,25 @@ main[data-page="customize"] .plugins-toolbar {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.2;
 }
 
 .plugin-row-name {
     color: var(--vera-text);
-    font-size: var(--vera-font-size);
+    font-size: var(--vera-font-size-body);
     font-weight: 550;
 }
 
 .plugin-row-desc {
     color: var(--vera-text-muted);
-    font-size: var(--vera-font-size-label);
+    font-size: var(--vera-font-size);
 }
 
 .plugin-row-meta {
     display: flex;
     gap: calc(var(--vera-space) * 1.5);
     align-items: center;
-    min-height: calc(var(--vera-space) * 4.5);
+    min-height: 0;
     color: var(--vera-text-disabled);
     font-size: var(--vera-font-size-label);
 }
