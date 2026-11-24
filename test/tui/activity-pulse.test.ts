@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
-import type { StyledText } from "@opentui/core";
+import { BoxRenderable, fg, parseColor, StyledText, TextRenderable } from "@opentui/core";
+import { createTestRenderer } from "@opentui/core/testing";
+
+import { renderTuiActivityBar } from "../../clients/tui/activity-bar.ts";
+import { setTextContent } from "../../clients/tui/text-content.ts";
 
 import {
     renderTuiActivityAnimation,
     tuiShimmerChunks,
     renderTuiActivityPulse,
     renderTuiSpokes,
+    renderTuiWorkingAnimation,
     transcriptShimmerFrame,
+    workingShimmerFrame,
 } from "../../clients/tui/activity-pulse.ts";
 
 const colors = {
@@ -27,6 +33,64 @@ const shimmerColors = {
     ...colors,
     trail: "#24283B",
 };
+
+test("the Working shimmer steps evenly at the status rate without retuning the picker", () => {
+    const message = "Working · 13m · esc stop";
+    const working = (nowMs: number) => renderTuiWorkingAnimation(
+        "shimmer", workingShimmerFrame(nowMs), message, shimmerColors,
+    );
+    const shades = (styled: StyledText) => styled.chunks.map((chunk) => String(chunk.fg));
+    expect([0, 250, 500, 750, 1_000, 1_250].map(workingShimmerFrame))
+        .toEqual([0, 3, 6, 9, 12, 15]);
+    const samples = [0, 250, 500, 750, 1_000].map((nowMs) => shades(working(nowMs)));
+    expect(new Set(samples.map((sample) => JSON.stringify(sample))).size).toBe(5);
+    expect(shades(working(1_250))).toEqual(samples[0]!);
+    expect(shades(working(500))).toEqual(shades(renderTuiActivityAnimation(
+        "shimmer", 12, message, shimmerColors,
+    )));
+    expect(plainText(working(250))).toBe(message);
+
+    const epoch = 1_785_000_000_000;
+    expect(shades(working(epoch + 500))).toEqual(shades(working(500)));
+    expect(transcriptShimmerFrame(250)).toBe(6);
+    expect(shades(renderTuiActivityAnimation("shimmer", 15, message, shimmerColors)))
+        .not.toEqual(shades(renderTuiActivityAnimation("shimmer", 0, message, shimmerColors)));
+
+    const still = (nowMs: number) => renderTuiWorkingAnimation(
+        "off", workingShimmerFrame(nowMs), message, shimmerColors,
+    );
+    expect(still(0)).toEqual(still(epoch + 500));
+    expect(plainText(still(0))).toBe(message);
+});
+
+test("Working and the thinking strip retain their rendered widths and colors", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 4 });
+    const box = new BoxRenderable(setup.renderer, { width: 80, height: 2, flexDirection: "column" });
+    const working = new TextRenderable(setup.renderer, { content: "", width: 80, height: 1 });
+    const bar = new TextRenderable(setup.renderer, { content: "", width: 6, height: 1 });
+    box.add(working);
+    box.add(bar);
+    setup.renderer.root.add(box);
+    const message = "Working · 13m · esc stop";
+    const barColors = { active: "#e0703e", dim: "#3a3a3a" };
+    try {
+        for (const [nowMs, expected] of [[375, "██▒░░░"], [625, "▒███▒░"]] as const) {
+            const shimmer = renderTuiWorkingAnimation("shimmer", workingShimmerFrame(nowMs), message, shimmerColors);
+            const cells = renderTuiActivityBar("thinking", 2, nowMs, barColors);
+            setTextContent(working, shimmer);
+            setTextContent(bar, new StyledText(cells.map((cell) => fg(cell.color)(cell.glyph))));
+            await setup.renderOnce();
+            const rows = setup.captureCharFrame().split("\n");
+            expect(rows[0]!.slice(0, message.length + 2)).toBe(`${message}  `);
+            expect(rows[1]!.slice(0, 8)).toBe(`${expected}  `);
+            const spans = setup.captureSpans().lines;
+            expect(spans[0]!.spans[0]!.fg.equals(shimmer.chunks[0]!.fg!)).toBe(true);
+            expect(spans[1]!.spans[0]!.fg.equals(parseColor(cells[0]!.color))).toBe(true);
+        }
+    } finally {
+        setup.renderer.destroy();
+    }
+});
 
 test("TUI activity pulse advances an ActiveGrid-style shaded rail", () => {
     const pulse = renderTuiActivityPulse(4, "thinking · 2s", colors);

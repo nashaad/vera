@@ -41,12 +41,25 @@ test("a running turn ticks fast", () => {
     expect(statusTimerInterval(runtime({ state: { working: true } }))).toBe(FAST_MS);
 });
 
-test("a running turn with effects off still steps spinners at 100 ms", () => {
+test("a running turn with both effects off uses the static interval", () => {
     expect(statusTimerInterval(runtime({
         animationLevel: 0,
         activityAnimation: "off",
         state: { working: true },
     }))).toBe(EFFECTS_OFF_MS);
+});
+
+test("the footer level and Working animation remain independent", () => {
+    const working = { working: true };
+    const footerOff = runtime({ state: working, animationLevel: 0, activityAnimation: "shimmer" });
+    expect(animationLevelNow(footerOff)).toBe(0);
+    expect(activityAnimationNow(footerOff)).toBe("shimmer");
+    expect(statusTimerInterval(footerOff)).toBe(FAST_MS);
+
+    const workingOff = runtime({ state: working, animationLevel: 2, activityAnimation: "off" });
+    expect(animationLevelNow(workingOff)).toBe(2);
+    expect(activityAnimationNow(workingOff)).toBe("off");
+    expect(statusTimerInterval(workingOff)).toBe(FAST_MS);
 });
 
 test("compacting and hosted work keep the fast tick", () => {

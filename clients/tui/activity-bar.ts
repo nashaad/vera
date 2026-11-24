@@ -59,8 +59,7 @@ export interface TuiActivityBarCell {
 
 type Cell = readonly [glyph: string, strength: number];
 
-function wave(index: number, frame: number, width: number, speed: number, spread: number): number {
-    const head = (frame * speed) % (width + spread * 2) - spread;
+function wave(index: number, head: number, spread: number): number {
     const distance = Math.abs(index - head);
     return distance > spread ? 0 : 0.5 * (1 + Math.cos(Math.PI * distance / spread));
 }
@@ -138,9 +137,9 @@ function readingGlyph(glyphs: readonly string[], passIndex: number, index: numbe
     return glyphs[pickInt(0, glyphs.length - 1, unitHash(passIndex, salt))]!;
 }
 
-function cell(kind: TuiActivityKind, index: number, frame: number, width: number): Cell {
+function cell(kind: TuiActivityKind, index: number, frame: number, width: number, sweepHead: number): Cell {
     if (kind === "thinking") {
-        const strength = Math.max(wave(index, frame, width, 0.2, 3), 0.15);
+        const strength = Math.max(wave(index, sweepHead - 3, 3), 0.15);
         return [SHADES[Math.min(3, Math.floor(strength * 4))]!, strength];
     }
     if (kind === "reading") {
@@ -162,7 +161,7 @@ function cell(kind: TuiActivityKind, index: number, frame: number, width: number
         return [RISE[Math.min(7, Math.floor(strength * 8))]!, 0.35 + strength * 0.65];
     }
     if (kind === "writing") {
-        const behind = (frame * 0.4) % (width + 4) - index;
+        const behind = sweepHead - index;
         if (behind >= 1) return ["█", 0.35 + 0.65 * Math.max(0, 1 - (behind - 1) / 6)];
         if (behind > 0) return [FILL[Math.floor(behind * 8)]!, 1];
         return [" ", 0];
@@ -183,9 +182,14 @@ export function renderTuiActivityBar(
         return [{ glyph: STILL[kind], color: blendHex(colors.dim, colors.active, 0.6 + 0.4 * Math.sin(frame * 0.08)) }];
     }
     const width = LEVEL_WIDTH[level];
+    const sweepSpeed = level === 3 ? 12 : 8;
+    const sweepWidth = width + (kind === "thinking" ? 6 : 4);
+    const sweepHead = kind === "thinking" || kind === "writing"
+        ? (nowMs % (sweepWidth * 1_000)) * sweepSpeed / 1_000 % sweepWidth
+        : 0;
     const cells: TuiActivityBarCell[] = [];
     for (let index = 0; index < width; index += 1) {
-        const [glyph, strength] = cell(kind, index, frame * LEVEL_SPEED[level], width);
+        const [glyph, strength] = cell(kind, index, frame * LEVEL_SPEED[level], width, sweepHead);
         cells.push({ glyph, color: blendHex(colors.dim, colors.active, strength) });
     }
     return cells;

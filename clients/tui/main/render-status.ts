@@ -5,7 +5,7 @@ import { fitFooter } from "../footer-fit.ts";
 import { TUI_KEYS_CARD_CHROME_ROWS, type TuiKeysCardTurn } from "../keys-card.ts";
 import { footerItemContents } from "../footer-items.ts";
 import { footerRowCount } from "../footer-layout.ts";
-import { renderTuiActivityAnimation, renderTuiSpokes, transcriptShimmerFrame } from "../activity-pulse.ts";
+import { renderTuiWorkingAnimation, renderTuiSpokes, transcriptShimmerFrame, workingShimmerFrame } from "../activity-pulse.ts";
 import { tuiApprovalHint } from "../approval.ts";
 import { AUTO_MODE_ANIMATION_DURATION_MS, mapDialRows, paintDialHud } from "../dial-paint.ts";
 import { DIAL_EXIT_SEPARATOR, renderDialStrip } from "../dials.ts";
@@ -48,9 +48,9 @@ export function renderStatus(rt: TuiRuntime): void {
     }
     rt.transcriptWorking.visible = rt.state.working && !isWorkerFreeClient(rt.client);
     if (rt.transcriptWorking.visible) {
-        setTextContent(rt.transcriptWorking, renderTuiActivityAnimation(
+        setTextContent(rt.transcriptWorking, renderTuiWorkingAnimation(
             activityAnimationNow(rt) === "off" ? "off" : "shimmer",
-            transcriptShimmerFrame(Date.now()),
+            workingShimmerFrame(Date.now()),
             workingLineText(rt, rt.transcriptWorking.width),
             { active: TUI_ACCENT, trail: TUI_ELEMENT, inactive: TUI_MUTED, text: TUI_ACCENT },
         ));
