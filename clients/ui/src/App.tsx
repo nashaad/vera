@@ -85,7 +85,7 @@ export function App() {
     return (
         <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
             <PageLinksProvider annex={annex}>
-            <RouterProvider commands={commands}>
+            <RouterProvider commands={commands} layoutDispatch={dispatch}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>
                 <div className="app" data-platform={platform} data-sessions={state.sessions}>

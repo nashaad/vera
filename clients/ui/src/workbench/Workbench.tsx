@@ -40,6 +40,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const rightPane = useIsShown("rightPane");
     const panel = useIsShown("panel");
     const { route } = useRouter();
+    const showRightPane = route.kind !== "settings";
     const active = useActiveSession();
     return (
         <div className="workbench">
@@ -55,6 +56,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                 <TitleBar
                     title={routeTitle(route, active)}
                     sidebarShown={sidebar}
+                    showRightPaneToggle={showRightPane}
                     {...(onTitleBarHeight === undefined ? {} : { onHeight: onTitleBarHeight })}
                 />
                 {banner}
@@ -72,14 +74,14 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                             <DropStrip location="panel" />
                         )}
                     </div>
-                    {rightPane ? null : <DropStrip location="rightPane" />}
+                    {showRightPane && !rightPane ? <DropStrip location="rightPane" /> : null}
                 </div>
             </div>
             {rightPane ? (
-                <>
-                    <SizedSash location="rightPane" direction={-1} />
+                <div style={{ display: showRightPane ? "contents" : "none" }}>
+                    {showRightPane ? <SizedSash location="rightPane" direction={-1} /> : null}
                     <LocationPane location="rightPane" />
-                </>
+                </div>
             ) : null}
         </div>
     );

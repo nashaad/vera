@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
 
+import { registerLayoutCommands } from "../commands/layout-commands.ts";
 import { registerNavigationCommands } from "../commands/navigation-commands.ts";
+import type { LayoutAction } from "../layout/reducer.ts";
 import type { CommandRegistry } from "../commands/registry.ts";
 import {
     canGoBack,
@@ -54,17 +56,21 @@ function writeStoredSessionRoute(route: Route): void {
 
 export interface RouterProviderProps {
     readonly commands: CommandRegistry;
+    readonly layoutDispatch: (action: LayoutAction) => void;
     readonly children: ReactNode;
 }
 
 // Back, forward and the page commands all go through the same reducer.
-export function RouterProvider({ commands, children }: RouterProviderProps) {
+export function RouterProvider({ commands, layoutDispatch, children }: RouterProviderProps) {
     const restoredSessionId = useRef<string | undefined>(undefined);
     const [state, dispatch] = useReducer(reduceRouter, INITIAL_ROUTER, () => {
         const route = readStoredSessionRoute();
         restoredSessionId.current = route?.agentId;
         return initialRouterState(route);
     });
+    const routeRef = useRef(currentRoute(state));
+    routeRef.current = currentRoute(state);
+    useEffect(() => registerLayoutCommands(commands, layoutDispatch, undefined, () => routeRef.current.kind !== "settings"), [commands, layoutDispatch]);
     useEffect(() => registerNavigationCommands(commands, dispatch), [commands]);
     useEffect(() => {
         const route = currentRoute(state);

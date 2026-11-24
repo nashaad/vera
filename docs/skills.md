@@ -28,6 +28,18 @@ unless the skill [requires an explicit command](#require-an-explicit-command).
 If a name conflicts with an existing slash command, the existing command wins
 and Vera reports the collision. Rename the skill to expose its command.
 
+## Create a skill with Vera
+
+Use `/create-skill` to describe a recurring job. Vera drafts the skill and any
+needed reference files or scripts, shows their contents and destinations, and
+asks before saving. It proposes the project unless you want the skill in every
+project. It checks for existing names, checks whether the saved skill loads,
+and offers a small trial. When it cannot check the catalog itself, it asks you
+to check the skill in Plugins.
+
+On the desktop Plugins page, Skills > Add also opens the skills folders in the
+file manager or starts a new chat with `/create-skill` in the composer.
+
 ## Write a skill
 
 Create a directory named after the skill and put a `SKILL.md` file in it:

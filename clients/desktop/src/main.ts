@@ -94,6 +94,7 @@ import { measureStorage, previewStorageCleanup, runStorageCleanup } from "./stor
 import { isStorageAgeDays, isStorageCleanupArea } from "../../ui/src/protocol/storage.ts";
 import { readFolderCustomizations } from "./customization-requests.ts";
 import { searchArgument, searchSessions } from "./search-requests.ts";
+import { prepareSkillsFolder } from "./skills-folder.ts";
 import { moveSessionToFolder } from "./session-move.ts";
 import { SessionPanes } from "./session-panes.ts";
 import { SessionCacheStore, SessionCacheWriter } from "./session-cache-store.ts";
@@ -808,6 +809,16 @@ ipcMain.handle(CHANNELS.sessionsSearch, (event, request: unknown) => {
 ipcMain.handle(CHANNELS.folderReveal, async (event, folder: unknown): Promise<boolean> => {
     if (!fromWindow(event) || typeof folder !== "string" || !isAbsolute(folder)) return false;
     return (await shell.openPath(folder)) === "";
+});
+ipcMain.handle(CHANNELS.skillsFolderOpen, async (event, scope: unknown, workspace: unknown): Promise<boolean> => {
+    if (!fromWindow(event)) return false;
+    const folder = await prepareSkillsFolder(selectedVeraHome(), scope, workspace);
+    if (folder === undefined) return false;
+    try {
+        return (await shell.openPath(folder)) === "";
+    } catch {
+        return false;
+    }
 });
 ipcMain.handle(CHANNELS.fileOpen, async (event, path: unknown): Promise<boolean> => {
     if (!fromWindow(event) || typeof path !== "string" || !isAbsolute(path)) return false;

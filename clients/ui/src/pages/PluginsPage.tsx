@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ChevronDownIcon, FolderIcon, MoreIcon, RefreshIcon, SearchIcon, CheckIcon, PlusIcon } from "../components/Icons.tsx";
+import { ChevronDownIcon, FolderIcon, MoreIcon, RefreshIcon, SearchIcon, CheckIcon, PlusIcon, WarningIcon } from "../components/Icons.tsx";
 import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
 import {
     folderChoices,
@@ -16,11 +16,11 @@ import type { DesktopBridge, ExtensionFailure, PluginInstallPreviewResult } from
 import { folderName } from "../protocol/sessionGroups.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { useViewEnvironment } from "../views/env.tsx";
+import { childPath } from "../views/files.ts";
 import { useRouter } from "./router.tsx";
-import { EmptyState, Page } from "./Page.tsx";
+import { EmptyState } from "./Page.tsx";
 import { requestNewChatPrefill } from "../composer/newChatPrefill.ts";
 import {
-    pluginKindCounts,
     pluginName,
     pluginNoMatch,
     pluginOff,
@@ -44,7 +44,7 @@ type FailureState =
 
 type PluginsMode = "yours" | "discover";
 
-const KIND_TABS: readonly CustomizeKind[] = ["plugins", "skills", "agents", "extensions", "instructions", "memory"];
+const KIND_TABS: readonly CustomizeKind[] = ["plugins", "extensions", "skills"];
 const FIRST_ROWS = 6;
 
 function desktopBridge(): DesktopBridge | undefined {
@@ -145,12 +145,17 @@ function FolderMenu({ folder, folders, onPick }: FolderMenuProps) {
 
 interface AddMenuProps {
     readonly extensions: DesktopExtensionsState;
-    readonly kind: "plugins" | "extensions";
+    readonly kind: CustomizeKind;
     readonly pluginBusy: boolean;
     readonly choosePlugin: () => void;
+    readonly bridge: DesktopBridge | undefined;
+    readonly home: string | undefined;
+    readonly folder: string | undefined;
+    readonly createSkill: () => void;
+    readonly openSkills: (scope: "home" | "folder") => void;
 }
 
-function AddMenu({ extensions, kind, pluginBusy, choosePlugin }: AddMenuProps) {
+function AddMenu({ extensions, kind, pluginBusy, choosePlugin, bridge, home, folder, createSkill, openSkills }: AddMenuProps) {
     const [open, setOpen] = useState(false);
     const root = useRef<HTMLDivElement>(null);
     const placed = usePopoverPlacement(open, root);
@@ -176,7 +181,7 @@ function AddMenu({ extensions, kind, pluginBusy, choosePlugin }: AddMenuProps) {
                 className="solid-btn"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                disabled={extensions.busy || pluginBusy}
+                disabled={kind !== "skills" && (extensions.busy || pluginBusy)}
                 onClick={() => setOpen(!open)}
             >
                 <PlusIcon />
@@ -185,7 +190,20 @@ function AddMenu({ extensions, kind, pluginBusy, choosePlugin }: AddMenuProps) {
             </button>
             {open ? (
                 <div className="folder-menu" role="menu" data-popover="below-end" style={placed}>
-                    <button
+                    {kind === "skills" ? <>
+                        <button type="button" role="menuitem" className="folder-item" data-skills-create onClick={() => { setOpen(false); createSkill(); }}>
+                            <span className="folder-item-name">Create with Vera</span>
+                            <span className="folder-item-path">Vera writes the skill with you</span>
+                        </button>
+                        <button type="button" role="menuitem" className="folder-item" data-skills-open-home disabled={bridge === undefined || home === undefined} onClick={() => { setOpen(false); openSkills("home"); }}>
+                            <span className="folder-item-name">Open your home skills folder</span>
+                            <span className="folder-item-path">{home === undefined ? "Home unavailable" : childPath(home, "skills")}</span>
+                        </button>
+                        {folder === undefined ? null : <button type="button" role="menuitem" className="folder-item" data-skills-open-folder disabled={bridge === undefined} onClick={() => { setOpen(false); openSkills("folder"); }}>
+                            <span className="folder-item-name">Open this folder's skills folder</span>
+                            <span className="folder-item-path">{childPath(childPath(folder, ".vera"), "skills")}</span>
+                        </button>}
+                    </> : <button
                         type="button"
                         role="menuitem"
                         className="folder-item"
@@ -199,7 +217,7 @@ function AddMenu({ extensions, kind, pluginBusy, choosePlugin }: AddMenuProps) {
                     >
                         <span className="folder-item-name">{kind === "plugins" ? "Install from folder" : "Install from file"}</span>
                         <span className="folder-item-path">{kind === "plugins" ? "A plugin folder" : "An unpacked extension package"}</span>
-                    </button>
+                    </button>}
                 </div>
             ) : null}
         </div>
@@ -333,7 +351,7 @@ function PluginSectionBlock({
     const title = (
         <span className="plugin-section-title">
             <b>{SECTION_TITLES[scope]}</b>
-            <span className="customize-count" data-plugin-section-count={scope}>{items.length}</span>
+            {items.length > 0 ? <span className="customize-count" data-plugin-section-count={scope}>{items.length}</span> : null}
         </span>
     );
     const note = sectionNote(scope, folderLabel);
@@ -418,6 +436,7 @@ export function PluginsPage() {
     const [pluginRefusal, setPluginRefusal] = useState<string | undefined>(undefined);
     const [pluginBusy, setPluginBusy] = useState(false);
     const [pluginReport, setPluginReport] = useState<{ readonly ok: boolean; readonly message: string } | undefined>(undefined);
+    const [skillsReport, setSkillsReport] = useState<string | undefined>(undefined);
     const yours = mode === "yours";
 
     const attached = connection.phase === "attached";
@@ -442,7 +461,6 @@ export function PluginsPage() {
             extensions.list.phase === "ready" ? extensions.list.extensions : [],
         );
     }, [reading, failures, extensions.list]);
-    const kindCounts = useMemo(() => pluginKindCounts(items), [items]);
     const sections = useMemo(() => pluginSections(items, kind, query), [items, kind, query]);
 
     useEffect(() => {
@@ -503,6 +521,13 @@ export function PluginsPage() {
         navigate({ kind: "home", ...(folder === undefined ? {} : { folder }) });
     }
 
+    async function openSkills(scope: "home" | "folder"): Promise<void> {
+        if (bridge === undefined) return;
+        setSkillsReport(undefined);
+        const opened = await bridge.openSkillsFolder(scope, scope === "folder" ? folder : undefined).catch(() => false);
+        if (!opened) setSkillsReport("The skills folder could not be opened.");
+    }
+
     function discoverBody() {
         if (bridge !== undefined) return <DiscoverThemes bridge={bridge} />;
         return (
@@ -540,7 +565,7 @@ export function PluginsPage() {
         return (
             <>
                 {reading.reading.warnings.map((warning, index) => (
-                    <p key={`${index}:${warning}`} className="customize-note">{warning}</p>
+                    <p key={`${index}:${warning}`} className="customize-note plugins-warning"><WarningIcon />{warning}</p>
                 ))}
                 {failures.phase === "failed" ? (
                     <p className="customize-note">Extension failures could not be read: {failures.reason}</p>
@@ -580,17 +605,17 @@ export function PluginsPage() {
     }
 
     return (
-        <Page
-            title="Plugins"
-            lede={folderLabel === undefined ? "What Vera loads for a new chat." : `What Vera loads for ${folderLabel}.`}
-            actions={(
-                <div className="customize-seg" role="group" aria-label="Plugins view">
-                    <button type="button" aria-pressed={yours} onClick={() => setMode("yours")}>Yours</button>
-                    <button type="button" aria-pressed={!yours} onClick={() => setMode("discover")}>Discover</button>
-                </div>
-            )}
-            wide
-        >
+        <div className="page-scroll">
+            <div className="page">
+                <div className="page-inner plugins-page" data-wide="true">
+                    <div className="plugins-heading">
+                        <h1 className="page-title">Plugins</h1>
+                        <p className="page-lede">{folderLabel === undefined ? "What Vera loads for a new chat." : `What Vera loads for ${folderLabel}.`}</p>
+                    </div>
+                    <div className="customize-seg plugins-mode" role="group" aria-label="Plugins view">
+                        <button type="button" aria-pressed={yours} onClick={() => setMode("yours")}>Yours</button>
+                        <button type="button" aria-pressed={!yours} onClick={() => setMode("discover")}>Discover</button>
+                    </div>
             {yours ? (
                 <div className="toolbar plugins-toolbar">
                     <label className="search-field plugins-search">
@@ -613,17 +638,21 @@ export function PluginsPage() {
                                 onClick={() => setKind(candidate)}
                             >
                                 {KIND_LABELS[candidate].plural}
-                                <span className="customize-count">{kindCounts[candidate]}</span>
                             </button>
                         ))}
                     </div>
                     <button type="button" className="ghost-btn plugins-reload" aria-label="Reload" title="Reload" onClick={() => setReload(reload + 1)}>
                         <RefreshIcon />
                     </button>
-                    {kind === "extensions" || kind === "plugins" ? (
-                        <AddMenu extensions={extensions} kind={kind} pluginBusy={pluginBusy || bridge === undefined} choosePlugin={() => { void choosePlugin(); }} />
-                    ) : null}
+                    <AddMenu extensions={extensions} kind={kind} pluginBusy={pluginBusy || bridge === undefined} choosePlugin={() => { void choosePlugin(); }}
+                        bridge={bridge} home={home} folder={folder} createSkill={() => {
+                            requestNewChatPrefill("/create-skill");
+                            navigate({ kind: "home", ...(folder === undefined ? {} : { folder }) });
+                        }} openSkills={(scope) => { void openSkills(scope); }} />
                 </div>
+            ) : null}
+            {yours && kind === "skills" && skillsReport !== undefined ? (
+                <p className="customize-note" role="status" data-tone="danger">{skillsReport}</p>
             ) : null}
             {yours && kind === "plugins" && pluginReport !== undefined ? (
                 <p className="customize-note" role="status" data-tone={pluginReport.ok ? undefined : "danger"} data-plugin-install-report={pluginReport.ok}>
@@ -660,6 +689,8 @@ export function PluginsPage() {
                     onClose={() => setRowMenu(undefined)}
                 />
             )}
-        </Page>
+                </div>
+            </div>
+        </div>
     );
 }

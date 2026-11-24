@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
-import { registerLayoutCommands } from "../commands/layout-commands.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
 import { registerSessionCommands } from "../commands/session-commands.ts";
 import { registerThemeCommands } from "../commands/theme-commands.ts";
@@ -124,7 +123,6 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         setState((current) => reduceLayout(current, action, contributions.snapshot()));
     }, [contributions]);
 
-    useEffect(() => registerLayoutCommands(commands, dispatch), [commands, dispatch]);
     const importedThemes = useImportedThemes();
     useEffect(() => registerThemeCommands(commands, switchTheme, importedThemes), [commands, importedThemes]);
     const extensions = useDesktopExtensions();

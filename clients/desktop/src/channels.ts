@@ -72,6 +72,7 @@ export const CHANNELS = {
     assignmentsAll: "vera:assignments-all",
     sessionsSearch: "vera:sessions-search",
     folderReveal: "vera:folder-reveal",
+    skillsFolderOpen: "vera:skills-folder-open",
     fileOpen: "vera:file-open",
     extensionFailures: "vera:extension-failures",
     storageMeasure: "vera:storage-measure",

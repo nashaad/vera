@@ -122,22 +122,26 @@ window.
   reload restores the open session page when that session still exists;
   otherwise it opens New Chat. Other main-area pages start at New Chat after a
   window reload.
-- Plugins shows what Vera loads for a session in one folder: skills, agents,
-  extensions, instruction files and memory files. The folder menu picks the
+- Plugins shows plugin packages, extensions and skills available for a session
+  in one folder. The folder menu picks the
   folder; it starts on the folder of the session last open, stays on it until
   you pick another, and lists no chats. The page asks the host to read the
   folder, so it needs no session: a stopped session is not started and no
   message is sent. With no folder picked it lists what a new chat loads from the
-  home: skills, agents, extensions, rules and memory files, and no project
-  items. If the host was started before this request existed, the page says
+  home, and no project items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
-  The toolbar has a search box, a kind control with a count on each kind, and
-  an icon-only Reload button. The folder menu is in the In this folder section.
+  The toolbar has a search box, a kind control for Plugins, Extensions and
+  Skills, an icon-only Reload button, and Add. On Skills, Add offers Create
+  with Vera, Open your home skills folder, and Open this folder's skills folder
+  when a folder is selected. Create with Vera opens New Chat with `/create-skill`
+  in the composer without sending it. The folder actions create missing skills
+  directories and open them in the file manager; they require the desktop app.
+  The folder menu is in the In this folder section.
   Reload reads again while the current list stays on screen. Items are grouped
   under In this folder, Your home and Built in, with
-  a count on each section. The first six items in each section show in two
+  a count on each nonempty section. The first six items in each section show in one or two
   columns; a line naming the next items opens the rest. A row shows the kind's
-  icon, the name, a one-line description and the command or path. A check marks
+  icon, the name and a one-line description. A check marks
   an item that is present, and the three-dot button opens the row menu.
   Picking a row opens a sheet. Overview shows the file rendered as Markdown
   beside Location, Scope, Loads in, Command and Files. Files shows the one file
@@ -146,10 +150,9 @@ window.
   platforms), Copy Markdown and Copy path. Skills also have Try now, which
   opens a new chat with the skill's command in the composer and does not send
   it.
-  Extensions included with Vera are not listed; their skills and agents are. An
+  Extensions included with Vera are not listed; their skills are. An
   extension the host could not load shows its error. The Plugins kind lists
-  installed plugin packages. Packages and their skills and agents are listed
-  under Built in, although they do not ship with Vera, and are read-only.
+  installed plugin packages. Packages and their skills are read-only.
   The Extensions kind lists the desktop
   extensions you installed, and a disabled one shows Off with a dimmed icon.
   An extension's sheet has a switch that turns it on or off and an Uninstall
@@ -470,7 +473,7 @@ Eight views ship with the app:
   hidden until it is first shown.
 
 The right pane is closed in the default layout and opens with the button at
-the right of the main header, Cmd+Alt+B, the View menu or a command; a saved layout keeps whichever state you left it in.
+the right of the main header, Cmd+Alt+B, the View menu or a command; a saved layout keeps whichever state you left it in. Settings hides the right pane and its header button without changing its tabs or size. The toggle does nothing there; leaving Settings restores the pane's previous state.
 Moving a view or container into a closed location opens it. A new window has no
 right pane tabs.
 

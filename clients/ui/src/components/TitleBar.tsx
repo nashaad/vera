@@ -8,11 +8,12 @@ export interface TitleBarProps {
     readonly title: string;
     // While the sidebar is hidden its toggle, back and forward, and the room for the window controls move here.
     readonly sidebarShown: boolean;
+    readonly showRightPaneToggle: boolean;
     readonly onHeight?: (height: number) => void;
 }
 
 // The header of the main area. The sidebar's top row has the same height, so one report serves both.
-export function TitleBar({ title, sidebarShown, onHeight }: TitleBarProps) {
+export function TitleBar({ title, sidebarShown, showRightPaneToggle, onHeight }: TitleBarProps) {
     const ref = useRef<HTMLElement>(null);
     // Density tokens change the bar height with the theme, so keep reporting it.
     useLayoutEffect(() => {
@@ -35,7 +36,7 @@ export function TitleBar({ title, sidebarShown, onHeight }: TitleBarProps) {
             <span className="titlebar-title">{title}</span>
             <span className="spacer" />
             <SessionTitleTools />
-            <HeaderToggle location="rightPane" lit />
+            {showRightPaneToggle ? <HeaderToggle location="rightPane" lit /> : null}
         </header>
     );
 }

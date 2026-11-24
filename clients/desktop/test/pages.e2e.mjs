@@ -5,7 +5,7 @@
 // and the command palette and shortcuts sheet open from their keys.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
@@ -97,9 +97,6 @@ try {
         mkdirSync(skillFolder, { recursive: true });
         writeFileSync(join(skillFolder, "SKILL.md"), `---\nname: ${name}\ndescription: Checks home part ${index}\n---\nCount the stones.\n`);
     }
-    // A project rule gives the Instructions kind a row whose meta line is its path.
-    mkdirSync(join(folder, ".vera", "rules"), { recursive: true });
-    writeFileSync(join(folder, ".vera", "rules", "cli.md"), "Help is --help.\n");
     const pluginSource = join(trial.trialRoot, "plugin-source");
     mkdirSync(join(pluginSource, "skills", "sail"), { recursive: true });
     mkdirSync(join(pluginSource, "dev.vera", "agents"), { recursive: true });
@@ -214,6 +211,43 @@ try {
     // Plugins reads the folder from the host and stacks what it finds by where it loads.
     await openPage("customize");
     await page.locator(".plugin-section").first().waitFor({ timeout: 20_000 });
+    const kinds = await page.locator('.plugins-kinds button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-kind')));
+    if (kinds.join(',') !== 'plugins,extensions,skills') throw new Error(`Plugin kinds: ${kinds}`);
+    const originalSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 700));
+    for (const selector of ['.plugins-toolbar', '.plugins-kinds', 'main[data-page="customize"]']) {
+        const dimensions = await page.locator(selector).evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+        if (dimensions.scroll > dimensions.client) throw new Error(`${selector} overflows: ${JSON.stringify(dimensions)}`);
+    }
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), originalSize);
+    const addSkills = page.getByRole("button", { name: "Add", exact: true });
+    await addSkills.click();
+    const skillActions = await page.locator('.plugins-add [role="menuitem"]').evaluateAll((items) => items.map((item) => item.getAttributeNames().find((name) => name.startsWith("data-skills-"))));
+    if (skillActions.join(",") !== "data-skills-create,data-skills-open-home,data-skills-open-folder") throw new Error(`Skills Add items: ${skillActions}`);
+    if (!(await page.locator("[data-skills-open-home]").innerText()).includes(join(trial.home, "skills"))) throw new Error("Home skills path is missing.");
+    if (!(await page.locator("[data-skills-open-folder]").innerText()).includes(join(folder, ".vera", "skills"))) throw new Error("Folder skills path is missing.");
+    await app.evaluate(({ shell }) => {
+        globalThis.skillsOpenPaths = [];
+        globalThis.originalOpenPath = shell.openPath;
+        shell.openPath = async (path) => { globalThis.skillsOpenPaths.push(path); return ""; };
+    });
+    const forgedHome = await page.evaluate((workspace) => window.veraDesktop.openSkillsFolder("home", workspace), folder);
+    if (!forgedHome) throw new Error("The active home skills folder did not open.");
+    const invalidWorkspace = await page.evaluate(() => window.veraDesktop.openSkillsFolder("folder", "relative"));
+    if (invalidWorkspace) throw new Error("A relative skills workspace was accepted.");
+    await page.locator("[data-skills-open-home]").click();
+    await until("the home skills folder to open", async () => (await app.evaluate(() => globalThis.skillsOpenPaths)).length === 2);
+    await addSkills.click();
+    await page.locator("[data-skills-open-folder]").click();
+    await until("the project skills folder to open", async () => (await app.evaluate(() => globalThis.skillsOpenPaths)).length === 3);
+    const openedSkills = await app.evaluate(() => globalThis.skillsOpenPaths);
+    const expectedSkills = [join(trial.home, "skills"), join(trial.home, "skills"), join(folder, ".vera", "skills")];
+    if (openedSkills.map((path) => realpathSync(path)).join(",") !== expectedSkills.map((path) => realpathSync(path)).join(",")) throw new Error(`Opened skills folders: ${openedSkills}`);
+    await app.evaluate(({ shell }) => { shell.openPath = async () => "Could not open"; });
+    await addSkills.click();
+    await page.locator("[data-skills-open-home]").click();
+    await page.locator('[role="status"][data-tone="danger"]', { hasText: "The skills folder could not be opened." }).waitFor({ timeout: 5_000 });
+    await app.evaluate(({ shell }) => { shell.openPath = globalThis.originalOpenPath; });
     const reload = page.getByRole("button", { name: "Reload", exact: true });
     if (await reload.count() !== 1 || await reload.getAttribute("title") !== "Reload" || (await reload.innerText()).trim() !== "") {
         throw new Error("Reload is not an accessible icon-only button");
@@ -222,7 +256,7 @@ try {
     if (sections.join(",") !== "folder,home,builtin") throw new Error(`Plugins stacks the sections ${sections.join(", ")}`);
     const sectionCounts = async () => Object.fromEntries(await page.locator("[data-plugin-section-count]").evaluateAll((counts) => counts.map((count) => [count.getAttribute("data-plugin-section-count"), count.textContent.trim()])));
     let counts = await sectionCounts();
-    if (counts.folder !== "8" || counts.home !== "8" || counts.builtin !== "2") {
+    if (counts.folder !== "8" || counts.home !== "8" || counts.builtin !== "3") {
         throw new Error(`Plugins counts ${JSON.stringify(counts)}`);
     }
     const folderSection = page.locator(".plugin-section[data-section=\"folder\"]");
@@ -248,6 +282,7 @@ try {
     if (await builtinSection.locator(".plugin-row").count() !== 0) throw new Error("Built in starts open.");
     await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").click();
     await builtinSection.locator(".plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
+    await builtinSection.locator(".plugin-row[data-kind=\"skills\"][data-name=\"create-skill\"]").waitFor({ timeout: 10_000 });
     if (await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").getAttribute("aria-expanded") !== "true") {
         throw new Error("The Built in chevron does not say it is open.");
     }
@@ -382,24 +417,10 @@ try {
     await page.locator('.plugin-row[data-kind="plugins"][data-name="gull-pack"]').waitFor({ timeout: 15_000 });
     await page.locator('.plugins-kinds button[data-kind="skills"]').click();
     await search.fill("map");
-    await page.locator('[data-section="home"] .plugin-row[data-name="map"] .plugin-row-meta', { hasText: "From gull-pack" }).waitFor({ timeout: 15_000 });
-    await page.locator('.plugins-kinds button[data-kind="agents"]').click();
-    const agentSearch = page.locator('input[aria-label="Search agents"]');
-    await agentSearch.fill("mate");
-    await page.locator('[data-section="home"] .plugin-row[data-name="mate"] .plugin-row-meta', { hasText: "From gull-pack" }).waitFor({ timeout: 15_000 });
-    await agentSearch.fill("");
+    await page.locator('[data-section="home"] .plugin-row[data-name="map"]', { hasText: "From gull-pack" }).waitFor({ timeout: 15_000 });
     console.log(`Vera Plugin Install request times: preview ${previewMs}ms, install ${installMs}ms`);
 
-    // Instructions show the file's name, and the path is the meta line.
-    await page.locator(".plugins-kinds button[data-kind=\"instructions\"]").click();
-    await page.locator(".plugin-section[data-section=\"folder\"] .plugin-row[data-name=\".vera/rules/cli.md\"]").waitFor({ timeout: 20_000 });
-    const instructionRow = page.locator(".plugin-row[data-name=\".vera/rules/cli.md\"]");
-    const instructionName = (await instructionRow.locator(".plugin-row-name").innerText()).trim();
-    if (instructionName !== "cli.md") throw new Error(`The instruction row is named ${instructionName}`);
-    const instructionMeta = (await instructionRow.locator(".plugin-row-meta").innerText()).trim();
-    if (instructionMeta !== ".vera/rules/cli.md") throw new Error(`The instruction row says ${instructionMeta}`);
-    if (await page.locator(".plugin-section[data-section=\"builtin\"]").count() !== 0) throw new Error("Instructions shows an empty Built in.");
-    await page.locator(".plugins-kinds button[data-kind=\"skills\"]").click();
+    await search.fill("");
     await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").click();
     await page.locator(".plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 20_000 });
 
@@ -428,6 +449,13 @@ try {
     await page.waitForSelector("main[data-page=\"home\"]", { timeout: 10_000 });
     await until("the command in the new chat composer", async () => (await page.locator(".composer-input").inputValue()) === "/vera-help");
 
+    await openPage("customize");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.locator("[data-skills-create]").click();
+    await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });
+    await until("the create skill command", async () => (await page.locator(".composer-input").inputValue()) === "/create-skill");
+    await page.waitForSelector('main[data-page="home"] .context-chips .chip-label:text-is("nest")');
+
     // A build with no catalog address says so in Discover.
     await openPage("customize");
     await page.locator(".customize-seg button", { hasText: "Discover" }).click();
@@ -442,8 +470,15 @@ try {
     await sessionCard.first().click({ timeout: 10_000 });
     await page.waitForSelector(`text=${REPLY}`, { timeout: 15_000 });
 
-    // The command palette runs a command by name.
+    // Settings temporarily removes the right pane without changing its layout.
     const modifier = process.platform === "darwin" ? "meta" : "control";
+    const toggle = page.locator('[data-header-toggle="rightPane"]').first();
+    if (await page.locator('[data-location="rightPane"]').count() === 0) await toggle.click();
+    const pane = page.locator('[data-location="rightPane"]');
+    await pane.waitFor({ timeout: 10_000 });
+    const beforePane = await pane.evaluate((element) => ({ width: element.getBoundingClientRect().width, tabs: [...element.querySelectorAll('[data-tab]')].map((tab) => tab.getAttribute('data-tab')) }));
+
+    // The command palette runs a command by name.
     await press(app, "K", [modifier]);
     const palette = page.locator("input[aria-label=\"Command palette\"]");
     await palette.waitFor({ timeout: 10_000 });
@@ -452,6 +487,13 @@ try {
     await palette.press("Enter");
     await page.waitForSelector("main[data-page=\"settings\"]", { timeout: 10_000 });
     if (await page.locator("[data-overlay=\"palette\"]").count() !== 0) throw new Error("The palette stayed open after running a command.");
+    if (await page.locator('[data-location="rightPane"]:visible, [data-header-toggle="rightPane"]:visible, [data-sash="rightPane"]:visible, [data-drop-zone="rightPane"]:visible').count() !== 0) throw new Error("Settings shows part of the right pane.");
+    await press(app, "B", [modifier, "alt"]);
+    await openPage("customize");
+    await pane.waitFor({ timeout: 10_000 });
+    const afterPane = await pane.evaluate((element) => ({ width: element.getBoundingClientRect().width, tabs: [...element.querySelectorAll('[data-tab]')].map((tab) => tab.getAttribute('data-tab')) }));
+    if (JSON.stringify(afterPane) !== JSON.stringify(beforePane)) throw new Error(`Right pane changed: ${JSON.stringify({ beforePane, afterPane })}`);
+    await openPage("settings");
 
     // Settings > Data counts this home's sessions.
     await page.locator(".rail-row", { hasText: "Data" }).click();

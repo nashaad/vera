@@ -10,7 +10,6 @@ import {
     pluginNoMatch,
     pluginOff,
     pluginItems,
-    pluginKindCounts,
     pluginPathLabel,
     pluginRowMeta,
     pluginScope,
@@ -232,7 +231,6 @@ test("plugin packages and their skills and agents stay visible and read-only", (
         ],
     }, [], []);
 
-    expect(pluginKindCounts(items).plugins).toBe(2);
     for (const [name, kind] of [["crow", "plugins"], ["sail", "skills"], ["captain", "agents"]] as const) {
         const entry = items.find((candidate) => candidate.name === name)!;
         expect(entry.scope).toBe("home");
@@ -283,16 +281,6 @@ test("a failed extension that the window did not list becomes an Off home row", 
     expect(broken?.scope).toBe("home");
     expect(broken?.failed).toBe(true);
     expect(broken?.description).toBe("The manifest did not load.");
-});
-
-test("kind counts answer for the rows in front of them", () => {
-    const items = pluginItems(READING, [], [
-        extension("local-pack"),
-        extension("another-pack"),
-    ]);
-
-    expect(pluginKindCounts(items).skills).toBe(1);
-    expect(pluginKindCounts(items).extensions).toBe(2);
 });
 
 test("a skill row ends in its command, and other kinds end in the file's path", () => {

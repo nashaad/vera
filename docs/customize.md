@@ -5,32 +5,36 @@ description: "Browse the instructions, definitions, skills, and extensions avail
 
 # Plugins page
 
-Plugins shows the sources that shape Vera's behavior. The desktop window has a
-Plugins page, and the terminal opens the list with `/plugins`. Use either to find
-your `~/.vera/AGENTS.md` or a project instruction file, inspect a skill, or open
-a reusable definition in your editor.
+The desktop Plugins page lists plugin packages, extensions and skills. The
+terminal's `/plugins` browser also lists agents, instruction files and memory
+files.
 
 ## The desktop page
 
 Open Plugins from the sidebar, the Go menu, or the command palette. The page
 reads what a session in the selected folder loads.
 
-The toolbar holds a search field, a kind control, and an icon-only Reload
-button. The kind control lists Plugins, Skills, Agents, Extensions,
-Instructions, and Memory with counts,
-and the search field follows the selected kind. The page opens on Skills. Add
-appears on Plugins with Install from folder, described as "A plugin folder".
-On Extensions, Add offers Install from file.
+The toolbar holds a search field, a kind control, an icon-only Reload button,
+and Add. The kind control lists Plugins, Extensions and Skills, and the search
+field follows the selected kind. The page opens on Skills.
+
+On Skills, Add offers Create with Vera, which opens a new chat with
+`/create-skill` in the composer without sending it. It also opens the home's
+skills folder or the selected folder's `.vera/skills` directory in the file
+manager, creating the directory if needed. The selected folder's option appears
+only when a folder is selected. Opening folders requires the desktop app.
+On Plugins, Add offers Install from folder. On Extensions, it offers Install
+from file.
 
 The list stacks its scopes as sections. In this folder comes first, with its
 count, a note naming the folder, and the folder menu on the right. The menu
 chooses which folder to read, and Reload reads it again. Your home follows with
 its count and a note that it loads in every folder. Built in sits last, starts
 collapsed, and opens from its chevron; a kind with no items in that section has
-no Built in section. Included extensions' skills and agents appear there. The
+no Built in section. Included extensions' skills appear there. The
 Plugins kind has only Your home because plugins are installed in the home.
 
-Each section shows its first six rows in two columns, then a line naming the
+Each section shows its first six rows in one or two columns, then a line naming the
 next items; the line opens the rest of that section only. An empty In this
 folder says so and notes that items from your home load there too. An empty
 Your home says so. The empty Plugins kind says that no plugins are installed
@@ -40,16 +44,11 @@ and the section says there are none there.
 Search filters every section. A section with no match hides, Built in opens
 while it has a match, and when nothing matches the page says so.
 
-Each row shows the kind's icon, the name, a one-line description, and a meta
-line. The meta line reads `From <extension id>` when an installed extension
-brought the item, or `From <plugin>` when a plugin brought a skill or agent,
-followed by the skill's slash command or another kind's file path.
-Paths read from the folder lose it, and paths in your home start with `~/`. An
-instruction row shows the file's name, with its path on the meta line. Items
-traced to an installed extension or plugin appear under Your home. A check marks
-an item that is present, and the three-dot button opens the row menu. A disabled
-desktop extension or plugin shows Off and a dimmed tile. A plugin package row
-shows its parts summary on the meta line.
+Each row shows the kind's icon, the name and a one-line description. A plugin
+package also shows a summary of its parts. Items traced to an installed extension
+or plugin appear under Your home. A check marks an item that is present, and the
+three-dot button opens the row menu. A disabled desktop extension or plugin
+shows Off and a dimmed tile.
 
 Selecting an ordinary row opens a sheet. The Overview tab shows the file
 rendered as Markdown beside Location, Scope, Loads in, Command, and Files. The
@@ -59,7 +58,7 @@ Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try now
 appears for skills: it opens a new chat with the skill's command in the composer
 and does not send it.
 
-Plugin skill and agent rows and plugin package rows are read-only. They have no
+Plugin skill rows and plugin package rows are read-only. They have no
 Open in editor, Uninstall, or switch action. A plugin package sheet shows its
 name with "Plugin", its On or Off state as a plain label, its parts summary,
 and its skills and agents as lists. Location, State, and Parts appear in its
@@ -70,7 +69,7 @@ sheet says to change a plugin with `vera plugin disable <name>`,
 On the Extensions kind, Add opens a menu with Install from file. An extension's
 sheet has a switch that turns the extension on or off and an Uninstall button.
 The extensions included with Vera are always on and are not listed. Their skills
-and agents still appear under Skills and Agents, in Built in.
+still appear under Skills, in Built in.
 
 On the Plugins kind, Install from folder opens a folder chooser and then a
 preview of the selected package. The preview shows its name, version, skills,

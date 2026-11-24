@@ -50,6 +50,7 @@ export function registerLayoutCommands(
     registry: CommandRegistry,
     dispatch: (action: LayoutAction) => void,
     kinds: readonly PaneKind[] = PANE_KINDS,
+    canToggleRightPane: () => boolean = () => true,
 ): () => void {
     const toggles: ReadonlyArray<readonly [string, string, LocationId]> = [
         [LAYOUT_COMMANDS.toggleSidebar, "Toggle Sidebar", "sidebar"],
@@ -60,7 +61,9 @@ export function registerLayoutCommands(
         ...toggles.map(([id, title, location]) => registry.register({
             id,
             title,
-            run: () => dispatch({ type: "toggleLocation", location }),
+            run: () => {
+                if (location !== "rightPane" || canToggleRightPane()) dispatch({ type: "toggleLocation", location });
+            },
         })),
         registry.register({
             id: LAYOUT_COMMANDS.closeTab,

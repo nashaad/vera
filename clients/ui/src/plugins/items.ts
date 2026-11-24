@@ -1,7 +1,6 @@
 import {
     buildItems,
     KIND_LABELS,
-    kindCounts,
     scopeGroup,
     visibleItems,
     type CustomizeItem,
@@ -61,10 +60,6 @@ function extensionScopeId(scope: string | undefined): string | undefined {
     if (scope === undefined || !scope.startsWith(prefix)) return undefined;
     const id = scope.slice(prefix.length);
     return id.length === 0 ? undefined : id;
-}
-
-export function pluginKindCounts(items: readonly PluginItem[]): Readonly<Record<KindFilter, number>> {
-    return kindCounts(items);
 }
 
 export function scopeLabel(scope: PluginScope, folder: string | undefined): string {
