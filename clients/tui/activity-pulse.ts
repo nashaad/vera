@@ -21,6 +21,10 @@ const DEFAULT_PULSE_WIDTH = 7;
 export function transcriptShimmerFrame(nowMs: number): number {
     return Math.floor(nowMs / 40);
 }
+
+export function workingShimmerFrame(nowMs: number): number {
+    return Math.floor(nowMs * 12 / 1_000);
+}
 const DEFAULT_SYMMETRIC_WAVE_WIDTH = 5;
 export const BRAILLE_FRAMES = [
     "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏",
@@ -56,7 +60,7 @@ export function renderTuiActivityAnimation(
         );
     }
     if (animation === "shimmer") {
-        return renderShimmer(frame, message, colors);
+        return renderShimmer(frame, message, colors, 10);
     }
     if (animation === "braille") {
         const glyph = BRAILLE_FRAMES[positiveModulo(
@@ -71,12 +75,23 @@ export function renderTuiActivityAnimation(
     return new StyledText([fg(colors.text)(message)]);
 }
 
-function renderShimmer(
+export function renderTuiWorkingAnimation(
+    animation: "shimmer" | "off",
     frame: number,
     message: string,
     colors: TuiActivityPulseColors,
 ): StyledText {
-    const padding = 10;
+    return animation === "shimmer"
+        ? renderShimmer(frame, message, colors, 4)
+        : renderTuiActivityAnimation("off", frame, message, colors);
+}
+
+function renderShimmer(
+    frame: number,
+    message: string,
+    colors: TuiActivityPulseColors,
+    padding: number,
+): StyledText {
     const match = message.match(/^(\S+)([\s\S]*)$/u);
     const animated = match?.[1] ?? "";
     const remainder = match?.[2] ?? message;

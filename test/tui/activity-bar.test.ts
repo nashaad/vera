@@ -50,6 +50,36 @@ test("off is one still glyph per kind, and levels 2 and 3 move", () => {
     expect(new Set(frames(3)).size).toBeGreaterThan(1);
 });
 
+test("thinking and writing sweep whole cells at four frames per second", () => {
+    const samples = (kind: "thinking" | "writing", level: 2 | 3, start: number) =>
+        Array.from({ length: 6 }, (_, step) =>
+            renderTuiActivityBar(kind, level, start + step * 250, COLORS).map((cell) => cell.glyph).join("")
+        );
+    expect(samples("thinking", 2, 125)).toEqual([
+        "▒░░░░░", "██▒░░░", "▒███▒░", "░░▒███", "░░░░▒█", "░░░░░░",
+    ]);
+    expect(samples("thinking", 3, 125)).toEqual([
+        "▓░░░░░░░", "▓██▓░░░░", "░░░▓██▓░", "░░░░░░▓█", "░░░░░░░░", "█▓░░░░░░",
+    ]);
+    expect(samples("writing", 2, 125)).toEqual([
+        "█     ", "███   ", "█████ ", "██████", "██████", "█     ",
+    ]);
+    expect(samples("writing", 3, 125)).toEqual([
+        "█▋      ", "████▋   ", "███████▋", "████████", "█▋      ", "████▋   ",
+    ]);
+
+    const epoch = 1_785_000_000_000;
+    for (const kind of ["thinking", "writing"] as const) {
+        for (const level of [2, 3] as const) {
+            expect(samples(kind, level, epoch + 125)).toEqual(samples(kind, level, 125));
+            expect(renderTuiActivityBar(kind, level, epoch + 125, COLORS))
+                .toEqual(renderTuiActivityBar(kind, level, 125, COLORS));
+            expect(renderTuiActivityBar(kind, 0, 0, COLORS))
+                .toEqual(renderTuiActivityBar(kind, 0, epoch + 125, COLORS));
+        }
+    }
+});
+
 test("subtle keeps the glyph and only changes its colour", () => {
     const cells = [0, 500, 1_000].map((nowMs) => renderTuiActivityBar("writing", 1, nowMs, COLORS)[0]!);
     expect(new Set(cells.map((cell) => cell.glyph))).toEqual(new Set(["▌"]));
