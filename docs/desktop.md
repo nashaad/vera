@@ -1809,8 +1809,9 @@ is a folder with a `vera.desktop.json` manifest. A plugin can also contain a
 desktop extension. The terminal UI does not use desktop extensions and keeps
 its own themes.
 
-The Extensions kind on Plugins lists them. A row shows the extension's id and
-version and the themes it adds. Selecting it opens
+The Extensions kind on Plugins lists them. It also lists the extension folders
+a `config.json` entry names; those rows are read-only. A desktop extension's row
+shows the extension's id and version and the themes it adds. Selecting it opens
 its sheet, which has a switch and Uninstall. When it contributes a task, a
 command naming a task or page script, or a menu entry, the sheet and install
 preview also say

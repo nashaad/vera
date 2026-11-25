@@ -108,6 +108,12 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                         message: `Plugin migration: ${failure}`,
                     });
                 }
+                for (const kept of report.retained) {
+                    options.startupLog({
+                        type: "host_startup_plugin_migration", outcome: "retained",
+                        message: `Plugin migration: ${kept} stays in the old store`,
+                    });
+                }
                 if (report.migrated.length > 0 || report.rollback.length > 0) {
                     options.startupLog({
                         type: "host_startup_plugin_migration",

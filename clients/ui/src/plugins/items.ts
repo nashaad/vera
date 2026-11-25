@@ -1,7 +1,6 @@
 import {
     buildItems,
     KIND_LABELS,
-    scopeGroup,
     visibleItems,
     type CustomizeItem,
     type CustomizeKind,
@@ -201,14 +200,19 @@ export function pluginLoaded(item: PluginItem): boolean {
 }
 
 // The extensions list is what the window already reads; folder_customizations carries the same ids as manifest sources.
+// A host extension a config.json entry names has no desktop entry, so its catalog row is the row the page shows.
 export function pluginItems(
     reading: Pick<FolderCustomizationsAnswer, "skills" | "startsOn" | "agents" | "sources">,
     failures: readonly ExtensionFailure[],
     extensions: readonly DesktopExtensionEntry[],
 ): PluginItem[] {
-    const installedIds = new Set(
-        extensions.filter((extension) => !extension.included).map((extension) => extension.id),
+    const installedDesktop = extensions.filter((extension) => !extension.included);
+    const desktopById = new Map(installedDesktop.map((extension) => [extension.id, extension]));
+    const hostIds = new Set(
+        reading.sources.filter((source) => source.category === "extensions").map((source) => source.name),
     );
+    // A skill or agent an extension brought is the user's own when that extension is installed or configured.
+    const installedIds = new Set([...hostIds, ...desktopById.keys()]);
     const contents = new Map<string, { skills: string[]; agents: string[] }>();
     const addPart = (plugin: string | undefined, kind: "skills" | "agents", name: string): void => {
         if (plugin === undefined) return;
@@ -221,8 +225,10 @@ export function pluginItems(
     };
     for (const skill of reading.skills) addPart(skill.plugin, "skills", skill.name);
     for (const agent of reading.agents) addPart(agent.plugin, "agents", agent.name);
+    const known = new Set(extensions.map((extension) => extension.id));
     const items: PluginItem[] = buildItems(reading, failures)
-        .filter((item) => item.kind !== "extensions")
+        // The window's own list names a failed extension it still holds; the host row would repeat it.
+        .filter((item) => !(item.kind === "extensions" && item.failed && known.has(item.name)))
         .map((item): PluginItem => {
             const plugin = item.skill?.plugin ?? item.agent?.plugin ?? item.source?.plugin;
             if (item.kind === "plugins") {
@@ -235,46 +241,35 @@ export function pluginItems(
             if (plugin !== undefined && (item.kind === "skills" || item.kind === "agents")) {
                 return { ...item, scope: "home" };
             }
+            if (item.kind === "extensions") {
+                // A host failure has no source, so its group names an origin the page cannot place.
+                if (item.failed) return { ...item, group: "Your home", scope: "home" };
+                const extension = desktopById.get(item.name);
+                return {
+                    ...item,
+                    description: extension === undefined ? item.description : extensionDescription(extension),
+                    scope: pluginScope(item.group),
+                    ...(extension === undefined ? {} : { extension }),
+                };
+            }
             const id = item.group === "Extensions" ? extensionScopeId(item.source?.scope) : undefined;
             if (id !== undefined && installedIds.has(id)) {
                 return { ...item, scope: "home", extensionId: id };
             }
             return { ...item, scope: pluginScope(item.group) };
         });
-    const sources = new Map(
-        reading.sources
-            .filter((source) => source.category === "extensions")
-            .map((source) => [source.name, source]),
-    );
-    for (const extension of extensions) {
-        if (extension.included) continue;
-        const source = sources.get(extension.id);
-        const group = scopeGroup(source?.scope ?? "user");
+    for (const extension of installedDesktop) {
+        if (hostIds.has(extension.id)) continue;
         items.push({
             key: `extensions:desktop:${extension.id}`,
             kind: "extensions",
             name: extension.id,
             description: extensionDescription(extension),
-            group,
-            scope: pluginScope(group),
+            group: "Your home",
+            scope: "home",
             failed: false,
             current: false,
             extension,
-            ...(source === undefined ? {} : { source }),
-        });
-    }
-    const known = new Set(extensions.map((extension) => extension.id));
-    for (const failure of failures) {
-        if (known.has(failure.extensionId)) continue;
-        items.push({
-            key: `extensions:failed:${failure.extensionId}`,
-            kind: "extensions",
-            name: failure.extensionId,
-            description: failure.message,
-            group: "Your home",
-            scope: "home",
-            failed: true,
-            current: false,
         });
     }
     return items;

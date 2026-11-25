@@ -205,11 +205,18 @@ The command updates matching extension paths in `config.json` and keeps their
 configuration. Included and core extensions, other explicitly configured
 paths, and `VERA_EXTENSIONS` are not migrated.
 
-The report names copied and skipped extensions and any errors. An extension
-that collides with an existing plugin or exceeds package limits remains in the
-old store. Fix the reported issue and run the command again; completed copies
-are skipped. If configuration cannot be updated, the plugins made by that run
-are removed and the old stores remain active.
+The report names copied, skipped and retained extensions and any errors. An
+extension that collides with an existing plugin or exceeds package limits
+remains in the old store. Fix the reported issue and run the command again;
+completed copies are skipped. If configuration cannot be updated, the plugins
+made by that run are removed and the old stores remain active.
+
+An extension whose id is included with Vera cannot move into a plugin, because
+no plugin may hold that id, and its `config.json` entry names its folder. Its
+whole old store stays active: nothing else from that store is copied, its paths
+are left alone, and it is reported as retained. The extension keeps loading in
+place, the host logs it as retained rather than as a failure, and the store is
+not renamed.
 
 Once all extensions are copied, the old stores are renamed to
 `extensions.pre-plugins`, `extensions.pre-plugins.json`, and the corresponding
