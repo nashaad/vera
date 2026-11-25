@@ -30,6 +30,8 @@ import {
 export interface PluginMigrationReport {
     readonly migrated: readonly string[];
     readonly skipped: readonly string[];
+    // Old stores that stay active because a plugin cannot hold one of their extension ids.
+    readonly retained: readonly string[];
     readonly failures: readonly string[];
     readonly rollback: readonly string[];
     readonly config_rewritten: boolean;
@@ -56,7 +58,7 @@ export function migratePluginsIn(veraHome: string): PluginMigrationOutcome {
         registry_path: pluginRegistryPathIn(veraHome),
     };
     const stores = legacyStores(paths.vera_home);
-    const report = { migrated: [] as string[], skipped: [] as string[], failures: [] as string[],
+    const report = { migrated: [] as string[], skipped: [] as string[], retained: [] as string[], failures: [] as string[],
         rollback: [] as string[], config_rewritten: false };
     if (!hasLegacyExtensionStores(paths.vera_home)) {
         return { report, host_paths: [] };
@@ -105,27 +107,37 @@ export function migratePluginsIn(veraHome: string): PluginMigrationOutcome {
         });
         const hostIds = new Set(parts.filter((part) => part.kind === "host").map((part) => part.id));
         const includedIds = new Set(includedExtensionIds());
+        const retained: LegacyPart[] = [];
+        // A configured copy of an included extension keeps working from the old store: no plugin may hold its id,
+        // and its config.json entry names this folder. The whole store stays active, because moving the other
+        // extensions out of it would leave their old folders listed beside the plugins that now hold them.
+        const retainedHosts = pending.filter((part) => part.kind === "host");
+        const includedHosts = retainedHosts.filter((part) => includedIds.has(part.id));
+        if (includedHosts.length > 0) {
+            retained.push(...retainedHosts);
+            const ids = [...new Set(includedHosts.map((part) => part.id))].join(", ");
+            report.retained.push(`host store (an included extension uses the id ${ids})`);
+        }
+        const migratingParts = includedHosts.length > 0
+            ? pending.filter((part) => part.kind !== "host")
+            : pending;
         const used = new Set<LegacyPart>();
-        for (const part of pending) {
+        for (const part of migratingParts) {
             if (used.has(part)) continue;
-            const partner = pending.find((other) => other.kind !== part.kind && other.id === part.id
+            const partner = migratingParts.find((other) => other.kind !== part.kind && other.id === part.id
                 && other.enabled === part.enabled && !used.has(other));
             const group = partner === undefined ? [part] : [part, partner];
             group.forEach((entry) => used.add(entry));
-            const host = group.find((entry) => entry.kind === "host");
-            if (host !== undefined && includedIds.has(host.id)) {
-                report.failures.push(`host ${host.id}: an included extension uses this id`);
-                continue;
-            }
-            const desktopSplit = part.kind === "desktop" && partner === undefined && hostIds.has(part.id);
-            const base = portablePluginName(part.id);
+            const lead = group[0]!;
+            const desktopSplit = lead.kind === "desktop" && group.length === 1 && hostIds.has(lead.id);
+            const base = portablePluginName(lead.id);
             if (base === undefined) {
-                report.failures.push(`${part.kind} ${part.id}: cannot form a plugin name`);
+                report.failures.push(`${lead.kind} ${lead.id}: cannot form a plugin name`);
                 continue;
             }
             const preferred = desktopSplit ? withSuffix(base, "-desktop") : base;
             if (originalNames.has(preferred)) {
-                report.failures.push(`${part.kind} ${part.id}: plugin name ${preferred} is already installed`);
+                report.failures.push(`${lead.kind} ${lead.id}: plugin name ${preferred} is already installed`);
                 continue;
             }
             let name = preferred;
@@ -146,7 +158,7 @@ export function migratePluginsIn(veraHome: string): PluginMigrationOutcome {
             }
         }
         try {
-            const configResult = rewriteLegacyConfig(stores, config, destinations);
+            const configResult = rewriteLegacyConfig(stores, config, destinations, retained.map((entry) => entry.path));
             report.config_rewritten = configResult.changed;
             report.failures.push(...configResult.unresolved);
         } catch (error) {
@@ -169,10 +181,17 @@ export function migratePluginsIn(veraHome: string): PluginMigrationOutcome {
             return report;
         }
         if (report.failures.length === 0) {
-            try {
-                report.rollback.push(...renameLegacyStores(stores, selected));
-            } catch (error) {
-                report.failures.push(errorMessage(error));
+            // A store that still holds a retained extension stays active; its config.json entries name it.
+            const rename = {
+                host: selected.host && !retained.some((entry) => entry.kind === "host"),
+                desktop: selected.desktop && !retained.some((entry) => entry.kind === "desktop"),
+            };
+            if (rename.host || rename.desktop) {
+                try {
+                    report.rollback.push(...renameLegacyStores(stores, rename));
+                } catch (error) {
+                    report.failures.push(errorMessage(error));
+                }
             }
         }
         return report;
@@ -187,6 +206,7 @@ export function renderPluginMigration(report: PluginMigrationReport): string {
     const lines = [
         ...report.migrated.map((entry) => `Migrated ${entry}.`),
         ...report.skipped.map((entry) => `Skipped ${entry}.`),
+        ...report.retained.map((entry) => `Retained ${entry}.`),
         ...report.failures.map((entry) => `Not migrated: ${entry}.`),
         ...(report.config_rewritten ? ["Updated extension paths in config.json."] : []),
         ...report.rollback.map((entry) => `Rollback copy: ${entry}`),
@@ -194,6 +214,7 @@ export function renderPluginMigration(report: PluginMigrationReport): string {
     if (lines.length === 0) lines.push("No legacy extensions to migrate.");
     if (report.failures.length > 0) lines.push("Legacy stores remain active; fix the reported problems and retry.");
     else if (report.migrated.length > 0) lines.push("Restart the host and desktop to load migrated extensions.");
+    else if (report.retained.length > 0) lines.push("Retained extensions stay in the old store and keep loading as before.");
     return `${lines.join("\n")}\n`;
 }
 

@@ -94,7 +94,7 @@ test("migration merges matching parts, splits states, rewrites config, and keeps
             expect(existsSync(join(f.vera, path))).toBe(true);
         }
         expect(migratePlugins({ home: f.home })).toEqual({
-            migrated: [], skipped: [], failures: [], rollback: [], config_rewritten: false,
+            migrated: [], skipped: [], retained: [], failures: [], rollback: [], config_rewritten: false,
         });
     } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
@@ -286,6 +286,27 @@ test("plugin migrate dispatches from the CLI and TUI and reports its work", asyn
     }
 });
 
+test("plugin migrate reports a retained store and exits zero", async () => {
+    const f = homeFixture();
+    const previous = process.env.VERA_HOME;
+    try {
+        const btw = hostExtension(f.vera, "vera.btw");
+        writeFileSync(join(f.vera, "config.json"), JSON.stringify({ extensions: [{ path: btw, config: {} }] }));
+        process.env.VERA_HOME = f.vera;
+        const { runCli } = await import("../../clients/cli/main.ts");
+        const stdout = { text: "", write(text: string) { this.text += text; } };
+        const stderr = { text: "", write(text: string) { this.text += text; } };
+        expect(await runCli(["plugin", "migrate"], { stdout, stderr })).toBe(0);
+        expect(stdout.text).toContain("Retained host store (an included extension uses the id vera.btw).");
+        expect(stdout.text).toContain("Retained extensions stay in the old store and keep loading as before.");
+        expect(stderr.text).toBe("");
+    } finally {
+        if (previous === undefined) delete process.env.VERA_HOME;
+        else process.env.VERA_HOME = previous;
+        rmSync(f.root, { recursive: true, force: true });
+    }
+});
+
 test("extension remove reports and removes its migrated legacy folder", async () => {
     const f = homeFixture();
     try {
@@ -435,7 +456,7 @@ test("completed stores leave later installs alone, including on plugin removal",
 
         expect(hasLegacyExtensionStores(f.vera)).toBe(false);
         expect(migratePluginsIn(f.vera).report).toEqual({
-            migrated: [], skipped: [], failures: [], rollback: [], config_rewritten: false,
+            migrated: [], skipped: [], retained: [], failures: [], rollback: [], config_rewritten: false,
         });
         process.env.VERA_HOME = f.vera;
         const { runCli } = await import("../../clients/cli/main.ts");
@@ -533,11 +554,60 @@ test("a state-only rollback copy marks its store as migrated", () => {
         const desktop = desktopExtension(f.vera, "gull.later");
         expect(hasLegacyExtensionStores(f.vera)).toBe(false);
         expect(migratePlugins({ home: f.home })).toEqual({
-            migrated: [], skipped: [], failures: [], rollback: [], config_rewritten: false,
+            migrated: [], skipped: [], retained: [], failures: [], rollback: [], config_rewritten: false,
         });
         expect(registry(f.vera)).toEqual([]);
         expect(existsSync(host)).toBe(true);
         expect(existsSync(desktop)).toBe(true);
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
+
+test("a configured copy of an included extension stays in the old store", () => {
+    const f = homeFixture();
+    try {
+        const btw = hostExtension(f.vera, "vera.btw");
+        const config = JSON.stringify({ extensions: [{ path: btw, config: { keep: true } }] });
+        writeFileSync(join(f.vera, "config.json"), config);
+        const report = migratePlugins({ home: f.home });
+        expect(report.retained).toEqual(["host store (an included extension uses the id vera.btw)"]);
+        expect(report.failures).toEqual([]);
+        expect(report.migrated).toEqual([]);
+        expect(report.config_rewritten).toBe(false);
+        expect(readFileSync(join(f.vera, "config.json"), "utf8")).toBe(config);
+        expect(existsSync(btw)).toBe(true);
+        expect(existsSync(join(f.vera, "extensions.pre-plugins"))).toBe(false);
+        expect(existsSync(join(f.vera, "plugins", "vera.btw"))).toBe(false);
+        expect(hasLegacyExtensionStores(f.vera)).toBe(true);
+        const retry = migratePlugins({ home: f.home });
+        expect(retry.retained).toEqual(report.retained);
+        expect(retry.failures).toEqual([]);
+        expect(existsSync(join(f.vera, "extensions.pre-plugins"))).toBe(false);
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
+
+test("a retained store does not migrate another extension from it", () => {
+    const f = homeFixture();
+    try {
+        const btw = hostExtension(f.vera, "vera.btw");
+        const good = hostExtension(f.vera, "crow.good");
+        const config = JSON.stringify({ extensions: [
+            { path: btw, config: { keep: true } },
+            { path: good, config: { moved: true } },
+        ] });
+        writeFileSync(join(f.vera, "config.json"), config);
+        const report = migratePlugins({ home: f.home });
+        expect(report.retained).toEqual(["host store (an included extension uses the id vera.btw)"]);
+        expect(report.failures).toEqual([]);
+        expect(report.migrated).toEqual([]);
+        expect(report.config_rewritten).toBe(false);
+        expect(readFileSync(join(f.vera, "config.json"), "utf8")).toBe(config);
+        expect(existsSync(btw)).toBe(true);
+        expect(existsSync(good)).toBe(true);
+        expect(existsSync(join(f.vera, "extensions.pre-plugins"))).toBe(false);
+        expect(registry(f.vera)).toEqual([]);
+        const retry = migratePlugins({ home: f.home });
+        expect(retry).toEqual({ ...report });
+        expect(readFileSync(join(f.vera, "config.json"), "utf8")).toBe(config);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
 

@@ -131,6 +131,7 @@ export function rewriteLegacyConfig(
     stores: LegacyStores,
     config: LegacyConfig | undefined,
     destinations: ReadonlyMap<string, string>,
+    retained: readonly string[] = [],
 ): { readonly changed: boolean; readonly unresolved: readonly string[] } {
     if (config === undefined || !Array.isArray(config.value.extensions)) {
         return { changed: false, unresolved: [] };
@@ -143,7 +144,10 @@ export function rewriteLegacyConfig(
         if (!isWithin(stores.hostDirectory, oldPath)) return entry;
         const matching = [...destinations.entries()].find(([source]) => isWithin(source, oldPath));
         if (matching === undefined) {
-            unresolved.push(`No migrated plugin for configured extension ${entry.path}`);
+            // An extension migration kept in the old store stays where its entry names it.
+            if (!retained.some((path) => isWithin(path, oldPath))) {
+                unresolved.push(`No migrated plugin for configured extension ${entry.path}`);
+            }
             return entry;
         }
         changed = true;

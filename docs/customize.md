@@ -66,10 +66,14 @@ facts column; its three-dot menu offers Show in Finder and Copy path only. The
 sheet says to change a plugin with `vera plugin disable <name>`,
 `vera plugin remove <name>`, or `/plugins` in the terminal.
 
-On the Extensions kind, Add opens a menu with Install from file. An extension's
-sheet has a switch that turns the extension on or off and an Uninstall button.
-The extensions included with Vera are always on and are not listed. Their skills
-still appear under Skills, in Built in.
+On the Extensions kind, Add opens a menu with Install from file. The kind lists
+the extension folders your `config.json` names and the desktop extensions
+installed in the window. A configured folder's sheet is read-only. A desktop
+extension's sheet has a switch that turns the extension on or off and an
+Uninstall button. The extensions included with Vera are always on and are not
+listed; a configured folder that reuses an included extension's id is listed as
+your own. A configured extension's skills appear under Skills in Your home, and
+an included extension's in Built in.
 
 On the Plugins kind, Install from folder opens a folder chooser and then a
 preview of the selected package. The preview shows its name, version, skills,

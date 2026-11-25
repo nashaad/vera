@@ -131,6 +131,59 @@ test("desktop extensions replace the host's extension rows and included ones sta
     expect(local === undefined ? undefined : pluginExtensionOff(local)).toBe(true);
 });
 
+test("a configured host extension with no desktop entry keeps its own home row", () => {
+    const items = pluginItems(READING, [], []);
+    const hostRows = items.filter((entry) => entry.kind === "extensions");
+
+    expect(hostRows.map((entry) => entry.name)).toEqual(["local-pack"]);
+    const host = hostRows[0]!;
+    expect(host.scope).toBe("home");
+    expect(host.description).toBe("An installed extension");
+    expect(host.source?.path).toBe(`${HOME}/extensions/local-pack/vera.extension.json`);
+    expect(host.extension).toBeUndefined();
+    expect(pluginOff(host)).toBe(false);
+    expect(pluginSections(items, "extensions", "").find((section) => section.scope === "home")?.items).toContain(host);
+    expect(pluginSheetMeta(host, "work")).toEqual(["Installed extension", "Your home"]);
+    expect(pluginFacts(host, "work")[0]).toEqual({
+        label: "Location",
+        value: `${HOME}/extensions/local-pack/vera.extension.json`,
+        code: true,
+    });
+});
+
+test("a configured host extension the home turns off shows Off", () => {
+    const disabled = {
+        ...READING,
+        sources: [{ ...READING.sources[1]!, status: "disabled" }],
+    };
+    const host = pluginItems(disabled, [], []).find((entry) => entry.kind === "extensions")!;
+
+    expect(pluginOff(host)).toBe(true);
+    expect(pluginLoaded(host)).toBe(false);
+});
+
+test("a skill from a configured host extension moves to Your home", () => {
+    const reading = {
+        ...READING,
+        skills: [{ name: "packed", description: "Packed skill", manualOnly: false }],
+        sources: [READING.sources[1]!, {
+            id: "skills:packed",
+            category: "skills" as const,
+            name: "packed",
+            description: "Packed skill",
+            scope: "extension local-pack",
+            path: `${HOME}/extensions/local-pack/skills/packed/SKILL.md`,
+            content: "# Packed",
+            editable: false,
+        }],
+    };
+    const skill = pluginItems(reading, [], []).find((entry) => entry.name === "packed")!;
+
+    expect(skill.scope).toBe("home");
+    expect(skill.extensionId).toBe("local-pack");
+    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ extension: "From local-pack", detail: "/packed" });
+});
+
 test("a skill from an installed extension moves to Your home and names the extension", () => {
     const reading = {
         ...READING,

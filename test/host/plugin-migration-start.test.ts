@@ -176,6 +176,31 @@ test("host startup migrates the selected home and loads rewritten extension conf
     }
 });
 
+test("a configured copy of an included extension stays in the old store without a failure", async () => {
+    const f = fixture();
+    const signals = noSignals();
+    let opened: Awaited<ReturnType<typeof openHost>> | undefined;
+    try {
+        const path = legacy(f.home, "vera.btw");
+        const config = configAt(f.home, [{ path, config: { color: "blue" } }]);
+        opened = await openHost(f.home, config, ["vera.btw"]);
+        expect(opened.host.extensions.extensionIds()).toContain("vera.btw");
+        expect(existsSync(path)).toBe(true);
+        expect(existsSync(join(f.home, "extensions.pre-plugins"))).toBe(false);
+        expect(existsSync(join(f.home, "machine", "plugins.json"))).toBe(false);
+        expect(JSON.parse(readFileSync(join(f.home, "config.json"), "utf8")).extensions[0].path).toBe(path);
+        expect(opened.logs).toContainEqual(expect.objectContaining({
+            type: "host_startup_plugin_migration", outcome: "retained",
+            message: expect.stringContaining("included extension uses the id vera.btw"),
+        }));
+        expect(opened.logs.some((entry) =>
+            entry.type === "host_startup_plugin_migration" && entry.outcome === "failed")).toBe(false);
+        expect(opened.findings.contributions()).toEqual([]);
+    } finally {
+        await closeFixture(f.root, signals, opened);
+    }
+});
+
 test("a held plugin lock skips startup migration and leaves the legacy extension active", async () => {
     const f = fixture();
     const signals = noSignals();
