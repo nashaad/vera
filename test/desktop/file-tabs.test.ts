@@ -2,16 +2,26 @@ import { describe, expect, test } from "bun:test";
 
 import {
     activateFileTab,
+    ALL_TABS_DIRTY_NOTICE,
+    beginFileEdit,
     closeAllFileTabs,
     closeFileTab,
     DEFAULT_FILE_MENU_SETTINGS,
     emptyFileTabs,
+    fileTabDirty,
     fileTabLabels,
     FILE_TAB_LIMIT,
+    markFileDraftDirty,
     openFileTab,
     setFileTabMode,
     updateFileMenuSettings,
 } from "../../clients/ui/src/views/file-tabs.ts";
+
+function makeDirty(state: ReturnType<typeof emptyFileTabs>, path: string) {
+    let next = beginFileEdit(state, path, { revision: "a".repeat(64), size: 1, lines: 1, dirty: false, overBudget: false, sourceVersion: 1 });
+    next = markFileDraftDirty(next, path, true, 1);
+    return next;
+}
 
 describe("Files tabs", () => {
     test("@core a preview is replaced by the next preview, while kept opens remain", () => {
@@ -79,6 +89,28 @@ describe("Files tabs", () => {
         state = closeAllFileTabs(state);
         expect(state.tabs).toEqual([]);
         expect(state.activePath).toBeNull();
+    });
+
+    test("@core the cap stays hard when every tab is dirty and keeps the current tab selected", () => {
+        let state = emptyFileTabs();
+        for (let index = 0; index < FILE_TAB_LIMIT; index += 1) {
+            state = openFileTab(state, `/work/${index}.ts`);
+            state = makeDirty(state, `/work/${index}.ts`);
+        }
+        state = activateFileTab(state, "/work/4.ts");
+        state = openFileTab(state, "/work/new.ts");
+        expect(state.tabs).toHaveLength(FILE_TAB_LIMIT);
+        expect(state.tabs.some((tab) => tab.path === "/work/new.ts")).toBe(false);
+        expect(state.activePath).toBe("/work/4.ts");
+        expect(state.notice).toBe(ALL_TABS_DIRTY_NOTICE);
+    });
+
+    test("@core a dirty preview is not replaced by the next preview", () => {
+        let state = openFileTab(emptyFileTabs(), "/work/dirty.ts", { preview: true });
+        state = makeDirty(state, "/work/dirty.ts");
+        state = openFileTab(state, "/work/next.ts", { preview: true });
+        expect(state.tabs.map((tab) => tab.path)).toEqual(["/work/dirty.ts", "/work/next.ts"]);
+        expect(fileTabDirty(state.tabs[0]!)).toBe(true);
     });
 
     test("labels add the shortest parent suffix only for basename collisions", () => {

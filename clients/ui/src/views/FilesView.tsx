@@ -1,23 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { CollapseIcon, SidebarRightIcon, XIcon } from "../components/Icons.tsx";
 import { shortenPath } from "../components/homePath.ts";
 import { CHAT_FOLDER_LABEL } from "../protocol/sessionGroups.ts";
+import { FILES_FIND_COMMAND, FILES_SAVE_COMMAND } from "../commands/keys.ts";
 import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
 import { Sash } from "../workbench/Sash.tsx";
 import { WindowFillButton } from "../workbench/WindowFillButton.tsx";
+import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
 import type { ViewProps } from "./env.tsx";
-import { FilePreview } from "./FilePreview.tsx";
+import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
 import { pathUnder } from "./files.ts";
 import { FileTabsBar } from "./FileTabsBar.tsx";
+import { CompareWithDiskSheet, CloseDirtyFilesSheet } from "./FileDraftSheets.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { runTreeAction, treeActionEntries } from "../session/tree-actions.ts";
 import { FilesMenu } from "./FilesMenu.tsx";
 import { clampFilesTree, filesSplitBounds } from "./files-split.ts";
-import { activateFileTab, closeAllFileTabs, closeFileTab, DEFAULT_FILE_MENU_SETTINGS, emptyFileTabs, openFileTab, setFileTabMode } from "./file-tabs.ts";
+import {
+    DEFAULT_FILE_MENU_SETTINGS,
+    dirtyFileTabs,
+    fileTabDirty,
+    fileTabLabels,
+} from "./file-tabs.ts";
+import {
+    activateDraftTab,
+    advanceCleanDraft,
+    changeDraftText,
+    closeAllDraftTabs,
+    closeDraftTab,
+    draftTabCurrent,
+    draftText,
+    fileDraftSession,
+    fileTabsSnapshot,
+    holdDraftSession,
+    openDraftTab,
+    saveDraft,
+    setDraftTabMode,
+    startDraft,
+    subscribeFileDrafts,
+} from "./file-drafts.ts";
 
 export function FilesView({ visible }: ViewProps) {
     const session = useActiveSession();
@@ -33,6 +58,14 @@ interface FolderFilesProps {
     readonly visible: boolean;
 }
 
+interface Closing {
+    readonly paths: readonly string[];
+    readonly all: boolean;
+    readonly busy: boolean;
+    readonly error?: string;
+    readonly conflictPath?: string;
+}
+
 function collapseAll(model: FilesTreeModel | undefined): void {
     if (model === undefined) return;
     for (const row of model.getVisibleRows(0, model.getVisibleCount())) {
@@ -44,27 +77,41 @@ function collapseAll(model: FilesTreeModel | undefined): void {
 }
 
 function FolderFiles({ session, folder, visible }: FolderFilesProps) {
-    const [fileTabs, setFileTabs] = useState(emptyFileTabs);
+    const draftSession = fileDraftSession(`${session.agentId}:${folder}`, session.agentId, folder);
+    const fileTabs = useSyncExternalStore(subscribeFileDrafts, () => fileTabsSnapshot(draftSession));
     const [settings, setSettings] = useState(DEFAULT_FILE_MENU_SETTINGS);
     const [target, setTarget] = useState<{ readonly path: string; readonly line: number; readonly request: number }>();
     const [treeShown, setTreeShown] = useState(true);
     const [treeModel, setTreeModel] = useState<FilesTreeModel | undefined>();
     const [collapseVersion, setCollapseVersion] = useState(0);
+    const [treeRefresh, setTreeRefresh] = useState(0);
     const [searchMode, setSearchMode] = useState<FileTreeSearchMode>("hide-non-matches");
     const [treeMenu, setTreeMenu] = useState<{ readonly path: string; readonly x: number; readonly y: number }>();
     const [treeWidth, setTreeWidth] = useState<number | undefined>();
     const [size, setSize] = useState({ width: 0, space: 4 });
+    const [notice, setNotice] = useState<FileEditNotice & { readonly path: string }>();
+    const [saving, setSaving] = useState<string>();
+    const [closing, setClosing] = useState<Closing>();
+    const [compare, setCompare] = useState<{ readonly path: string; readonly diskText: string }>();
+    const [findRequest, setFindRequest] = useState(0);
+    const [reloadVersion, setReloadVersion] = useState(0);
     const split = useRef<HTMLDivElement>(null);
     const requests = useRef(0);
+    const saveActive = useRef<() => void>(() => {});
+    const savingShortcut = useRef<string | undefined>(undefined);
+    const tabsRef = useRef(fileTabs);
+    tabsRef.current = fileTabs;
+
     const openFile = useCallback((path: string, keep: boolean, line?: number) => {
-        setFileTabs((current) => openFileTab(current, path, { preview: settings.previewTabs, keep }));
+        openDraftTab(draftSession, path, { preview: settings.previewTabs, keep });
         if (line !== undefined && Number.isInteger(line) && line > 0) {
             requests.current += 1;
             setTarget({ path, line, request: requests.current });
         } else {
             setTarget(undefined);
         }
-    }, [settings.previewTabs]);
+    }, [draftSession, settings.previewTabs]);
+    useEffect(() => holdDraftSession(draftSession), [draftSession]);
     useEffect(() => {
         const element = split.current;
         if (element === null) return undefined;
@@ -78,21 +125,132 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
         return () => observer.disconnect();
     }, []);
     useEffect(() => subscribeFileOpen(session.agentId, (path, line) => openFile(path, true, line)), [session.agentId, openFile]);
+    useEffect(() => window.veraDesktop?.onEvent((event) => {
+        if (event.type !== "command") return;
+        if (event.id === FILES_FIND_COMMAND) setFindRequest((value) => value + 1);
+        if (event.id === FILES_SAVE_COMMAND) saveActive.current();
+    }), []);
     const bounds = filesSplitBounds(size.width, size.space);
     const effectiveWidth = clampFilesTree(treeWidth ?? bounds.defaultWidth, bounds);
     const running = session.watch.status !== "idle";
     const opened = fileTabs.activePath ?? undefined;
     const openedTab = fileTabs.tabs.find((tab) => tab.path === opened);
-    const closeTab = (path: string): void => {
-        if (fileTabs.tabs.length === 1 && fileTabs.tabs[0]?.path === path) setTreeShown(true);
-        if (target?.path === path) setTarget(undefined);
-        setFileTabs((current) => closeFileTab(current, path));
+    const openedDraft = opened === undefined ? undefined : draftText(draftSession, opened);
+    const onCleanDisk = useCallback((read: Extract<FileEditRead, { readonly ok: true }>) => {
+        if (opened !== undefined) advanceCleanDraft(draftSession, opened, read);
+    }, [draftSession, opened]);
+
+    const beginEdit = async (path: string): Promise<void> => {
+        const tab = tabsRef.current.tabs.find((entry) => entry.path === path);
+        if (tab === undefined || tab.editing) return;
+        const read = await session.bridge.readFileForEdit(session.agentId, path);
+        if (!draftTabCurrent(draftSession, path, tab)) return;
+        if (!read.ok) {
+            setNotice({ path, kind: "error", reason: read.reason });
+            return;
+        }
+        if (!startDraft(draftSession, path, read)) {
+            setNotice({ path, kind: "error", reason: "Open drafts are at the 8 MiB edit budget. Close another edited file before editing this one." });
+            return;
+        }
+        setNotice(undefined);
     };
+
+    const savePath = async (path: string): Promise<{ readonly kind: "saved" | "conflict" | "error"; readonly reason?: string }> => {
+        setSaving(path);
+        const result: FileEditSave = await saveDraft(draftSession, path);
+        setSaving((current) => current === path ? undefined : current);
+        if (result.ok) {
+            setReloadVersion((value) => value + 1);
+            setTreeRefresh((value) => value + 1);
+            setNotice((current) => current?.path === path ? undefined : current);
+            return { kind: "saved" };
+        }
+        setNotice({
+            path,
+            kind: result.kind,
+            reason: result.reason,
+            ...(result.kind === "conflict" && result.disk !== undefined ? { disk: result.disk } : {}),
+        });
+        return { kind: result.kind, reason: result.reason };
+    };
+
+    saveActive.current = (): void => {
+        const path = tabsRef.current.activePath ?? undefined;
+        const tab = path === undefined ? undefined : tabsRef.current.tabs.find((entry) => entry.path === path);
+        if (path === undefined || tab?.draft === undefined || !fileTabDirty(tab) || tab.draft.overBudget
+            || saving === path || savingShortcut.current === path) return;
+        savingShortcut.current = path;
+        void savePath(path).finally(() => {
+            if (savingShortcut.current === path) savingShortcut.current = undefined;
+        });
+    };
+
+    const finishClose = (paths: readonly string[]): void => {
+        if (target !== undefined && paths.includes(target.path)) setTarget(undefined);
+        setNotice((current) => current !== undefined && paths.includes(current.path) ? undefined : current);
+        for (const path of paths) closeDraftTab(draftSession, path);
+    };
+
+    const closeTab = (path: string): void => {
+        const tab = tabsRef.current.tabs.find((entry) => entry.path === path);
+        if (tab === undefined) return;
+        if (fileTabDirty(tab)) {
+            setClosing({ paths: [path], all: false, busy: false });
+            return;
+        }
+        if (tabsRef.current.tabs.length === 1) setTreeShown(true);
+        finishClose([path]);
+    };
+
     const closeAll = (): void => {
-        setFileTabs(closeAllFileTabs);
+        closeAllDraftTabs(draftSession);
         setTarget(undefined);
+        setNotice(undefined);
         setTreeShown(true);
     };
+
+    const requestCloseAll = (): void => {
+        const dirty = dirtyFileTabs(tabsRef.current).map((tab) => tab.path);
+        if (dirty.length === 0) {
+            closeAll();
+            return;
+        }
+        setClosing({ paths: dirty, all: true, busy: false });
+    };
+
+    const saveClosing = async (value: Closing): Promise<void> => {
+        setClosing({ ...value, busy: true, error: undefined, conflictPath: undefined });
+        for (const path of value.paths) {
+            const tab = tabsRef.current.tabs.find((entry) => entry.path === path);
+            if (tab === undefined || !fileTabDirty(tab)) continue;
+            const result = await savePath(path);
+            if (result.kind !== "saved") {
+                setClosing({
+                    ...value,
+                    busy: false,
+                    error: result.reason ?? "This file could not be saved.",
+                    ...(result.kind === "conflict" ? { conflictPath: path } : {}),
+                });
+                return;
+            }
+        }
+        setClosing(undefined);
+        if (value.all) closeAll();
+        else finishClose(value.paths);
+    };
+
+    const compareConflict = (path: string): void => {
+        const disk = notice?.path === path && notice.kind === "conflict" ? notice.disk : undefined;
+        if (disk === undefined) return;
+        if (closing !== undefined) setClosing(undefined);
+        activateDraftTab(draftSession, path);
+        setCompare({ path, diskText: disk.text });
+    };
+
+    const labels = fileTabLabels(fileTabs.tabs.map((tab) => tab.path));
+    const labelFor = (path: string): string => labels.find((entry) => entry.path === path)?.label ?? pathUnder(folder, path);
+
     const collapseTree = (): void => {
         collapseAll(treeModel);
         setCollapseVersion((version) => version + 1);
@@ -104,11 +262,12 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                 activePath={fileTabs.activePath}
                 onActivate={(path) => {
                     setTarget(undefined);
-                    setFileTabs((current) => activateFileTab(current, path));
+                    activateDraftTab(draftSession, path);
                 }}
-                onKeep={(path) => setFileTabs((current) => openFileTab(current, path, { keep: true }))}
+                onKeep={(path) => openDraftTab(draftSession, path, { keep: true })}
                 onClose={closeTab}
             />
+            {fileTabs.notice === undefined ? null : <p className="file-preview-note" role="status">{fileTabs.notice}</p>}
             <div className="file-preview-bar">
                 <span className="file-preview-path" title={opened}>{opened ? pathUnder(folder, opened) : "Files"}</span>
                 <button
@@ -126,7 +285,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                     hasTabs={fileTabs.tabs.length > 0}
                     onToggleTree={() => setTreeShown((shown) => !shown)}
                     onSettingsChange={(patch) => setSettings((current) => ({ ...current, ...patch }))}
-                    onCloseAll={closeAll}
+                    onCloseAll={requestCloseAll}
                     searchMode={searchMode}
                     onSearchMode={setSearchMode}
                     onCollapseAll={collapseTree}
@@ -138,7 +297,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                     aria-label="Close files"
                     title="Close"
                     disabled={fileTabs.tabs.length === 0}
-                    onClick={closeAll}
+                    onClick={requestCloseAll}
                 ><XIcon /></button>
             </div>
             <div className="files-split" data-tree-position={settings.treePosition} ref={split}>
@@ -152,11 +311,26 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                         visible={visible}
                         running={running}
                         mode={openedTab?.mode ?? "source"}
-                        onModeChange={(mode) => setFileTabs((current) => setFileTabMode(current, opened, mode))}
+                        onModeChange={(mode) => setDraftTabMode(draftSession, opened, mode)}
                         wordWrap={settings.wordWrap}
                         scrollPastEnd={settings.scrollPastEnd}
                         tabSize={settings.tabSize}
                         targetLine={target?.path === opened ? target : undefined}
+                        editing={openedTab?.editing === true}
+                        dirty={openedTab !== undefined && fileTabDirty(openedTab)}
+                        overBudget={openedTab?.draft?.overBudget === true}
+                        draftText={openedDraft ?? ""}
+                        sourceVersion={openedTab?.draft?.sourceVersion ?? 1}
+                        saving={saving === opened}
+                        notice={notice?.path === opened ? notice : undefined}
+                        findRequest={findRequest}
+                        reloadVersion={reloadVersion}
+                        onBeginEdit={() => { void beginEdit(opened); }}
+                        onSave={() => { void savePath(opened); }}
+                        onDraftChange={(text) => changeDraftText(draftSession, opened, text)}
+                        onCleanDisk={onCleanDisk}
+                        onCompare={() => compareConflict(opened)}
+                        onDismissNotice={() => setNotice(undefined)}
                     />}
                 </div>
                 {opened === undefined || !treeShown ? null : (
@@ -179,6 +353,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                         searchMode={searchMode}
                         onModel={setTreeModel}
                         collapseVersion={collapseVersion}
+                        refreshVersion={treeRefresh}
                         onContextMenu={(path, x, y) => setTreeMenu({ path, x, y })}
                     />
                 </div>
@@ -198,6 +373,27 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                     }}
                 />
             )}
+            {closing === undefined ? null : <CloseDirtyFilesSheet
+                labels={closing.paths.map(labelFor)}
+                busy={closing.busy}
+                error={closing.error}
+                onSave={() => { void saveClosing(closing); }}
+                onDiscard={() => {
+                    const paths = closing.paths;
+                    setClosing(undefined);
+                    if (closing.all) closeAll();
+                    else finishClose(paths);
+                }}
+                onCancel={() => setClosing(undefined)}
+                onCompare={closing.conflictPath === undefined ? undefined : () => compareConflict(closing.conflictPath!)}
+            />}
+            {compare === undefined ? null : <CompareWithDiskSheet
+                path={compare.path}
+                label={labelFor(compare.path)}
+                diskText={compare.diskText}
+                draftText={draftText(draftSession, compare.path) ?? ""}
+                onClose={() => setCompare(undefined)}
+            />}
         </div>
     );
 }

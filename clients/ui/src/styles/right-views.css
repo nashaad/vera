@@ -586,3 +586,106 @@
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
 }
+
+.file-tab-dirty {
+    flex: none;
+    width: calc(var(--vera-space) * 1.5);
+    height: calc(var(--vera-space) * 1.5);
+    border-radius: 50%;
+    background: var(--vera-accent);
+}
+
+.file-edit-tools {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: var(--vera-space);
+    align-items: center;
+    min-width: 0;
+    padding: 0 calc(var(--vera-space) * 2);
+}
+
+.file-edit-tools .session-button {
+    flex: none;
+    min-height: calc(var(--vera-row-height) * 0.75);
+}
+
+.file-edit-state {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-edit-state--dirty {
+    color: var(--vera-text-muted);
+}
+
+.file-edit-state--over {
+    color: var(--vera-danger);
+}
+
+.file-edit-state--dirty::before {
+    content: "";
+    display: inline-block;
+    width: calc(var(--vera-space) * 1.5);
+    height: calc(var(--vera-space) * 1.5);
+    margin-right: var(--vera-space);
+    border-radius: 50%;
+    background: var(--vera-accent);
+    vertical-align: baseline;
+}
+
+.file-edit-notice {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: var(--vera-space);
+    align-items: center;
+    margin: 0 calc(var(--vera-space) * 2) var(--vera-space);
+    padding: var(--vera-space) calc(var(--vera-space) * 2);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    color: var(--vera-text);
+    background: var(--vera-surface-panel);
+    font-size: var(--vera-font-size-label);
+}
+
+.file-edit-notice span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.files-edit {
+    --diffs-bg-caret: var(--vera-text);
+    --diffs-bg-caret-override: var(--vera-text);
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.file-draft-list {
+    max-height: calc(var(--vera-space) * 40);
+    margin: 0;
+    padding-left: calc(var(--vera-space) * 5);
+    overflow: auto;
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+}
+
+.file-compare {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+}
+
+.file-compare--fallback {
+    gap: var(--vera-space);
+    padding: calc(var(--vera-space) * 2);
+}

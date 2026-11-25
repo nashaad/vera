@@ -77,7 +77,7 @@ test("@core diff hosts take the color scheme the theme sets on the root", () => 
 test("@core the Pierre theme uses every Vera syntax token and maps diff surfaces", () => {
     const known = new Set([...COLOR_TOKENS, ...VALUE_TOKENS].map((token) => `--vera-${token}`));
     const theme = readFileSync(join(root, "clients/ui/src/session/diff/pierreTheme.ts"), "utf8");
-    const used = new Set([...theme.matchAll(/var\((--vera-[a-z0-9-]+)\)/g)].map((match) => match[1]!));
+    const used = new Set([...theme.matchAll(/--vera-[a-z0-9-]+/g)].map((match) => match[0]));
     for (const token of SYNTAX_TOKENS) expect(used.has(`--vera-${token}`)).toBe(true);
     expect([...used].filter((token) => !known.has(token))).toEqual([]);
     const css = readFileSync(join(root, "clients/ui/src/styles/diffs.css"), "utf8");

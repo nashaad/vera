@@ -351,3 +351,65 @@ test("@core stop and quit uses one bounded deadline even if a close never answer
     expect(closed).toEqual(["crow", "raven"]);
     expect(windowsClosed).toBe(1);
 });
+
+test("@core dirty files are offered before the window closes", async () => {
+    const shown: Array<{ paths: readonly string[]; busy: boolean; error?: string } | undefined> = [];
+    let closed = 0;
+    let discarded = 0;
+    let saved = 0;
+    let reads = 0;
+    const controller = new QuitWarningController({
+        watchedSessions: () => ["crow"],
+        listAgents: async () => { reads += 1; return { agents: [{ id: "crow", background_commands: 0 }] }; },
+        closeSession: async () => {},
+        showWarning: () => {},
+        fileDrafts: () => ({
+            paths: () => ["/work/one.ts"],
+            saveAll: async () => { saved += 1; return { ok: true as const }; },
+            discardAll: () => { discarded += 1; },
+        }),
+        showDirty: (warning) => { shown.push(warning); },
+        closeWindow: () => { closed += 1; },
+    });
+    const quit = unload();
+    controller.beforeUnload(quit.event, true);
+    await tick();
+    expect(quit.prevented()).toBe(true);
+    expect(shown).toEqual([{ paths: ["/work/one.ts"], busy: false }]);
+    expect(reads).toBe(0);
+    controller.cancelDirty();
+    expect(closed).toBe(0);
+
+    controller.beforeUnload(unload().event, true);
+    await tick();
+    await controller.saveDirty();
+    expect(saved).toBe(1);
+    expect(discarded).toBe(0);
+    expect(closed).toBe(1);
+    expect(shown.at(-1)).toBeUndefined();
+});
+
+test("discarding dirty files closes without saving", async () => {
+    let closed = 0;
+    let discarded = 0;
+    let saved = 0;
+    const controller = new QuitWarningController({
+        watchedSessions: () => [],
+        listAgents: async () => ({ agents: [] }),
+        closeSession: async () => {},
+        showWarning: () => {},
+        fileDrafts: () => ({
+            paths: () => ["/work/one.ts"],
+            saveAll: async () => { saved += 1; return { ok: true as const }; },
+            discardAll: () => { discarded += 1; },
+        }),
+        showDirty: () => {},
+        closeWindow: () => { closed += 1; },
+    });
+    controller.beforeUnload(unload().event, true);
+    await tick();
+    controller.discardDirty();
+    expect(saved).toBe(0);
+    expect(discarded).toBe(1);
+    expect(closed).toBe(1);
+});

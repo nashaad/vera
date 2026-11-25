@@ -101,6 +101,38 @@ export type FilePreview =
     | { readonly ok: true; readonly text: string; readonly size: number; readonly cut: boolean }
     | { readonly ok: false; readonly reason: string };
 
+// Editing reads and saves a whole text file, so it is bounded more tightly than a diff view.
+export const MAX_FILE_EDIT_BYTES = 2 * 1024 * 1024;
+// Edit mode renders every line, so a many-line file stays in the virtualized read-only viewer.
+export const MAX_FILE_EDIT_LINES = 6_000;
+// Loaded edit text across open tabs; drafts are never kept beyond their tabs.
+export const MAX_FILE_EDIT_DRAFT_BYTES = 8 * 1024 * 1024;
+
+export type FileEditLineEnding = "\n" | "\r\n" | "\r";
+
+// `text` always uses \n. `revision` names the exact disk bytes and the file's identity.
+export type FileEditRead =
+    | {
+        readonly ok: true;
+        readonly text: string;
+        readonly revision: string;
+        readonly size: number;
+        readonly lines: number;
+        readonly bom: boolean;
+        readonly eol: FileEditLineEnding;
+    }
+    | { readonly ok: false; readonly reason: string };
+
+export interface FileEditDisk {
+    readonly text: string;
+    readonly revision: string;
+}
+
+export type FileEditSave =
+    | { readonly ok: true; readonly revision: string; readonly size: number; readonly lines: number }
+    | { readonly ok: false; readonly kind: "conflict"; readonly reason: string; readonly disk?: FileEditDisk }
+    | { readonly ok: false; readonly kind: "error"; readonly reason: string };
+
 export interface CreatedSession {
     readonly ok: true;
     readonly agentId: string;
@@ -428,6 +460,12 @@ export interface DesktopBridge {
     listFolder(folder: string): Promise<FolderListing>;
     // The start of a text file on this machine, read by the window rather than the host.
     readFilePreview(path: string): Promise<FilePreview>;
+    // Reads a whole file for editing only when the host says it belongs to this session.
+    readFileForEdit(agentId: string, path: string): Promise<FileEditRead>;
+    // Saves a draft when the disk revision still matches; never overwrites a changed file.
+    saveFileEdit(agentId: string, path: string, revision: string, text: string): Promise<FileEditSave>;
+    // Lets the window route Cmd+F to the editor only while its surface holds focus.
+    reportFilesEditorFocus(focused: boolean): void;
     openLocalPreview(root: string, path: string): Promise<LocalPreviewResult>;
     closeLocalPreview(token: string): void;
     // Tells the shell how tall the drawn title bar is so native window controls can center in it.

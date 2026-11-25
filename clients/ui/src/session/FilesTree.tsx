@@ -23,6 +23,7 @@ interface FilesTreeProps {
     readonly searchMode: FileTreeSearchMode;
     readonly onModel: (model: FilesTreeModel | undefined) => void;
     readonly collapseVersion: number;
+    readonly refreshVersion: number;
 }
 
 interface TreeState {
@@ -47,7 +48,7 @@ function toAbsolute(base: string, relative: string): string {
     return childPath(base, relative.replaceAll("/", base.includes("\\") ? "\\" : "/"));
 }
 
-export function FilesTree({ bridge, root, visible, running, selected, onOpenFile, onContextMenu, searchMode, onModel, collapseVersion }: FilesTreeProps) {
+export function FilesTree({ bridge, root, visible, running, selected, onOpenFile, onContextMenu, searchMode, onModel, collapseVersion, refreshVersion }: FilesTreeProps) {
     const [tree, setTree] = useState<TreeState>({ entries: [], results: new Map(), fallback: false, gitAvailable: false, notice: "" });
     const [query, setQuery] = useState("");
     const [completedSearch, setCompletedSearch] = useState<string>();
@@ -143,7 +144,7 @@ export function FilesTree({ bridge, root, visible, running, selected, onOpenFile
         if (!visible) return;
         void refresh();
         return () => { sequence.current += 1; };
-    }, [visible, root, turnEnded, refresh]);
+    }, [visible, root, turnEnded, refresh, refreshVersion]);
 
     useEffect(() => {
         openFolders.current.clear();

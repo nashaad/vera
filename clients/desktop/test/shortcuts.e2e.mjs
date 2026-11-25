@@ -130,6 +130,12 @@ const CHECKS = {
         await showMain(ctx.page, "settings");
     },
     "CmdOrCtrl+K": (ctx, tap) => overlay(ctx, tap, commandsOverlay),
+    "CmdOrCtrl+S": async (ctx, tap) => {
+        await tap();
+        // A native Save Page dialog would block the renderer; the window must stay responsive.
+        await ctx.page.waitForTimeout(250);
+        await ctx.page.evaluate(() => document.title);
+    },
     "CmdOrCtrl+P": (ctx, tap) => overlay(ctx, tap, sessionsOverlay),
     "CmdOrCtrl+/": (ctx, tap) => overlay(ctx, tap, shortcutsOverlay),
     "CmdOrCtrl+Shift+P": (ctx, tap) => overlay(ctx, tap, commandsOverlay),

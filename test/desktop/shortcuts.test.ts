@@ -90,6 +90,26 @@ test("find shortcut appears in window shortcut groups", () => {
     }
 });
 
+test("save shortcut appears in window shortcut groups", () => {
+    for (const [platform, chord] of [["darwin", ["⌘", "S"]], ["linux", ["Ctrl", "S"]], ["win32", ["Ctrl", "S"]]] as const) {
+        const window = shortcutGroups(platform).find((group) => group.title === "Window");
+        expect(window?.rows.filter((row) => row.label === "Save File")).toEqual([{ label: "Save File", chords: [chord] }]);
+    }
+});
+
+test("@core Cmd+S saves the focused Files editor on the platform modifier", () => {
+    for (const platform of ["darwin", "linux", "win32"]) {
+        const modifier = platform === "darwin" ? { meta: true } : { control: true };
+        const other = platform === "darwin" ? { control: true } : { meta: true };
+        expect(shortcutCommand(key("KeyS", modifier), platform)).toBe("files.save");
+        expect(shortcutCommand(key("KeyS", other), platform)).toBeUndefined();
+        expect(shortcutCommand(key("KeyS", { ...modifier, shift: true }), platform)).toBeUndefined();
+        expect(shortcutCommand(key("KeyS", { ...modifier, alt: true }), platform)).toBeUndefined();
+        expect(shortcutCommand(key("KeyS", { ...modifier, isAutoRepeat: true }), platform)).toBeUndefined();
+        expect(shortcutCommand(key("KeyS", { ...modifier, type: "keyUp" }), platform)).toBeUndefined();
+    }
+});
+
 test("find Edit menu dispatch preserves native editing roles", () => {
     for (const platform of ["darwin", "linux", "win32"]) {
         const commands: string[] = [];

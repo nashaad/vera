@@ -1,5 +1,5 @@
 import { XIcon } from "../components/Icons.tsx";
-import { fileTabLabels, type FileTab } from "./file-tabs.ts";
+import { fileTabDirty, fileTabLabels, type FileTab } from "./file-tabs.ts";
 
 interface FileTabsBarProps {
     readonly tabs: readonly FileTab[];
@@ -19,7 +19,7 @@ export function FileTabsBar({ tabs, activePath, onActivate, onKeep, onClose }: F
                     role="tab"
                     tabIndex={tab.path === activePath ? 0 : -1}
                     aria-selected={tab.path === activePath}
-                    className={`file-tab${tab.preview ? " file-tab--preview" : ""}`}
+                    className={`file-tab${tab.preview ? " file-tab--preview" : ""}${fileTabDirty(tab) ? " file-tab--dirty" : ""}`}
                     title={tab.path}
                     onClick={() => onActivate(tab.path)}
                     onDoubleClick={() => onKeep(tab.path)}
@@ -37,6 +37,7 @@ export function FileTabsBar({ tabs, activePath, onActivate, onKeep, onClose }: F
                     }}
                 >
                     <span className="file-tab-label">{labels[index]?.label}</span>
+                    {fileTabDirty(tab) ? <span className="file-tab-dirty" aria-label="Unsaved changes" title="Unsaved changes" /> : null}
                     <button
                         type="button"
                         className="icon-button file-tab-close"

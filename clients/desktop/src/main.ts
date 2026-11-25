@@ -21,6 +21,8 @@ import type {
     CloseSessionResult,
     CreateSessionResult,
     DesktopEvent,
+    FileEditRead,
+    FileEditSave,
     FilePreview,
     FolderListing,
     OpenSidekickResult,
@@ -29,11 +31,13 @@ import type {
     SyncSidekickResult,
 } from "../../ui/src/protocol/bridge.ts";
 import { NO_PINS } from "../../ui/src/protocol/pins.ts";
+import { MAX_FILE_EDIT_BYTES } from "../../ui/src/protocol/bridge.ts";
 import { DEFAULT_SIDEBAR_SETTINGS } from "../../ui/src/protocol/sidebarSettings.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-commands.ts";
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
+import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import { annexAddress, readAnnexPages } from "./annex-requests.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
@@ -64,6 +68,7 @@ import { ExtensionStateStore } from "./extensions/state.ts";
 import { ExtensionStore } from "./extensions/store.ts";
 import { existingFolders, folderListArgument } from "./folder-existence.ts";
 import { readFilePreview } from "./file-preview.ts";
+import { readEditableFile, saveEditableFile } from "./file-edit.ts";
 import { BrowserFind } from "./find/browser-find.ts";
 import { finishFocus, rememberFocus, type FocusFrame } from "./find/focus.ts";
 import { LOCAL_PREVIEW_SCHEME, LocalPreviewScopes } from "./local-preview.ts";
@@ -132,6 +137,8 @@ let window: BrowserWindow | undefined;
 let boot: BootSession | undefined;
 let stopping = false;
 let windowClosing = false;
+// The Files editor reports its focus over IPC so Cmd+F can stay local to it.
+let filesEditorFocused = false;
 let activeTheme: ThemeChoice = DEFAULT_THEME;
 // Set from the ready event; cleared on disconnect, failure, a new boot, or app stop.
 let hostSocketPath: string | undefined;
@@ -269,10 +276,23 @@ function followBrowserFind(contents: WebContents | undefined): void {
     browserFind.setTarget(contents);
 }
 
-function sendCommand(id: string, source?: WebContents): void {
+function sendCommand(id: string, source?: WebContents, forceWindow = false): void {
+    if (id === FILES_SAVE_COMMAND) {
+        const focused = source ?? webContents.getFocusedWebContents();
+        if (filesEditorFocused && focused === window?.webContents) sendEvent({ type: "command", id });
+        return;
+    }
+    if (id === "window.find.inWindow") {
+        sendCommand("window.find", source, true);
+        return;
+    }
     if (id === "window.find") {
         const focused = source ?? webContents.getFocusedWebContents();
-        const browser = focused !== null && focused !== undefined && focused === browserPane?.visibleCurrent() && !focused.isDestroyed();
+        const browser = !forceWindow && focused !== null && focused !== undefined && focused === browserPane?.visibleCurrent() && !focused.isDestroyed();
+        if (!forceWindow && !browser && filesEditorFocused && focused === window?.webContents) {
+            sendEvent({ type: "command", id: "files.find" });
+            return;
+        }
         if (browser && window !== undefined && !window.isDestroyed()) {
             if (browserFindContents !== focused || browserFindFrame === undefined) {
                 clearBrowserFindFocus(false);
@@ -437,7 +457,7 @@ function createWindow(): BrowserWindow {
     // The window only ever shows the bundled page.
     created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     created.webContents.on("did-start-navigation", (_event, _url, _inPlace, mainFrame) => {
-        if (mainFrame) { pageCommands.stop(); localPreviews.clear(); }
+        if (mainFrame) { pageCommands.stop(); localPreviews.clear(); filesEditorFocused = false; }
     });
     created.webContents.on("render-process-gone", () => { pageCommands.stop(); localPreviews.clear(); });
     created.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -450,6 +470,7 @@ function createWindow(): BrowserWindow {
     created.webContents.on("before-input-event", (event, input) => {
         const command = shortcutCommand(input, process.platform);
         if (command === undefined) return;
+        if (command === FILES_SAVE_COMMAND && !filesEditorFocused) return;
         event.preventDefault();
         sendCommand(command, created.webContents);
     });
@@ -799,6 +820,40 @@ ipcMain.handle(CHANNELS.fileRead, async (event, file: unknown): Promise<FilePrev
     if (!fromWindow(event) || path === undefined) return { ok: false, reason: "That is not a file path." };
     return readFilePreview(path);
 });
+
+// The main pane's host-authored attached frame names the session's workspace, so a
+// renderer root and a scan of every known agent are both unnecessary.
+function sessionWorkspace(agentId: string): string | undefined {
+    return sessionPanes.get("main")?.workspaceFor(agentId);
+}
+
+ipcMain.handle(CHANNELS.fileEditRead, async (event, agentId: unknown, file: unknown): Promise<FileEditRead> => {
+    const path = pathArgument(file);
+    if (!fromWindow(event) || path === undefined || typeof agentId !== "string"
+        || agentId.length === 0 || agentId.length > MAX_AGENT_ID_CHARS) {
+        return { ok: false, reason: "This file cannot be edited here." };
+    }
+    const workspace = sessionWorkspace(agentId);
+    if (workspace === undefined) return { ok: false, reason: "Vera cannot confirm this session's workspace." };
+    return readEditableFile(workspace, path);
+});
+
+ipcMain.handle(CHANNELS.fileEditSave, async (event, agentId: unknown, file: unknown, revision: unknown, text: unknown): Promise<FileEditSave> => {
+    const path = pathArgument(file);
+    if (!fromWindow(event) || path === undefined || typeof agentId !== "string"
+        || agentId.length === 0 || agentId.length > MAX_AGENT_ID_CHARS
+        || typeof revision !== "string" || !/^[0-9a-f]{64}$/.test(revision)
+        || typeof text !== "string" || text.length > MAX_FILE_EDIT_BYTES) {
+        return { ok: false, kind: "error", reason: "This file cannot be saved here." };
+    }
+    const workspace = sessionWorkspace(agentId);
+    if (workspace === undefined) return { ok: false, kind: "error", reason: "Vera cannot confirm this session's workspace." };
+    return saveEditableFile(workspace, path, revision, text);
+});
+
+ipcMain.on(CHANNELS.filesEditorFocus, (event, focused: unknown) => {
+    if (fromWindow(event) && typeof focused === "boolean") filesEditorFocused = focused;
+});
 ipcMain.handle(CHANNELS.modelsRead, (event, workspace: unknown) =>
     fromWindow(event) ? readModels(hostSocketPath, workspaceArgument(workspace)) : undefined);
 ipcMain.handle(CHANNELS.catalogRefresh, (event, provider: unknown, workspace: unknown) => {
@@ -932,13 +987,15 @@ ipcMain.handle(CHANNELS.storageCleanup, (event, area: unknown, maxAgeDays: unkno
 });
 ipcMain.handle(CHANNELS.newSessionAgents, (event, workspace: unknown) => {
     if (!fromWindow(event)) return { ok: false, reason: "The host is not running." };
-    if (workspace !== undefined && workspaceArgument(workspace) === undefined) return { ok: false, reason: "That is not a folder." };
-    return readNewSessionAgents(hostSocketPath, workspace);
+    const folder = workspace === undefined ? undefined : workspaceArgument(workspace);
+    if (workspace !== undefined && folder === undefined) return { ok: false, reason: "That is not a folder." };
+    return readNewSessionAgents(hostSocketPath, folder);
 });
 ipcMain.handle(CHANNELS.folderCustomizations, (event, workspace: unknown) => {
     if (!fromWindow(event)) return { ok: false, reason: "The host is not running." };
-    if (workspace !== undefined && workspaceArgument(workspace) === undefined) return { ok: false, reason: "That is not a folder." };
-    return readFolderCustomizations(hostSocketPath, workspace);
+    const folder = workspace === undefined ? undefined : workspaceArgument(workspace);
+    if (workspace !== undefined && folder === undefined) return { ok: false, reason: "That is not a folder." };
+    return readFolderCustomizations(hostSocketPath, folder);
 });
 ipcMain.handle(CHANNELS.desktopExtensionMain, (event, id: unknown) =>
     fromWindow(event) && typeof id === "string"
