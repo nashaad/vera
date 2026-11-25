@@ -98,10 +98,9 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     let startupConfig = options.config;
     if (options.sessionWorker !== true) {
         try {
-            const { createMigratedHostPathMapper, hasLegacyExtensionStores } = await import("../plugins/migrate-startup.ts");
-            if (hasLegacyExtensionStores(home)) {
-                const { migratePluginsIn } = await import("../plugins/migrate.ts");
-                const { report, host_paths } = migratePluginsIn(home);
+            const { pluginStoreMigration } = await import("../migration/index.ts");
+            if (pluginStoreMigration.pending(home)) {
+                const { report, host_paths } = await pluginStoreMigration.run(home);
                 for (const failure of report.failures) {
                     options.startupLog({
                         type: "host_startup_plugin_migration", outcome: "failed",
@@ -122,6 +121,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                     });
                 }
                 if (host_paths.length > 0) {
+                    const { createMigratedHostPathMapper } = await import("../plugins/migrate-startup.ts");
                     applyHostPaths = createMigratedHostPathMapper(host_paths);
                     let current = applyHostPaths(options.config);
                     try { current = currentConfig(); } catch (error) {
