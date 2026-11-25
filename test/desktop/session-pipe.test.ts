@@ -309,3 +309,44 @@ test("reattach does nothing without an open watch", async () => {
     expect(fake.sockets).toHaveLength(1);
     expect(events).toEqual([]);
 });
+
+test("@core the attached frame supplies the workspace only for its current watch", async () => {
+    const fake = serve((socket) => {
+        socket.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "/tmp/work", background_agents: {} })}\n`);
+    });
+    const { pipe } = collect();
+    pipe.connect(fake.path);
+    pipe.watch("agent-a");
+    await until(() => pipe.workspaceFor("agent-a") !== undefined);
+    expect(pipe.workspaceFor("agent-a")).toBe("/tmp/work");
+    expect(pipe.workspaceFor("agent-b")).toBeUndefined();
+    pipe.watch("agent-b");
+    expect(pipe.workspaceFor("agent-a")).toBeUndefined();
+    await until(() => fake.received.length === 2);
+    expect(pipe.workspaceFor("agent-b")).toBeUndefined();
+    pipe.unwatch();
+    expect(pipe.workspaceFor("agent-b")).toBeUndefined();
+});
+
+test("a mismatched attached frame and a relative workspace are ignored", async () => {
+    const mismatched = serve((socket) => {
+        socket.write(`${JSON.stringify({ type: "attached", agent_id: "agent-b", workspace: "/tmp/work", background_agents: {} })}\n`);
+    });
+    const { pipe } = collect();
+    pipe.connect(mismatched.path);
+    pipe.watch("agent-a");
+    await until(() => mismatched.received.length === 1);
+    await settle();
+    expect(pipe.workspaceFor("agent-a")).toBeUndefined();
+    pipe.close();
+
+    const relative = serve((socket) => {
+        socket.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "work", background_agents: {} })}\n`);
+    });
+    const second = collect();
+    second.pipe.connect(relative.path);
+    second.pipe.watch("agent-a");
+    await until(() => relative.received.length === 1);
+    await settle();
+    expect(second.pipe.workspaceFor("agent-a")).toBeUndefined();
+});

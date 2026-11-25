@@ -2,18 +2,39 @@ export const FILE_TAB_LIMIT = 12;
 
 export type FileTabMode = "source" | "preview";
 
+// The disk revision and dirty flag live with the tab; the draft text itself is kept beside
+// the tabs so a keystroke does not redraw the tree.
+export interface FileDraft {
+    readonly revision: string;
+    readonly size: number;
+    readonly lines: number;
+    readonly dirty: boolean;
+    readonly overBudget: boolean;
+    readonly sourceVersion: number;
+}
+
 export interface FileTab {
     readonly path: string;
     readonly preview: boolean;
     readonly mode: FileTabMode;
     readonly lastUsed: number;
+    readonly editing: boolean;
+    readonly draft?: FileDraft;
+}
+
+export function fileTabDirty(tab: FileTab): boolean {
+    return tab.draft?.dirty === true;
 }
 
 export interface FileTabsState {
     readonly tabs: readonly FileTab[];
     readonly activePath: string | null;
     readonly clock: number;
+    // Set when an open request could not free a tab; the bar shows it until the next open.
+    readonly notice?: string;
 }
+
+export const ALL_TABS_DIRTY_NOTICE = "Every open tab has unsaved changes. Save or close one to open another file.";
 
 export interface OpenFileTabOptions {
     readonly preview?: boolean;
@@ -56,25 +77,24 @@ export function openFileTab(
     const preview = options.keep === true ? false : options.preview === true;
     const clock = state.clock + 1;
     const existing = state.tabs.find((tab) => tab.path === path);
-    let tabs = state.tabs.filter((tab) => !(preview && !existing && tab.preview));
+    let tabs = state.tabs.filter((tab) => !(preview && !existing && tab.preview && !fileTabDirty(tab)));
 
     if (existing) {
         tabs = tabs.map((tab) => tab.path === path
             ? { ...tab, preview: tab.preview && preview, lastUsed: clock }
             : tab);
-    } else {
-        tabs = [...tabs, { path, preview, mode: "source", lastUsed: clock }];
-    }
-
-    while (tabs.length > FILE_TAB_LIMIT) {
-        const candidates = tabs.filter((tab) => !tab.preview && tab.path !== path);
+    } else if (tabs.length >= FILE_TAB_LIMIT) {
+        // The limit stays hard: the current tab stays selected and nothing is evicted unsaved.
+        const evictable = tabs.filter((tab) => !fileTabDirty(tab));
+        const candidates = evictable.filter((tab) => !tab.preview);
         const victim = [...candidates].sort((left, right) => left.lastUsed - right.lastUsed)[0]
-            ?? [...tabs].filter((tab) => tab.path !== path).sort((left, right) => left.lastUsed - right.lastUsed)[0];
-        if (!victim) break;
+            ?? [...evictable].sort((left, right) => left.lastUsed - right.lastUsed)[0];
+        if (victim === undefined) return { ...state, notice: ALL_TABS_DIRTY_NOTICE };
         tabs = tabs.filter((tab) => tab.path !== victim.path);
     }
 
-    return { tabs, activePath: path, clock };
+    if (!existing) tabs = [...tabs, { path, preview, mode: "source", lastUsed: clock, editing: false }];
+    return { tabs, activePath: path, clock, notice: undefined };
 }
 
 export function activateFileTab(state: FileTabsState, path: string): FileTabsState {
@@ -85,13 +105,14 @@ export function activateFileTab(state: FileTabsState, path: string): FileTabsSta
         tabs: state.tabs.map((tab) => tab.path === path ? { ...tab, lastUsed: clock } : tab),
         activePath: path,
         clock,
+        notice: undefined,
     };
 }
 
 export function setFileTabMode(state: FileTabsState, path: string, mode: FileTabMode): FileTabsState {
     const tab = state.tabs.find((entry) => entry.path === path);
     if (!tab || tab.mode === mode) return state;
-    return { ...state, tabs: state.tabs.map((entry) => entry.path === path ? { ...entry, mode } : entry) };
+    return { ...state, tabs: state.tabs.map((entry) => entry.path === path ? { ...entry, mode } : entry), notice: undefined };
 }
 
 export function closeFileTab(state: FileTabsState, path: string): FileTabsState {
@@ -100,11 +121,61 @@ export function closeFileTab(state: FileTabsState, path: string): FileTabsState 
     const activePath = state.activePath === path
         ? [...tabs].sort((left, right) => right.lastUsed - left.lastUsed)[0]?.path ?? null
         : state.activePath;
-    return { ...state, tabs, activePath };
+    return { ...state, tabs, activePath, notice: undefined };
 }
 
 export function closeAllFileTabs(state: FileTabsState): FileTabsState {
-    return { ...state, tabs: [], activePath: null };
+    return { ...state, tabs: [], activePath: null, notice: undefined };
+}
+
+// Editing pins a preview tab and leaves the draft on the tab when the editor closes.
+export function beginFileEdit(state: FileTabsState, path: string, draft: FileDraft): FileTabsState {
+    const clock = state.clock + 1;
+    return {
+        ...state,
+        tabs: state.tabs.map((tab) => tab.path === path
+            ? { ...tab, editing: true, preview: false, mode: "source", draft, lastUsed: clock }
+            : tab),
+        clock,
+    };
+}
+
+export function markFileDraftDirty(state: FileTabsState, path: string, dirty: boolean, lines: number): FileTabsState {
+    return {
+        ...state,
+        tabs: state.tabs.map((tab) => tab.path === path && tab.draft !== undefined
+            ? { ...tab, draft: { ...tab.draft, dirty, lines } }
+            : tab),
+    };
+}
+
+export function completeFileSave(state: FileTabsState, path: string, revision: string, size: number, lines: number, dirty: boolean, overBudget: boolean): FileTabsState {
+    return {
+        ...state,
+        tabs: state.tabs.map((tab) => tab.path === path && tab.draft !== undefined
+            ? { ...tab, draft: { ...tab.draft, revision, size, lines, dirty, overBudget } }
+            : tab),
+    };
+}
+
+export function discardFileDraft(state: FileTabsState, path: string): FileTabsState {
+    return {
+        ...state,
+        tabs: state.tabs.map((tab) => tab.path === path
+            ? { ...tab, editing: false, draft: undefined }
+            : tab),
+    };
+}
+
+export function stopFileEdit(state: FileTabsState, path: string): FileTabsState {
+    return {
+        ...state,
+        tabs: state.tabs.map((tab) => tab.path === path ? { ...tab, editing: false } : tab),
+    };
+}
+
+export function dirtyFileTabs(state: FileTabsState): readonly FileTab[] {
+    return state.tabs.filter(fileTabDirty);
 }
 
 export function fileTabLabels(paths: readonly string[]): readonly FileTabLabel[] {

@@ -1,14 +1,22 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
 
 import { RefreshIcon } from "../components/Icons.tsx";
 import { BrowserCommands } from "../extensions/BrowserCommands.tsx";
 import { desktopExtensions, subscribeDesktopExtensions } from "../extensions/state.ts";
 
-import { MAX_FILE_PREVIEW_BYTES, type DesktopBridge, type FileLineChange, type FilePreview as Preview } from "../protocol/bridge.ts";
+import { MAX_FILE_PREVIEW_BYTES, type DesktopBridge, type FileEditDisk, type FileLineChange, type FilePreview as Preview } from "../protocol/bridge.ts";
 import type { FileTabMode } from "./file-tabs.ts";
 import { byteSize, pathUnder } from "./files.ts";
 import { FilesCode } from "./FilesCode.tsx";
 import { useTurnsEnded } from "./useTurnsEnded.ts";
+
+const FilesEdit = lazy(() => import("./FilesEdit.tsx").then((module) => ({ default: module.FilesEdit })));
+
+export interface FileEditNotice {
+    readonly kind: "error" | "conflict";
+    readonly reason: string;
+    readonly disk?: FileEditDisk;
+}
 
 export interface FilePreviewProps {
     readonly bridge: DesktopBridge;
@@ -23,6 +31,21 @@ export interface FilePreviewProps {
     readonly scrollPastEnd: boolean;
     readonly tabSize: 2 | 4 | 8;
     readonly targetLine?: { readonly line: number; readonly request: number };
+    readonly editing: boolean;
+    readonly dirty: boolean;
+    readonly overBudget: boolean;
+    readonly draftText: string;
+    readonly sourceVersion: number;
+    readonly saving: boolean;
+    readonly notice: FileEditNotice | undefined;
+    readonly findRequest: number;
+    readonly reloadVersion: number;
+    readonly onBeginEdit: () => void;
+    readonly onSave: () => void;
+    readonly onDraftChange: (text: string) => void;
+    readonly onCleanDisk: (read: Extract<import("../protocol/bridge.ts").FileEditRead, { readonly ok: true }>) => void;
+    readonly onCompare: () => void;
+    readonly onDismissNotice: () => void;
 }
 
 interface ActiveScope {
@@ -39,7 +62,7 @@ interface Shown {
 }
 
 // Read again when the pane comes back into view and when a turn ends, keeping the last text on screen meanwhile.
-export function FilePreview({ bridge, folder, path, sessionId, visible, running, mode, onModeChange, wordWrap, scrollPastEnd, tabSize, targetLine }: FilePreviewProps) {
+export function FilePreview({ bridge, folder, path, sessionId, visible, running, mode, onModeChange, wordWrap, scrollPastEnd, tabSize, targetLine, editing, dirty, overBudget, draftText, sourceVersion, saving, notice, findRequest, reloadVersion, onBeginEdit, onSave, onDraftChange, onCleanDisk, onCompare, onDismissNotice }: FilePreviewProps) {
     const extensions = useSyncExternalStore(subscribeDesktopExtensions, desktopExtensions);
     const suffix = path.split(".").pop()?.toLowerCase();
     const supported = suffix !== undefined && (extensions?.some((entry) => entry.enabled && entry.filePreviews?.includes(suffix)) ?? false);
@@ -51,7 +74,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
     const turnsEnded = useTurnsEnded(running);
 
     useEffect(() => {
-        if (!visible) return;
+        if (!visible || editing) return;
         let current = true;
         void Promise.all([
             bridge.readFilePreview(path),
@@ -62,10 +85,19 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         return () => {
             current = false;
         };
-    }, [bridge, folder, path, visible, turnsEnded]);
+    }, [bridge, folder, path, visible, turnsEnded, reloadVersion, editing]);
 
     useEffect(() => {
-        if (!visible || mode !== "preview" || !supported) return;
+        if (!visible || !editing || dirty) return;
+        let current = true;
+        void bridge.readFileForEdit(sessionId, path).then((read) => {
+            if (current && read.ok) onCleanDisk(read);
+        }).catch(() => {});
+        return () => { current = false; };
+    }, [bridge, sessionId, path, visible, editing, dirty, turnsEnded, reloadVersion, onCleanDisk]);
+
+    useEffect(() => {
+        if (!visible || editing || mode !== "preview" || !supported) return;
         let current = true;
         let token: string | undefined;
         setScope(undefined);
@@ -77,12 +109,51 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
             setScope({ ...result, path, folder });
         }).catch(() => { if (current) setError("That file cannot be previewed."); });
         return () => { current = false; if (token !== undefined) bridge.closeLocalPreview(token); };
-    }, [bridge, folder, path, visible, mode, supported]);
+    }, [bridge, folder, path, visible, mode, supported, editing]);
 
     const preview = shown?.path === path ? shown.preview : undefined;
     const frameName = scope === undefined ? undefined : `preview-${scope.token}`;
+
+    const editBar = <div className="file-edit-tools">
+        {editing ? <>
+            <span className={overBudget ? "file-edit-state file-edit-state--over" : dirty ? "file-edit-state file-edit-state--dirty" : "file-edit-state"}>{overBudget ? "Over edit budget" : dirty ? "Unsaved changes" : "Saved"}</span>
+            <button type="button" className="session-button" disabled={saving || !dirty || overBudget} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
+        </> : <button type="button" className="session-button" onClick={onBeginEdit}>Edit</button>}
+    </div>;
+
+    const budgetBar = editing && overBudget ? <p className="file-preview-note" role="alert">This draft is over the edit budget. Reduce it or close another edited file before saving.</p> : null;
+
+    const noticeBar = notice === undefined ? null : <div className="file-edit-notice" data-kind={notice.kind} role="alert">
+        <span>{notice.reason}</span>
+        {notice.kind === "conflict" && notice.disk !== undefined ? <button type="button" className="session-button" onClick={onCompare}>Compare with Disk</button> : null}
+        <button type="button" className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={onDismissNotice}>×</button>
+    </div>;
+
+    if (editing) {
+        return <div className="file-preview">
+            {editBar}
+            {budgetBar}
+            {noticeBar}
+            <Suspense fallback={<p className="file-preview-note">Opening editor…</p>}>
+                <FilesEdit
+                    bridge={bridge}
+                    path={path}
+                    text={draftText}
+                    version={sourceVersion}
+                    wordWrap={wordWrap}
+                    tabSize={tabSize}
+                    findRequest={findRequest}
+                    onChange={onDraftChange}
+                />
+            </Suspense>
+        </div>;
+    }
+
     return (
         <div className="file-preview">
+            {editBar}
+            {budgetBar}
+            {noticeBar}
             {supported ? <div className="local-preview-controls">
                 <div className="right-seg" role="group" aria-label="File view">
                     <button type="button" className="right-seg-option" data-on={mode === "source"} aria-pressed={mode === "source"} onClick={() => onModeChange("source")}>Source</button>

@@ -60,6 +60,14 @@ export const HELP_SHORTCUTS = [
 
 export const FIND_SHORTCUT = { command: "window.find", label: "Find", accelerator: "CmdOrCtrl+F", code: "KeyF", alt: false, shift: false } as const satisfies NativeShortcut;
 export const FIND_CLOSE_COMMAND = "window.find.close";
+// A menu command with no accelerator: CmdOrCtrl+F is contextual, this always starts window Find.
+export const FIND_IN_WINDOW_COMMAND = "window.find.inWindow";
+// Emitted by the shell when the focused Files editor owns CmdOrCtrl+F.
+export const FILES_FIND_COMMAND = "files.find";
+// Emitted by the shell when the focused Files editor owns CmdOrCtrl+S.
+export const FILES_SAVE_COMMAND = "files.save";
+
+export const SAVE_SHORTCUT = { command: FILES_SAVE_COMMAND, label: "Save File", accelerator: "CmdOrCtrl+S", code: "KeyS", alt: false, shift: false } as const satisfies NativeShortcut;
 
 export const RELOAD_SHORTCUT = { command: "page.reload", label: "Reload Page", accelerator: "CmdOrCtrl+R", code: "KeyR", alt: false, shift: false } as const satisfies NativeShortcut;
 
@@ -73,6 +81,7 @@ export const EXTRA_SHORTCUTS = [
 export const NATIVE_SHORTCUTS: readonly NativeShortcut[] = [
     ...LAYOUT_SHORTCUTS,
     FIND_SHORTCUT,
+    SAVE_SHORTCUT,
     RELOAD_SHORTCUT,
     ...PANE_SHORTCUTS,
     ...GO_SHORTCUTS,
@@ -165,7 +174,7 @@ export function shortcutGroups(platform: string): readonly ShortcutGroup[] {
         pageRows.set(key.where, rows);
     }
     return [
-        { title: "Window", rows: nativeRows([...LAYOUT_SHORTCUTS, FIND_SHORTCUT, RELOAD_SHORTCUT, ...PANE_SHORTCUTS], platform) },
+        { title: "Window", rows: nativeRows([...LAYOUT_SHORTCUTS, FIND_SHORTCUT, SAVE_SHORTCUT, RELOAD_SHORTCUT, ...PANE_SHORTCUTS], platform) },
         { title: "Go", rows: nativeRows(GO_SHORTCUTS, platform) },
         { title: "Help", rows: nativeRows(HELP_SHORTCUTS, platform) },
         ...[...pageRows].map(([title, rows]) => ({ title, rows })),

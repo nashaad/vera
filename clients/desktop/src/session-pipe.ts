@@ -23,6 +23,8 @@ interface Watch {
     readonly socket: Socket;
     readonly generation: number;
     readonly redirects: number;
+    // Named by the host's attached frame; undefined until that frame arrives.
+    workspace: string | undefined;
     connected: boolean;
     finished: boolean;
 }
@@ -73,6 +75,14 @@ export class SessionPipe {
         state.socket.write(text);
     }
 
+    // The host's attached frame names the session's workspace. It belongs to the
+    // current watch, so replacing, detaching or losing the watch drops it too.
+    workspaceFor(agentId: string): string | undefined {
+        const state = this.watchState;
+        if (state === undefined || !this.isCurrent(state) || state.agentId !== agentId) return undefined;
+        return state.workspace;
+    }
+
     unwatch(): void {
         const state = this.watchState;
         if (state === undefined) return;
@@ -101,6 +111,7 @@ export class SessionPipe {
             socket,
             generation: this.generation,
             redirects,
+            workspace: undefined,
             connected: false,
             finished: false,
         };
@@ -125,6 +136,7 @@ export class SessionPipe {
                         this.redirect(state, target);
                         return;
                     }
+                    state.workspace = attachedWorkspace(line, agentId);
                 }
                 if (this.isCurrent(state)) this.emit({ type: "session_frame", pane: this.pane, agentId, text: line });
             }
@@ -166,6 +178,22 @@ export function attachLine(agentId: string, hidesReasoning: boolean, pane: Sessi
     if (hidesReasoning) capabilities.push(HOST_CAPABILITY_AGENT_REASONING_PROGRESS);
     if (pane === "main" || isChatPane(pane)) capabilities.push(HOST_CAPABILITY_SESSION_SHOW_WINDOW);
     return `${JSON.stringify({ type: "attach", agent_id: agentId, requested_capabilities: capabilities })}\n`;
+}
+
+// The host answers a watch with the attached frame first; it carries the workspace
+// that file editing is allowed to touch for as long as this watch is current.
+function attachedWorkspace(line: string, agentId: string): string | undefined {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(line);
+    } catch {
+        return undefined;
+    }
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const value = parsed as { type?: unknown; agent_id?: unknown; workspace?: unknown };
+    if (value.type !== "attached" || value.agent_id !== agentId) return undefined;
+    if (typeof value.workspace !== "string" || !isAbsolute(value.workspace)) return undefined;
+    return value.workspace;
 }
 
 // The host answers a watch on the wrong socket with one location line before anything else.

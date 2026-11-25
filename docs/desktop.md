@@ -98,7 +98,8 @@ window.
   Find and clears its highlights.
   Picking a result opens the session. For a content match, Find opens with the
   query after the conversation loads and selects the match in that entry when
-  possible, or the first visible match in the conversation otherwise. Find still
+  possible, or the first visible match in the conversation otherwise. This is
+  always the window Find, even when a Files editor had focus. Find still
   counts and highlights matches across the main window. If only other parts of
   the window match, the count can be nonzero without scrolling away from the
   conversation. A title-only result does not open Find. Find does not search
@@ -277,6 +278,10 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Find text in the window
 
 Press Cmd+F on macOS or Ctrl+F on Windows and Linux, or choose Edit > Find.
+While a Files editor has keyboard focus, Cmd+F opens that file's Find over the
+whole editable document, including lines the read-only viewer has not mounted.
+The rest of this section describes the window Find. Edit > Find in Window always
+starts the window Find, and opening a Search result always starts it too.
 When invoked from a Browser page, Find searches only that page. When invoked
 elsewhere, it searches the main window, including the transcript, sidebar,
 right pane and file source text, even in off-screen turns. It searches mounted
@@ -1379,6 +1384,22 @@ uncommitted changes; they do not follow the Review scope or distinguish a
 particular turn. The window reads these ranges in a short-lived process named
 Vera Git. When the file is outside a repository or Git cannot provide ranges, no
 change bars appear.
+
+A text file in the session's folder offers Edit. Editing is available for
+regular UTF-8 files up to 2 MiB and 6,000 lines; folders, non-text files,
+symlinks, hard-linked files and larger files stay read-only and say why. Save
+writes the file and keeps a byte order mark, the file's line endings and whether
+it ends with a newline. The editor renders the whole document, while the
+read-only Source view stays virtualized. A tab keeps its draft when you switch
+tabs, views or sessions; a clean editor reads the file again when a turn ends,
+and a dirty draft is never replaced by that read. Closing a dirty tab or the
+window offers Save, Discard and Cancel. If the file changed on disk, Save
+reports the conflict and keeps the draft, and Compare with Disk shows the
+difference or says it is too large. A write from another program can still land
+between Vera's final check and its replacement. Line comments stay read-only.
+Press Cmd+F in the editor to search the whole file. Press Cmd+S (Ctrl+S on
+Windows and Linux) in the editor to save it, with the same conflict behavior as
+the Save button.
 
 An HTML file offers Source and Preview. Preview renders it beside the tree,
 including relative assets in the session's folder. The pointer selects or draws

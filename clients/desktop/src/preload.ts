@@ -24,6 +24,8 @@ import type {
     PluginInstallPreviewResult,
     PluginInstallResult,
     FilePreview,
+    FileEditRead,
+    FileEditSave,
     FolderListing,
     HostModelsResult,
     ModelOperationKind,
@@ -170,6 +172,11 @@ const bridge: DesktopBridge = {
     },
     listFolder: async (folder: string) => (await ipcRenderer.invoke(CHANNELS.folderList, folder)) as FolderListing,
     readFilePreview: async (path: string) => (await ipcRenderer.invoke(CHANNELS.fileRead, path)) as FilePreview,
+    readFileForEdit: async (agentId: string, path: string) =>
+        (await ipcRenderer.invoke(CHANNELS.fileEditRead, agentId, path)) as FileEditRead,
+    saveFileEdit: async (agentId: string, path: string, revision: string, text: string) =>
+        (await ipcRenderer.invoke(CHANNELS.fileEditSave, agentId, path, revision, text)) as FileEditSave,
+    reportFilesEditorFocus: (focused: boolean) => ipcRenderer.send(CHANNELS.filesEditorFocus, focused),
     openLocalPreview: async (root: string, path: string) => await ipcRenderer.invoke(CHANNELS.previewOpen, root, path),
     closeLocalPreview: (token: string) => ipcRenderer.send(CHANNELS.previewClose, token),
     readModelSettings: async (workspace?: string) =>
