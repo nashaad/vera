@@ -96,10 +96,9 @@ import {
 import { runUpdateCheckJson, runUpdateJson } from "../../src/release/update-json.ts";
 import {
     HomeMigrationError,
-    migrateHome,
-    rollbackHomeMigration,
     type HomeMigrationResult,
 } from "../../src/home-migration.ts";
+import { homeLayoutMigration, rollbackHomeLayout } from "../../src/migration/index.ts";
 import { thisProcessVersion } from "../../src/release/stamp.ts";
 import { RELAUNCH_RESTORE_ARG } from "../../src/release/relaunch.ts";
 import {
@@ -398,8 +397,8 @@ export interface CliDependencies {
     readonly rollbackInstall?: (prefix: string) => Promise<RollbackInstallResult>;
     readonly update?: (options: UpdateOptions) => Promise<number>;
     readonly updateJson?: (options: UpdateOptions) => Promise<number>;
-    readonly migrateHome?: (home: string) => HomeMigrationResult;
-    readonly rollbackHomeMigration?: (home: string) => HomeMigrationResult;
+    readonly migrateHome?: (home: string) => HomeMigrationResult | Promise<HomeMigrationResult>;
+    readonly rollbackHomeMigration?: (home: string) => HomeMigrationResult | Promise<HomeMigrationResult>;
 }
 
 export async function runCli(
@@ -2026,12 +2025,12 @@ function runHostSupervision(
     return 0;
 }
 
-function runMigrateHomeCommand(
+async function runMigrateHomeCommand(
     flags: readonly string[],
     output: CliOutput,
     errorOutput: CliOutput,
     dependencies: CliDependencies,
-): number {
+): Promise<number> {
     let rollback = false;
     for (const flag of flags) {
         if (flag === "--rollback") {
@@ -2047,9 +2046,9 @@ function runMigrateHomeCommand(
     }
     const home = veraHomeDirectory();
     try {
-        const result = rollback
-            ? (dependencies.rollbackHomeMigration ?? rollbackHomeMigration)(home)
-            : (dependencies.migrateHome ?? migrateHome)(home);
+        const result = await (rollback
+            ? (dependencies.rollbackHomeMigration ?? rollbackHomeLayout)(home)
+            : (dependencies.migrateHome ?? homeLayoutMigration.run)(home));
         output.write(renderHomeMigration(result));
         return 0;
     } catch (error) {

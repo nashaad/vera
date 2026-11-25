@@ -150,7 +150,7 @@ import {
     readUserPoolFile,
     setPoolMembership,
 } from "../model/pool-file-store.ts";
-import { migrateConfigPool } from "../model/pool-migration.ts";
+import { reconcileSavedState } from "../migration/reconcile.ts";
 import { poolNameRefusal } from "../model/pool-names.ts";
 import {
     apiKey,
@@ -463,13 +463,12 @@ async function startHostRuntime(
         ? undefined
         : join(home, "pool.json");
     if (workerReservations === undefined) {
-        const migration = migrateConfigPool({
+        reconcileSavedState({
+            home,
             configPath,
             ...(poolPath === undefined ? {} : { poolPath }),
+            log: hostLog,
         });
-        if (migration.notice !== undefined) {
-            hostLog({ type: "pool_migrated", message: migration.notice });
-        }
     }
     let announceGlobalChange: (kind: GlobalChange) => void = () => {};
     const readConfig = createLiveVeraConfigReader(options.config, {
