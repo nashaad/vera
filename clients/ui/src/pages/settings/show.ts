@@ -23,7 +23,7 @@ export const SHOW_ROWS: readonly ShowRow[] = [
     { key: "review", name: "Review", description: `The Review pane and the Review button in a session. ${AUTO} them once the open session has changed files.` },
     { key: "changes", name: "Changes", description: `The Changes pane and its menu entry. ${AUTO} it in a session that has a folder.` },
     { key: "plan", name: "Plan", description: `The Plan pane. ${AUTO} it once the open session has a checklist.` },
-    { key: "files", name: "Files", description: `The Files pane and its menu entry. ${AUTO} them in a session that has a folder.` },
+    { key: "files", name: "Files", description: `The Files pane and its menu entry. ${AUTO} them on New Chat and in a session that has a folder.` },
     { key: "output", name: "Output", description: `The Output panel and its toggle. ${AUTO} them once the connection log holds a warning or an error.` },
     { key: "browser", name: "Browser", description: "The Browser pane and its commands." },
     { key: "contextPill", name: "Context use", description: `Context use in the title bar. ${AUTO} it once the open session has reported it.` },

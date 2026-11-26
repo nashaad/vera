@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { ModelPills } from "../models/ModelPills.tsx";
 import { useDraftModels } from "../models/useDraftModels.ts";
@@ -19,6 +19,7 @@ import { beginOwnerCreate, failOwnerCreate, observeCreatingDraft, setOwnerCaptur
 import { agentToStart, holdFirstTurn, reconcilePick, shownAgent } from "./newAgent.ts";
 import { NewAgentPill } from "./NewAgentPill.tsx";
 import { publishNewChatAgents } from "./newChatAgents.ts";
+import { publishNewChatFolder, rememberedNewChatFolder, rememberNewChatFolder } from "./newChatFolder.ts";
 import { NewApprovalPill } from "./NewApprovalPill.tsx";
 import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { enterAction, FOLDER_MENU_LIMIT, folderChoices, sessionTitle } from "./rules.ts";
@@ -31,14 +32,14 @@ import { addDraftImages, type DraftImage } from "./useImages.ts";
 const CREATE_FAILED = "Vera could not create the session.";
 const NO_FILES = "Could not attach this file.";
 
-export function NewChatComposer({ bridge, folder: startFolder, active = true, captureOwner }: NewChatComposerProps) {
+export function NewChatComposer({ bridge, folder: startFolder, active = true, captureOwner, draftRoute }: NewChatComposerProps) {
     const { connection } = useViewEnvironment();
-    const { navigate } = useRouter();
+    const { navigate, route } = useRouter();
     const rows = connection.sessionRows ?? [];
     const existing = useExistingFolders(bridge, active ? folderChoices(rows, MAX_FOLDER_CHECKS).map((choice) => choice.folder) : []);
     const choices = folderChoices(rows, FOLDER_MENU_LIMIT, existing);
     // With no folder picked the session is a chat.
-    const [folder, setFolder] = useState<string | undefined>(startFolder);
+    const [folder, setFolder] = useState<string | undefined>(() => rememberedNewChatFolder(draftRoute, startFolder));
     const [approvalMode, setApprovalMode] = useState<string | undefined>(undefined);
     // The agent picked for the new session; undefined leaves the one the host starts it on.
     const [pick, setPick] = useState<string | undefined>(undefined);
@@ -75,6 +76,12 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         notify: setNotice,
     });
     const listing = useNewSessionAgents(bridge, folder, active && connection.phase === "attached");
+    const activeRoute = route.kind === "home" ? route : undefined;
+    useLayoutEffect(() => {
+        rememberNewChatFolder(draftRoute, folder);
+        if (!active || activeRoute === undefined) return undefined;
+        return publishNewChatFolder({ bridge, folder, route: activeRoute });
+    }, [active, activeRoute, bridge, draftRoute, folder]);
     useEffect(() => {
         if (captureOwner === undefined) return undefined;
         return captureOwner.recipient.subscribe((capture) => {
@@ -197,6 +204,10 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             if (paths.length > 0) void addPaths(paths);
         });
     };
+    const selectFolder = (next: string): void => {
+        rememberNewChatFolder(draftRoute, next);
+        setFolder(next);
+    };
     const capturePaths = new Set(captures.map((capture) => capture.path));
     const chips = [...images.filter((image) => !capturePaths.has(image.path)).map((image) => ({
         key: image.path,
@@ -212,10 +223,10 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 branch={branch}
                 picker={{
                     choices,
-                    onPick: setFolder,
+                    onPick: selectFolder,
                     onOpen: () => {
                         void bridge.chooseFolder().then((chosen) => {
-                            if (chosen !== undefined) setFolder(chosen);
+                            if (chosen !== undefined) selectFolder(chosen);
                         });
                     },
                 }}

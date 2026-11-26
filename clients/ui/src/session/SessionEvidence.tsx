@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { useRouter } from "../pages/router.tsx";
 import { reportEvidence } from "../state/useSurfaces.ts";
 import { useActiveSession } from "./activeSession.ts";
 import { NO_SESSION_EVIDENCE, readSessionEvidence, type SessionEvidence } from "./evidence.ts";
@@ -13,6 +14,7 @@ interface Seen {
 // Drawing nothing keeps this out of the page's own renders.
 export function SessionEvidenceReporter(): null {
     const session = useActiveSession();
+    const { route } = useRouter();
     const seen = useRef<Seen>({ agentId: undefined, evidence: NO_SESSION_EVIDENCE });
     useEffect(() => {
         const agentId = session?.agentId;
@@ -21,7 +23,7 @@ export function SessionEvidenceReporter(): null {
             ? NO_SESSION_EVIDENCE
             : readSessionEvidence(session.watch, { folder: session.folder, chat: session.chat }, base);
         seen.current = { agentId, evidence };
-        reportEvidence(evidence);
-    }, [session]);
+        reportEvidence({ ...evidence, newChat: route.kind === "home" });
+    }, [route.kind, session]);
     return null;
 }
