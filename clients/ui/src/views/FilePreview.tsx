@@ -1,11 +1,13 @@
-import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { RefreshIcon } from "../components/Icons.tsx";
 import { BrowserCommands } from "../extensions/BrowserCommands.tsx";
 import { desktopExtensions, subscribeDesktopExtensions } from "../extensions/state.ts";
 
 import { MAX_FILE_PREVIEW_BYTES, type DesktopBridge, type FileEditDisk, type FileLineChange, type FilePreview as Preview } from "../protocol/bridge.ts";
-import type { FileTabMode } from "./file-tabs.ts";
+import { Markdown } from "../session/Markdown.tsx";
+import { isMarkdownFile, type FileTabMode } from "./file-tabs.ts";
+import { markdownDraftPreview } from "./markdown-draft-preview.ts";
 import { byteSize, pathUnder } from "./files.ts";
 import { FilesCode } from "./FilesCode.tsx";
 import { useTurnsEnded } from "./useTurnsEnded.ts";
@@ -35,6 +37,7 @@ export interface FilePreviewProps {
     readonly dirty: boolean;
     readonly overBudget: boolean;
     readonly draftText: string;
+    readonly draftSize: number;
     readonly sourceVersion: number;
     readonly saving: boolean;
     readonly notice: FileEditNotice | undefined;
@@ -62,10 +65,11 @@ interface Shown {
 }
 
 // Read again when the pane comes back into view and when a turn ends, keeping the last text on screen meanwhile.
-export function FilePreview({ bridge, folder, path, sessionId, visible, running, mode, onModeChange, wordWrap, scrollPastEnd, tabSize, targetLine, editing, dirty, overBudget, draftText, sourceVersion, saving, notice, findRequest, reloadVersion, onBeginEdit, onSave, onDraftChange, onCleanDisk, onCompare, onDismissNotice }: FilePreviewProps) {
-    const extensions = useSyncExternalStore(subscribeDesktopExtensions, desktopExtensions);
+export function FilePreview({ bridge, folder, path, sessionId, visible, running, mode, onModeChange, wordWrap, scrollPastEnd, tabSize, targetLine, editing, dirty, overBudget, draftText, draftSize, sourceVersion, saving, notice, findRequest, reloadVersion, onBeginEdit, onSave, onDraftChange, onCleanDisk, onCompare, onDismissNotice }: FilePreviewProps) {
+    const extensions = useSyncExternalStore(subscribeDesktopExtensions, desktopExtensions, desktopExtensions);
     const suffix = path.split(".").pop()?.toLowerCase();
-    const supported = suffix !== undefined && (extensions?.some((entry) => entry.enabled && entry.filePreviews?.includes(suffix)) ?? false);
+    const markdown = isMarkdownFile(path);
+    const supported = !markdown && suffix !== undefined && (extensions?.some((entry) => entry.enabled && entry.filePreviews?.includes(suffix)) ?? false);
     const [openedScope, setScope] = useState<ActiveScope | undefined>();
     const scope = openedScope?.path === path && openedScope.folder === folder && visible && mode === "preview" ? openedScope : undefined;
     const [error, setError] = useState<string | undefined>();
@@ -85,7 +89,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         return () => {
             current = false;
         };
-    }, [bridge, folder, path, visible, turnsEnded, reloadVersion, editing]);
+    }, [bridge, folder, path, visible, editing, turnsEnded, reloadVersion]);
 
     useEffect(() => {
         if (!visible || !editing || dirty) return;
@@ -111,15 +115,11 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         return () => { current = false; if (token !== undefined) bridge.closeLocalPreview(token); };
     }, [bridge, folder, path, visible, mode, supported, editing]);
 
-    const preview = shown?.path === path ? shown.preview : undefined;
+    const draftPreview = useMemo(() => editing && markdown && mode === "preview"
+        ? markdownDraftPreview(draftText, draftSize)
+        : undefined, [editing, markdown, mode, draftText, draftSize]);
+    const preview = draftPreview ?? (shown?.path === path ? shown.preview : undefined);
     const frameName = scope === undefined ? undefined : `preview-${scope.token}`;
-
-    const editBar = <div className="file-edit-tools">
-        {editing ? <>
-            <span className={overBudget ? "file-edit-state file-edit-state--over" : dirty ? "file-edit-state file-edit-state--dirty" : "file-edit-state"}>{overBudget ? "Over edit budget" : dirty ? "Unsaved changes" : "Saved"}</span>
-            <button type="button" className="session-button" disabled={saving || !dirty || overBudget} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
-        </> : <button type="button" className="session-button" onClick={onBeginEdit}>Edit</button>}
-    </div>;
 
     const budgetBar = editing && overBudget ? <p className="file-preview-note" role="alert">This draft is over the edit budget. Reduce it or close another edited file before saving.</p> : null;
 
@@ -129,7 +129,26 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         <button type="button" className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={onDismissNotice}>×</button>
     </div>;
 
-    if (editing) {
+    const viewControls = markdown || supported ? <div className="local-preview-controls">
+        <div className="right-seg" role="group" aria-label="File view">
+            <button type="button" className="right-seg-option" data-on={mode === "source"} aria-pressed={mode === "source"} onClick={() => onModeChange("source")}>Source</button>
+            <button type="button" className="right-seg-option" data-on={mode === "preview"} aria-pressed={mode === "preview"} onClick={() => onModeChange("preview")}>Preview</button>
+        </div>
+        {supported && mode === "preview" ? <>
+            <button type="button" className="icon-button" aria-label="Reload" title="Reload" data-page-reload="" disabled={scope === undefined} onClick={() => setRound((value) => value + 1)}><RefreshIcon /></button>
+            <BrowserCommands hasPage={visible && scope !== undefined} onError={setError} frameName={frameName} />
+        </> : null}
+    </div> : null;
+
+    const editBar = <div className="file-edit-tools">
+        {markdown ? viewControls : null}
+        {editing ? <>
+            <span className={overBudget ? "file-edit-state file-edit-state--over" : dirty ? "file-edit-state file-edit-state--dirty" : "file-edit-state"}>{overBudget ? "Over edit budget" : dirty ? "Unsaved changes" : "Saved"}</span>
+            <button type="button" className="session-button" disabled={saving || !dirty || overBudget} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
+        </> : <button type="button" className="session-button" onClick={onBeginEdit}>Edit</button>}
+    </div>;
+
+    if (editing && (!markdown || mode === "source")) {
         return <div className="file-preview">
             {editBar}
             {budgetBar}
@@ -143,6 +162,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
                     wordWrap={wordWrap}
                     tabSize={tabSize}
                     findRequest={findRequest}
+                    targetLine={markdown ? targetLine : undefined}
                     onChange={onDraftChange}
                 />
             </Suspense>
@@ -154,17 +174,9 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
             {editBar}
             {budgetBar}
             {noticeBar}
-            {supported ? <div className="local-preview-controls">
-                <div className="right-seg" role="group" aria-label="File view">
-                    <button type="button" className="right-seg-option" data-on={mode === "source"} aria-pressed={mode === "source"} onClick={() => onModeChange("source")}>Source</button>
-                    <button type="button" className="right-seg-option" data-on={mode === "preview"} aria-pressed={mode === "preview"} onClick={() => onModeChange("preview")}>Preview</button>
-                </div>
-                {mode === "preview" ? <>
-                    <button type="button" className="icon-button" aria-label="Reload" title="Reload" data-page-reload="" disabled={scope === undefined} onClick={() => setRound((value) => value + 1)}><RefreshIcon /></button>
-                    <BrowserCommands hasPage={visible && scope !== undefined} onError={setError} frameName={frameName} />
-                </> : null}
-            </div> : null}
+            {markdown ? null : viewControls}
             {mode === "source" || !supported ? <PreviewBody
+                markdown={markdown && mode === "preview"}
                 preview={preview}
                 sessionId={sessionId}
                 folder={folder}
@@ -183,6 +195,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
 }
 
 interface PreviewBodyProps {
+    readonly markdown: boolean;
     readonly preview: Preview | undefined;
     readonly sessionId: string;
     readonly folder: string;
@@ -194,7 +207,7 @@ interface PreviewBodyProps {
     readonly changes: readonly FileLineChange[];
 }
 
-function PreviewBody({ preview, ...codeProps }: PreviewBodyProps) {
+export function PreviewBody({ markdown, preview, ...codeProps }: PreviewBodyProps) {
     if (preview === undefined) return <p className="file-preview-note">Reading…</p>;
     if (!preview.ok) return <p className="file-preview-note">{preview.reason}</p>;
     if (preview.text === "") return <p className="file-preview-note">Empty file</p>;
@@ -203,7 +216,9 @@ function PreviewBody({ preview, ...codeProps }: PreviewBodyProps) {
             {preview.cut ? (
                 <p className="file-preview-note">Showing the first {byteSize(MAX_FILE_PREVIEW_BYTES)} of {byteSize(preview.size)}.</p>
             ) : null}
-            <FilesCode {...codeProps} contents={preview.text} />
+            {markdown
+                ? <div className="markdown-file-preview"><Markdown text={preview.text} document /></div>
+                : <FilesCode {...codeProps} contents={preview.text} />}
         </>
     );
 }

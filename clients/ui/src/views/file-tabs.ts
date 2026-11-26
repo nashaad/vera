@@ -39,6 +39,11 @@ export const ALL_TABS_DIRTY_NOTICE = "Every open tab has unsaved changes. Save o
 export interface OpenFileTabOptions {
     readonly preview?: boolean;
     readonly keep?: boolean;
+    readonly line?: number;
+}
+
+export function isMarkdownFile(path: string): boolean {
+    return /\.(?:md|markdown)$/i.test(path);
 }
 
 export interface FileTabLabel {
@@ -80,8 +85,9 @@ export function openFileTab(
     let tabs = state.tabs.filter((tab) => !(preview && !existing && tab.preview && !fileTabDirty(tab)));
 
     if (existing) {
+        const targetLine = isMarkdownFile(path) && Number.isSafeInteger(options.line) && (options.line ?? 0) >= 1;
         tabs = tabs.map((tab) => tab.path === path
-            ? { ...tab, preview: tab.preview && preview, lastUsed: clock }
+            ? { ...tab, preview: tab.preview && preview, mode: targetLine ? "source" : tab.mode, lastUsed: clock }
             : tab);
     } else if (tabs.length >= FILE_TAB_LIMIT) {
         // The limit stays hard: the current tab stays selected and nothing is evicted unsaved.

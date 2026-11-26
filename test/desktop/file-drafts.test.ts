@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { FileEditRead, FileEditSave } from "../../clients/ui/src/protocol/bridge.ts";
 import {
@@ -15,6 +18,7 @@ import {
     openDraftTab,
     saveDraft,
     saveAllDrafts,
+    setDraftTabMode,
     startDraft,
 } from "../../clients/ui/src/views/file-drafts.ts";
 import { fileTabDirty } from "../../clients/ui/src/views/file-tabs.ts";
@@ -146,6 +150,37 @@ test("@core dirty drafts survive a session switch and can be discarded", () => {
     discardAllDrafts();
     expect(dirtyDrafts().some((draft) => draft.key === firstKey)).toBe(false);
     expect(fileTabDirty(fileTabsSnapshot(first).tabs[0]!)).toBe(false);
+});
+
+test("@core a Markdown preview leaves disk untouched and keeps the draft in Source", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "vera-md-draft-"));
+    const path = join(folder, "note.md");
+    const session = fileDraftSession(`markdown-${Math.random()}`, "crow", folder);
+    try {
+        await writeFile(path, "disk");
+        openDraftTab(session, path);
+        expect(startDraft(session, path, readOf(await readFile(path, "utf8")))).toBe(true);
+        changeDraftText(session, path, "unsaved");
+        const { calls } = deferredSave();
+        setDraftTabMode(session, path, "preview");
+        expect(fileTabsSnapshot(session).tabs[0]?.mode).toBe("preview");
+        expect(draftText(session, path)).toBe("unsaved");
+        expect(calls).toHaveLength(0);
+        expect(await readFile(path, "utf8")).toBe("disk");
+        setDraftTabMode(session, path, "source");
+        expect(fileTabsSnapshot(session).tabs[0]?.editing).toBe(true);
+        expect(fileTabDirty(fileTabsSnapshot(session).tabs[0]!)).toBe(true);
+        expect(draftText(session, path)).toBe("unsaved");
+        openDraftTab(session, path, { line: 3 });
+        expect(fileTabsSnapshot(session).tabs[0]?.mode).toBe("source");
+        expect(draftText(session, path)).toBe("unsaved");
+        expect(calls).toHaveLength(0);
+        expect(await readFile(path, "utf8")).toBe("disk");
+    } finally {
+        discardAllDrafts();
+        closeDraftTab(session, path);
+        await rm(folder, { recursive: true, force: true });
+    }
 });
 
 test("the draft budget counts retained text in other sessions", () => {

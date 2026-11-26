@@ -149,6 +149,10 @@ export function draftText(session: DraftSession, path: string): string | undefin
     return session.texts.get(path)?.text;
 }
 
+export function draftBytes(session: DraftSession, path: string): number | undefined {
+    return session.texts.get(path)?.bytes;
+}
+
 // Returns false when another session's retained drafts already fill the 8 MiB budget.
 export function startDraft(session: DraftSession, path: string, read: Extract<FileEditRead, { readonly ok: true }>): boolean {
     const bytes = encoder.encode(read.text).byteLength;
