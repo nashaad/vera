@@ -11,6 +11,7 @@ import {
     fileTabDirty,
     fileTabLabels,
     FILE_TAB_LIMIT,
+    isMarkdownFile,
     markFileDraftDirty,
     openFileTab,
     setFileTabMode,
@@ -77,6 +78,51 @@ describe("Files tabs", () => {
         state = closeFileTab(state, "/work/a.html");
         state = openFileTab(state, "/work/a.html");
         expect(state.tabs.find((tab) => tab.path === "/work/a.html")?.mode).toBe("source");
+    });
+
+    test("@core Markdown suffixes open in Source like other files", () => {
+        for (const path of ["/work/a.md", "/work/a.MD", "/work/a.markdown", "/work/a.MarkDown"]) {
+            expect(isMarkdownFile(path)).toBe(true);
+            expect(openFileTab(emptyFileTabs(), path).tabs[0]?.mode).toBe("source");
+        }
+        for (const path of ["/work/a.md.txt", "/work/a.mdx", "/work/.md/file.txt", "/work/a.html", "/work/a.ts"]) {
+            expect(isMarkdownFile(path)).toBe(false);
+            expect(openFileTab(emptyFileTabs(), path).tabs[0]?.mode).toBe("source");
+        }
+    });
+
+    test("Markdown mode is per tab and closing resets the default", () => {
+        let state = openFileTab(emptyFileTabs(), "/work/a.md");
+        state = setFileTabMode(state, "/work/a.md", "preview");
+        state = openFileTab(state, "/work/b.markdown");
+        expect(state.tabs[1]?.mode).toBe("source");
+        state = openFileTab(state, "/work/a.md");
+        expect(state.tabs[0]?.mode).toBe("preview");
+        state = openFileTab(state, "/work/b.markdown");
+        state = activateFileTab(state, "/work/a.md");
+        expect(state.tabs[0]?.mode).toBe("preview");
+        state = closeFileTab(state, "/work/a.md");
+        state = openFileTab(state, "/work/a.md");
+        expect(state.tabs.find((tab) => tab.path === "/work/a.md")?.mode).toBe("source");
+    });
+
+    test("a targeted Markdown line opens Source and keeps an existing draft", () => {
+        let state = openFileTab(emptyFileTabs(), "/work/a.md", { line: 4 });
+        expect(state.tabs[0]?.mode).toBe("source");
+        state = makeDirty(state, "/work/a.md");
+        state = setFileTabMode(state, "/work/a.md", "preview");
+        const draft = state.tabs[0]?.draft;
+        state = openFileTab(state, "/work/a.md", { line: 7 });
+        expect(state.tabs[0]?.mode).toBe("source");
+        expect(state.tabs[0]?.editing).toBe(true);
+        expect(state.tabs[0]?.draft).toBe(draft);
+        expect(fileTabDirty(state.tabs[0]!)).toBe(true);
+        state = setFileTabMode(state, "/work/a.md", "preview");
+        state = openFileTab(state, "/work/a.md");
+        expect(state.tabs[0]?.mode).toBe("preview");
+        for (const line of [0, -1, 1.5, NaN, Infinity]) {
+            expect(openFileTab(state, "/work/a.md", { line }).tabs[0]?.mode).toBe("preview");
+        }
     });
 
     test("closing tabs selects the most recently used remaining tab; close-all clears", () => {

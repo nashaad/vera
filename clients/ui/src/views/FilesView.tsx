@@ -32,6 +32,7 @@ import {
     changeDraftText,
     closeAllDraftTabs,
     closeDraftTab,
+    draftBytes,
     draftTabCurrent,
     draftText,
     fileDraftSession,
@@ -103,7 +104,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
     tabsRef.current = fileTabs;
 
     const openFile = useCallback((path: string, keep: boolean, line?: number) => {
-        openDraftTab(draftSession, path, { preview: settings.previewTabs, keep });
+        openDraftTab(draftSession, path, { preview: settings.previewTabs, keep, line });
         if (line !== undefined && Number.isInteger(line) && line > 0) {
             requests.current += 1;
             setTarget({ path, line, request: requests.current });
@@ -320,6 +321,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                         dirty={openedTab !== undefined && fileTabDirty(openedTab)}
                         overBudget={openedTab?.draft?.overBudget === true}
                         draftText={openedDraft ?? ""}
+                        draftSize={draftBytes(draftSession, opened) ?? 0}
                         sourceVersion={openedTab?.draft?.sourceVersion ?? 1}
                         saving={saving === opened}
                         notice={notice?.path === opened ? notice : undefined}

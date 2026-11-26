@@ -1374,9 +1374,9 @@ default width. The `...` menu sets Preview tabs, Word wrap, Scroll past end, Tab
 size (2, 4 or 8), and the tree's Left or Right position. Its defaults are Preview
 tabs and Word wrap on, Scroll past end off, Tab size 4, and tree on the right.
 
-Picking a file shows its text with line numbers. The window reads at most the
-first 256 KB and says so when the file is longer. Source supports scrolling,
-word wrap and tab-size settings. A folder, a file that is not text and a file
+Picking a text file shows its source with line numbers. The window reads at
+most the first 256 KB and says so when the file is longer. Source supports
+scrolling, word wrap and tab-size settings. A folder, a file that is not text and a file
 that is gone each show one line saying so. Open files are read again when a turn
 ends. Added or changed lines have a bar, and removed lines have a boundary mark.
 An untracked file is marked as added. Changed-line marks in Files show
@@ -1401,6 +1401,19 @@ Press Cmd+F in the editor to search the whole file. Press Cmd+S (Ctrl+S on
 Windows and Linux) in the editor to save it, with the same conflict behavior as
 the Save button.
 
+A `.md` or `.markdown` file opens in Source and offers Preview. Preview renders
+the file as a Markdown document beside the tree, using the current theme. Source
+shows its text and line numbers. Each tab keeps its choice until closed;
+reopening a closed tab starts in Source. Opening a result at a particular line
+selects Source. Edit opens the source editor. The Source and Preview control is
+in the same bar as the editor controls; Preview
+replaces the editor and shows its current draft, including unsaved edits. It does
+not save. Switching back to Source returns to the editor with the draft intact.
+Preview renders the complete bounded read. It limits both files and drafts to
+the first 256 KB, with a notice when text is cut. The editor keeps the full
+draft. Raw HTML appears as text, images do not load, and links
+follow the same rules as links in replies.
+
 An HTML file offers Source and Preview. Preview renders it beside the tree,
 including relative assets in the session's folder. The pointer selects or draws
 on the page and adds a screenshot and file details to the session's composer.
@@ -1408,8 +1421,8 @@ Reload reads the file again after a change; Source returns to its text. See
 [Browser annotation](browser-annotation.md). Line comments in Source add a
 removable comment to the current session's composer. The sent comment includes
 the file path relative to the session folder, the new-side line or range, quoted
-text and note. Opening a file at a requested line scrolls to it and marks it
-briefly.
+text and note. Opening a file at a requested line scrolls to it, and read-only
+Source marks it briefly.
 Plan and Review are built from the
 session's conversation, so when the session is not running and nothing of it
 has loaded, each says `This session is not running. Start it to see its plan.`

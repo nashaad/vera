@@ -21,10 +21,10 @@ function codeCard(token: Tokens.Code, key: string, fade: boolean): ReactNode {
     return <CodeCard key={key} lang={(token.lang ?? "").trim()} body={body} ready={!fenced || closed || !fade} />;
 }
 
-function list(token: Tokens.List, key: string, fade: boolean): ReactNode {
+function list(token: Tokens.List, key: string, fade: boolean, headingOffset: number): ReactNode {
     const items = token.items.map((item, index) => (
         <li key={index} className={item.task ? "markdown-task-item" : undefined}>
-            {renderBlocks(item.tokens, `${key}-${index}`, fade)}
+            {renderBlocks(item.tokens, `${key}-${index}`, fade, headingOffset)}
         </li>
     ));
     return token.ordered
@@ -54,12 +54,12 @@ function table(token: Tokens.Table, key: string, fade: boolean): ReactNode {
     );
 }
 
-export function renderBlock(token: Token, key: string, fade: boolean): ReactNode {
+export function renderBlock(token: Token, key: string, fade: boolean, headingOffset = 2): ReactNode {
     const options = { fade, links: true };
     switch (token.type) {
         case "heading": {
-            const level = Math.min(token.depth + 2, 6);
-            const Tag = `h${level}` as "h3" | "h4" | "h5" | "h6";
+            const level = Math.min(token.depth + headingOffset, 6);
+            const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
             return <Tag key={key}>{inlineTokens(token.tokens ?? [], key, options)}</Tag>;
         }
         case "paragraph":
@@ -71,9 +71,9 @@ export function renderBlock(token: Token, key: string, fade: boolean): ReactNode
         case "code":
             return codeCard(token as Tokens.Code, key, fade);
         case "list":
-            return list(token as Tokens.List, key, fade);
+            return list(token as Tokens.List, key, fade, headingOffset);
         case "blockquote":
-            return <blockquote key={key}>{renderBlocks(token.tokens ?? [], key, fade)}</blockquote>;
+            return <blockquote key={key}>{renderBlocks(token.tokens ?? [], key, fade, headingOffset)}</blockquote>;
         case "hr":
             return <hr key={key} />;
         case "table":
@@ -85,7 +85,7 @@ export function renderBlock(token: Token, key: string, fade: boolean): ReactNode
     }
 }
 
-export function renderBlocks(tokens: readonly Token[], key: string, fade: boolean): ReactNode[] {
+export function renderBlocks(tokens: readonly Token[], key: string, fade: boolean, headingOffset = 2): ReactNode[] {
     return tokens.filter((token) => token.type !== "space" && token.type !== "def")
-        .map((token, index) => renderBlock(token, `${key}-${index}`, fade));
+        .map((token, index) => renderBlock(token, `${key}-${index}`, fade, headingOffset));
 }

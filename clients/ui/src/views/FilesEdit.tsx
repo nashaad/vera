@@ -16,6 +16,7 @@ export interface FilesEditProps {
     readonly wordWrap: boolean;
     readonly tabSize: 2 | 4 | 8;
     readonly findRequest: number;
+    readonly targetLine?: { readonly line: number; readonly request: number };
     readonly onChange: (text: string) => void;
 }
 
@@ -87,7 +88,7 @@ export function openEditorFind(root: HTMLElement | null, editor: Editor<"file", 
     }
 }
 
-export function FilesEdit({ bridge, path, text, version, wordWrap, tabSize, findRequest, onChange }: FilesEditProps) {
+export function FilesEdit({ bridge, path, text, version, wordWrap, tabSize, findRequest, targetLine, onChange }: FilesEditProps) {
     const view = useRef<CodeViewHandle<undefined, undefined> | null>(null);
     const root = useRef<HTMLDivElement>(null);
     const [theme, setTheme] = useState(currentEditTheme);
@@ -125,6 +126,11 @@ export function FilesEdit({ bridge, path, text, version, wordWrap, tabSize, find
         if (findRequest === 0) return;
         openEditorFind(root.current, view.current?.getEditor(path) as Editor<"file", undefined, undefined> | undefined);
     }, [findRequest, path]);
+
+    useEffect(() => {
+        if (targetLine === undefined || !Number.isSafeInteger(targetLine.line) || targetLine.line < 1) return;
+        view.current?.scrollTo({ type: "line", id: path, lineNumber: targetLine.line, align: "center", behavior: "smooth" });
+    }, [targetLine?.request, targetLine?.line, path]);
 
     const options = useMemo(() => ({
         ...diffOptions("unified", wordWrap ? "wrap" : "scroll"),

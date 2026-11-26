@@ -605,6 +605,10 @@
     padding: 0 calc(var(--vera-space) * 2);
 }
 
+.file-edit-tools .local-preview-controls {
+    padding: var(--vera-space) 0;
+}
+
 .file-edit-tools .session-button {
     flex: none;
     min-height: calc(var(--vera-row-height) * 0.75);
@@ -657,6 +661,47 @@
 .file-edit-notice span {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.markdown-file-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: calc(var(--vera-space) * 5) calc(var(--vera-space) * 6);
+    background: var(--vera-surface-panel);
+}
+
+.markdown-file-preview .assistant-text {
+    max-width: calc(var(--vera-font-size-chat) * 42);
+    margin: 0 auto;
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-chat);
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.markdown-file-preview .assistant-text h1,
+.markdown-file-preview .assistant-text h2,
+.markdown-file-preview .assistant-text h3,
+.markdown-file-preview .assistant-text h4,
+.markdown-file-preview .assistant-text h5,
+.markdown-file-preview .assistant-text h6 {
+    margin: calc(var(--vera-space) * 6) 0 calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.markdown-file-preview .assistant-text h1 { font-size: calc(var(--vera-font-size-chat) * 1.9); }
+.markdown-file-preview .assistant-text h2 { font-size: calc(var(--vera-font-size-chat) * 1.5); }
+.markdown-file-preview .assistant-text h3 { font-size: calc(var(--vera-font-size-chat) * 1.25); }
+.markdown-file-preview .assistant-text h4 { font-size: calc(var(--vera-font-size-chat) * 1.1); }
+.markdown-file-preview .assistant-text h5,
+.markdown-file-preview .assistant-text h6 { font-size: var(--vera-font-size-chat); }
+
+.markdown-file-preview .assistant-text > :first-child {
+    margin-top: 0;
 }
 
 .files-edit {
