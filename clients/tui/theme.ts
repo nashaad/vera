@@ -239,24 +239,36 @@ interface BuiltInTuiThemes {
     readonly problems: readonly string[];
 }
 
-const BUILT_IN_TUI_THEMES_PATH = runtimePath(fileURLToPath(
-    new URL("../../config/tui-themes.json", import.meta.url),
-), "config/tui-themes.json");
+export function builtInTuiThemesPath(
+    sourceUrl = new URL("../../config/tui-themes.json", import.meta.url),
+    toPath: (url: URL) => string = fileURLToPath,
+    resolvePath: (source: string, release: string) => string = runtimePath,
+): string {
+    let source = "";
+    try {
+        source = toPath(sourceUrl);
+    } catch {
+        // Bundled client extensions can have a file URL without a Windows drive.
+    }
+    return resolvePath(source, "config/tui-themes.json");
+}
 
 /** An unreadable or invalid file yields Orng alone plus a problem, never a throw. */
-export function loadBuiltInTuiThemes(path = BUILT_IN_TUI_THEMES_PATH): BuiltInTuiThemes {
+export function loadBuiltInTuiThemes(path?: string, defaultPath: () => string = builtInTuiThemesPath): BuiltInTuiThemes {
     let raw: unknown;
+    let source = path ?? "config/tui-themes.json";
     try {
-        raw = JSON.parse(readFileSync(path, "utf8"));
+        source = path ?? defaultPath();
+        raw = JSON.parse(readFileSync(source, "utf8"));
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        return parseBuiltInTuiThemes({}, path, [`${path} could not be loaded: ${reason}`]);
+        return parseBuiltInTuiThemes({}, source, [`${source} could not be loaded: ${reason}`]);
     }
     const themes = isRecord(raw) ? raw["themes"] : undefined;
     if (!isRecord(themes)) {
-        return parseBuiltInTuiThemes({}, path, [`${path}: expected {"themes": {...}}`]);
+        return parseBuiltInTuiThemes({}, source, [`${source}: expected {"themes": {...}}`]);
     }
-    return parseBuiltInTuiThemes(themes, path);
+    return parseBuiltInTuiThemes(themes, source);
 }
 
 /** A broken built-in is left out with a problem, like a broken home theme. Orng follows the default. */
