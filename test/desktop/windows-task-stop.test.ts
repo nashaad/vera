@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stopWindowsTask, usesWindowsTaskStop, windowsDescendantKillArgs } from "../../clients/desktop/src/tasks/windows-stop.ts";
+import { WINDOWS_PROCESS_LIST_TIMEOUT_MS, stopWindowsTask, usesWindowsTaskStop, windowsDescendantKillArgs } from "../../clients/desktop/src/tasks/windows-stop.ts";
 
 test("Windows task stop selection leaves macOS and Linux unchanged", () => {
     expect(usesWindowsTaskStop("win32")).toBe(true);
@@ -68,6 +68,7 @@ test("Windows waits for the grace-end snapshot before killing the task", async (
 });
 
 test("Windows deadline waits for a bounded hung lister", async () => {
+    expect(WINDOWS_PROCESS_LIST_TIMEOUT_MS).toBe(5000);
     let killed = false;
     stopWindowsTask({
         pid: 1,
@@ -80,9 +81,9 @@ test("Windows deadline waits for a bounded hung lister", async () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(killed).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 1050));
+    await new Promise((resolve) => setTimeout(resolve, WINDOWS_PROCESS_LIST_TIMEOUT_MS + 50));
     expect(killed).toBe(true);
-});
+}, 7000);
 
 test("Windows task exit starts descendant cleanup before grace ends", async () => {
     let calls = 0;

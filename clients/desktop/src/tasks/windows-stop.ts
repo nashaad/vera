@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { listWindowsProcesses, snapshotWindowsDescendants, type WindowsProcessEntry, type WindowsProcessLister } from "./windows-descendants.ts";
 
+export const WINDOWS_PROCESS_LIST_TIMEOUT_MS = 5000;
+
 export type WindowsStopRunner = (command: string, args: readonly string[]) => Promise<void>;
 
 export function usesWindowsTaskStop(platform: NodeJS.Platform = process.platform): boolean {
@@ -71,7 +73,7 @@ export function stopWindowsTask(options: WindowsStopOptions): () => void {
             try {
                 const records = await Promise.race([
                     snapshotWindowsDescendants(options.pid, options.list ?? listWindowsProcesses),
-                    new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("process table timed out")), 1000); }),
+                    new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("process table timed out")), WINDOWS_PROCESS_LIST_TIMEOUT_MS); }),
                 ]);
                 if (!options.alive()) throw new Error("task exited before process table resolved");
                 if (records === undefined) throw new Error("process table unavailable or root missing");
