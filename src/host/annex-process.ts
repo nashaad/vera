@@ -12,7 +12,8 @@ import {
     sourceCheckoutRoot,
     releaseBinaryPath,
 } from "../release/layout.ts";
-import { windowsReleaseSpawnSpec } from "../release/wrappers.ts";
+import { windowsReleaseLaunch } from "../release/wrappers.ts";
+import { releaseLaunchWarning } from "./release-launch-warning.ts";
 import { defaultVeraHomeDirectory } from "../profile-paths.ts";
 import { saveAnnexPort, wantedAnnexPort } from "./annex-port.ts";
 
@@ -46,6 +47,7 @@ export interface AnnexLaunchOptions {
     readonly checkoutRoot?: string;
     readonly command?: readonly string[];
     readonly assets?: string;
+    readonly warn?: (message: string) => void;
 }
 
 export interface AnnexLaunch {
@@ -61,9 +63,13 @@ export function residentAnnexEntrypoint(): string {
 export function annexLaunch(options: AnnexLaunchOptions, platform: NodeJS.Platform = process.platform): AnnexLaunch {
     if (options.root !== undefined) {
         if (platform === "win32") {
-            const spec = windowsReleaseSpawnSpec(options.root, "annex");
+            let command = options.command;
+            if (command === undefined) {
+                const spec = windowsReleaseLaunch(options.root, "annex", [], residentAnnexEntrypoint(), { warn: options.warn });
+                command = [spec.executable, ...spec.args];
+            }
             return {
-                command: options.command ?? [spec.executable, ...spec.args],
+                command,
                 assets: options.assets ?? packedAnnexRoot(options.root),
             };
         }
@@ -107,6 +113,7 @@ export async function startAnnexProcess(
         root: childReleaseRoot(),
         command: options.command,
         assets: options.assets,
+        warn: releaseLaunchWarning(options.home),
     });
     const executable = launch.command;
     const [bin, ...prefix] = executable;

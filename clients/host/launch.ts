@@ -43,7 +43,8 @@ import {
     rollbackReleaseBuildId,
     runningInstallPrefix,
 } from "../../src/release/layout.ts";
-import { windowsReleaseSpawnSpec } from "../../src/release/wrappers.ts";
+import { windowsReleaseLaunch } from "../../src/release/wrappers.ts";
+import { releaseLaunchWarning } from "../../src/host/release-launch-warning.ts";
 import { activateRelease } from "../../src/release/activate.ts";
 import { releaseProblem } from "../../src/release/handoff.ts";
 import { bootResidentHost, renderBootBox, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
@@ -410,11 +411,12 @@ export function residentHostSpawnSpec(
     pool = false,
     mode: HostMode = "default",
     platform: NodeJS.Platform = process.platform,
+    warn?: (message: string) => void,
 ): { readonly command: string; readonly args: readonly string[] } {
     const flags = mode === "single" ? ["--single-process"] : pool ? ["--pool"] : [];
     if (releaseRoot !== undefined) {
         if (platform === "win32") {
-            const spec = windowsReleaseSpawnSpec(releaseRoot, "host", flags);
+            const spec = windowsReleaseLaunch(releaseRoot, "host", flags, residentHostEntrypoint(), { warn });
             return { command: spec.executable, args: spec.args };
         }
         const packed = releaseBinaryPath(RELEASE_HOST_NAME, releaseRoot);
@@ -475,8 +477,8 @@ function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", rel
         return Promise.reject(new HostBootLoopError(failures.length, readHostStartupFailure(0)?.message));
     }
     const spawnedAt = Date.now();
-    const spec = residentHostSpawnSpec(releaseRoot ?? childReleaseRoot(), pool, mode);
     const home = resolve(selectedVeraHome());
+    const spec = residentHostSpawnSpec(releaseRoot ?? childReleaseRoot(), pool, mode, process.platform, releaseLaunchWarning(home));
     const child = spawn(spec.command, [...spec.args], {
         argv0: "vera-host",
         cwd: home,

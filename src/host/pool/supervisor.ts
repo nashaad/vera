@@ -6,8 +6,9 @@ import { startWorkerControlServer, type WorkerControlServer } from "./control-se
 import type { SessionSnapshot } from "./session-endpoint.ts";
 import type { WorkerBootstrap } from "./worker-control.ts";
 import { sessionWorkerSpawnSpec } from "./worker-launch.ts";
+import { releaseLaunchWarning } from "../release-launch-warning.ts";
 import { adoptWorkerRecord, publishWorkerRecord, type RecoverableWorker, type WorkerRecordHandle } from "./worker-record.ts";
-import { killWorkerProcess, stopWorkerProcess, type WorkerStopIdentity } from "./stop-worker.ts";
+import { killWorkerProcess, stopWorkerProcess, WORKER_SIGTERM_GRACE_MS, type WorkerStopIdentity } from "./stop-worker.ts";
 import { checkRecordIdentity, processIsAlive } from "../process-identity.ts";
 import { requestHostIdentity } from "../protocol.ts";
 import { verifiedWorkerHello } from "./worker-sockets.ts";
@@ -64,6 +65,18 @@ export interface SessionWorkerSupervisor {
     exitDetails(): { readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly stderr: string | null };
     kill(): void;
     close(): Promise<void>;
+}
+
+export async function waitForSpawnedWorkerExit(ended: Promise<number | null>, timeoutMs = WORKER_SIGTERM_GRACE_MS): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            ended.then(() => true),
+            new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+        ]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+    }
 }
 
 export function sessionWorkerSpawnOptions(home: string, platform: NodeJS.Platform = process.platform): SpawnOptions {
@@ -132,7 +145,7 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
         return options.adopt === undefined ? options.bootstrap : { ...options.bootstrap, adopt: true };
     });
     if (options.adopt === undefined) {
-        const spec = options.spawnSpec ?? sessionWorkerSpawnSpec();
+        const spec = options.spawnSpec ?? sessionWorkerSpawnSpec(undefined, process.platform, releaseLaunchWarning(options.home));
         const args = [...spec.args, "--worker-index", String(index), "--worker-count", String(count), "--worker-generation", String(options.generation), "--control", control.path, "--socket", options.socket];
         const spawnedAt = new Date().toISOString();
         child = spawn(spec.command, args, sessionWorkerSpawnOptions(options.home));
@@ -174,7 +187,10 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
                 await peer.closed;
             }
             try {
-                if (identity !== undefined) await stopWorkerProcess(identity);
+                const childExited = process.platform === "win32" && child !== undefined && peer !== undefined
+                    ? await waitForSpawnedWorkerExit(ended)
+                    : false;
+                if (!childExited && identity !== undefined) await stopWorkerProcess(identity);
                 recorded?.check();
                 await exited;
             } finally {

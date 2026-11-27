@@ -1,4 +1,5 @@
-import { windowsReleaseSpawnSpec } from "../release/wrappers.ts";
+import { windowsReleaseLaunch } from "../release/wrappers.ts";
+import { releaseLaunchWarning } from "./release-launch-warning.ts";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,7 @@ export interface SupervisorHandleOptions {
     readonly deadlineMs: number;
     readonly processGroup?: boolean;
     readonly command?: readonly string[];
+    readonly home?: string;
     readonly onEvent?: (event: Record<string, unknown>) => void;
 }
 
@@ -37,10 +39,11 @@ export function residentSupervisorEntrypoint(): string {
 export function residentSupervisorSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
     platform: NodeJS.Platform = process.platform,
+    warn?: (message: string) => void,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
         if (platform === "win32") {
-            const spec = windowsReleaseSpawnSpec(releaseRoot, "supervisor");
+            const spec = windowsReleaseLaunch(releaseRoot, "supervisor", [], residentSupervisorEntrypoint(), { warn });
             return [spec.executable, ...spec.args];
         }
         const packed = releaseBinaryPath(RELEASE_SUPERVISOR_NAME, releaseRoot);
@@ -52,7 +55,7 @@ export function residentSupervisorSpawnCommand(
 export function superviseWorker(
     options: SupervisorHandleOptions,
 ): SupervisorHandle {
-    const command = options.command ?? residentSupervisorSpawnCommand();
+    const command = options.command ?? residentSupervisorSpawnCommand(undefined, process.platform, releaseLaunchWarning(options.home));
     const [executable, ...args] = command;
     const child = spawn(executable as string, args, {
         argv0: "vera-supervisor",

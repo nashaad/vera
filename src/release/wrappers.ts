@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { TERMINAL_RESTORE_SEQUENCE, TERMINAL_RESTORE_WITHOUT_KITTY_SEQUENCE } from "../terminal-restore-sequence.ts";
 
@@ -9,6 +9,7 @@ import {
     RELEASE_SESSION_WORKER_NAME,
     RELEASE_SUPERVISOR_NAME,
     RELEASE_WORKER_NAME,
+    releaseManifestPath,
 } from "./layout.ts";
 import { RELAUNCH_EXIT_CODE, RELAUNCH_LAUNCHER_ENV, RELAUNCH_RESTORE_ARG } from "./relaunch.ts";
 
@@ -30,6 +31,26 @@ export function windowsReleaseSpawnSpec(
         executable: join(releaseRoot, "bun.exe"),
         args: [releaseSourceEntries(releaseRoot)[role], ...args],
     };
+}
+
+export interface WindowsReleaseLaunchOptions {
+    readonly exists?: (path: string) => boolean;
+    readonly warn?: (message: string) => void;
+}
+
+export function windowsReleaseLaunch(
+    releaseRoot: string,
+    role: keyof ReleaseWrapperSources,
+    args: readonly string[],
+    fallbackEntry: string,
+    options: WindowsReleaseLaunchOptions = {},
+): { readonly executable: string; readonly args: string[] } {
+    const exists = options.exists ?? existsSync;
+    if (exists(join(releaseRoot, "bun.exe"))) return windowsReleaseSpawnSpec(releaseRoot, role, args);
+    if (exists(releaseManifestPath(releaseRoot))) {
+        options.warn?.(`Release ${releaseRoot} has no bun.exe; using the running Bun for ${role}.`);
+    }
+    return { executable: process.execPath, args: [fallbackEntry, ...args] };
 }
 
 export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources {

@@ -1,4 +1,5 @@
-import { windowsReleaseSpawnSpec } from "../../release/wrappers.ts";
+import { windowsReleaseLaunch } from "../../release/wrappers.ts";
+import { releaseLaunchWarning } from "../release-launch-warning.ts";
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -148,10 +149,11 @@ export function residentWorkerEntrypoint(): string {
 export function residentWorkerSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
     platform: NodeJS.Platform = process.platform,
+    warn?: (message: string) => void,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
         if (platform === "win32") {
-            const spec = windowsReleaseSpawnSpec(releaseRoot, "worker");
+            const spec = windowsReleaseLaunch(releaseRoot, "worker", [], residentWorkerEntrypoint(), { warn });
             return [spec.executable, ...spec.args];
         }
         const packed = releaseBinaryPath(RELEASE_WORKER_NAME, releaseRoot);
@@ -184,7 +186,7 @@ export function startSeededWorker(
 export async function startWorker(
     options: StartWorkerOptions,
 ): Promise<WorkerHandle> {
-    const command = options.command ?? residentWorkerSpawnCommand();
+    const command = options.command ?? residentWorkerSpawnCommand(undefined, process.platform, releaseLaunchWarning(options.home));
     const [executable, ...args] = command;
     const startedAt = new Date().toISOString();
     const child: ChildProcess = spawn(executable as string, args, {
@@ -307,6 +309,7 @@ export async function startWorker(
         startedAt,
         deadlineMs: options.deadlineMs ?? NO_DEADLINE,
         processGroup: true,
+        home: options.home,
     });
 
     if (!options.store.isMaterialized() && options.session.lineCount === 1) {
