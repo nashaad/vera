@@ -9,6 +9,7 @@ import { releaseSourceEntries, windowsReleaseSpawnSpec, writeSelfContainedWrappe
 describe("Windows release pointers", () => {
     test("launcher and junction target choices", () => {
         expect(userHome("win32", { USERPROFILE: "C:\\Crow", HOME: "/other" })).toBe("C:\\Crow");
+        expect(userHome("win32", { HOME: "C:\\Home" })).toBe("C:\\Home");
         expect(userHome("linux", { USERPROFILE: "C:\\Crow", HOME: "/other" })).toBe("/other");
         expect(launcherPath("/prefix", "win32")).toBe("/prefix/bin/vera.cmd");
         expect(launcherPath("/prefix", "darwin")).toBe("/prefix/bin/vera");
