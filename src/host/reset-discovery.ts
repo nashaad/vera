@@ -8,10 +8,10 @@ import { RELEASE_HOST_NAME, RELEASE_SESSION_WORKER_NAME, RELEASE_WORKER_NAME } f
 import { type LaunchVeraHome } from "./launch-environment.ts";
 import { targetPidIsAncestor, type ProcessAncestryOptions } from "./process-ancestry.ts";
 import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "./process-identity.ts";
-import { defaultHostLockPath, defaultHostSocketPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
+import { defaultHostLockPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
 import { readRecordedWorkers, type RecordedWorker } from "./pool/worker-records.ts";
 import type { HostIdentity } from "./protocol.ts";
-import { windowsPipeOccupied } from "./windows-pipe.ts";
+import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 export type ResetRole = "host" | "worker" | "annex" | "supervisor" | "watchdog" | "client";
 export type ResetProof = "launch_home" | "default_home" | "host_socket" | "socket_holder";
@@ -226,9 +226,10 @@ async function discoverWindowsResetProcesses(
 ): Promise<ResetDiscovery> {
     const home = normalizeResetHome(selectedVeraHome(options.home));
     const runtime = veraRuntimeDirectoryIn(home);
-    const socketPath = defaultHostSocketPath(home, "win32");
+    const hostPipe = existingWindowsPipeName(home, "host");
+    const socketPath = hostPipe ?? "";
     const lock = await inspectHostLockFile(defaultHostLockPath(home));
-    const hostAnswer = await system.hostIdentity(socketPath);
+    const hostAnswer = hostPipe === undefined ? undefined : await system.hostIdentity(hostPipe);
     const workerRecords = await readRecordedWorkers(home, "win32");
     const liveRecords = await readLiveRecords(home);
     const records: ResetRecordedProcess[] = [
@@ -254,7 +255,7 @@ async function discoverWindowsResetProcesses(
     for (const record of records) {
         if (candidates.some((candidate) => candidate.pid === record.pid)) continue;
         if (!system.isAlive(record.pid)) continue;
-        if (record.socketPath !== undefined && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socketPath)) continue;
+        if (hostPipe !== undefined && record.socketPath !== undefined && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socketPath)) continue;
         unproven.push({ pid: record.pid, reason: `recorded as the ${record.source} but its identity cannot be verified` });
     }
     if (lock.state === "damaged" && (lock.pid === undefined || system.isAlive(lock.pid))) {

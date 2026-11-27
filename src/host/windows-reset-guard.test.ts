@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultHostLockPath, defaultHostSocketPath } from "./lockfile.ts";
@@ -118,6 +118,42 @@ test("POSIX reset does not list Windows pipes", async () => {
             confirm: async () => true, output: () => {}, errorOutput: () => {},
         })).toBe(0);
     }
+});
+
+test("Windows reset on an empty home does not create a pipe key", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-reset-empty-"));
+    homes.push(home);
+    const system: ResetSystem = {
+        listProcesses: () => { throw new Error("unexpected process list"); },
+        launchHome: () => { throw new Error("unexpected environment read"); },
+        startedAt: () => { throw new Error("unexpected start time read"); },
+        unixSocketPaths: () => { throw new Error("unexpected socket scan"); },
+        hostIdentity: async () => { throw new Error("unexpected host probe"); },
+        isAlive: () => false, commandOf: () => undefined,
+        signal: () => { throw new Error("unexpected signal"); }, wait: async () => {},
+    };
+    let output = "";
+    expect(await runHostReset({ home, assumeYes: true }, {
+        platform: "win32", system,
+        listWindowsPipes: async function* () { throw new Error("unexpected pipe listing"); },
+        pipeOccupied: async () => { throw new Error("unexpected pipe probe"); },
+        confirm: async () => { throw new Error("unexpected confirmation"); },
+        output: (text) => { output += text; }, errorOutput: (text) => { throw new Error(text); },
+    })).toBe(0);
+    expect(output).toContain("Nothing to reset");
+    expect(existsSync(join(home, "runtime", "pipe-key"))).toBe(false);
+    expect(existsSync(join(home, "runtime"))).toBe(false);
+});
+
+test("Windows reset keeps a live record when its pipe key is missing", async () => {
+    const ctx = setup();
+    ctx.host();
+    const key = join(ctx.home, "runtime", "pipe-key");
+    unlinkSync(key);
+    expect(await ctx.run([], [])).toBe(1);
+    expect(existsSync(defaultHostLockPath(ctx.home))).toBe(true);
+    expect(existsSync(key)).toBe(false);
+    expect(ctx.events).not.toContain("stop");
 });
 
 test("Windows reset checks the namespace before reporting no-op and ignores other homes", async () => {

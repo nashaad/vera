@@ -7,7 +7,7 @@ import { createHostLockfile, defaultHostSocketPath } from "../../src/host/lockfi
 import { hostSocketPathProblem } from "../../src/host/startup-failure.ts";
 import { waitForSocketLoss } from "../../clients/host/socket-watch.ts";
 import { removeSocketFile, removeUnusedSocketFile, socketFileIdentity } from "../../src/host/socket-file.ts";
-import { startupClaimPath, windowsPipeName } from "../../src/host/windows-pipe.ts";
+import { existingWindowsPipeName, readWindowsPipeKey, startupClaimPath, windowsPipeName } from "../../src/host/windows-pipe.ts";
 
 const homes: string[] = [];
 function home(): string {
@@ -20,6 +20,19 @@ afterEach(() => {
 });
 
 describe("Windows pipe names", () => {
+    test("read-only lookup preserves missing keys and validates existing keys", () => {
+        const path = home();
+        expect(readWindowsPipeKey(path)).toBeUndefined();
+        expect(existingWindowsPipeName(path, "host")).toBeUndefined();
+        mkdirSync(join(path, "runtime"));
+        const keyPath = join(path, "runtime", "pipe-key");
+        writeFileSync(keyPath, "invalid");
+        expect(() => readWindowsPipeKey(path)).toThrow("Invalid Windows pipe key");
+        writeFileSync(keyPath, `${"a".repeat(64)}\n`);
+        expect(readWindowsPipeKey(path)).toBe("a".repeat(64));
+        expect(existingWindowsPipeName(path, "host")).toBe(windowsPipeName(path, "host"));
+    });
+
     test("persist a random namespace per home and use absolute Windows addresses", () => {
         const first = home();
         const second = home();

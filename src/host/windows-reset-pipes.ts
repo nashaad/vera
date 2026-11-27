@@ -1,5 +1,5 @@
 import { opendir } from "node:fs/promises";
-import { windowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
+import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 const PIPE_ROOT = "\\\\.\\pipe\\";
 const MAX_PIPE_ENTRIES = 100_000;
@@ -16,7 +16,9 @@ export async function checkWindowsResetPipes(
     list: WindowsPipeLister = listWindowsPipes,
     occupied: (path: string) => Promise<boolean> = windowsPipeOccupied,
 ): Promise<string | undefined> {
-    const prefix = windowsPipeName(home, "host").slice(PIPE_ROOT.length, -"host".length);
+    const hostPipe = existingWindowsPipeName(home, "host");
+    if (hostPipe === undefined) return undefined;
+    const prefix = hostPipe.slice(PIPE_ROOT.length, -"host".length);
     let count = 0;
     for await (const name of list()) {
         if (++count > MAX_PIPE_ENTRIES) throw new Error("pipe listing exceeded its limit");

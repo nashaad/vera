@@ -21,7 +21,17 @@ export function startupClaimPath(home: string): string {
 
 export function windowsPipeName(home: string, name: string, isProcessAlive: (pid: number) => boolean = processAlive): string {
     if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid Windows pipe name");
-    return `\\\\.\\pipe\\vera-${readOrCreatePipeKey(home, isProcessAlive)}-${name}`;
+    return windowsPipeNameFromKey(readOrCreatePipeKey(home, isProcessAlive), name);
+}
+
+export function existingWindowsPipeName(home: string, name: string): string | undefined {
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid Windows pipe name");
+    const key = readWindowsPipeKey(home);
+    return key === undefined ? undefined : windowsPipeNameFromKey(key, name);
+}
+
+function windowsPipeNameFromKey(key: string, name: string): string {
+    return `\\\\.\\pipe\\vera-${key}-${name}`;
 }
 
 function processAlive(pid: number): boolean {
@@ -35,21 +45,23 @@ function processAlive(pid: number): boolean {
     }
 }
 
+export function readWindowsPipeKey(home: string): string | undefined {
+    const path = join(veraRuntimeDirectoryIn(home), "pipe-key");
+    let value: string;
+    try {
+        value = readFileSync(path, "utf8").trim();
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+    }
+    if (!/^[a-f0-9]{64}$/.test(value)) throw new Error(`Invalid Windows pipe key: ${path}`);
+    return value;
+}
+
 function readOrCreatePipeKey(home: string, isProcessAlive: (pid: number) => boolean): string {
     const runtime = veraRuntimeDirectoryIn(home);
     const path = join(runtime, "pipe-key");
-    const readKey = (): string | undefined => {
-        let value: string;
-        try {
-            value = readFileSync(path, "utf8").trim();
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-            throw error;
-        }
-        if (!/^[a-f0-9]{64}$/.test(value)) throw new Error(`Invalid Windows pipe key: ${path}`);
-        return value;
-    };
-    const existing = readKey();
+    const existing = readWindowsPipeKey(home);
     if (existing !== undefined) return existing;
     const workers = join(runtime, "workers");
     let names: string[];
@@ -90,7 +102,7 @@ function readOrCreatePipeKey(home: string, isProcessAlive: (pid: number) => bool
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         }
-        const key = readKey();
+        const key = readWindowsPipeKey(home);
         if (key === undefined) throw new Error(`Windows pipe key was removed: ${path}`);
         return key;
     } finally {
