@@ -1,0 +1,53 @@
+import { execFileSync } from "node:child_process";
+
+export interface WindowsProcessEntry {
+    pid: number;
+    parentPid: number;
+    createdAt: string;
+}
+
+export const WINDOWS_PROCESS_TABLE_ARGV = [
+    "powershell.exe",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }",
+];
+
+const MAX_OUTPUT_LENGTH = 8 * 1024 * 1024;
+const MAX_PID = 0xffffffff;
+
+export function parseWindowsProcessTable(stdout: string): WindowsProcessEntry[] | undefined {
+    if (stdout.length === 0 || stdout.length > MAX_OUTPUT_LENGTH) return undefined;
+    const lines = stdout.trim().split(/\r?\n/);
+    const entries: WindowsProcessEntry[] = [];
+    const pids = new Set<number>();
+    for (const line of lines) {
+        const match = /^(\d{1,10}) (\d{1,10}) (\d{1,19})$/.exec(line);
+        if (match === null) return undefined;
+        const pid = Number(match[1]);
+        const parentPid = Number(match[2]);
+        if (pid > MAX_PID || parentPid > MAX_PID || pids.has(pid)) return undefined;
+        pids.add(pid);
+        entries.push({ pid, parentPid, createdAt: match[3]! });
+    }
+    return entries;
+}
+
+export function readWindowsProcessTable(
+    platform: NodeJS.Platform = process.platform,
+    run: (argv: string[]) => string = (argv) => execFileSync(argv[0]!, argv.slice(1), {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: MAX_OUTPUT_LENGTH,
+        timeout: 10_000,
+        windowsHide: true,
+    }),
+): WindowsProcessEntry[] | undefined {
+    if (platform !== "win32") return undefined;
+    try {
+        return parseWindowsProcessTable(run([...WINDOWS_PROCESS_TABLE_ARGV]));
+    } catch {
+        return undefined;
+    }
+}
