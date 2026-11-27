@@ -16,6 +16,7 @@ export interface SurfaceEvidence {
     readonly review: boolean;
     readonly plan: boolean;
     readonly files: boolean;
+    readonly newChat: boolean;
     readonly context: boolean;
     // The connection log has held a warning or an error.
     readonly output: boolean;
@@ -29,6 +30,7 @@ export const NO_EVIDENCE: SurfaceEvidence = {
     review: false,
     plan: false,
     files: false,
+    newChat: false,
     context: false,
     output: false,
     hostFailed: false,
@@ -46,7 +48,7 @@ const AUTO_CONDITIONS: Readonly<Partial<Record<FlagKey, (evidence: SurfaceEviden
     review: (evidence) => evidence.review,
     changes: (evidence) => evidence.files,
     plan: (evidence) => evidence.plan,
-    files: (evidence) => evidence.files,
+    files: (evidence) => evidence.files || evidence.newChat,
     output: (evidence) => evidence.output,
     contextPill: (evidence) => evidence.context,
     doctor: (evidence) => evidence.hostFailed,

@@ -1,19 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Children, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { readFilePreview } from "../../clients/desktop/src/file-preview.ts";
 import { setDesktopExtensions } from "../../clients/ui/src/extensions/state.ts";
 import type { DesktopBridge, FilePreview as FileRead } from "../../clients/ui/src/protocol/bridge.ts";
-import { changeDraftText, closeDraftTab, draftBytes, draftText, fileDraftSession, openDraftTab, setDraftTabMode, startDraft } from "../../clients/ui/src/views/file-drafts.ts";
+import { changeDraftText, closeDraftTab, draftBytes, draftText, fileDraftSession, fileTabsSnapshot, openDraftTab, setDraftTabMode, startDraft } from "../../clients/ui/src/views/file-drafts.ts";
 import { FilesCode, type FilesCodeProps } from "../../clients/ui/src/views/FilesCode.tsx";
 import { FilePreview, PreviewBody, type FilePreviewProps } from "../../clients/ui/src/views/FilePreview.tsx";
 import { markdownDraftPreview } from "../../clients/ui/src/views/markdown-draft-preview.ts";
 
-function renderPreview(preview: FileRead | undefined): string {
+function renderPreview(preview: FileRead | undefined, options: { readonly sessionId: string | undefined } = { sessionId: "crow" }): string {
     return renderToStaticMarkup(<PreviewBody
         markdown
         preview={preview}
-        sessionId="crow"
+        sessionId={options.sessionId}
         folder="/work"
         path="/work/readme.md"
         wordWrap
@@ -79,6 +83,39 @@ describe("Markdown file preview", () => {
         expect(editing).not.toContain("Reading");
         expect(editing).toMatch(/<div class="file-edit-tools">.*aria-label="File view".*Unsaved changes.*Save/s);
         expect(renderFile("/work/readme.txt", "source")).not.toContain('aria-label="File view"');
+    });
+
+    test("@core New Chat offers Markdown Preview without edit controls or a session", async () => {
+        const folder = await mkdtemp(join(tmpdir(), "vera-md-new-chat-"));
+        const path = join(folder, "map.md");
+        const draft = fileDraftSession(`new-chat-markdown-${Math.random()}`, undefined, folder);
+        try {
+            await writeFile(path, "# Crow's map\n\nA hidden cove.\n");
+            openDraftTab(draft, path);
+            expect(fileTabsSnapshot(draft).tabs[0]?.mode).toBe("source");
+            const source = renderFile(path, "source", false, { folder, sessionId: undefined });
+            expect(source).toContain('aria-pressed="true">Source</button>');
+            expect(source).toContain('aria-pressed="false">Preview</button>');
+            expect(source).not.toContain(">Edit</button>");
+            expect(source).not.toContain(">Save</button>");
+
+            setDraftTabMode(draft, path, "preview");
+            expect(fileTabsSnapshot(draft).tabs[0]?.mode).toBe("preview");
+            const preview = renderFile(path, "preview", false, { folder, sessionId: undefined });
+            expect(preview).toContain('aria-pressed="true">Preview</button>');
+            expect(preview).not.toContain(">Edit</button>");
+            expect(preview).not.toContain(">Save</button>");
+            expect(preview).not.toContain("<iframe");
+
+            const body = renderPreview(await readFilePreview(path), { sessionId: undefined });
+            expect(body).toContain("<h1>Crow&#x27;s map</h1>");
+            expect(body).toContain("A hidden cove.");
+            expect(body).not.toContain(">Previous</button>");
+            expect(body).not.toContain(">Next</button>");
+        } finally {
+            closeDraftTab(draft, path);
+            await rm(folder, { recursive: true, force: true });
+        }
     });
 
     test("renders the latest unsaved draft in Preview", () => {

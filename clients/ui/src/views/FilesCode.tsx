@@ -11,7 +11,7 @@ import { fileChangeGutterCss } from "./file-change-css.ts";
 import "../styles/files-code.css";
 
 export interface FilesCodeProps {
-    readonly sessionId: string;
+    readonly sessionId: string | undefined;
     readonly folder: string;
     readonly path: string;
     readonly contents: string;
@@ -26,6 +26,8 @@ type FilesCodeAnnotation =
     | { readonly kind: "comment"; readonly comment: StoredDiffComment }
     | { readonly kind: "editor"; readonly line: number };
 
+const NO_COMMENTS: readonly StoredDiffComment[] = [];
+
 function validLine(line: number, count: number): boolean {
     return Number.isSafeInteger(line) && line >= 1 && line <= count;
 }
@@ -39,9 +41,9 @@ export function FilesCode({ sessionId, folder, path, contents, wordWrap, scrollP
     const [notice, setNotice] = useState<string>();
     const lines = useMemo(() => contents.split("\n"), [contents]);
     const comments = useSyncExternalStore(
-        (listener) => subscribeDiffComments(sessionId, listener),
-        () => getDiffComments(sessionId),
-        () => getDiffComments(sessionId),
+        (listener) => sessionId === undefined ? () => {} : subscribeDiffComments(sessionId, listener),
+        () => sessionId === undefined ? NO_COMMENTS : getDiffComments(sessionId),
+        () => sessionId === undefined ? NO_COMMENTS : getDiffComments(sessionId),
     );
     const relativePath = useMemo(() => pathUnder(folder, path), [folder, path]);
     const commentsForFile = useMemo(() => comments.filter((comment) => comment.path === relativePath
@@ -85,7 +87,7 @@ export function FilesCode({ sessionId, folder, path, contents, wordWrap, scrollP
     const baseOptions = diffOptions("unified", wordWrap ? "wrap" : "scroll");
 
     const openEditor = (range: SelectedLineRange): void => {
-        if (!validLine(range.start, lines.length) || !validLine(range.end, lines.length)) return;
+        if (sessionId === undefined || !validLine(range.start, lines.length) || !validLine(range.end, lines.length)) return;
         const first = Math.min(range.start, range.end);
         setSelection({ start: first, end: Math.max(range.start, range.end) });
         setEditorLine(Math.max(range.start, range.end));
@@ -99,7 +101,7 @@ export function FilesCode({ sessionId, folder, path, contents, wordWrap, scrollP
         setNotice(undefined);
     };
     const addComment = (): boolean => {
-        if (editorLine === undefined || selection === null || !note.trim()) return false;
+        if (sessionId === undefined || editorLine === undefined || selection === null || !note.trim()) return false;
         const quote = lines.slice(selection.start - 1, selection.end).map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
         const range = { side: "new" as const, startLine: selection.start, endLine: selection.end, quote };
         const warning = quoteNotice(range);
@@ -152,6 +154,8 @@ export function FilesCode({ sessionId, folder, path, contents, wordWrap, scrollP
             onSelectedLinesChange={(selected) => setSelection(selected?.range ?? null)}
             options={{
                 ...baseOptions,
+                enableLineSelection: sessionId !== undefined,
+                enableGutterUtility: sessionId !== undefined,
                 unsafeCSS: `${baseOptions.unsafeCSS}\n${gutterCss}`,
                 onLineNumberClick: ({ lineNumber, event }) => {
                     if (event.shiftKey && selection !== null) openEditor({ start: selection.start, end: lineNumber });

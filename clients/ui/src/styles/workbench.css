@@ -6,6 +6,10 @@
     overflow: hidden;
 }
 
+.right-pane-slot:not([hidden]) {
+    display: contents;
+}
+
 .stage {
     display: flex;
     flex: 1 1 0;
@@ -408,14 +412,13 @@
     border-top: thin solid var(--vera-border);
 }
 
-:root[data-window-fill] .workbench:has(> .location[data-location="rightPane"]) > .location[data-location="sidebar"],
-:root[data-window-fill] .workbench:has(> .location[data-location="rightPane"]) > .sash,
-:root[data-window-fill] .workbench:has(> .location[data-location="rightPane"]) > .drop-strip,
-:root[data-window-fill] .workbench:has(> .location[data-location="rightPane"]) > .stage {
+:root[data-window-fill] .workbench:has(> .right-pane-slot:not([hidden]) > .location[data-location="rightPane"])
+    > :is(.location[data-location="sidebar"], .sash, .drop-strip, .stage),
+:root[data-window-fill] .workbench > .right-pane-slot:not([hidden]) > .sash {
     display: none;
 }
 
-:root[data-window-fill] .workbench > .location[data-location="rightPane"] {
+:root[data-window-fill] .workbench > .right-pane-slot:not([hidden]) > .location[data-location="rightPane"] {
     position: fixed;
     z-index: 20;
     inset: 0;

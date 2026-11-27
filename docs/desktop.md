@@ -506,8 +506,9 @@ Eight views ship with the app:
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
     them and offers `Stop and close` or `Cancel`.
-- Review, Changes, Plan and Files, each in its own container that opens as right pane
-  tabs, follow the open session; see Session tools. Each can be shown or hidden in
+- Review, Changes and Plan, each in its own container that opens as right pane
+  tabs, follow the open session. Files follows the open session or the folder
+  picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
@@ -633,7 +634,7 @@ Auto shows a part once it has something to show:
 - Review, once the open session has changed files.
 - Changes, in a session that has a folder.
 - Plan, once the open session has a checklist.
-- Files, in a session that has a folder.
+- Files, on New Chat or in a session that has a folder.
 - Output, once the connection log holds a warning or an error.
 - Context use, once the open session has reported it or can be started.
 - Check Vera's Health, once the connection to the host has failed.
@@ -641,8 +642,8 @@ Auto shows a part once it has something to show:
 A part that Auto has shown stays shown until the window closes. Review, Changes,
 Plan, Files and Context use follow the open session: what that session has had so
 far counts, so they stay while it is open, and another session may show different
-ones. A page with no session, such as New Chat or Settings, shows none of them
-under Auto.
+ones. New Chat also shows Files under Auto, even before a folder is picked. Other
+pages without a session, such as Settings, show none of these parts under Auto.
 
 Some parts have no Auto, because nothing in the window says when they have
 something to show. They offer On and Off, and an `auto` in the file for one of
@@ -827,7 +828,9 @@ sessions, newest first, then `Open folder…`, which opens the system folder
 picker. The menu leaves out chats and folders that no longer exist; the window
 asks the shell which of up to 64 candidate folders are still directories each
 time New Chat opens. The chip says `No folder` until you pick one, and New chat
-here on a folder page or a workspace row starts with that folder picked.
+here on a folder page or a workspace row starts with that folder picked. Returning
+to a New Chat page through Back or Forward restores the folder picked on that
+page while the window remains open.
 Sending with no folder starts a chat: a session with no outside working
 folder, whose files the host keeps in a folder of its own under the home.
 Sending with a folder creates a session in that folder. Either way the session
@@ -1340,13 +1343,18 @@ Changes refreshes when it opens, when the scope or destination changes, when you
 choose Refresh, and when a turn ends. Git runs in a separate short-lived process,
 and the pane shows one line when it cannot read the changes. Files and Changes
 can Fill window to hide the sidebar and session; Restore or Escape while focus is
-within the right pane returns to the prior layout.
+within the right pane returns to the prior layout. Settings hides the pane without
+clearing the fill; switching between sessions keeps it, while opening another page
+restores the window.
 
 Plan shows the newest checklist
 Vera wrote in its scratch folder: the title, how many items are done, a bar and
 the items, with recently completed items marked while the turn runs. Open plan
 file opens its displayed path in the system's default application. Files shows
-the session's folder (`Chat` for a chat) as a tree. In a Git repository the
+the session's folder (`Chat` for a chat) as a tree. On New Chat, Files shows the
+folder picked in the composer without starting a session. With no folder picked,
+it asks you to pick one. Changing folders changes the tree; starting a session
+opens that session's Files view with its own tabs. In a Git repository the
 tree includes tracked and untracked files and ignored entries; opening an
 ignored folder reads its children from disk. Outside a repository, or when Git
 cannot provide the list, folders are read as they open, up to 500 entries at a
@@ -1364,7 +1372,7 @@ reached, the least recently used kept tab is evicted. Tab labels use the shortes
 unique path suffix needed to distinguish matching file names. Tabs are marked
 when selected.
 
-The bar under the tabs shows the file path under the session folder, the tree
+The bar under the tabs shows the file path under the folder, the tree
 visibility button and the `...` menu. The Close button closes every tab; the
 tree stays open. Tab selection, preview mode, menu settings, tree width and tree
 visibility last only for the mounted Files view; they are not persisted. The
@@ -1385,6 +1393,7 @@ particular turn. The window reads these ranges in a short-lived process named
 Vera Git. When the file is outside a repository or Git cannot provide ranges, no
 change bars appear.
 
+On New Chat, Source and Preview are read-only, with no Edit, Save or line comments.
 A text file in the session's folder offers Edit. Editing is available for
 regular UTF-8 files up to 2 MiB and 6,000 lines; folders, non-text files,
 symlinks, hard-linked files and larger files stay read-only and say why. Save
@@ -1401,12 +1410,12 @@ Press Cmd+F in the editor to search the whole file. Press Cmd+S (Ctrl+S on
 Windows and Linux) in the editor to save it, with the same conflict behavior as
 the Save button.
 
-A `.md` or `.markdown` file opens in Source and offers Preview. Preview renders
-the file as a Markdown document beside the tree, using the current theme. Source
-shows its text and line numbers. Each tab keeps its choice until closed;
-reopening a closed tab starts in Source. Opening a result at a particular line
-selects Source. Edit opens the source editor. The Source and Preview control is
-in the same bar as the editor controls; Preview
+A `.md` or `.markdown` file opens in Source and offers Preview, including on New
+Chat. Preview renders the file as a Markdown document beside the tree, using the
+current theme. Source shows its text and line numbers. Each tab keeps its choice
+until closed; reopening a closed tab starts in Source. Opening a result at a
+particular line selects Source. Edit in a session opens the source editor. The
+Source and Preview control is in the same bar as the editor controls; Preview
 replaces the editor and shows its current draft, including unsaved edits. It does
 not save. Switching back to Source returns to the editor with the draft intact.
 Preview renders the complete bounded read. It limits both files and drafts to
@@ -1415,8 +1424,9 @@ draft. Raw HTML appears as text, images do not load, and links
 follow the same rules as links in replies.
 
 An HTML file offers Source and Preview. Preview renders it beside the tree,
-including relative assets in the session's folder. The pointer selects or draws
-on the page and adds a screenshot and file details to the session's composer.
+including relative assets in the picked or session folder. In a session, the
+pointer selects or draws on the page and adds a screenshot and file details to
+the session's composer.
 Reload reads the file again after a change; Source returns to its text. See
 [Browser annotation](browser-annotation.md). Line comments in Source add a
 removable comment to the current session's composer. The sent comment includes

@@ -1,9 +1,11 @@
+import type { HomeRoute } from "../pages/routes.ts";
 import { DraftCaptureRecipient } from "./draft-capture-recipient.ts";
 import type { PageCapture } from "./page-captures.ts";
 
 export interface DraftCaptureOwner {
     readonly recipient: DraftCaptureRecipient;
     readonly folder: string | undefined;
+    readonly draftRoute: HomeRoute | undefined;
     commands: number;
     captures: number;
     creating: boolean;
@@ -31,9 +33,9 @@ export function observeCreatingDraft(observer: (owner: DraftCaptureOwner) => voi
     return () => { if (creatingObserver === observer) creatingObserver = undefined; };
 }
 
-export function startDraftCaptureOwner(folder: string | undefined): DraftCaptureOwner {
+export function startDraftCaptureOwner(folder: string | undefined, draftRoute?: HomeRoute): DraftCaptureOwner {
     if (current === undefined) {
-        current = { recipient: new DraftCaptureRecipient(), folder, commands: 0, captures: 0, creating: false };
+        current = { recipient: new DraftCaptureRecipient(), folder, draftRoute, commands: 0, captures: 0, creating: false };
         creatingObserver?.(current);
         notify();
     }
