@@ -4,6 +4,7 @@ import {
     realpath,
 } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 import type { HookToolCall } from "../sdk/hooks.ts";
 import type { PermissionActionDecision } from "./permissions.ts";
@@ -286,6 +287,7 @@ async function gitCheck(
         : AbortSignal.any([parentSignal, timeout]);
     try {
         const child = Bun.spawn(["git", "-C", path, "--literal-pathspecs", ...args], {
+            ...backgroundWindowsSpawnOptions(),
             stdout: "ignore",
             stderr: "pipe",
             env: { ...process.env, LC_ALL: "C" },
