@@ -23,11 +23,12 @@ export function MainPage({ route, platform }: MainPageProps) {
     useTrackFinished();
     const owner = useSyncExternalStore(subscribeDraftCaptureOwner, draftCaptureOwner);
     const ownerVisible = route.kind === "home" && (owner === undefined || route.folder === owner.folder);
+    const draftRoute = owner?.draftRoute ?? (route.kind === "home" && ownerVisible ? route : undefined);
     const showHome = route.kind === "home" || owner !== undefined;
     const folder = owner === undefined ? (route.kind === "home" ? route.folder : undefined) : owner.folder;
     return <>
-        {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} {...(folder === undefined ? {} : { folder })} /></div> : null}
-        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} />}
+        {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
+        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} />}
     </>;
 }
 

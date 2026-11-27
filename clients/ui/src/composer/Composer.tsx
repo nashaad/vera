@@ -1,6 +1,7 @@
 import type { DraftCaptureOwner } from "./draft-capture-owner.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import type { SessionWatch } from "../session/model.ts";
+import type { HomeRoute } from "../pages/routes.ts";
 import type { AgentStart } from "../session/agentGate.ts";
 import { NewChatComposer } from "./NewChatComposer.tsx";
 import { SessionComposer } from "./SessionComposer.tsx";
@@ -26,6 +27,7 @@ export interface NewChatComposerProps {
     readonly bridge: DesktopBridge;
     readonly active?: boolean;
     readonly captureOwner?: DraftCaptureOwner;
+    readonly draftRoute?: HomeRoute;
     // The folder the new session starts in until another is chosen.
     readonly folder?: string;
 }

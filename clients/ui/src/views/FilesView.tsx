@@ -4,7 +4,9 @@ import { CollapseIcon, SidebarRightIcon, XIcon } from "../components/Icons.tsx";
 import { shortenPath } from "../components/homePath.ts";
 import { CHAT_FOLDER_LABEL } from "../protocol/sessionGroups.ts";
 import { FILES_FIND_COMMAND, FILES_SAVE_COMMAND } from "../commands/keys.ts";
-import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
+import { useNewChatFolder } from "../composer/newChatFolder.ts";
+import { useRouter } from "../pages/router.tsx";
+import { useActiveSession } from "../session/activeSession.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
@@ -14,6 +16,7 @@ import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
 import type { ViewProps } from "./env.tsx";
 import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
 import { pathUnder } from "./files.ts";
+import { filesSource, type FolderFilesSource } from "./files-source.ts";
 import { FileTabsBar } from "./FileTabsBar.tsx";
 import { CompareWithDiskSheet, CloseDirtyFilesSheet } from "./FileDraftSheets.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
@@ -46,16 +49,18 @@ import {
 } from "./file-drafts.ts";
 
 export function FilesView({ visible }: ViewProps) {
+    const { route } = useRouter();
     const session = useActiveSession();
-    if (session === undefined) return <p className="view-empty">Open a session to see its files.</p>;
-    const folder = session.folder;
-    if (folder === undefined || folder === "") return <p className="view-empty">This session has no folder.</p>;
-    return <FolderFiles key={`${session.agentId}:${folder}`} session={session} folder={folder} visible={visible} />;
+    const newChat = useNewChatFolder();
+    const source = filesSource(route, session, newChat);
+    if (source.kind === "empty") return <p className="view-empty">{source.reason}</p>;
+    const key = source.kind === "session" ? `${source.session.agentId}:${source.folder}` : JSON.stringify(["new-chat", source.folder]);
+    return <FolderFiles key={key} source={source} draftKey={key} visible={visible} />;
 }
 
 interface FolderFilesProps {
-    readonly session: ActiveSession;
-    readonly folder: string;
+    readonly source: FolderFilesSource;
+    readonly draftKey: string;
     readonly visible: boolean;
 }
 
@@ -77,8 +82,10 @@ function collapseAll(model: FilesTreeModel | undefined): void {
     }
 }
 
-function FolderFiles({ session, folder, visible }: FolderFilesProps) {
-    const draftSession = fileDraftSession(`${session.agentId}:${folder}`, session.agentId, folder);
+function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
+    const { bridge, folder } = source;
+    const session = source.kind === "session" ? source.session : undefined;
+    const draftSession = fileDraftSession(draftKey, session?.agentId, folder);
     const fileTabs = useSyncExternalStore(subscribeFileDrafts, () => fileTabsSnapshot(draftSession));
     const [settings, setSettings] = useState(DEFAULT_FILE_MENU_SETTINGS);
     const [target, setTarget] = useState<{ readonly path: string; readonly line: number; readonly request: number }>();
@@ -125,7 +132,10 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
         update();
         return () => observer.disconnect();
     }, []);
-    useEffect(() => subscribeFileOpen(session.agentId, (path, line) => openFile(path, true, line)), [session.agentId, openFile]);
+    useEffect(() => {
+        if (session === undefined) return undefined;
+        return subscribeFileOpen(session.agentId, (path, line) => openFile(path, true, line));
+    }, [session?.agentId, openFile]);
     useEffect(() => window.veraDesktop?.onEvent((event) => {
         if (event.type !== "command") return;
         if (event.id === FILES_FIND_COMMAND) setFindRequest((value) => value + 1);
@@ -133,7 +143,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
     }), []);
     const bounds = filesSplitBounds(size.width, size.space);
     const effectiveWidth = clampFilesTree(treeWidth ?? bounds.defaultWidth, bounds);
-    const running = session.watch.status !== "idle";
+    const running = session !== undefined && session.watch.status !== "idle";
     const opened = fileTabs.activePath ?? undefined;
     const openedTab = fileTabs.tabs.find((tab) => tab.path === opened);
     const openedDraft = opened === undefined ? undefined : draftText(draftSession, opened);
@@ -142,6 +152,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
     }, [draftSession, opened]);
 
     const beginEdit = async (path: string): Promise<void> => {
+        if (session === undefined) return;
         const tab = tabsRef.current.tabs.find((entry) => entry.path === path);
         if (tab === undefined || tab.editing) return;
         const read = await session.bridge.readFileForEdit(session.agentId, path);
@@ -305,10 +316,10 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                 <div className="files-editor">
                     {opened === undefined ? null : <FilePreview
                         key={opened}
-                        bridge={session.bridge}
+                        bridge={bridge}
                         folder={folder}
                         path={opened}
-                        sessionId={session.agentId}
+                        sessionId={session?.agentId}
                         visible={visible}
                         running={running}
                         mode={openedTab?.mode ?? "source"}
@@ -340,13 +351,13 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                         onResize={(width) => setTreeWidth(clampFilesTree(width, bounds))} onReset={() => setTreeWidth(undefined)} />
                 )}
                 <div className="files-tree" hidden={!treeShown} style={size.width === 0 ? undefined : { flexBasis: effectiveWidth }}>
-                    {session.chat ? (
+                    {session?.chat ? (
                         <p className="right-path">{CHAT_FOLDER_LABEL}</p>
                     ) : (
                         <p className="right-path" title={folder}>{shortenPath(folder)}</p>
                     )}
                     <FilesTree
-                        bridge={session.bridge}
+                        bridge={bridge}
                         root={folder}
                         visible={visible && treeShown}
                         running={running}
@@ -371,7 +382,7 @@ function FolderFiles({ session, folder, visible }: FolderFilesProps) {
                     onClose={() => setTreeMenu(undefined)}
                     onRun={(command) => {
                         const absolute = treeMenu.path.startsWith("/") ? treeMenu.path : `${folder.replace(/[\\/]$/, "")}/${treeMenu.path}`;
-                        runTreeAction(command, absolute, pathUnder(folder, absolute), session.bridge);
+                        runTreeAction(command, absolute, pathUnder(folder, absolute), bridge);
                     }}
                 />
             )}

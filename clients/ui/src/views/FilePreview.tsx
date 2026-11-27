@@ -24,7 +24,7 @@ export interface FilePreviewProps {
     readonly bridge: DesktopBridge;
     readonly path: string;
     readonly folder: string;
-    readonly sessionId: string;
+    readonly sessionId: string | undefined;
     readonly visible: boolean;
     readonly running: boolean;
     readonly mode: FileTabMode;
@@ -92,7 +92,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
     }, [bridge, folder, path, visible, editing, turnsEnded, reloadVersion]);
 
     useEffect(() => {
-        if (!visible || !editing || dirty) return;
+        if (!visible || !editing || dirty || sessionId === undefined) return;
         let current = true;
         void bridge.readFileForEdit(sessionId, path).then((read) => {
             if (current && read.ok) onCleanDisk(read);
@@ -140,13 +140,13 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         </> : null}
     </div> : null;
 
-    const editBar = <div className="file-edit-tools">
+    const editBar = markdown || sessionId !== undefined ? <div className="file-edit-tools">
         {markdown ? viewControls : null}
-        {editing ? <>
+        {sessionId === undefined ? null : editing ? <>
             <span className={overBudget ? "file-edit-state file-edit-state--over" : dirty ? "file-edit-state file-edit-state--dirty" : "file-edit-state"}>{overBudget ? "Over edit budget" : dirty ? "Unsaved changes" : "Saved"}</span>
             <button type="button" className="session-button" disabled={saving || !dirty || overBudget} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
         </> : <button type="button" className="session-button" onClick={onBeginEdit}>Edit</button>}
-    </div>;
+    </div> : null;
 
     if (editing && (!markdown || mode === "source")) {
         return <div className="file-preview">
@@ -197,7 +197,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
 interface PreviewBodyProps {
     readonly markdown: boolean;
     readonly preview: Preview | undefined;
-    readonly sessionId: string;
+    readonly sessionId: string | undefined;
     readonly folder: string;
     readonly path: string;
     readonly wordWrap: boolean;

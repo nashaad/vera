@@ -60,6 +60,16 @@ test("@core auto waits for each part's own evidence", () => {
     }
 });
 
+test("@core Files auto is available on New Chat without exposing the session views", () => {
+    const onHome = resolveVisibility(flags(), seen({ newChat: true }));
+    expect(onHome.files).toBe(true);
+    expect(onHome.changes).toBe(false);
+    expect(onHome.review).toBe(false);
+    expect(onHome.plan).toBe(false);
+    expect(resolveVisibility(flags({ files: "off" }), seen({ newChat: true })).files).toBe(false);
+    expect(resolveVisibility(flags(), NO_EVIDENCE).files).toBe(false);
+});
+
 test("@core every part that offers auto has a condition, and no other part follows evidence", () => {
     const everything = seen({ sessions: 9, hostReady: true, review: true, plan: true, files: true, context: true, output: true, hostFailed: true });
     for (const spec of FLAG_SPECS) {

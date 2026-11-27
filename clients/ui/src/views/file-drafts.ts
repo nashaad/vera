@@ -19,7 +19,7 @@ import {
 // Drafts outlive the Files view: switching sessions or panes must not drop unsaved text.
 export interface DraftSession {
     readonly key: string;
-    readonly agentId: string;
+    readonly agentId: string | undefined;
     readonly folder: string;
     state: FileTabsState;
     readonly texts: Map<string, DraftText>;
@@ -60,7 +60,7 @@ export function subscribeFileDrafts(listener: () => void): () => void {
     };
 }
 
-export function fileDraftSession(key: string, agentId: string, folder: string): DraftSession {
+export function fileDraftSession(key: string, agentId: string | undefined, folder: string): DraftSession {
     let session = sessions.get(key);
     if (session === undefined) {
         // Clean state from closed views does not accumulate; dirty state is never pruned.
@@ -155,6 +155,7 @@ export function draftBytes(session: DraftSession, path: string): number | undefi
 
 // Returns false when another session's retained drafts already fill the 8 MiB budget.
 export function startDraft(session: DraftSession, path: string, read: Extract<FileEditRead, { readonly ok: true }>): boolean {
+    if (session.agentId === undefined) return false;
     const bytes = encoder.encode(read.text).byteLength;
     if (bytes + bytes + retainedDraftBytes(session.key, path) > MAX_FILE_EDIT_DRAFT_BYTES) return false;
     let state = session.state;
@@ -220,6 +221,7 @@ export function changeDraftText(session: DraftSession, path: string, text: strin
 }
 
 export async function saveDraft(session: DraftSession, path: string): Promise<FileEditSave> {
+    if (session.agentId === undefined) return { ok: false, kind: "error", reason: "Open a session to save this file." };
     const tab = session.state.tabs.find((entry) => entry.path === path);
     const entry = session.texts.get(path);
     const bridge = window.veraDesktop;
