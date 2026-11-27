@@ -8,6 +8,7 @@ import {
     discoverAuthorization,
     freshAccessToken,
     loginServer,
+    openInBrowser,
     TokenStore,
 } from "../../extensions/mcp/oauth.ts";
 import { startOAuthFixture } from "./fixtures/mcp-oauth-http-server.ts";
@@ -36,6 +37,16 @@ function tempDir(): string {
 const headlessBrowser = async (url: string) => {
     await fetch(url);
 };
+
+test("Windows OAuth opener preserves the URL and handles launch failures", () => {
+    const url = 'https://example.test/authorize?a=1&b=^%"';
+    const calls: (readonly string[])[] = [];
+    openInBrowser(url, "win32", (argv) => calls.push(argv));
+    expect(calls).toEqual([["explorer.exe", url]]);
+    expect(() => openInBrowser(url, "win32", () => {
+        throw new Error("opener unavailable");
+    })).not.toThrow();
+});
 
 test("discoverAuthorization walks the 401 metadata chain", async () => {
     const fixture = await startOAuthFixture();
