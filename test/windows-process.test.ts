@@ -7,6 +7,7 @@ describe("Windows process helpers", () => {
         expect(stopWindowsProcessTree(123, "win32", (argv) => { command = argv; return 0; })).toBeUndefined();
         expect(command).toEqual(["taskkill", "/pid", "123", "/t", "/f"]);
         expect(stopWindowsProcessTree(123, "win32", () => 1)).toBe("taskkill exited with code 1");
+        expect(stopWindowsProcessTree(123, "win32", () => { throw new Error("not found"); })).toBe("Could not run taskkill: not found");
     });
 
     test("does not use Windows helpers on Unix", () => {
