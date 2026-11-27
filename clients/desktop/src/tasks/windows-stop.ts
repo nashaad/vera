@@ -97,15 +97,16 @@ export function stopWindowsTask(options: WindowsStopOptions): () => void {
         clearTimeout(timer);
         const alive = graceEnded && options.alive();
         const second = alive ? snapshot() : Promise.resolve([]);
-        if (alive) {
-            try {
-                if (!options.killChild()) options.log("Windows task termination failed");
-            } catch (error) {
-                options.log(`Windows task termination failed: ${String(error)}`);
-            }
-        }
         void (async () => {
-            const records = [...await first, ...await second];
+            const later = await second;
+            if (alive && options.alive()) {
+                try {
+                    if (!options.killChild()) options.log("Windows task termination failed");
+                } catch (error) {
+                    options.log(`Windows task termination failed: ${String(error)}`);
+                }
+            }
+            const records = [...await first, ...later];
             const unique = [...new Map(records.map((record) => [`${record.pid}:${record.createdAt}`, record])).values()];
             const command = windowsDescendantKillArgs(unique);
             if (command.omitted > 0) options.log(`Windows descendant termination skipped ${command.omitted} invalid or oversized records`);

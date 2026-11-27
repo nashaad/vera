@@ -36,7 +36,38 @@ test("Windows task stop snapshots twice and unions identities without signals", 
     expect(commands[0]![4]!.match(/Get-Process -Id/g)).toHaveLength(1);
 });
 
-test("Windows deadline kills without waiting for a hung lister", async () => {
+test("Windows waits for the grace-end snapshot before killing the task", async () => {
+    let count = 0;
+    let killed = false;
+    let resolveSecond!: (records: { pid: number; parentPid: number; createdAt: string }[]) => void;
+    let secondStarted!: () => void;
+    const started = new Promise<void>((resolve) => { secondStarted = resolve; });
+    let script = "";
+    const ran = new Promise<void>((resolve) => {
+        stopWindowsTask({
+            pid: 1,
+            list: async () => {
+                count++;
+                if (count === 1) return [{ pid: 1, parentPid: 0, createdAt: "100" }, { pid: 2, parentPid: 1, createdAt: "101" }];
+                return await new Promise((done) => { resolveSecond = done; secondStarted(); });
+            },
+            alive: () => true,
+            endInput: () => {},
+            killChild: () => { killed = true; return true; },
+            graceMs: 5,
+            log: () => {},
+            run: async (_command, args) => { script = args[3]!; resolve(); },
+        });
+    });
+    await started;
+    expect(killed).toBe(false);
+    resolveSecond([{ pid: 1, parentPid: 0, createdAt: "100" }, { pid: 3, parentPid: 1, createdAt: "102" }]);
+    await ran;
+    expect(killed).toBe(true);
+    expect(script).toContain("2,101;3,102");
+});
+
+test("Windows deadline waits for a bounded hung lister", async () => {
     let killed = false;
     stopWindowsTask({
         pid: 1,
@@ -48,6 +79,8 @@ test("Windows deadline kills without waiting for a hung lister", async () => {
         log: () => {},
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(killed).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 1050));
     expect(killed).toBe(true);
 });
 
@@ -218,24 +251,32 @@ test("Windows retains the first snapshot when the deadline snapshot arrives afte
     let count = 0;
     let resolveSecond!: (records: { pid: number; parentPid: number; createdAt: string }[]) => void;
     let script = "";
+    let killed = false;
     const logs: string[] = [];
+    let secondStarted!: () => void;
+    const started = new Promise<void>((resolve) => { secondStarted = resolve; });
     const ran = new Promise<void>((resolve) => {
         stopWindowsTask({
             pid: 1,
             list: async () => {
                 count++;
                 if (count === 1) return [{ pid: 1, parentPid: 0, createdAt: "100" }, { pid: 2, parentPid: 1, createdAt: "101" }];
-                return await new Promise((done) => { resolveSecond = done; });
+                return await new Promise((done) => { resolveSecond = done; secondStarted(); });
             },
             alive: () => alive,
             endInput: () => {},
-            killChild: () => { alive = false; resolveSecond([{ pid: 1, parentPid: 0, createdAt: "100" }, { pid: 3, parentPid: 1, createdAt: "102" }]); return true; },
+            killChild: () => { killed = true; return true; },
             graceMs: 5,
             log: (message) => { logs.push(message); },
             run: async (_command, args) => { script = args[3]!; resolve(); },
         });
     });
+    await started;
+    expect(killed).toBe(false);
+    alive = false;
+    resolveSecond([{ pid: 1, parentPid: 0, createdAt: "100" }, { pid: 3, parentPid: 1, createdAt: "102" }]);
     await ran;
+    expect(killed).toBe(false);
     expect(script).toContain("2,101");
     expect(script).not.toContain("3,102");
     expect(logs.some((message) => message.includes("exited before"))).toBe(true);
