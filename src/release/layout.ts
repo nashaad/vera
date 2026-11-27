@@ -1,9 +1,18 @@
 import { existsSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { windowsEnvironmentValue } from "../windows-shell.ts";
 
-export function userHome(): string {
+export function userHome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+    if (platform === "win32") {
+        const home = windowsEnvironmentValue(env, "USERPROFILE");
+        if (home) return home;
+    }
+    if (env !== process.env) {
+        const home = env.HOME;
+        return home !== undefined && home.length > 0 ? home : homedir();
+    }
     const home = process.env.HOME;
     if (home !== undefined && home.length > 0) {
         return home;
@@ -98,14 +107,37 @@ export function rollbackSymlinkPath(prefix = defaultInstallPrefix()): string {
 
 export function currentReleaseBuildId(
     prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+    if (platform === "win32") {
+        return readWindowsReleaseLinkBuildId(currentSymlinkPath(prefix), prefix)
+            ?? readWindowsReleaseLinkBuildId(join(veraShareRoot(prefix), ".current.previous"), prefix);
+    }
     return readReleaseLinkBuildId(currentSymlinkPath(prefix));
 }
 
 export function rollbackReleaseBuildId(
     prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+    if (platform === "win32") return readWindowsReleaseLinkBuildId(rollbackSymlinkPath(prefix), prefix);
     return readReleaseLinkBuildId(rollbackSymlinkPath(prefix));
+}
+
+export function windowsReleaseLinkBuildId(target: string, releases: string): string | undefined {
+    const normalized = win32.normalize(target.replace(/^\\\\\?\\/, ""));
+    const root = win32.normalize(releases);
+    if (win32.dirname(normalized).toLowerCase() !== root.toLowerCase()) return undefined;
+    const id = win32.basename(normalized);
+    return id && id !== "." && id !== ".." ? id : undefined;
+}
+
+function readWindowsReleaseLinkBuildId(path: string, prefix: string): string | undefined {
+    try {
+        return windowsReleaseLinkBuildId(readlinkSync(path), releasesDirectory(prefix));
+    } catch {
+        return undefined;
+    }
 }
 
 function readReleaseLinkBuildId(path: string): string | undefined {
@@ -128,7 +160,8 @@ export function upgradeJournalPath(prefix = defaultInstallPrefix()): string {
     return join(veraShareRoot(prefix), "upgrade.json");
 }
 
-export function launcherPath(prefix = defaultInstallPrefix()): string {
+export function launcherPath(prefix = defaultInstallPrefix(), platform: NodeJS.Platform = process.platform): string {
+    if (platform === "win32") return join(prefix, "bin", `${RELEASE_CLI_NAME}.cmd`);
     return join(prefix, "bin", RELEASE_CLI_NAME);
 }
 

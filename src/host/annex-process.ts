@@ -11,6 +11,7 @@ import {
     sourceCheckoutRoot,
     releaseBinaryPath,
 } from "../release/layout.ts";
+import { windowsReleaseSpawnSpec } from "../release/wrappers.ts";
 import { defaultVeraHomeDirectory } from "../profile-paths.ts";
 import { saveAnnexPort, wantedAnnexPort } from "./annex-port.ts";
 
@@ -56,8 +57,15 @@ export function residentAnnexEntrypoint(): string {
 }
 
 // An undefined root runs the checkout's annex, which serves the page `bun run pack:web` builds.
-export function annexLaunch(options: AnnexLaunchOptions): AnnexLaunch {
+export function annexLaunch(options: AnnexLaunchOptions, platform: NodeJS.Platform = process.platform): AnnexLaunch {
     if (options.root !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseSpawnSpec(options.root, "annex");
+            return {
+                command: options.command ?? [spec.executable, ...spec.args],
+                assets: options.assets ?? packedAnnexRoot(options.root),
+            };
+        }
         return {
             command: options.command
                 ?? [releaseBinaryPath(RELEASE_ANNEX_NAME, options.root)],

@@ -7,10 +7,17 @@ import {
     releaseBinaryPath,
 } from "../../release/layout.ts";
 
+import { windowsReleaseSpawnSpec } from "../../release/wrappers.ts";
+
 export function sessionWorkerSpawnSpec(
     releaseRoot: string | undefined = childReleaseRoot(),
+    platform: NodeJS.Platform = process.platform,
 ): { readonly command: string; readonly args: readonly string[] } {
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseSpawnSpec(releaseRoot, "sessionWorker");
+            return { command: spec.executable, args: spec.args };
+        }
         const packed = releaseBinaryPath(RELEASE_SESSION_WORKER_NAME, releaseRoot);
         if (existsSync(packed)) return { command: packed, args: [] };
     }

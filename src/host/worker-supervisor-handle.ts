@@ -1,3 +1,4 @@
+import { windowsReleaseSpawnSpec } from "../release/wrappers.ts";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -34,8 +35,13 @@ export function residentSupervisorEntrypoint(): string {
 
 export function residentSupervisorSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
+    platform: NodeJS.Platform = process.platform,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseSpawnSpec(releaseRoot, "supervisor");
+            return [spec.executable, ...spec.args];
+        }
         const packed = releaseBinaryPath(RELEASE_SUPERVISOR_NAME, releaseRoot);
         if (existsSync(packed)) return [packed];
     }

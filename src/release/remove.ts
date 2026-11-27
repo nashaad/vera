@@ -1,7 +1,9 @@
 import { existsSync, rmSync } from "node:fs";
 
+import { recoverCurrentJunction } from "./activate.ts";
 import { defaultInstallPrefix, releaseDirectory } from "./layout.ts";
 import { referenceReasons } from "./references.ts";
+import { retryWindowsFileOperation } from "./windows-retry.ts";
 
 export class ReleaseInUseError extends Error {
     constructor(
@@ -23,7 +25,9 @@ export class ReleaseInUseError extends Error {
 export function removeRelease(
     buildId: string,
     prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
 ): void {
+    recoverCurrentJunction(prefix, platform);
     // One call: each reference check on a damaged lockfile runs ps.
     const reasons = referenceReasons(buildId, prefix);
     if (reasons.length > 0) {
@@ -31,6 +35,10 @@ export function removeRelease(
     }
     const path = releaseDirectory(buildId, prefix);
     if (!existsSync(path)) {
+        return;
+    }
+    if (platform === "win32") {
+        retryWindowsFileOperation(() => rmSync(path, { recursive: true, force: false }), platform);
         return;
     }
     rmSync(path, { recursive: true, force: false });

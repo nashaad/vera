@@ -1,0 +1,210 @@
+param(
+    [Parameter(Position = 0)]
+    [string]$Tarball
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Fail([string]$Message) {
+    throw "vera install: $Message"
+}
+
+function Get-Setting([string]$Name, [string]$Default) {
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if ([string]::IsNullOrEmpty($value)) { return $Default }
+    return $value
+}
+
+function Download([string]$Url, [string]$Destination) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Destination
+    } catch {
+        Fail "download failed: $Url"
+    }
+}
+
+function Test-PathEntry([string]$PathValue, [string]$Directory) {
+    foreach ($entry in ($PathValue -split ';')) {
+        $candidate = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\', '/')
+        if ([string]::Equals($candidate, $Directory.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Set-UserPath([string]$Bin) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if ($null -eq $key) { Write-Warning "Could not update the user PATH. Add $Bin to PATH manually."; return }
+    try {
+        $userPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    } finally { $key.Close() }
+    if (Test-PathEntry $userPath $Bin) { return }
+    if ($env:VERA_NO_MODIFY_PATH -eq '1') {
+        Write-Host "Add $Bin to your user PATH manually."
+        return
+    }
+    try {
+        $updated = if ([string]::IsNullOrEmpty($userPath)) { $Bin } else { $userPath.TrimEnd(';') + ';' + $Bin }
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        try { $key.SetValue('Path', $updated, [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+        finally { $key.Close() }
+        if (-not ('VeraEnvironmentNotification' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class VeraEnvironmentNotification {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+}
+'@
+        }
+        $result = [UIntPtr]::Zero
+        [VeraEnvironmentNotification]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) | Out-Null
+        Write-Host "Added $Bin to the user PATH. Open a new terminal window."
+    } catch {
+        Write-Warning "Could not update the user PATH. Add $Bin to PATH manually."
+    }
+}
+
+function Get-LinkTarget([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $null }
+    if ($item.LinkType -ne 'Junction') { Fail "$Path is not a release junction; it was left alone" }
+    return [string]$item.Target
+}
+
+function Invoke-FileRetry([scriptblock]$Operation) {
+    for ($attempt = 0; ; $attempt++) {
+        try { & $Operation; return }
+        catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+            if ($attempt -ge 4) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Set-ReleaseLink([string]$Path, [string]$Target) {
+    $previous = Get-LinkTarget $Path
+    if ($null -ne $previous) { Invoke-FileRetry { [IO.Directory]::Delete($Path) } }
+    try {
+        New-Item -ItemType Junction -Path $Path -Target $Target | Out-Null
+    } catch {
+        if ($null -ne $previous) {
+            try { New-Item -ItemType Junction -Path $Path -Target $previous | Out-Null }
+            catch { Write-Warning "Could not restore $Path. Its previous target was $previous." }
+        }
+        throw
+    }
+}
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ('vera-install-' + [Guid]::NewGuid().ToString('N'))
+try {
+    if ($args.Count -gt 0) { Fail 'usage: install.ps1 [vera-win32-<arch>.tar.gz]' }
+    $desktop = Get-Setting 'VERA_DESKTOP' 'ask'
+    if ($desktop -cnotin @('ask', 'yes', 'no')) { Fail "VERA_DESKTOP must be ask, yes or no, not '$desktop'" }
+    $repo = Get-Setting 'VERA_REPO' 'nashaad/vera'
+    New-Item -ItemType Directory -Path $work | Out-Null
+
+    if ($Tarball) {
+        if (-not (Test-Path -LiteralPath $Tarball -PathType Leaf)) { Fail "tarball not found: $Tarball" }
+        $archive = (Resolve-Path -LiteralPath $Tarball).Path
+        $checksum = "$archive.sha256"
+        if (-not (Test-Path -LiteralPath $checksum -PathType Leaf)) { Fail "checksum not found: $checksum" }
+    } else {
+        $architecture = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITEW6432')
+        if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
+        switch ($architecture) {
+            'AMD64' { $arch = 'x64' }
+            'ARM64' { $arch = 'arm64' }
+            default { Fail "unsupported architecture: $architecture" }
+        }
+        $asset = "vera-win32-$arch.tar.gz"
+        $version = Get-Setting 'VERA_VERSION' ''
+        if (-not $version) {
+            $api = Get-Setting 'VERA_RELEASES_API' "https://api.github.com/repos/$repo/releases?per_page=1"
+            try {
+                $response = Invoke-WebRequest -UseBasicParsing -Uri $api
+                $release = @($response.Content | ConvertFrom-Json)[0]
+                $tag = [string]$release.tag_name
+                if ($tag -cnotmatch '^[A-Za-z0-9._+\-]+$') { throw 'invalid tag' }
+                $version = $tag -creplace '^v', ''
+                if (-not $version) { throw 'empty version' }
+            } catch {
+                Fail 'could not resolve the latest release; set VERA_VERSION to install a specific version'
+            }
+        }
+        $base = (Get-Setting 'VERA_RELEASES_DOWNLOAD_BASE' "https://github.com/$repo/releases/download").TrimEnd('/') + "/v$version"
+        $archive = Join-Path $work $asset
+        $checksum = "$archive.sha256"
+        Write-Host "Downloading $asset"
+        Download "$base/$asset" $archive
+        Download "$base/$asset.sha256" $checksum
+    }
+
+    $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
+    if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expected) {
+        Fail "checksum mismatch for $archive"
+    }
+
+    $entries = @(& tar.exe -tzf $archive)
+    if ($LASTEXITCODE -ne 0) { Fail "could not inspect $archive" }
+    foreach ($entry in $entries) {
+        if ($entry -match '(^[\\/]|^[A-Za-z]:|(^|[\\/])\.\.([\\/]|$))') { Fail 'tarball holds a path outside its directory' }
+    }
+    $extract = Join-Path $work 'x'
+    New-Item -ItemType Directory -Path $extract | Out-Null
+    & tar.exe -xzf $archive -C $extract
+    if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
+    $roots = @(Get-ChildItem -LiteralPath $extract -Force)
+    if ($roots.Count -ne 1 -or -not $roots[0].PSIsContainer -or $roots[0].Name -cnotmatch '^vera-[A-Za-z0-9.+_-]+$') {
+        Fail 'tarball does not hold one vera-<build> directory'
+    }
+    $build = $roots[0].Name
+    $root = $roots[0].FullName
+    $manifestPath = Join-Path $root 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { Fail 'tarball has no release manifest' }
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    if ($manifest.build_id -cne $build -or $manifest.platform -cne 'win32') { Fail 'tarball has an invalid Windows release manifest' }
+    foreach ($required in @('bun.exe', 'clients\cli\main.ts')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $required) -PathType Leaf)) { Fail "tarball has no $required" }
+    }
+
+    $prefix = [IO.Path]::GetFullPath((Get-Setting 'VERA_INSTALL_PREFIX' (Join-Path $env:USERPROFILE '.local')))
+    $share = Join-Path $prefix 'share\vera'
+    $releases = Join-Path $share 'releases'
+    $bin = Join-Path $prefix 'bin'
+    $destination = Join-Path $releases $build
+    New-Item -ItemType Directory -Force -Path $releases, $bin | Out-Null
+    if (Test-Path -LiteralPath $destination) {
+        Write-Host "Release $build is already installed"
+    } else {
+        $staged = Join-Path $releases ('.install-' + [Guid]::NewGuid().ToString('N'))
+        try {
+            Copy-Item -LiteralPath $root -Destination $staged -Recurse
+            Move-Item -LiteralPath $staged -Destination $destination
+        } finally {
+            if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    $current = Join-Path $share 'current'
+    $previous = Get-LinkTarget $current
+    if ($previous -and -not [string]::Equals($previous.TrimEnd('\'), $destination.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+        Set-ReleaseLink (Join-Path $share 'rollback') $previous
+    }
+    Set-ReleaseLink $current $destination
+
+    $launcher = Join-Path $bin 'vera.cmd'
+    $script = '@echo off' + "`r`n" + 'setlocal' + "`r`n" + 'set "release=%~dp0..\share\vera\current"' + "`r`n" + 'if not exist "%release%\bun.exe" set "release=%~dp0..\share\vera\.current.previous"' + "`r`n" + 'if not exist "%release%\bun.exe" (' + "`r`n" + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + '"%release%\bun.exe" "%release%\clients\cli\main.ts" %*' + "`r`n" + 'exit /b %errorlevel%' + "`r`n"
+    [IO.File]::WriteAllText($launcher, $script, [Text.Encoding]::ASCII)
+    Write-Host "Installed $build"
+    Write-Host "Launcher: $launcher"
+    Set-UserPath $bin
+    if ($desktop -ne 'no') { Write-Host 'The Vera desktop app is not available on Windows yet.' }
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    if ($MyInvocation.InvocationName -eq '.') { throw }
+    exit 1
+} finally {
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}

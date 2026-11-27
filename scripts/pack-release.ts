@@ -224,6 +224,7 @@ async function stageRelease(
         built_at: (options.now ?? (() => new Date()))().toISOString(),
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };
+    if ((options.platform ?? process.platform) === "win32") return { manifest, packed: packed.packed };
     writeCheckoutPackWrappers(
         target,
         process.execPath,
@@ -247,6 +248,8 @@ export interface InstallReleaseOptions {
     readonly cwd?: string;
     readonly sourceRoot?: string;
     readonly force?: boolean;
+    readonly platform?: NodeJS.Platform;
+    readonly bunPath?: string;
 }
 
 export interface InstalledRelease {
@@ -310,7 +313,10 @@ export async function packRunnableRelease(
             cwd,
             force: options.force ?? true,
             sourceRoot: join(sourceRoot, "clients", "annex"),
+            ...(options.platform === undefined ? {} : { platform: options.platform }),
         });
+        if ((options.platform ?? process.platform) === "win32") await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath);
+        else
         await assembleRunnableRelease(staging, sourceRoot);
         await stampRelease(staging, staged.manifest);
         return staged.manifest;
@@ -344,7 +350,9 @@ export async function packReleaseTarball(
         const releasesRoot = dirname(packed.releaseRoot);
         const temporary = `${target}.${process.pid}.tmp`;
         const tar = Bun.spawnSync(
+            ...((tarCommand(options.platform) === "tar.exe" ? [["tar.exe", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id]] : [
             ["tar", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id],
+            ]) as [string[]]),
             { stdout: "inherit", stderr: "inherit" },
         );
         if (tar.exitCode !== 0) {
@@ -361,6 +369,10 @@ export async function packReleaseTarball(
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }
+}
+
+export function tarCommand(platform: NodeJS.Platform = process.platform): string {
+    return platform === "win32" ? "tar.exe" : "tar";
 }
 
 // Built beside the target and moved in whole: building in place leaves a mixed tree

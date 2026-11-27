@@ -104,6 +104,7 @@ function requireExecutable(releaseRoot: string, name: string): void {
 export function verifyPackedRelease(
     releaseRoot: string,
     prefix?: string,
+    platform: NodeJS.Platform = process.platform,
 ): void {
     const manifest = readStampedRelease(releaseRoot);
     if (prefix !== undefined) {
@@ -133,6 +134,8 @@ export function verifyPackedRelease(
             `annex digest is ${digest}, manifest is ${manifest.asset_digest}`,
         );
     }
+    if (platform === "win32") requireRegularFile(releaseRoot, "bun.exe");
+    else
     for (const name of RELEASE_WRAPPERS) {
         requireExecutable(releaseRoot, name);
     }
@@ -144,6 +147,7 @@ export function verifyPackedRelease(
     requireRegularFile(releaseRoot, join("clients", "host", "session-worker.ts"));
     requireRegularFile(releaseRoot, join("src", "annex", "main.ts"));
     requireRegularFile(releaseRoot, join("docs", "index.md"));
+    if (platform !== "win32")
     if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("vera-bin")) {
         requireExecutable(releaseRoot, "vera-bin");
     }

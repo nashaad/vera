@@ -1,3 +1,4 @@
+import { windowsReleaseSpawnSpec } from "../../release/wrappers.ts";
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -145,8 +146,13 @@ export function residentWorkerEntrypoint(): string {
 
 export function residentWorkerSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
+    platform: NodeJS.Platform = process.platform,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseSpawnSpec(releaseRoot, "worker");
+            return [spec.executable, ...spec.args];
+        }
         const packed = releaseBinaryPath(RELEASE_WORKER_NAME, releaseRoot);
         if (existsSync(packed)) return [packed];
     }

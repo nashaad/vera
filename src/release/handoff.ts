@@ -33,7 +33,18 @@ const HANDOFF_POLL_INTERVAL_MS = 100;
 export { prefixOfReleaseRoot } from "./layout.ts";
 
 // A release can start when its stamp names the build and its host binary runs.
-export function releaseProblem(releaseRoot: string, buildId: string): string | undefined {
+export function releaseProblem(releaseRoot: string, buildId: string, platform: NodeJS.Platform = process.platform): string | undefined {
+    if (platform === "win32") {
+        try {
+            const manifest = readStampedRelease(releaseRoot);
+            if (manifest.build_id !== buildId) return `Release ${buildId} at ${releaseRoot} is stamped ${manifest.build_id}.`;
+            accessSync(join(releaseRoot, "bun.exe"), constants.F_OK);
+            accessSync(join(releaseRoot, "clients", "host", "main.ts"), constants.F_OK);
+            return undefined;
+        } catch (error) {
+            return `Release ${buildId} is not usable at ${releaseRoot}: ${errorText(error)}`;
+        }
+    }
     try {
         const manifest = readStampedRelease(releaseRoot);
         if (manifest.build_id !== buildId) {

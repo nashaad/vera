@@ -21,6 +21,17 @@ export interface ReleaseWrapperSources {
     readonly supervisor: string;
 }
 
+export function windowsReleaseSpawnSpec(
+    releaseRoot: string,
+    role: keyof ReleaseWrapperSources,
+    args: readonly string[] = [],
+): { readonly executable: string; readonly args: string[] } {
+    return {
+        executable: join(releaseRoot, "bun.exe"),
+        args: [releaseSourceEntries(releaseRoot)[role], ...args],
+    };
+}
+
 export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources {
     return {
         cli: join(sourceRoot, "clients", "cli", "main.ts"),
@@ -32,7 +43,8 @@ export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources 
     };
 }
 
-export function writeSelfContainedWrappers(releaseRoot: string): void {
+export function writeSelfContainedWrappers(releaseRoot: string, platform: NodeJS.Platform = process.platform): void {
+    if (platform === "win32") return;
     const executable = `"$here/vera-bin"`;
     writeLauncher(join(releaseRoot, RELEASE_CLI_NAME), {
         bun: `"$release/vera-bin"`,
@@ -50,7 +62,9 @@ export function writeExternalWrappers(
     releaseRoot: string,
     bunPath: string,
     sources: ReleaseWrapperSources,
+    platform: NodeJS.Platform = process.platform,
 ): void {
+    if (platform === "win32") return;
     const bun = shellSingleQuote(bunPath);
     writeLauncher(join(releaseRoot, RELEASE_CLI_NAME), {
         bun: shellSingleQuote(bunPath),
@@ -88,7 +102,9 @@ export function writeCheckoutPackWrappers(
     releaseRoot: string,
     bunPath: string,
     sources: Pick<ReleaseWrapperSources, "worker" | "sessionWorker" | "annex" | "supervisor">,
+    platform: NodeJS.Platform = process.platform,
 ): void {
+    if (platform === "win32") return;
     const bun = shellSingleQuote(bunPath);
     writeWrapper(
         join(releaseRoot, RELEASE_WORKER_NAME),

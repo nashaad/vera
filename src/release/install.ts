@@ -1,4 +1,4 @@
-import { activateRelease } from "./activate.ts";
+import { activateRelease, recoverCurrentJunction } from "./activate.ts";
 import { reconcileColdHost } from "./cold-host-reconcile.ts";
 import { exitAt } from "./exit-at.ts";
 import { currentReleaseBuildId, launcherPath } from "./layout.ts";
@@ -68,8 +68,12 @@ const startHostForInstall: StartHost = (releaseRoot, recorder) =>
 
 // With no live host, or the same build already running, current moves now.
 // Otherwise the running host moves current when it is idle.
-export async function installRelease(options: InstallReleaseOptions): Promise<InstallOutcome> {
+export async function installRelease(
+    options: InstallReleaseOptions,
+    platform: NodeJS.Platform = process.platform,
+): Promise<InstallOutcome> {
     const prefix = options.prefix;
+    recoverCurrentJunction(prefix, platform);
     const report = options.report ?? ((line: string) => process.stderr.write(`${line}\n`));
     const readLiveHost = options.readLiveHost ?? defaultReadLiveHost;
     await recoverInterruptedUpgrade({ prefix, startHost: startHostForInstall, operation: "install" });
@@ -95,6 +99,7 @@ export async function installRelease(options: InstallReleaseOptions): Promise<In
         };
     }
     assertPrefixMayManageHost(prefix, "install");
+    if (platform === "win32") return installWindowsLive(options, live, packed, fromBuildId, report, readLiveHost);
     const insideSession = targetPidIsAncestor(live.pid) === true;
     if (!isHotUpdate(live, options.hotHandOff)) {
         const stopped = await stopForColdUpdate(live, options, report);
@@ -117,6 +122,39 @@ export async function installRelease(options: InstallReleaseOptions): Promise<In
     }
     const handOff = options.handOff ?? handOffUpdate;
     return handOff({ buildId, insideSession, prefix, report, readLiveHost, requester: cliHostRequester("install") });
+}
+
+async function installWindowsLive(
+    options: InstallReleaseOptions,
+    live: HostLockRecord,
+    packed: PackedInstallRelease,
+    fromBuildId: string | null,
+    report: (line: string) => void,
+    readLiveHost: () => Promise<HostLockRecord | undefined>,
+): Promise<InstallOutcome> {
+    const ancestry = targetPidIsAncestor(live.pid);
+    if (ancestry === undefined) {
+        return {
+            kind: "not_moved",
+            message: "Cannot safely stop the Windows host while the caller's ancestry is unknown. Stop the host first, then retry.",
+        };
+    }
+    const insideSession = ancestry === true;
+    const prefix = options.prefix;
+    const buildId = packed.manifest.build_id;
+    if (options.hotHandOff ?? (insideSession || process.env.VERA_HOT_UPDATE === "1")) {
+        const handOff = options.handOff ?? handOffUpdate;
+        return handOff({ buildId, insideSession, prefix, report, readLiveHost, requester: cliHostRequester("install") });
+    }
+    const stopped = await stopForColdUpdate(live, options, report);
+    if (stopped !== undefined) return stopped;
+    exitAt("install:host-stopped");
+    if ((await readRecordedWorkers(veraHomeDirectory())).length > 0) await stopLeftoverPoolWorkers(veraHomeDirectory());
+    activateRelease(packed.releaseRoot, prefix);
+    exitAt("install:activated");
+    await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
+    report(`Installed ${buildId}. The next 'vera' starts it and runs the startup check.`);
+    return { kind: "activated", buildId, releaseRoot: packed.releaseRoot, launcher: launcherPath(prefix), fromBuildId };
 }
 
 // Waits for running turns, then stops the host. Returns an outcome only when current must not move.

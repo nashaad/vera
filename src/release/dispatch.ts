@@ -95,7 +95,18 @@ async function resolve(
 export function retainedClientPath(
     buildId: string,
     prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+    if (platform === "win32") {
+        const root = releaseDirectory(buildId, prefix);
+        try {
+            accessSync(join(root, "bun.exe"), constants.F_OK);
+            accessSync(join(root, "clients", "cli", "main.ts"), constants.F_OK);
+            return join(root, "bun.exe");
+        } catch {
+            return undefined;
+        }
+    }
     const path = join(releaseDirectory(buildId, prefix), RELEASE_CLI_NAME);
     try {
         accessSync(path, constants.X_OK);
@@ -122,10 +133,20 @@ async function execRetainedClient(
     argv: readonly string[],
     env: NodeJS.ProcessEnv,
 ): Promise<number> {
+    if (process.platform === "win32") {
+        return await waitForClient(spawn(clientPath, [join(clientPath, "..", "clients", "cli", "main.ts"), ...argv], {
+            stdio: "inherit",
+            env,
+        }));
+    }
     const child = spawn(clientPath, [...argv], {
         stdio: "inherit",
         env,
     });
+    return await waitForClient(child);
+}
+
+async function waitForClient(child: ReturnType<typeof spawn>): Promise<number> {
     return await new Promise<number>((resolve, reject) => {
         child.once("error", reject);
         child.once("exit", (code, signal) => {

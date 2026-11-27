@@ -46,6 +46,26 @@ jobs:
           } finally {
             if (-not $faux.HasExited) { Stop-Process -Id $faux.Id -Force }
           }
+      - name: Test installer PATH comparison
+        run: bun test test/release/windows-path.test.ts
+      - name: Pack and install Windows release
+        shell: pwsh
+        run: |
+          $env:VERA_HOME = Join-Path $env:RUNNER_TEMP 'vera-release-home'
+          $env:VERA_INSTALL_PREFIX = Join-Path $env:RUNNER_TEMP 'vera-release-prefix'
+          $env:VERA_NO_MODIFY_PATH = '1'
+          bun run pack:release
+          if ($LASTEXITCODE -ne 0) { throw 'Checkout pack failed' }
+          bun run install:local --prefix (Join-Path $env:RUNNER_TEMP 'vera-local-prefix')
+          if ($LASTEXITCODE -ne 0) { throw 'Local installation failed' }
+          & (Join-Path $env:RUNNER_TEMP 'vera-local-prefix/bin/vera.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Local launcher failed' }
+          bun run scripts/pack-release.ts --tarball (Join-Path $env:RUNNER_TEMP 'vera-win32-x64.tar.gz')
+          if ($LASTEXITCODE -ne 0) { throw 'Release archive failed' }
+          & ./scripts/install.ps1 (Join-Path $env:RUNNER_TEMP 'vera-win32-x64.tar.gz')
+          if ($LASTEXITCODE -ne 0) { throw 'Release installation failed' }
+          & (Join-Path $env:VERA_INSTALL_PREFIX 'bin/vera.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed launcher failed' }
       - name: Try host and client from source
         continue-on-error: true
         shell: pwsh

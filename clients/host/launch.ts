@@ -42,6 +42,7 @@ import {
     rollbackReleaseBuildId,
     runningInstallPrefix,
 } from "../../src/release/layout.ts";
+import { windowsReleaseSpawnSpec } from "../../src/release/wrappers.ts";
 import { activateRelease } from "../../src/release/activate.ts";
 import { releaseProblem } from "../../src/release/handoff.ts";
 import { bootResidentHost, renderBootBox, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
@@ -407,9 +408,14 @@ export function residentHostSpawnSpec(
     releaseRoot: string | undefined = childReleaseRoot(),
     pool = false,
     mode: HostMode = "default",
+    platform: NodeJS.Platform = process.platform,
 ): { readonly command: string; readonly args: readonly string[] } {
     const flags = mode === "single" ? ["--single-process"] : pool ? ["--pool"] : [];
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseSpawnSpec(releaseRoot, "host", flags);
+            return { command: spec.executable, args: spec.args };
+        }
         const packed = releaseBinaryPath(RELEASE_HOST_NAME, releaseRoot);
         if (existsSync(packed)) {
             return { command: packed, args: flags };
