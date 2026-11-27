@@ -21,9 +21,9 @@ test("@core Bun children inherit the current test environment unless env is expl
     const previousProbe = process.env.VERA_SPAWN_ENV_PROBE;
     process.env.VERA_SPAWN_ENV_PROBE = "after-preload";
     const command = [
-        "/bin/sh",
-        "-c",
-        'printf "%s\\n%s\\n%s\\n" "${VERA_HOME-}" "${HOME-}" "${VERA_SPAWN_ENV_PROBE-}"',
+        process.execPath,
+        "-e",
+        'process.stdout.write([process.env.VERA_HOME ?? "", process.env.HOME ?? "", process.env.VERA_SPAWN_ENV_PROBE ?? ""].join("\\n") + "\\n")',
     ];
     const pinned = `${TEST_VERA_HOME}\n${TEST_USER_HOME}\nafter-preload\n`;
     const explicitEnv = {
