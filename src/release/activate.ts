@@ -150,7 +150,7 @@ export function windowsLauncherText(): string {
         + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2\r\n'
         + '  exit /b 1\r\n'
         + ')\r\n'
-        + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & exit /b\r\n';
+        + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n';
 }
 
 export function writeWindowsLauncher(prefix: string): void {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { windowsLauncherText, writeWindowsLauncher, writeWindowsReleaseLink } from "./activate.ts";
 import { launcherPath, userHome, windowsReleaseLinkBuildId } from "./layout.ts";
 import { releaseSourceEntries, windowsReleaseSpawnSpec, writeSelfContainedWrappers } from "./wrappers.ts";
@@ -11,19 +11,18 @@ describe("Windows release pointers", () => {
         expect(userHome("win32", { USERPROFILE: "C:\\Crow", HOME: "/other" })).toBe("C:\\Crow");
         expect(userHome("win32", { HOME: "C:\\Home" })).toBe("C:\\Home");
         expect(userHome("linux", { USERPROFILE: "C:\\Crow", HOME: "/other" })).toBe("/other");
-        expect(launcherPath("/prefix", "win32")).toBe("/prefix/bin/vera.cmd");
-        expect(launcherPath("/prefix", "darwin")).toBe("/prefix/bin/vera");
-        expect(launcherPath("/prefix", "linux")).toBe("/prefix/bin/vera");
+        expect(launcherPath("/prefix", "win32")).toBe(join("/prefix", "bin", "vera.cmd"));
+        expect(launcherPath("/prefix", "darwin")).toBe(join("/prefix", "bin", "vera"));
+        expect(launcherPath("/prefix", "linux")).toBe(join("/prefix", "bin", "vera"));
         expect(windowsReleaseLinkBuildId("C:\\Users\\Crow\\releases\\vera-123", "c:\\users\\crow\\releases")).toBe("vera-123");
         expect(windowsReleaseLinkBuildId("C:\\other\\vera-123", "C:\\Users\\Crow\\releases")).toBeUndefined();
         expect(windowsLauncherText()).toContain('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %*');
         expect(windowsLauncherText()).toContain('setlocal DisableDelayedExpansion\r\n');
         expect(windowsLauncherText()).toContain('.current.previous');
-        expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & exit /b\r\n');
-        expect(windowsLauncherText()).not.toContain('%errorlevel%');
+        expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n');
         expect(windowsReleaseSpawnSpec("/release", "host", ["--pool"])).toEqual({
-            executable: "/release/bun.exe",
-            args: ["/release/clients/host/main.ts", "--pool"],
+            executable: join("/release", "bun.exe"),
+            args: [join("/release", "clients", "host", "main.ts"), "--pool"],
         });
     });
 
@@ -51,9 +50,9 @@ describe("Windows release pointers", () => {
             rename: ((from: string, to: string) => { calls.push(`rename:${from}:${to}`); }) as never,
             remove: ((path: string) => { calls.push(`remove:${path}`); }) as never,
         });
-        expect(calls[1]).toContain("link:/share/releases/vera-new:");
+        expect(calls[1]).toContain(`link:${resolve("/share", "releases", "vera-new")}:`);
         expect(calls[1]).toEndWith(":junction");
-        expect(calls[3]).toBe("rename:/share/current:/share/.current.previous");
+        expect(calls[3]).toBe(`rename:/share/current:${join("/share", ".current.previous")}`);
         expect(calls[4]).toContain(":/share/current");
     });
 
@@ -68,7 +67,7 @@ describe("Windows release pointers", () => {
             }) as never,
             remove: (() => {}) as never,
         })).toThrow("denied");
-        expect(calls).toContain("/share/.current.previous:/share/current");
+        expect(calls).toContain(`${join("/share", ".current.previous")}:/share/current`);
     });
 
     test("preserves the backup when current is absent on the next activation", () => {
@@ -80,7 +79,7 @@ describe("Windows release pointers", () => {
             rename: ((from: string, to: string) => { renamed.push(`${from}:${to}`); }) as never,
             remove: ((path: string) => { removed.push(path); }) as never,
         });
-        expect(removed).not.toContain("/share/.current.previous");
+        expect(removed).not.toContain(join("/share", ".current.previous"));
         expect(renamed).toHaveLength(1);
         expect(renamed[0]).toEndWith(":/share/current");
     });
