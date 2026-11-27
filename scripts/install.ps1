@@ -206,8 +206,8 @@ try {
     if ($desktop -ne 'no') { Write-Host 'The Vera desktop app is not available on Windows yet.' }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
-    if ($MyInvocation.InvocationName -eq '.') { throw }
-    exit 1
+    if ($PSCommandPath) { exit 1 }
+    return
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }

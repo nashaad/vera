@@ -46,8 +46,8 @@ jobs:
           } finally {
             if (-not $faux.HasExited) { Stop-Process -Id $faux.Id -Force }
           }
-      - name: Test installer PATH comparison
-        run: bun test test/release/windows-path.test.ts
+      - name: Test installer behavior
+        run: bun test test/release/windows-path.test.ts test/release/windows-installer-failure.test.ts
       - name: Pack and install Windows release
         shell: pwsh
         run: |
