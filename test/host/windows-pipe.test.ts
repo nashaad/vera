@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 
-import { defaultHostSocketPath } from "../../src/host/lockfile.ts";
+import { createHostLockfile, defaultHostSocketPath } from "../../src/host/lockfile.ts";
 import { hostSocketPathProblem } from "../../src/host/startup-failure.ts";
 import { waitForSocketLoss } from "../../clients/host/socket-watch.ts";
 import { removeSocketFile, removeUnusedSocketFile, socketFileIdentity } from "../../src/host/socket-file.ts";
@@ -118,6 +118,36 @@ describe("Windows pipe names", () => {
         await removeSocketFile(path, { dev: 0, ino: 0 }, "win32");
         await removeUnusedSocketFile(path, { dev: 0, ino: 0 }, "win32");
         expect(readFileSync(path, "utf8")).toBe("keep");
+    });
+
+    test("a missing Windows host pipe makes a live reused PID stale", async () => {
+        const path = join(home(), "host.json");
+        const socketPath = "pipe";
+        const lock = createHostLockfile({ path, socketPath, pid: 101, startedAt: "2026-01-01T00:00:00.000Z" });
+        await lock.publish();
+        const reader = createHostLockfile({
+            path, socketPath, platform: "win32", isProcessAlive: () => true,
+            inspectSocket: async () => undefined, pipeOccupied: async () => false,
+        });
+        expect(await reader.diagnose!()).toEqual({});
+        const replacement = await createHostLockfile({ path, socketPath, pid: 102 }).publish();
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(replacement);
+    });
+
+    test("a present silent Windows host pipe with a live PID remains wedged", async () => {
+        const path = join(home(), "host.json");
+        const socketPath = "pipe";
+        const record = await createHostLockfile({ path, socketPath, pid: 101 }).publish();
+        for (const platform of ["win32", "darwin", "linux"] as const) {
+            let probed = false;
+            const reader = createHostLockfile({
+                path, socketPath, platform, isProcessAlive: () => true, matchesRecord: () => true,
+                inspectSocket: async () => undefined,
+                pipeOccupied: async () => { probed = true; return true; },
+            });
+            expect(await reader.diagnose!()).toEqual({ record, wedged: true });
+            expect(probed).toBe(platform === "win32");
+        }
     });
 
     test("reject invalid endpoint names", () => {

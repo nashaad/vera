@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { defaultHostSocketPath } from "../lockfile.ts";
 import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
-import { windowsPipeName } from "../windows-pipe.ts";
+import { windowsPipeName, windowsPipeOccupied } from "../windows-pipe.ts";
 import { checkRecordIdentity, processIsAlive, processStartStamp } from "../process-identity.ts";
 import { forceStopHostProcess } from "../force-stop.ts";
 import { requestHostIdentity, type HostIdentity } from "../protocol.ts";
@@ -99,7 +99,7 @@ export async function publishWorkerRecord(home: string, hello: WorkerHello, cont
 export async function inspectWorkerRecords(
     home: string,
     buildId: string,
-    options: { readonly removeStale?: boolean; readonly platform?: NodeJS.Platform; readonly isProcessAlive?: (pid: number) => boolean } = {},
+    options: { readonly removeStale?: boolean; readonly platform?: NodeJS.Platform; readonly isProcessAlive?: (pid: number) => boolean; readonly pipeOccupied?: (socketPath: string) => Promise<boolean> } = {},
 ): Promise<WorkerRecordScan> {
     const platform = options.platform ?? process.platform;
     const isProcessAlive = options.isProcessAlive ?? (platform === "win32" ? windowsProcessIsAlive : processIsAlive);
@@ -127,6 +127,12 @@ export async function inspectWorkerRecords(
             if (options.removeStale !== false) await removeUnchanged(path, source);
             return;
         }
+        if (platform === "win32" && !validWindowsWorkerPaths(record)) throw new Error(`Invalid session process record: ${path}`);
+        if (platform === "win32" && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socket_path)) {
+            stale.push(record);
+            if (options.removeStale !== false) await removeUnchanged(path, source);
+            return;
+        }
         const runtime = platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home));
         if (platform === "win32" ? record.socket_path !== windowsPipeName(home, record.id) || record.control_path !== windowsPipeName(home, "control") : record.socket_path !== join(runtime, `${record.id}.sock`) || record.control_path !== join(runtime, "control.sock")) {
             throw new Error(`Invalid session process record: ${path}`);
@@ -140,6 +146,11 @@ export async function inspectWorkerRecords(
         if (matching !== "match") throw new Error(`Could not verify session process PID ${record.pid}`);
         const identity = await requestHostIdentity(record.socket_path);
         if (identity === undefined) {
+            if (platform === "win32" && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socket_path)) {
+                stale.push(record);
+                if (options.removeStale !== false) await removeUnchanged(path, source);
+                return;
+            }
             pending.push({ record, path, source });
             if (record.count !== undefined) count = mergeCount(count, record.count);
             return;
@@ -169,6 +180,7 @@ export async function settleWorkerRecords(
     deadlineMs: number,
     onUnresponsive?: (pid: number) => void,
     platform: NodeJS.Platform = process.platform,
+    pipeOccupied: (socketPath: string) => Promise<boolean> = windowsPipeOccupied,
 ): Promise<WorkerRecordScan> {
     const recoverable = [...scan.recoverable];
     const stopped = [...scan.stopped];
@@ -178,15 +190,15 @@ export async function settleWorkerRecords(
         if (platform === "win32" && identity === undefined) {
             onUnresponsive?.(record.pid);
             const deadline = performance.now() + deadlineMs;
-            while (identity === undefined && performance.now() < deadline && processIsAlive(record.pid)) {
+            while (identity === undefined) {
+                if (!processIsAlive(record.pid) || !await pipeOccupied(record.socket_path)) {
+                    stopped.push(record);
+                    await removeUnchanged(path, source);
+                    return;
+                }
+                if (performance.now() >= deadline) throw new Error(`Could not verify session process PID ${record.pid}`);
                 await Bun.sleep(Math.min(100, Math.max(1, deadline - performance.now())));
                 identity = await requestHostIdentity(record.socket_path);
-            }
-            if (identity === undefined) {
-                if (processIsAlive(record.pid)) throw new Error(`Could not verify session process PID ${record.pid}`);
-                stopped.push(record);
-                await removeUnchanged(path, source);
-                return;
             }
         }
         if (identity === undefined) {
@@ -238,6 +250,12 @@ export async function settleWorkerRecords(
     if (failure?.status === "rejected") throw failure.reason;
     return { recoverable, stopped, pending: [], unrecorded: scan.unrecorded, stale: scan.stale,
         ...(count === undefined ? {} : { count }) };
+}
+
+function validWindowsWorkerPaths(record: WorkerRecord): boolean {
+    const match = /^\\\\\.\\pipe\\vera-([a-f0-9]{64})-w(0|[1-9][0-9]*)$/.exec(record.socket_path);
+    return match !== null && match[2] === String(record.index)
+        && record.control_path === `\\\\.\\pipe\\vera-${match[1]}-control`;
 }
 
 function windowsProcessIsAlive(pid: number): boolean {

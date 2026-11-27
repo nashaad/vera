@@ -23,7 +23,7 @@ import {
 } from "../profile-paths.ts";
 import { checkRecordIdentity, processStartStamp } from "./process-identity.ts";
 import { thisProcessBuildId } from "../release/stamp.ts";
-import { windowsPipeName } from "./windows-pipe.ts";
+import { windowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 export const HOST_LOCK_SCHEMA_VERSION = 3;
 
@@ -96,6 +96,8 @@ export class HostUnresponsiveError extends Error {
 }
 
 export interface HostLockfileOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly pipeOccupied?: (socketPath: string) => Promise<boolean>;
     readonly path?: string;
     readonly socketPath?: string;
     readonly pid?: number;
@@ -251,6 +253,8 @@ export function createHostLockfile(
         }
         const identity = await inspectSocket(socketPath);
         if (identity === undefined) {
+            if ((options.platform ?? process.platform) === "win32"
+                && !await (options.pipeOccupied ?? windowsPipeOccupied)(socketPath)) return {};
             const wedged = isProcessAlive(record.pid)
                 && matchesRecord(record);
             return wedged ? { record, wedged: true } : {};

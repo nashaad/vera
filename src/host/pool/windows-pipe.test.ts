@@ -38,9 +38,10 @@ test("Windows records use runtime and unresponsive live workers fail closed", as
         const path = join(directory, "w3.json");
         writeFileSync(path, JSON.stringify(record));
         expect((await readRecordedWorkers(home, "win32"))[0]?.path).toBe(path);
-        const scan = await inspectWorkerRecords(home, "test", { platform: "win32" });
+        const occupied = async () => true;
+        const scan = await inspectWorkerRecords(home, "test", { platform: "win32", pipeOccupied: occupied });
         expect(scan.pending).toHaveLength(1);
-        await expect(settleWorkerRecords(scan, "test", 0, undefined, "win32")).rejects.toThrow("Could not verify session process");
+        await expect(settleWorkerRecords(scan, "test", 0, undefined, "win32", occupied)).rejects.toThrow("Could not verify session process");
         expect((await readRecordedWorkers(home, "win32"))).toHaveLength(1);
         expect(await occupiedWorkerSockets(home, 1, "win32")).toEqual([]);
         const hello = { id: "w3", index: 3, pid: process.pid, started_at: record.started_at, socket, build_id: "test", count: 4 };

@@ -6,6 +6,7 @@ import { defaultHostSocketPath } from "../lockfile.ts";
 import { checkRecordIdentity, processIsAlive } from "../process-identity.ts";
 import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { requestHostIdentity, type HostIdentity } from "../protocol.ts";
+import { windowsPipeOccupied } from "../windows-pipe.ts";
 import { inProcessWorkerSocket } from "./in-process.ts";
 import { startWorkerControlServer } from "./control-server.ts";
 import type { WorkerHello } from "./worker-control.ts";
@@ -78,16 +79,6 @@ async function occupiedWindowsWorkerPipes(home: string, count: number): Promise<
         return await socketOccupied(path, "win32") ? { index, path } : undefined;
     }));
     return sockets.filter((socket): socket is WorkerSocket => socket !== undefined);
-}
-
-async function windowsPipeOccupied(path: string): Promise<boolean> {
-    return await new Promise<boolean>((resolve) => {
-        const socket = createConnection(path);
-        const timer = setTimeout(() => finish(true), 250);
-        const finish = (occupied: boolean): void => { clearTimeout(timer); socket.destroy(); resolve(occupied); };
-        socket.once("connect", () => finish(true));
-        socket.once("error", (error: NodeJS.ErrnoException) => finish(error.code !== "ECONNREFUSED" && error.code !== "ENOENT"));
-    });
 }
 
 export function verifiedWorkerHello(socket: WorkerSocket, hello: WorkerHello, buildId: string, platform: NodeJS.Platform = process.platform): boolean {

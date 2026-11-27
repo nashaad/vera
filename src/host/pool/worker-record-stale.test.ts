@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { windowsPipeName } from "../windows-pipe.ts";
-import { inspectWorkerRecords } from "./worker-record.ts";
+import { inspectWorkerRecords, settleWorkerRecords } from "./worker-record.ts";
 import { readRecordedWorkers } from "./worker-records.ts";
 
 test("dead Windows records with an old pipe namespace are removable", async () => {
@@ -33,6 +33,78 @@ test("dead Windows records with an old pipe namespace are removable", async () =
     }
 });
 
+test("absent Windows pipes make live records stale during inspection and settlement", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-stale-pipe-"));
+    try {
+        const socket = windowsPipeName(home, "w0");
+        const control = windowsPipeName(home, "control");
+        const directory = join(veraRuntimeDirectoryIn(home), "workers");
+        mkdirSync(directory, { recursive: true });
+        const path = join(directory, "w0.json");
+        const record = { id: "w0", index: 0, pid: process.pid, started_at: new Date().toISOString(), socket_path: socket, control_path: control, build_id: "test", host_pid: process.pid };
+        const source = JSON.stringify(record);
+        writeFileSync(path, source);
+        const absent = async (value: string) => { expect(value).toBe(socket); return false; };
+        const options = { platform: "win32" as const, pipeOccupied: absent };
+        expect((await inspectWorkerRecords(home, "test", { ...options, removeStale: false })).stale).toEqual([record]);
+        expect(existsSync(path)).toBe(true);
+        expect((await inspectWorkerRecords(home, "test", options)).stale).toEqual([record]);
+        expect(existsSync(path)).toBe(false);
+        writeFileSync(path, source);
+        const scan = await inspectWorkerRecords(home, "test", { platform: "win32", pipeOccupied: async () => true });
+        expect(scan.pending).toHaveLength(1);
+        const settled = await settleWorkerRecords(scan, "test", 0, undefined, "win32", absent);
+        expect(settled.stopped).toEqual([record]);
+        expect(existsSync(path)).toBe(false);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
+test("old Windows namespaces are stale only when their recorded pipe is absent", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-old-pipe-"));
+    try {
+        const socket = windowsPipeName(home, "w0");
+        const control = windowsPipeName(home, "control");
+        const runtime = veraRuntimeDirectoryIn(home);
+        rmSync(join(runtime, "pipe-key"));
+        windowsPipeName(home, "w0");
+        const directory = join(runtime, "workers");
+        mkdirSync(directory, { recursive: true });
+        const path = join(directory, "w0.json");
+        const record = { id: "w0", index: 0, pid: process.pid, started_at: new Date().toISOString(), socket_path: socket, control_path: control, build_id: "test", host_pid: process.pid };
+        writeFileSync(path, JSON.stringify(record));
+        const options = { platform: "win32" as const };
+        await expect(inspectWorkerRecords(home, "test", { ...options, pipeOccupied: async () => true })).rejects.toThrow("Invalid session process record");
+        expect(existsSync(path)).toBe(true);
+        expect((await inspectWorkerRecords(home, "test", { ...options, pipeOccupied: async () => false })).stale).toEqual([record]);
+        expect(existsSync(path)).toBe(false);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
+test("settlement probes again while waiting", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-wait-pipe-"));
+    try {
+        const socket = windowsPipeName(home, "w0");
+        const control = windowsPipeName(home, "control");
+        const directory = join(veraRuntimeDirectoryIn(home), "workers");
+        mkdirSync(directory, { recursive: true });
+        const path = join(directory, "w0.json");
+        const record = { id: "w0", index: 0, pid: process.pid, started_at: new Date().toISOString(), socket_path: socket, control_path: control, build_id: "test", host_pid: process.pid };
+        writeFileSync(path, JSON.stringify(record));
+        const scan = await inspectWorkerRecords(home, "test", { platform: "win32", pipeOccupied: async () => true });
+        let probes = 0;
+        const settled = await settleWorkerRecords(scan, "test", 10_000, undefined, "win32", async () => ++probes === 1);
+        expect(probes).toBe(2);
+        expect(settled.stopped).toEqual([record]);
+        expect(existsSync(path)).toBe(false);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
 test("live or unverifiable Windows records with old endpoints fail closed", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-live-record-"));
     try {
@@ -44,7 +116,10 @@ test("live or unverifiable Windows records with old endpoints fail closed", asyn
         const source = JSON.stringify({ id: "w0", index: 0, pid: 12345, started_at: new Date().toISOString(), socket_path: "old", control_path: "old", build_id: "test", host_pid: 12346 });
         writeFileSync(path, source);
         await expect(inspectWorkerRecords(home, "test", { platform: "win32", isProcessAlive: () => true })).rejects.toThrow("Invalid session process record");
+        const valid = { id: "w0", index: 0, pid: 12345, started_at: new Date().toISOString(), socket_path: windowsPipeName(home, "w0"), control_path: windowsPipeName(home, "control"), build_id: "test", host_pid: 12346 };
+        writeFileSync(path, JSON.stringify(valid));
         await expect(inspectWorkerRecords(home, "test", { platform: "win32", isProcessAlive: () => { throw new Error("liveness unavailable"); } })).rejects.toThrow("liveness unavailable");
+        writeFileSync(path, source);
         expect(readFileSync(path, "utf8")).toBe(source);
         writeFileSync(path, "{}");
         await expect(inspectWorkerRecords(home, "test", { platform: "win32", isProcessAlive: () => false })).rejects.toThrow("Invalid session process record");

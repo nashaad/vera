@@ -1,8 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createConnection } from "node:net";
 
 import { veraRuntimeDirectoryIn } from "../profile-paths.ts";
+
+export async function windowsPipeOccupied(path: string): Promise<boolean> {
+    return await new Promise<boolean>((resolve) => {
+        const socket = createConnection(path);
+        const timer = setTimeout(() => finish(true), 250);
+        const finish = (occupied: boolean): void => { clearTimeout(timer); socket.destroy(); resolve(occupied); };
+        socket.once("connect", () => finish(true));
+        socket.once("error", (error: NodeJS.ErrnoException) => finish(error.code !== "ECONNREFUSED" && error.code !== "ENOENT"));
+    });
+}
 
 export function startupClaimPath(home: string): string {
     return join(veraRuntimeDirectoryIn(home), "host.sock.starting");
