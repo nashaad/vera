@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { bootQuestionCard } from "../clients/cli/boot-question-card.ts";
 import { failureCard } from "../clients/cli/failure-card.ts";
 import { recoverConfig } from "../clients/cli/config-recovery.ts";
-import { renderStartupCard, type StartupCard } from "../clients/cli/startup-card.ts";
+import { renderStartupCard, shortenHome, type StartupCard } from "../clients/cli/startup-card.ts";
 import type { CardPresenter } from "../clients/cli/startup-prompt.ts";
 import { withoutAnswerHint } from "../clients/cli/startup-confirm.ts";
 import { HostBootLoopError } from "../clients/host/boot-failures.ts";
@@ -71,7 +71,7 @@ test("@core a config failure on a terminal asks on a card and follows up with a 
     expect(written).toEqual([]);
     const plain = renderStartupCard(asked[0]!, { columns: 64, color: "none", home });
     expect(plain).toContain("│ ✗ Vera can't start");
-    expect(plain).toContain("  file    ~/config.json");
+    expect(plain).toContain(`  file    ~${sep}config.json`);
     expect(plain).toContain("  field   extensions[0]");
     expect(plain).toContain("  reason  path is missing; it must be an absolute path");
     expect(plain).toContain("  Set aside extensions[0] and start Vera?");
@@ -86,6 +86,18 @@ test("@core a config failure on a terminal asks on a card and follows up with a 
         { label: "file", value: join(home, "config.json") },
         { label: "backup", value: join(home, backup) },
     ]);
+});
+
+test("@core startup cards shorten Windows home paths without changing POSIX boundaries", () => {
+    const windowsHome = "C:\\Users\\vera";
+    const path = `${windowsHome}\\config.json`;
+    expect(shortenHome(path, windowsHome, "win32")).toBe("~\\config.json");
+    expect(shortenHome(`${windowsHome}/config.json`, windowsHome, "win32")).toBe("~/config.json");
+    expect(shortenHome(`${windowsHome}2\\config.json`, windowsHome, "win32")).toBe(`${windowsHome}2\\config.json`);
+    for (const platform of ["darwin", "linux"] as const) {
+        expect(shortenHome(path, windowsHome, platform)).toBe(path);
+        expect(shortenHome("/home/vera/config.json", "/home/vera", platform)).toBe("~/config.json");
+    }
 });
 
 test("declining on a card leaves the file and shows the advice with the doctor command", async () => {
