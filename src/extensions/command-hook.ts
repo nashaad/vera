@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree } from "../windows-process.ts";
+import { windowsScriptArgv } from "../windows-script.ts";
 import type {
     ContextSizeTriggerHook,
     ContextSizeTriggerHookPayload,
@@ -283,11 +284,15 @@ async function runCommand(
     if (Buffer.byteLength(input, "utf8") > MAX_INPUT_BYTES) {
         throw new Error("Command hook input exceeded its byte bound");
     }
+    if (process.platform === "win32") {
+        command = { ...command, argv: windowsScriptArgv(command.argv[0]!, command.argv.slice(1)) };
+    }
     const { argv, timeoutMs } = command;
     const { maxOutputBytes, waitForExit } = limits;
     return await new Promise<CommandOutput>((resolve, reject) => {
         const startedAt = new Date().toISOString();
         const child = spawn(argv[0]!, argv.slice(1), {
+            ...(process.platform === "win32" ? { env: { ...process.env, CHERE_INVOKING: "1" } } : {}),
             shell: false,
             detached: waitForExit && process.platform !== "win32",
             stdio: ["pipe", "pipe", "pipe"],

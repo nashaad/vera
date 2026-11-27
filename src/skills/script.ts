@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree } from "../windows-process.ts";
+import { windowsScriptArgv, windowsScriptEnvironment } from "../windows-script.ts";
 import type { CommandSandbox, SandboxPreparation } from "../sandbox/types.ts";
 import {
     BASH_CAPTURE_LIMIT_BYTES,
@@ -133,6 +134,14 @@ export async function runSkillScript(
     }
     const prepared = preparation.prepared;
     const spawnArgv = prepared === undefined ? [...argv] : [...prepared.argv];
+    if (process.platform === "win32" && prepared === undefined) {
+        try {
+            spawnArgv.splice(0, spawnArgv.length, ...windowsScriptArgv(options.scriptPath, options.args, { env }));
+            env.CHERE_INVOKING = "1";
+        } catch (error) {
+            return { kind: "output", output: error instanceof Error ? error.message : String(error), isError: true };
+        }
+    }
     const subprocess = (() => {
         try {
             return Bun.spawn(spawnArgv, {
@@ -331,6 +340,9 @@ function skillEnvironment(
         if (value !== undefined) {
             env[name] = value;
         }
+    }
+    if (process.platform === "win32") {
+        Object.assign(env, windowsScriptEnvironment(process.env));
     }
     return env;
 }
