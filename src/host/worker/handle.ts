@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { signalVerifiedProcessGroup } from "../../process-group.ts";
+import { stopWindowsProcessTree } from "../../windows-process.ts";
 import {
     childReleaseRoot,
     RELEASE_WORKER_NAME,
@@ -377,6 +378,10 @@ export async function startWorker(
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs),
         kill(): void {
             supervisor?.killNow();
+            if (process.platform === "win32") {
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(pid);
+                return;
+            }
             const result = signalVerifiedProcessGroup({ pid, started_at: startedAt }, "SIGKILL");
             if (result !== "sent") {
                 try {

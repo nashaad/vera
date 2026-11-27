@@ -2,6 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree } from "../windows-process.ts";
 import type { CommandSandbox, SandboxPreparation } from "../sandbox/types.ts";
 import {
     BASH_CAPTURE_LIMIT_BYTES,
@@ -156,6 +157,10 @@ export async function runSkillScript(
     const captureAbort = new AbortController();
     const stop = (): void => {
         if (stopping) return;
+        if (process.platform === "win32" && subprocess.exitCode !== null) {
+            captureAbort.abort();
+            return;
+        }
         stopping = true;
         terminationNote = killProcessTree(subprocess.pid, startedAt, () => subprocess.kill("SIGKILL"));
         captureAbort.abort();
@@ -333,10 +338,7 @@ function skillEnvironment(
 function killProcessTree(pid: number, startedAt: string, killChild: () => void): string | undefined {
     try {
         if (process.platform === "win32") {
-            Bun.spawnSync(["taskkill", "/pid", String(pid), "/t", "/f"], {
-                stdout: "ignore",
-                stderr: "ignore",
-            });
+            stopWindowsProcessTree(pid);
         } else {
             const result = signalVerifiedProcessGroup({ pid, started_at: startedAt }, "SIGKILL");
             if (result !== "sent") killChild();

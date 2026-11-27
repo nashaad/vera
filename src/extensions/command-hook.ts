@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree } from "../windows-process.ts";
 import type {
     ContextSizeTriggerHook,
     ContextSizeTriggerHookPayload,
@@ -298,6 +299,12 @@ async function runCommand(
         let settled = false;
         let terminationError: Error | undefined;
         const terminate = (error: Error): void => {
+            if (process.platform === "win32" && child.pid !== undefined) {
+                terminationError ??= error;
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(child.pid);
+                if (!waitForExit) finish(error);
+                return;
+            }
             if (waitForExit) {
                 terminationError ??= error;
                 if (process.platform !== "win32" && child.pid !== undefined) {
