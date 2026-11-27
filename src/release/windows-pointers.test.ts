@@ -17,6 +17,7 @@ describe("Windows release pointers", () => {
         expect(windowsReleaseLinkBuildId("C:\\Users\\Crow\\releases\\vera-123", "c:\\users\\crow\\releases")).toBe("vera-123");
         expect(windowsReleaseLinkBuildId("C:\\other\\vera-123", "C:\\Users\\Crow\\releases")).toBeUndefined();
         expect(windowsLauncherText()).toContain('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %*');
+        expect(windowsLauncherText()).toContain('setlocal DisableDelayedExpansion\r\n');
         expect(windowsLauncherText()).toContain('.current.previous');
         expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & exit /b\r\n');
         expect(windowsLauncherText()).not.toContain('%errorlevel%');

@@ -215,7 +215,7 @@ try {
     Set-ReleaseLink $current $destination
 
     $launcher = Join-Path $bin 'vera.cmd'
-    $script = '@echo off' + "`r`n" + 'setlocal' + "`r`n" + 'set "release=%~dp0..\share\vera\current"' + "`r`n" + 'if not exist "%release%\bun.exe" set "release=%~dp0..\share\vera\.current.previous"' + "`r`n" + 'if not exist "%release%\bun.exe" (' + "`r`n" + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + '"%release%\bun.exe" "%release%\clients\cli\main.ts" %* & exit /b' + "`r`n"
+    $script = '@echo off' + "`r`n" + 'setlocal DisableDelayedExpansion' + "`r`n" + 'set "release=%~dp0..\share\vera\current"' + "`r`n" + 'if not exist "%release%\bun.exe" set "release=%~dp0..\share\vera\.current.previous"' + "`r`n" + 'if not exist "%release%\bun.exe" (' + "`r`n" + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + '"%release%\bun.exe" "%release%\clients\cli\main.ts" %* & exit /b' + "`r`n"
     $launcherBytes = [Text.Encoding]::ASCII.GetBytes($script)
     if (-not [IO.File]::Exists($launcher) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($launcher)) -cne [Convert]::ToBase64String($launcherBytes)) {
         [IO.File]::WriteAllBytes($launcher, $launcherBytes)

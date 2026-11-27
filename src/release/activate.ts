@@ -143,7 +143,7 @@ const windowsJunctionOperations: WindowsJunctionOperations = {
 
 export function windowsLauncherText(): string {
     return '@echo off\r\n'
-        + 'setlocal\r\n'
+        + 'setlocal DisableDelayedExpansion\r\n'
         + 'set "release=%~dp0..\\share\\vera\\current"\r\n'
         + 'if not exist "%release%\\bun.exe" set "release=%~dp0..\\share\\vera\\.current.previous"\r\n'
         + 'if not exist "%release%\\bun.exe" (\r\n'
