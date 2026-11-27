@@ -1,4 +1,4 @@
-import { opendir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 const PIPE_ROOT = "\\\\.\\pipe\\";
@@ -6,9 +6,10 @@ const MAX_PIPE_ENTRIES = 100_000;
 
 export type WindowsPipeLister = () => AsyncIterable<string>;
 
-async function* listWindowsPipes(): AsyncIterable<string> {
-    const directory = await opendir(PIPE_ROOT);
-    for await (const entry of directory) yield entry.name;
+export async function* listWindowsPipes(read: (path: string) => Promise<string[]> = readdir): AsyncIterable<string> {
+    const names = await read(PIPE_ROOT);
+    if (names.length > MAX_PIPE_ENTRIES) throw new Error("pipe listing exceeded its limit");
+    yield* names;
 }
 
 export async function checkWindowsResetPipes(
