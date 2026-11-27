@@ -63,7 +63,7 @@ test("@core the first launch writes the file from the launcher once, owner-only"
     expect(readFileSync(path, "utf8")).toBe(
         "AXIOM_TOKEN=parrot\nLANG=en_US.UTF-8\nOPENROUTER_API_KEY=sk-crow\nPATH=/opt/crow/bin\n",
     );
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(first.OPENROUTER_API_KEY).toBe("sk-crow");
     expect(first.TERM_SESSION_ID).toBeUndefined();
 
@@ -75,7 +75,8 @@ test("@core the first launch writes the file from the launcher once, owner-only"
 test("a file without PATH gets the system default", () => {
     const home = temporaryHome();
     writeEnvFile(home, "# empty hold\n\n");
-    expect(hostLaunchEnvironment(home, { source: { PATH: "/opt/crow/bin" } }).PATH).toBe(DEFAULT_HOST_PATH);
+    expect(hostLaunchEnvironment(home, { platform: "darwin", source: { PATH: "/opt/crow/bin" } }).PATH).toBe(DEFAULT_HOST_PATH);
+    expect(hostLaunchEnvironment(home, { platform: "linux", source: { PATH: "/opt/crow/bin" } }).PATH).toBe(DEFAULT_HOST_PATH);
 });
 
 test("@core VERA_HOME and the dev instance come from the launcher, with the home made absolute", () => {

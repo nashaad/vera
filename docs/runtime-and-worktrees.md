@@ -112,9 +112,10 @@ Conversations still work in their own project folders.
 
 The host does not inherit the launching shell's environment. It gets your
 user's `HOME`, `USER`, `LOGNAME`, `SHELL` and `TMPDIR`, then every line of
-`machine/env` in the home. The CLI, an upgrade, `bun run dev:tui` and the
-launchd service all start the host this way, so it sees the same variables
-however it was started.
+`machine/env` in the home. On Windows it also inherits system and user
+variables needed by Windows processes; `machine/env` takes precedence. The
+CLI, an upgrade, `bun run dev:tui` and the launchd service all start the host
+this way, so it sees the same variables however it was started.
 
 `machine/env` holds one `NAME=value` per line. Blank lines and lines starting
 with `#` are skipped. A value is literal: quotes, spaces and `=` are kept as
@@ -129,7 +130,8 @@ OPENROUTER_API_KEY=sk-or-crowsnest
 AXIOM_TOKEN=xaat-parrot
 ```
 
-Without a `PATH` line the host uses `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+Without a `PATH` line the host uses `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`
+on macOS and Linux, or the Windows system directories on Windows.
 
 When the file is missing, the first host start creates it, readable only by
 you, from the launching shell. It copies `PATH`, `LANG`, every variable ending

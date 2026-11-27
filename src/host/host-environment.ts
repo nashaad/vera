@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 
 import { veraMachineDirectoryIn, VERA_HOME_ENV } from "../profile-paths.ts";
+import { windowsEnvironmentValue } from "../windows-shell.ts";
 
 export const HOST_ENV_FILE_NAME = "env";
 export const DEFAULT_HOST_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
@@ -13,6 +14,12 @@ const SEEDED_SUFFIX = /_API_KEY$/;
 
 // Set by the launcher, never by the file: they decide which Vera this host is.
 const LAUNCHER_ONLY = new Set([VERA_HOME_ENV, "VERA_DEV_INSTANCE"]);
+const WINDOWS_SYSTEM_NAMES = [
+    "SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "USERNAME", "USERDOMAIN", "APPDATA", "LOCALAPPDATA", "ProgramData", "ALLUSERSPROFILE", "PUBLIC",
+    "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)",
+    "CommonProgramW6432", "TEMP", "TMP", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "COMPUTERNAME",
+] as const;
 
 export class HostEnvironmentFileError extends Error {
     readonly path: string;
@@ -50,7 +57,7 @@ export function hostEnvironmentProblem(veraHome: string): HostEnvironmentFileErr
     return undefined;
 }
 
-export function parseHostEnvironment(text: string, path: string): Map<string, string> {
+export function parseHostEnvironment(text: string, path: string, platform: NodeJS.Platform = process.platform): Map<string, string> {
     const entries = new Map<string, string>();
     const lines = text.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
@@ -59,8 +66,8 @@ export function parseHostEnvironment(text: string, path: string): Map<string, st
         const equals = line.indexOf("=");
         if (equals <= 0) throw new HostEnvironmentFileError(path, index + 1, "no NAME= at the start");
         const name = line.slice(0, equals);
-        if (!NAME.test(name)) throw new HostEnvironmentFileError(path, index + 1, `${JSON.stringify(name)} is not a variable name`);
-        if (LAUNCHER_ONLY.has(name)) throw new HostEnvironmentFileError(path, index + 1, `${name} is set by the launcher, not this file`);
+        if (!NAME.test(name) && !(platform === "win32" && WINDOWS_SYSTEM_NAMES.some((entry) => entry.toLowerCase() === name.toLowerCase()))) throw new HostEnvironmentFileError(path, index + 1, `${JSON.stringify(name)} is not a variable name`);
+        if (LAUNCHER_ONLY.has(platform === "win32" ? name.toUpperCase() : name)) throw new HostEnvironmentFileError(path, index + 1, `${name} is set by the launcher, not this file`);
         entries.set(name, line.slice(equals + 1));
     }
     return entries;
@@ -98,6 +105,7 @@ export function seedHostEnvironmentFile(veraHome: string, source: NodeJS.Process
 export interface HostLaunchEnvironmentOptions {
     readonly source?: NodeJS.ProcessEnv;
     readonly extra?: Readonly<Record<string, string>>;
+    readonly platform?: NodeJS.Platform;
 }
 
 // All a resident host gets: user identity, the home's env file, the launcher-only names and `extra`.
@@ -116,7 +124,8 @@ export function hostLaunchEnvironment(
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         }
     }
-    const declared = parseHostEnvironment(readFileSync(path, "utf8"), path);
+    const platform = options.platform ?? process.platform;
+    const declared = parseHostEnvironment(readFileSync(path, "utf8"), path, platform);
     const user = userInfo();
     const environment: Record<string, string> = {
         HOME: source.HOME || homedir(),
@@ -126,9 +135,27 @@ export function hostLaunchEnvironment(
         TMPDIR: source.TMPDIR || tmpdir(),
         PATH: DEFAULT_HOST_PATH,
     };
-    for (const [name, value] of declared) environment[name] = value;
+    if (platform === "win32") {
+        delete environment.SHELL;
+        for (const name of WINDOWS_SYSTEM_NAMES) {
+            const value = windowsEnvironmentValue(source, name);
+            if (value !== undefined) environment[name] = value;
+        }
+    }
+    for (const [name, value] of declared) {
+        if (platform === "win32") {
+            for (const existing of Object.keys(environment)) {
+                if (existing.toLowerCase() === name.toLowerCase()) delete environment[existing];
+            }
+        }
+        environment[name] = value;
+    }
+    if (platform === "win32" && ![...declared.keys()].some((name) => name.toLowerCase() === "path")) {
+        const root = windowsEnvironmentValue(environment, "SystemRoot") || "%SystemRoot%";
+        environment.PATH = [win32.join(root, "System32"), root, win32.join(root, "System32", "Wbem")].join(";");
+    }
     for (const name of LAUNCHER_ONLY) {
-        const value = source[name]?.trim();
+        const value = (platform === "win32" ? windowsEnvironmentValue(source, name) : source[name])?.trim();
         if (value !== undefined && value.length > 0) environment[name] = name === VERA_HOME_ENV ? home : value;
     }
     return { ...environment, ...options.extra };
