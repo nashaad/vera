@@ -23,19 +23,24 @@ function setFilled(value: boolean): void {
     for (const listener of listeners) listener();
 }
 
-export function WindowFillButton() {
-    const active = useSyncExternalStore(subscribe, snapshot, () => false);
+export function restoreWindowFill(): void {
+    setFilled(false);
+}
 
+export function useWindowFillEscape(): void {
     useEffect(() => {
-        if (!active) return undefined;
         const restoreOnEscape = (event: KeyboardEvent): void => {
-            if (event.key !== "Escape") return;
+            if (!filled || event.key !== "Escape") return;
             const pane = document.querySelector('[data-location="rightPane"]');
             if (pane?.contains(document.activeElement)) setFilled(false);
         };
         document.addEventListener("keydown", restoreOnEscape);
         return () => document.removeEventListener("keydown", restoreOnEscape);
-    }, [active]);
+    }, []);
+}
+
+export function WindowFillButton() {
+    const active = useSyncExternalStore(subscribe, snapshot, () => false);
 
     return (
         <button
