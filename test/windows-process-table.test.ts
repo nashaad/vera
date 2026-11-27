@@ -30,7 +30,7 @@ describe("Windows process table", () => {
             calls++;
             expect(argv).toEqual(WINDOWS_PROCESS_TABLE_ARGV);
             expect(argv.slice(0, 4)).toEqual(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]);
-            expect(argv[4]).toContain("Get-CimInstance Win32_Process");
+            expect(argv[4]).toContain("Get-CimInstance Win32_Process | Where-Object { $null -ne $_.CreationDate } | ForEach-Object");
             return "42 1 133500000000000001\n";
         });
         expect(calls).toBe(1);

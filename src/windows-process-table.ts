@@ -11,7 +11,7 @@ export const WINDOWS_PROCESS_TABLE_ARGV = [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }",
+    "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | Where-Object { $null -ne $_.CreationDate } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }",
 ];
 
 const MAX_OUTPUT_LENGTH = 8 * 1024 * 1024;
