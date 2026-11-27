@@ -458,6 +458,11 @@ function isVeraCheckout(root: string): boolean {
     }
 }
 
+export function residentHostWindowsSpawnOptions(platform: NodeJS.Platform = process.platform): { windowsHide?: true } {
+    if (platform === "win32") return { windowsHide: true };
+    return {};
+}
+
 function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", releaseRoot?: string): Promise<void> {
     const failures = recentBootFailures(Date.now());
     if (failures.length >= BOOT_FAILURE_LIMIT) {
@@ -471,6 +476,7 @@ function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", rel
         cwd: home,
         env: hostLaunchEnvironment(home),
         detached: true,
+        ...residentHostWindowsSpawnOptions(),
         stdio: "ignore",
     });
     child.once("exit", (code) => {
