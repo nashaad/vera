@@ -136,7 +136,7 @@ export async function runSkillScript(
     const spawnArgv = prepared === undefined ? [...argv] : [...prepared.argv];
     if (process.platform === "win32" && prepared === undefined) {
         try {
-            spawnArgv.splice(0, spawnArgv.length, ...windowsScriptArgv(options.scriptPath, options.args, { env }));
+            spawnArgv.splice(0, spawnArgv.length, ...windowsScriptArgv(options.scriptPath, options.args, { env: { ...process.env, ...env } }));
             env.CHERE_INVOKING = "1";
         } catch (error) {
             return { kind: "output", output: error instanceof Error ? error.message : String(error), isError: true };
