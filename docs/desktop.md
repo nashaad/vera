@@ -1340,7 +1340,9 @@ Changes refreshes when it opens, when the scope or destination changes, when you
 choose Refresh, and when a turn ends. Git runs in a separate short-lived process,
 and the pane shows one line when it cannot read the changes. Files and Changes
 can Fill window to hide the sidebar and session; Restore or Escape while focus is
-within the right pane returns to the prior layout.
+within the right pane returns to the prior layout. Settings hides the pane without
+clearing the fill; switching between sessions keeps it, while opening another page
+restores the window.
 
 Plan shows the newest checklist
 Vera wrote in its scratch folder: the title, how many items are done, a bar and

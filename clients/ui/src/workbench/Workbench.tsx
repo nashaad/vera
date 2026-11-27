@@ -1,15 +1,16 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { TitleBar } from "../components/TitleBar.tsx";
 import { MainPage } from "../pages/MainPage.tsx";
 import { useRouter } from "../pages/router.tsx";
-import { routeTitle } from "../pages/routes.ts";
+import { routeTitle, sameRoute } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { LOCATION_SIZES, MAIN_MIN_WIDTH, type LocationId } from "../layout/model.ts";
 import { DropStrip } from "./DropStrip.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { LocationPane } from "./LocationPane.tsx";
 import { Sash } from "./Sash.tsx";
+import { restoreWindowFill, useWindowFillEscape } from "./WindowFillButton.tsx";
 
 function SizedSash({ location, direction }: { readonly location: LocationId; readonly direction: 1 | -1 }) {
     const { layout, dispatch } = useWorkbench();
@@ -42,6 +43,16 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const { route } = useRouter();
     const showRightPane = route.kind !== "settings";
     const active = useActiveSession();
+    useWindowFillEscape();
+    const previousPage = useRef(route);
+    useLayoutEffect(() => {
+        if (route.kind === "settings") return;
+        const previous = previousPage.current;
+        if (!sameRoute(previous, route) && (previous.kind !== "session" || route.kind !== "session")) {
+            restoreWindowFill();
+        }
+        previousPage.current = route;
+    }, [route]);
     return (
         <div className="workbench">
             {sidebar ? (
@@ -78,7 +89,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                 </div>
             </div>
             {rightPane ? (
-                <div style={{ display: showRightPane ? "contents" : "none" }}>
+                <div className="right-pane-slot" hidden={!showRightPane}>
                     {showRightPane ? <SizedSash location="rightPane" direction={-1} /> : null}
                     <LocationPane location="rightPane" />
                 </div>
