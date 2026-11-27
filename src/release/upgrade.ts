@@ -721,6 +721,7 @@ async function stopRecordedHost(
         case "not_ours":
             return;
         case "unverified":
+            if (process.platform === "win32") throw new Error(`${unverifiedHostMessage(outcome)} Nothing was changed.`);
             throw new Error(
                 `Could not confirm PID ${host.pid} is the host an earlier install or `
                     + "rollback started (its start time is unreadable); left it running. "

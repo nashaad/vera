@@ -2,6 +2,7 @@ import { unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { selectedVeraHome } from "../profile-paths.ts";
 import { listLiveProcessesIn } from "../live-process.ts";
+import { stopWindowsProcessTree } from "../windows-process.ts";
 import { assertRecordedWorkersStopped, readRecordedWorkers, removeStoppedPoolLock } from "./pool/worker-records.ts";
 import type { HostStartupClaim } from "./startup-claim.ts";
 import { acquireStopStartupClaim } from "./stop-claim.ts";
@@ -51,8 +52,10 @@ export function unverifiedHostMessage(
         "pid" | "lockStartTimeInvalid" | "lockDamaged"
     >,
     lockPath: string = defaultHostLockPath(),
+    platform: NodeJS.Platform = process.platform,
 ): string {
     const pid = outcome.pid;
+    if (platform === "win32") return `Could not confirm PID ${pid} is the Vera host; left it running. To end it, run taskkill /pid ${pid} /t /f.`;
     if (outcome.lockDamaged === true) {
         return `Could not confirm PID ${pid} is the Vera host (its lockfile is`
             + " damaged); left it running and kept its lockfile."
@@ -127,6 +130,7 @@ export interface ForceStopOptions {
     readonly platform?: NodeJS.Platform;
     readonly requestWindowsIdentity?: (socketPath: string) => Promise<{ readonly pid: number } | undefined>;
     readonly requestWindowsStop?: typeof requestHostStop;
+    readonly stopWindowsTree?: typeof stopWindowsProcessTree;
     readonly lockPath?: string;
     readonly home?: string;
     readonly startupClaim?: HostStartupClaim;
@@ -463,11 +467,11 @@ async function cutResidentHostForStop(
 }
 
 export async function forceStopHostProcess(
-    record: Pick<HostLockRecord, "pid" | "started_at">,
+    record: Pick<HostLockRecord, "pid" | "started_at"> & Partial<Pick<HostLockRecord, "socket_path">>,
     options: ForceStopOptions = {},
 ): Promise<ForceStopOutcome> {
     if ((options.platform ?? process.platform) === "win32") {
-        return windowsTreeStopPendingIntegration(record.pid, options.isProcessAlive ?? processIsAlive);
+        return await windowsTreeStopVerified(record, options);
     }
     const kill = options.kill ?? defaultKill;
     const isProcessAlive = options.isProcessAlive ?? processIsAlive;
@@ -532,8 +536,27 @@ export async function forceStopHostProcess(
     return { pid: record.pid, endedBy: dead ? "sigkill" : "survived" };
 }
 
-function windowsTreeStopPendingIntegration(pid: number, isAlive: (pid: number) => boolean): ForceStopOutcome {
-    return isAlive(pid) ? { pid, endedBy: "unverified" } : { pid, endedBy: "already_dead" };
+async function windowsTreeStopVerified(
+    record: Pick<HostLockRecord, "pid"> & Partial<Pick<HostLockRecord, "socket_path">>,
+    options: ForceStopOptions,
+): Promise<ForceStopOutcome> {
+    const isAlive = options.isProcessAlive ?? processIsAlive;
+    if (!isAlive(record.pid)) return { pid: record.pid, endedBy: "already_dead" };
+    if (record.socket_path === undefined) return { pid: record.pid, endedBy: "unverified" };
+    const identity = await (options.requestWindowsIdentity ?? requestHostIdentity)(record.socket_path);
+    if (identity?.pid !== record.pid) return { pid: record.pid, endedBy: "unverified" };
+    try {
+        const failure = (options.stopWindowsTree ?? stopWindowsProcessTree)(record.pid);
+        if (failure !== undefined) return { pid: record.pid, endedBy: "survived" };
+    } catch {
+        return { pid: record.pid, endedBy: "survived" };
+    }
+    const deadline = Date.now() + (options.sigkillGraceMs ?? DEFAULT_SIGKILL_GRACE_MS);
+    while (isAlive(record.pid)) {
+        if (Date.now() >= deadline) return { pid: record.pid, endedBy: "survived" };
+        await (options.wait ?? waitFor)(options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+    }
+    return { pid: record.pid, endedBy: "sigkill" };
 }
 
 async function windowsHostIdentity(
@@ -561,15 +584,18 @@ async function stopWindowsHost(
         force: true,
         deadlineMs: options.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS,
     });
-    if (response.type !== "stopped" && response.type !== "accepted") {
+    if (response.type === "refused" || response.type === "abandoned") {
         return { pid: record.pid, endedBy: "unverified" };
     }
-    const deadline = Date.now() + (options.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS);
-    while (isAlive(record.pid)) {
-        if (Date.now() >= deadline) return { pid: record.pid, endedBy: "survived" };
-        await (options.wait ?? waitFor)(options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+    if (response.type === "stopped" || response.type === "accepted") {
+        const deadline = Date.now() + (options.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS);
+        while (isAlive(record.pid) && Date.now() < deadline) {
+            await (options.wait ?? waitFor)(options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+        }
+        if (!isAlive(record.pid)) return { pid: record.pid, endedBy: "sigterm" };
     }
-    return { pid: record.pid, endedBy: "sigterm" };
+    if (options.escalateToKill === false) return { pid: record.pid, endedBy: "survived" };
+    return await windowsTreeStopVerified({ pid: record.pid, socket_path: socketPath }, options);
 }
 
 export function defaultKill(pid: number, signal: NodeJS.Signals): void {

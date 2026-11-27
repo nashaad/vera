@@ -1458,14 +1458,17 @@ function renderForceStopOutcome(outcome: ForceStopOutcome): StopRendering {
     });
     switch (outcome.endedBy) {
         case "sigterm":
+            if (process.platform === "win32") return { text: `Stopped resident Vera host PID ${outcome.pid}.\n`, exitCode: 0 };
             return stopped("SIGTERM");
         case "sigkill":
+            if (process.platform === "win32") return stopped("process tree stopped");
             return stopped("killed after it ignored SIGTERM");
         case "already_dead":
             return clearedExitedHostLockfile(outcome);
         case "not_ours":
             return clearedStaleLockfile(outcome);
         case "survived":
+            if (process.platform === "win32") return { text: `Resident Vera host PID ${outcome.pid} is still running after the tree stop.\n`, exitCode: 1 };
             return {
                 text: `Resident Vera host PID ${outcome.pid} is still running`
                     + " after SIGKILL, which means it is stuck in the kernel."
@@ -1490,6 +1493,7 @@ function cutNeedsSignal(outcome: StopWhenIdleOutcome): boolean {
 
 function cutFallbackNotice(outcome: StopWhenIdleOutcome): string {
     const pid = outcome.pid === undefined ? "" : ` PID ${outcome.pid}`;
+    if (process.platform === "win32") return `Checking resident Vera host${pid} before stopping its process tree.\n`;
     switch (outcome.endedBy) {
         case "unsupported":
             return `Resident Vera host${pid} is a build that cannot cut its turns. Sending it the stop signal.\n`;
@@ -1514,6 +1518,7 @@ function renderStopWhenIdleOutcome(outcome: StopWhenIdleOutcome): StopRendering 
                 exitCode: 1,
             };
         case "no_answer":
+            if (process.platform === "win32" && outcome.pid !== undefined) return { text: `${unverifiedHostMessage({ pid: outcome.pid })}\n`, exitCode: 1 };
             return {
                 text: `Resident Vera host PID ${outcome.pid} did not answer the stop request, so it was left running.`
                     + " Run 'vera host stop --force' to stop it now and cut its running turns.\n",
