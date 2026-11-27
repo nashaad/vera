@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { windowsLauncherText, writeWindowsReleaseLink } from "./activate.ts";
+import { windowsLauncherText, writeWindowsLauncher, writeWindowsReleaseLink } from "./activate.ts";
 import { launcherPath, userHome, windowsReleaseLinkBuildId } from "./layout.ts";
 import { releaseSourceEntries, windowsReleaseSpawnSpec, writeSelfContainedWrappers } from "./wrappers.ts";
 
@@ -18,11 +18,28 @@ describe("Windows release pointers", () => {
         expect(windowsReleaseLinkBuildId("C:\\other\\vera-123", "C:\\Users\\Crow\\releases")).toBeUndefined();
         expect(windowsLauncherText()).toContain('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %*');
         expect(windowsLauncherText()).toContain('.current.previous');
-        expect(windowsLauncherText()).toContain('exit /b %errorlevel%');
+        expect(windowsLauncherText()).toEndWith('"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & exit /b\r\n');
+        expect(windowsLauncherText()).not.toContain('%errorlevel%');
         expect(windowsReleaseSpawnSpec("/release", "host", ["--pool"])).toEqual({
             executable: "/release/bun.exe",
             args: ["/release/clients/host/main.ts", "--pool"],
         });
+    });
+
+    test("does not rewrite an unchanged Windows launcher", () => {
+        const prefix = mkdtempSync(join(tmpdir(), "vera-launcher-"));
+        try {
+            writeWindowsLauncher(prefix);
+            const path = launcherPath(prefix, "win32");
+            utimesSync(path, 1, 1);
+            writeWindowsLauncher(prefix);
+            expect(statSync(path).mtimeMs).toBe(1000);
+            writeFileSync(path, "old launcher");
+            writeWindowsLauncher(prefix);
+            expect(readFileSync(path, "utf8")).toBe(windowsLauncherText());
+        } finally {
+            rmSync(prefix, { recursive: true, force: true });
+        }
     });
 
     test("creates junction before replacing current and retains prior link", () => {

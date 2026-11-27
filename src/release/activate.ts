@@ -2,6 +2,7 @@ import {
     chmodSync,
     existsSync,
     mkdirSync,
+    readFileSync,
     realpathSync,
     renameSync,
     rmdirSync,
@@ -149,15 +150,24 @@ export function windowsLauncherText(): string {
         + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2\r\n'
         + '  exit /b 1\r\n'
         + ')\r\n'
-        + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %*\r\n'
-        + 'exit /b %errorlevel%\r\n';
+        + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & exit /b\r\n';
+}
+
+export function writeWindowsLauncher(prefix: string): void {
+    const path = launcherPath(prefix, "win32");
+    const bytes = Buffer.from(windowsLauncherText(), "utf8");
+    try {
+        if (readFileSync(path).equals(bytes)) return;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
 }
 
 function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platform): void {
     if (platform === "win32") {
-        const path = launcherPath(prefix, platform);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, windowsLauncherText(), "utf8");
+        writeWindowsLauncher(prefix);
         return;
     }
     const path = launcherPath(prefix);
