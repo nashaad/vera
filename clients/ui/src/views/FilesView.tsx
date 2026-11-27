@@ -8,6 +8,7 @@ import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { useRouter } from "../pages/router.tsx";
 import { useActiveSession } from "../session/activeSession.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";
+import { windowsAbsolutePath } from "../session/windows-paths.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
 import { Sash } from "../workbench/Sash.tsx";
@@ -376,11 +377,16 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
                     x={treeMenu.x}
                     y={treeMenu.y}
                     entries={treeActionEntries(
+                        windowsAbsolutePath(treeMenu.path) ? treeMenu.path :
                         treeMenu.path.startsWith("/") ? treeMenu.path : `${folder.replace(/[\\/]$/, "")}/${treeMenu.path}`,
                         treeMenu.path,
                     )}
                     onClose={() => setTreeMenu(undefined)}
                     onRun={(command) => {
+                        if (windowsAbsolutePath(treeMenu.path)) {
+                            runTreeAction(command, treeMenu.path, pathUnder(folder, treeMenu.path), bridge);
+                            return;
+                        }
                         const absolute = treeMenu.path.startsWith("/") ? treeMenu.path : `${folder.replace(/[\\/]$/, "")}/${treeMenu.path}`;
                         runTreeAction(command, absolute, pathUnder(folder, absolute), bridge);
                     }}

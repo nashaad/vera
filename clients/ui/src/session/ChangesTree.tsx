@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import type { GitChangedFile } from "../../../shared/git-wire.ts";
 import { FolderIcon } from "../components/Icons.tsx";
-import { CHANGED_FILES_ROOT, treeStatus } from "./gitChanges.ts";
+import { CHANGED_FILES_ROOT, changesSourcePath, changesTreePath, treeStatus } from "./gitChanges.ts";
 import { treeRowPath } from "./tree-actions.ts";
 import { TREE_STYLE } from "./tree-style.ts";
+import { uiPlatform } from "./windows-paths.ts";
 
 export type ChangesTreeModel = ReturnType<typeof useFileTree>["model"];
 
@@ -62,7 +63,9 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
     const countsWidths = useRef(new Map<string, number>());
     const rowHeight = useTreeRowHeight();
     const { model } = useFileTree({
-        paths: files.map((file) => file.path),
+        ...(uiPlatform() === "win32" ? { paths: files.map((file) => changesTreePath(file.path)) } : {
+            paths: files.map((file) => file.path),
+        }),
         initialExpansion: "open",
         flattenEmptyDirectories: true,
         unsafeCSS: TREE_STYLE,
@@ -72,11 +75,15 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
         fileTreeSearchMode: searchMode,
         icons: { set: "complete", colored: false },
         labels: { searchPlaceholder: "Filter files..." },
-        gitStatus: files.map((file) => ({ path: file.path, status: treeStatus(file) })),
+        ...(uiPlatform() === "win32" ? { gitStatus: files.map((file) => ({ path: changesTreePath(file.path), status: treeStatus(file) })) } : {
+            gitStatus: files.map((file) => ({ path: file.path, status: treeStatus(file) })),
+        }),
         renderRowDecoration: ({ item }) => {
             if (item.kind !== "file") return null;
             const path = item.path;
-            const file = filesRef.current.find((entry) => entry.path === path);
+            const file = uiPlatform() === "win32"
+                ? filesRef.current.find((entry) => changesTreePath(entry.path) === path)
+                : filesRef.current.find((entry) => entry.path === path);
             if (file === undefined || hiddenCounts.current.has(path)) return null;
             if (file.binary) {
                 return {
@@ -96,6 +103,10 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
         },
         onSelectionChange: (paths) => {
             const path = paths[0];
+            if (uiPlatform() === "win32") {
+                if (path !== undefined) onSelectRef.current(changesSourcePath(path, filesRef.current));
+                return;
+            }
             if (path !== undefined) onSelectRef.current(path);
         },
     });
@@ -188,6 +199,12 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
     useEffect(() => {
         hiddenCounts.current.clear();
         countsWidths.current.clear();
+        if (uiPlatform() === "win32") {
+            const paths = files.map((file) => changesTreePath(file.path));
+            model.resetPaths(paths, { initialExpandedPaths: expandedFolders(paths) });
+            model.setGitStatus(files.map((file) => ({ path: changesTreePath(file.path), status: treeStatus(file) })));
+            return;
+        }
         const paths = files.map((file) => file.path);
         model.resetPaths(paths, { initialExpandedPaths: expandedFolders(paths) });
         model.setGitStatus(files.map((file) => ({ path: file.path, status: treeStatus(file) })));
@@ -195,7 +212,7 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
 
     useEffect(() => {
         if (selected === null) return;
-        const target = selected;
+        const target = uiPlatform() === "win32" ? changesTreePath(selected) : selected;
         // select() adds to the selection; clear the last file first so one row stays picked.
         for (const path of model.getSelectedPaths()) {
             if (path !== target) model.getItem(path)?.deselect();
@@ -209,6 +226,10 @@ export function ChangesTree({ files, selected, searchMode, onSelect, onModel, on
         const path = treeRowPath(event.nativeEvent);
         if (path === undefined) return;
         event.preventDefault();
+        if (uiPlatform() === "win32") {
+            onContextMenuRef.current(changesSourcePath(path, filesRef.current), event.clientX, event.clientY);
+            return;
+        }
         onContextMenuRef.current(path, event.clientX, event.clientY);
     };
 

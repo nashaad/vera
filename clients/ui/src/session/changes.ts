@@ -1,4 +1,5 @@
 import type { Block, Checklist, FileDiff } from "./model.ts";
+import { uiPlatform, windowsPathUnder } from "./windows-paths.ts";
 
 // What a stretch of the transcript changed on disk, one entry per file in first-touched order.
 export interface FileChange {
@@ -101,7 +102,12 @@ export function fileName(path: string): string {
 }
 
 // The folder part of a path, relative to the session folder when it sits inside it.
-export function fileFolder(path: string, root: string | undefined): string {
+export function fileFolder(path: string, root: string | undefined, platform: string = uiPlatform()): string {
+    if (platform === "win32") {
+        const relative = root ? windowsPathUnder(root, path) : path;
+        const cut = Math.max(relative.lastIndexOf("/"), relative.lastIndexOf("\\"));
+        return cut <= 0 ? "" : relative.slice(0, cut);
+    }
     const relative = root !== undefined && root.length > 0 && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
     const cut = relative.lastIndexOf("/");
     return cut <= 0 ? "" : relative.slice(0, cut);

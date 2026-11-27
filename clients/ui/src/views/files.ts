@@ -1,4 +1,5 @@
 // Path and text helpers for the Files view.
+import { uiPlatform, windowsPathUnder } from "../session/windows-paths.ts";
 
 export function childPath(parent: string, name: string): string {
     const separator = separatorOf(parent);
@@ -7,6 +8,7 @@ export function childPath(parent: string, name: string): string {
 
 // The path below the session folder, or the whole path when it is not below it.
 export function pathUnder(root: string, path: string): string {
+    if (uiPlatform() === "win32") return windowsPathUnder(root, path);
     const separator = separatorOf(root);
     const base = root.endsWith(separator) ? root : `${root}${separator}`;
     return path.startsWith(base) && path.length > base.length ? path.slice(base.length) : path;

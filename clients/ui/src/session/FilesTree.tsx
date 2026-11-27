@@ -9,6 +9,7 @@ import { childPath, pathUnder } from "../views/files.ts";
 import { useTurnsEnded } from "../views/useTurnsEnded.ts";
 import { treeRowPath } from "./tree-actions.ts";
 import { TREE_STYLE } from "./tree-style.ts";
+import { windowsAbsolutePath } from "./windows-paths.ts";
 
 export type FilesTreeModel = PierreFileTree;
 
@@ -44,6 +45,7 @@ function toRelative(base: string, absolute: string): string {
 }
 
 function toAbsolute(base: string, relative: string): string {
+    if (windowsAbsolutePath(relative)) return relative;
     if (relative.startsWith("/") || /^[A-Za-z]:[\\/]/.test(relative)) return relative;
     return childPath(base, relative.replaceAll("/", base.includes("\\") ? "\\" : "/"));
 }

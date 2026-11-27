@@ -1,4 +1,5 @@
 import type { ImageReply } from "../session/model.ts";
+import { uiPlatform, windowsPastedPaths, windowsPathName } from "../session/windows-paths.ts";
 
 export const IMAGE_LIMIT = 8;
 
@@ -64,14 +65,16 @@ export function readyAttachments(images: readonly ComposerImage[], replies: read
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp)$/i;
 
 // Text pasted as one line of absolute image paths, with backslash-escaped spaces; empty for anything else.
-export function pastedImagePaths(text: string): readonly string[] {
+export function pastedImagePaths(text: string, platform: string = uiPlatform()): readonly string[] {
+    if (platform === "win32") return windowsPastedPaths(text).filter((path, _, paths) => paths.every((entry) => IMAGE_EXTENSION.test(entry)));
     const line = text.trim();
     if (line.length === 0 || line.includes("\n")) return [];
     const paths = line.split(/(?<!\\) +/).map((part) => part.replace(/\\(.)/g, "$1"));
     return paths.every((path) => path.startsWith("/") && IMAGE_EXTENSION.test(path)) ? paths : [];
 }
 
-export function pastedFilePaths(text: string): readonly string[] {
+export function pastedFilePaths(text: string, platform: string = uiPlatform()): readonly string[] {
+    if (platform === "win32") return windowsPastedPaths(text);
     const line = text.trim();
     if (line.length === 0 || line.includes("\n")) return [];
     const paths: string[] = [];
@@ -99,6 +102,7 @@ export function isImageFile(name: string): boolean {
     return IMAGE_EXTENSION.test(name);
 }
 
-export function baseName(path: string): string {
+export function baseName(path: string, platform: string = uiPlatform()): string {
+    if (platform === "win32") return windowsPathName(path, "win32")!;
     return path.split("/").filter((part) => part.length > 0).at(-1) ?? path;
 }
