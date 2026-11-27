@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultHostLockPath, defaultHostSocketPath } from "./lockfile.ts";
@@ -145,14 +145,61 @@ test("Windows reset on an empty home does not create a pipe key", async () => {
     expect(existsSync(join(home, "runtime"))).toBe(false);
 });
 
-test("Windows reset keeps a live record when its pipe key is missing", async () => {
+test("Windows reset keeps a live record when its key is missing and pipe is occupied", async () => {
     const ctx = setup();
     ctx.host();
     const key = join(ctx.home, "runtime", "pipe-key");
     unlinkSync(key);
-    expect(await ctx.run([], [])).toBe(1);
+    expect(await ctx.run([], [ctx.socket])).toBe(1);
     expect(existsSync(defaultHostLockPath(ctx.home))).toBe(true);
     expect(existsSync(key)).toBe(false);
+    expect(ctx.events).toContain(`probe:${ctx.socket}`);
+    expect(ctx.events).not.toContain("stop");
+});
+
+test("Windows reset keeps an occupied worker record when its key is missing", async () => {
+    const ctx = setup();
+    ctx.host();
+    const worker = windowsPipeName(ctx.home, "w0");
+    const workers = join(ctx.home, "runtime", "workers");
+    mkdirSync(workers, { recursive: true });
+    const record = join(workers, "w0.json");
+    writeFileSync(record, JSON.stringify({ id: "w0", pid: 12346, started_at: started, socket_path: worker }));
+    const key = join(ctx.home, "runtime", "pipe-key");
+    unlinkSync(key);
+    expect(await ctx.run([], [worker])).toBe(1);
+    expect(existsSync(record)).toBe(true);
+    expect(existsSync(key)).toBe(false);
+    expect(ctx.events).toContain(`probe:${worker}`);
+    expect(ctx.events).not.toContain("stop");
+});
+
+test("Windows reset removes a live PID's stale host record when its key and pipe are missing", async () => {
+    const ctx = setup();
+    ctx.host();
+    const key = join(ctx.home, "runtime", "pipe-key");
+    unlinkSync(key);
+    expect(await ctx.run([], [])).toBe(0);
+    expect(existsSync(defaultHostLockPath(ctx.home))).toBe(false);
+    expect(existsSync(key)).toBe(false);
+    expect(ctx.events).toContain(`probe:${ctx.socket}`);
+    expect(ctx.events).not.toContain("stop");
+});
+
+test("Windows reset removes a live PID's stale worker record when its key and pipe are missing", async () => {
+    const ctx = setup();
+    ctx.host();
+    const worker = windowsPipeName(ctx.home, "w0");
+    const workers = join(ctx.home, "runtime", "workers");
+    mkdirSync(workers, { recursive: true });
+    const record = join(workers, "w0.json");
+    writeFileSync(record, JSON.stringify({ id: "w0", pid: 12346, started_at: started, socket_path: worker }));
+    const key = join(ctx.home, "runtime", "pipe-key");
+    unlinkSync(key);
+    expect(await ctx.run([], [])).toBe(0);
+    expect(existsSync(record)).toBe(false);
+    expect(existsSync(key)).toBe(false);
+    expect(ctx.events).toContain(`probe:${worker}`);
     expect(ctx.events).not.toContain("stop");
 });
 

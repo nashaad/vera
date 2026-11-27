@@ -255,7 +255,7 @@ async function discoverWindowsResetProcesses(
     for (const record of records) {
         if (candidates.some((candidate) => candidate.pid === record.pid)) continue;
         if (!system.isAlive(record.pid)) continue;
-        if (hostPipe !== undefined && record.socketPath !== undefined && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socketPath)) continue;
+        if (record.socketPath !== undefined && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socketPath)) continue;
         unproven.push({ pid: record.pid, reason: `recorded as the ${record.source} but its identity cannot be verified` });
     }
     if (lock.state === "damaged" && (lock.pid === undefined || system.isAlive(lock.pid))) {
