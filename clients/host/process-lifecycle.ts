@@ -41,11 +41,11 @@ export function installStartupSignalLogging(log: HostLog, identity: Pick<HostIde
     const dispose = (): void => {
         process.off("SIGINT", onInterrupt);
         process.off("SIGTERM", onTerminate);
-        process.off("SIGHUP", onHangup);
+        if (process.platform !== "win32") process.off("SIGHUP", onHangup);
     };
     process.once("SIGINT", onInterrupt);
     process.once("SIGTERM", onTerminate);
-    process.once("SIGHUP", onHangup);
+    if (process.platform !== "win32") process.once("SIGHUP", onHangup);
     return dispose;
 }
 
@@ -164,11 +164,11 @@ function waitForShutdownSignal(): ShutdownSignalWait<HostShutdownSignal> {
         dispose = () => {
             process.off("SIGINT", onInterrupt);
             process.off("SIGTERM", onTerminate);
-            process.off("SIGHUP", onHangup);
+            if (process.platform !== "win32") process.off("SIGHUP", onHangup);
         };
         process.once("SIGINT", onInterrupt);
         process.once("SIGTERM", onTerminate);
-        process.once("SIGHUP", onHangup);
+        if (process.platform !== "win32") process.once("SIGHUP", onHangup);
     });
     return { promise, dispose };
 }

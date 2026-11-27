@@ -35,6 +35,7 @@ export interface ResetOptions {
 }
 
 export interface ResetDependencies {
+    readonly platform?: NodeJS.Platform;
     readonly system: ResetSystem;
     readonly confirm: (question: string) => Promise<boolean>;
     readonly output: (text: string) => void;
@@ -77,7 +78,7 @@ const PROOF_LABEL: Record<ResetCandidate["proof"], string> = {
 
 export async function runHostReset(options: ResetOptions, dependencies: ResetDependencies): Promise<number> {
     const { system, output, errorOutput } = dependencies;
-    const discovery = await discoverResetProcesses(system, { home: options.home });
+    const discovery = await discoverResetProcesses(system, { home: options.home, platform: dependencies.platform });
     const stoppable = stoppableResetCandidates(discovery.candidates, dependencies.isAncestor);
     if (stoppable.length === 0 && discovery.candidates.length === 0 && discovery.records.length === 0
         && discovery.lock.state === "absent" && discovery.unproven.length === 0 && !hasStaleRuntimeFiles(discovery)) {
@@ -175,6 +176,9 @@ async function stopProcesses(
     requester: HostRequester,
 ): Promise<ResetCandidate[]> {
     const { system } = dependencies;
+    if ((dependencies.platform ?? process.platform) === "win32") {
+        return stopWindowsProcesses(discovery, stoppable, dependencies, failures, requester);
+    }
     const ended: ResetCandidate[] = [];
     const host = stoppable.find((candidate) => candidate.role === "host");
     if (host !== undefined && discovery.hostAnswer !== undefined && stillVerified(system, host)) {
@@ -194,6 +198,30 @@ async function stopProcesses(
     for (const candidate of live) {
         if (stillVerified(system, candidate)) failures.push(`Could not stop ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.`);
         else if (!system.isAlive(candidate.pid)) ended.push(candidate);
+    }
+    return ended;
+}
+
+async function stopWindowsProcesses(
+    discovery: ResetDiscovery,
+    stoppable: readonly ResetCandidate[],
+    dependencies: ResetDependencies,
+    failures: string[],
+    requester: HostRequester,
+): Promise<ResetCandidate[]> {
+    const ended: ResetCandidate[] = [];
+    for (const candidate of stoppable) {
+        if (!dependencies.system.isAlive(candidate.pid)) continue;
+        const identity = await dependencies.system.hostIdentity(discovery.socketPath);
+        if (candidate.role !== "host" || identity?.pid !== candidate.pid
+            || identity.started_at !== discovery.hostAnswer?.started_at) {
+            failures.push(`Could not verify ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.`);
+            continue;
+        }
+        const outcome = await gracefulHostStop(discovery, candidate, dependencies,
+            dependencies.gracefulDeadlineMs ?? GRACEFUL_STOP_DEADLINE_MS, requester);
+        if (outcome.type === "exited") ended.push(candidate);
+        else failures.push(`${outcome.reason} The process was not stopped by force.`);
     }
     return ended;
 }
@@ -301,6 +329,7 @@ async function clearRuntime(
             });
         }
     }
+    if ((dependencies.platform ?? process.platform) === "win32") return;
     const names = await readdir(discovery.runtime).catch(() => [] as string[]);
     for (const name of names.filter((value) => value.endsWith(".sock"))) {
         const path = join(discovery.runtime, name);

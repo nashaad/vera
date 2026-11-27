@@ -6,6 +6,7 @@ const PID_LINE = /^\s*(\d+)\s+(\d+)\s*$/;
 export interface ProcessAncestryOptions {
     // Returns the whole process table as `ps -A -o pid=,ppid=` would, or
     // undefined when it could not be read. Injectable for tests.
+    readonly platform?: NodeJS.Platform;
     readonly listProcesses?: () => string | undefined;
     readonly currentPid?: number;
 }
@@ -33,6 +34,7 @@ export function targetPidIsAncestor(
     targetPid: number,
     options: ProcessAncestryOptions = {},
 ): boolean | undefined {
+    if ((options.platform ?? process.platform) === "win32" && options.listProcesses === undefined) return undefined;
     const raw = (options.listProcesses ?? defaultProcessList)();
     if (raw === undefined) return undefined;
     const ppidOf = parsePpidMap(raw);

@@ -350,6 +350,7 @@ export async function startControlledWorker(
             ...host.handlers,
             ...remoteCommon(peer),
             socketPath: hello.socket,
+            home,
             lockPath: bootstrap.lockPath,
             buildId: hello.build_id,
             capabilities: bootstrap.capabilities,

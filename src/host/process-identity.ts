@@ -23,7 +23,8 @@ export function parseElapsedTime(value: string): number | undefined {
     return Number.isFinite(elapsedMs) ? elapsedMs : undefined;
 }
 
-export function processStartedAt(pid: number): number | undefined {
+export function processStartedAt(pid: number, platform: NodeJS.Platform = process.platform): number | undefined {
+    if (platform === "win32") return undefined;
     let output: string;
     try {
         output = execFileSync("ps", ["-p", String(pid), "-o", "etime="], {
@@ -39,7 +40,8 @@ export function processStartedAt(pid: number): number | undefined {
     return startedAt >= 0 ? startedAt : undefined;
 }
 
-export function processCommandLine(pid: number): string | undefined {
+export function processCommandLine(pid: number, platform: NodeJS.Platform = process.platform): string | undefined {
+    if (platform === "win32") return undefined;
     let output: string;
     try {
         // -ww: a truncated line could drop the entry path that marks a host.

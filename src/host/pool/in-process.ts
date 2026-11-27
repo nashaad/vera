@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { readSessionHeader } from "../../store/session-store.ts";
 
 import { defaultHostSocketPath } from "../lockfile.ts";
+import { windowsPipeName } from "../windows-pipe.ts";
 import type { HostIdentity } from "../protocol.ts";
 import type { StopCause } from "../../model/types.ts";
 import { startWorkerServer, type HostListener, type StartHostServerOptions } from "../server.ts";
@@ -13,8 +14,9 @@ import { prepareRoutedHost } from "./routing.ts";
 import { ForwardedShutdowns, forwardLocalRequest } from "./public-forward.ts";
 import { HostInboxBridge, WorkerInboxBridge } from "./inbox.ts";
 
-export function inProcessWorkerSocket(home: string, index = 0): string {
+export function inProcessWorkerSocket(home: string, index = 0, platform: NodeJS.Platform = process.platform): string {
     if (!Number.isSafeInteger(index) || index < 0) throw new Error("Invalid session worker index");
+    if (platform === "win32") return windowsPipeName(home, `w${index}`);
     const path = join(dirname(defaultHostSocketPath(home)), `w${index}.sock`);
     if (Buffer.byteLength(path, "utf8") >= 104) {
         throw new Error(`Worker socket path exceeds the 103-byte limit: ${path}`);
@@ -170,6 +172,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
                     ...worker.handlers,
                     ...routed.common,
                     socketPath: options.workerSocket,
+                    home: options.sessionOptions.home,
                     lockPath: options.lockPath,
                     buildId: options.buildId,
                     capabilities: options.capabilities,

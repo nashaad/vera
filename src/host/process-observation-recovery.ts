@@ -13,6 +13,7 @@ export function observationExecutorAlive(executorId: string, localExecutorId: st
 
 /** Stop only a group whose still-present leader matches this observation's recorded identity. */
 export async function cleanupObservedProcess(observation: ProcessObservation): Promise<void> {
+    if (process.platform === "win32") throw new Error(`Cannot verify process tree for ${observation.processId}`);
     const identity = { pid: observation.pid, started_at: observation.startedAt };
     try { process.kill(-identity.pid, 0); }
     catch (error) {

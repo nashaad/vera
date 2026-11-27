@@ -6,7 +6,8 @@ export interface SocketFileIdentity {
     readonly ino: number;
 }
 
-export async function socketFileIdentity(path: string): Promise<SocketFileIdentity | undefined> {
+export async function socketFileIdentity(path: string, platform: NodeJS.Platform = process.platform): Promise<SocketFileIdentity | undefined> {
+    if (platform === "win32") return undefined;
     try {
         const stat = await lstat(path);
         return stat.isSocket() ? { dev: stat.dev, ino: stat.ino } : undefined;
@@ -16,7 +17,8 @@ export async function socketFileIdentity(path: string): Promise<SocketFileIdenti
     }
 }
 
-export async function removeSocketFile(path: string, owned: SocketFileIdentity | undefined): Promise<void> {
+export async function removeSocketFile(path: string, owned: SocketFileIdentity | undefined, platform: NodeJS.Platform = process.platform): Promise<void> {
+    if (platform === "win32") return;
     if (owned === undefined) return;
     const current = await socketFileIdentity(path);
     if (current?.dev !== owned.dev || current.ino !== owned.ino) return;
@@ -27,7 +29,8 @@ export async function removeSocketFile(path: string, owned: SocketFileIdentity |
     }
 }
 
-export async function removeUnusedSocketFile(path: string, owned: SocketFileIdentity | undefined): Promise<void> {
+export async function removeUnusedSocketFile(path: string, owned: SocketFileIdentity | undefined, platform: NodeJS.Platform = process.platform): Promise<void> {
+    if (platform === "win32") return;
     if (owned === undefined) return;
     const current = await socketFileIdentity(path);
     if (current?.dev !== owned.dev || current.ino !== owned.ino) return;

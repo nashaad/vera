@@ -7,6 +7,7 @@ import { stopRecordedWorkers } from "./stop-worker.ts";
 import { readRecordedWorkers, removeStoppedPoolLock } from "./worker-records.ts";
 import { listLiveProcessesIn } from "../../live-process.ts";
 import { removeSocketFile, removeUnusedSocketFile, socketFileIdentity } from "../socket-file.ts";
+import { startupClaimPath } from "../windows-pipe.ts";
 
 export interface ForcePoolStopResult {
     readonly hostPid?: number;
@@ -36,7 +37,7 @@ export async function forceStopPool(home: string, options: ForcePoolStopOptions 
     if (initialWorkers.length === 0 && initial.state !== "absent"
         && (initial.state !== "valid" || initial.record.worker_count === undefined)) return undefined;
 
-    const claimPath = `${defaultHostSocketPath(home)}.starting`;
+    const claimPath = process.platform === "win32" ? startupClaimPath(home) : `${defaultHostSocketPath(home)}.starting`;
     let claim: HostStartupClaim | undefined = options.startupClaim;
     let ownsClaim = false;
     let busy: HostStartupInProgressError | undefined;
@@ -72,7 +73,7 @@ export async function forceStopPool(home: string, options: ForcePoolStopOptions 
                 return false;
             }
             if (inspection.state === "valid") {
-                const socket = await socketFileIdentity(inspection.record.socket_path);
+                const socket = process.platform === "win32" ? undefined : await socketFileIdentity(inspection.record.socket_path);
                 const outcome = await forceStopHostProcess(inspection.record, {
                     firstSignal: "SIGKILL", sigkillGraceMs: 1_000, pollIntervalMs: 25, kill: options.kill,
                 });
@@ -85,8 +86,10 @@ export async function forceStopPool(home: string, options: ForcePoolStopOptions 
                     const current = await inspectHostLockFile(lockPath);
                     if (current.state === "valid" && current.record.pid === inspection.record.pid
                         && current.record.started_at === inspection.record.started_at) {
-                        if (outcome.endedBy === "sigkill") await removeSocketFile(inspection.record.socket_path, socket);
-                        else await removeUnusedSocketFile(inspection.record.socket_path, socket);
+                        if (process.platform !== "win32") {
+                            if (outcome.endedBy === "sigkill") await removeSocketFile(inspection.record.socket_path, socket);
+                            else await removeUnusedSocketFile(inspection.record.socket_path, socket);
+                        }
                     }
                 }
             }

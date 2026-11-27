@@ -23,6 +23,7 @@ import {
 } from "../profile-paths.ts";
 import { checkRecordIdentity, processStartStamp } from "./process-identity.ts";
 import { thisProcessBuildId } from "../release/stamp.ts";
+import { windowsPipeName } from "./windows-pipe.ts";
 
 export const HOST_LOCK_SCHEMA_VERSION = 3;
 
@@ -164,7 +165,8 @@ export function defaultHostLockPath(home?: string): string {
     return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "host.json");
 }
 
-export function defaultHostSocketPath(home?: string): string {
+export function defaultHostSocketPath(home?: string, platform: NodeJS.Platform = process.platform): string {
+    if (platform === "win32") return windowsPipeName(selectedVeraHome(home), "host");
     return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "host.sock");
 }
 

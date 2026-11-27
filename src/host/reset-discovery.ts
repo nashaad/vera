@@ -8,7 +8,7 @@ import { RELEASE_HOST_NAME, RELEASE_SESSION_WORKER_NAME, RELEASE_WORKER_NAME } f
 import { type LaunchVeraHome } from "./launch-environment.ts";
 import { targetPidIsAncestor, type ProcessAncestryOptions } from "./process-ancestry.ts";
 import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "./process-identity.ts";
-import { defaultHostLockPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
+import { defaultHostLockPath, defaultHostSocketPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
 import { readRecordedWorkers, type RecordedWorker } from "./pool/worker-records.ts";
 import type { HostIdentity } from "./protocol.ts";
 
@@ -144,8 +144,9 @@ export function startsMatch(osStartedAt: number, recorded: string): boolean {
 
 export async function discoverResetProcesses(
     system: ResetProcessSystem,
-    options: { readonly home?: string; readonly selfPid?: number } = {},
+    options: { readonly home?: string; readonly selfPid?: number; readonly platform?: NodeJS.Platform } = {},
 ): Promise<ResetDiscovery> {
+    if ((options.platform ?? process.platform) === "win32") return discoverWindowsResetProcesses(system, options);
     const home = normalizeResetHome(selectedVeraHome(options.home));
     const runtime = veraRuntimeDirectoryIn(home);
     const socketPath = join(runtime, "host.sock");
@@ -215,6 +216,45 @@ export async function discoverResetProcesses(
         workerRecords,
         unproven,
     };
+}
+
+async function discoverWindowsResetProcesses(
+    system: ResetProcessSystem,
+    options: { readonly home?: string; readonly selfPid?: number },
+): Promise<ResetDiscovery> {
+    const home = normalizeResetHome(selectedVeraHome(options.home));
+    const runtime = veraRuntimeDirectoryIn(home);
+    const socketPath = defaultHostSocketPath(home, "win32");
+    const lock = await inspectHostLockFile(defaultHostLockPath(home));
+    const hostAnswer = await system.hostIdentity(socketPath);
+    const workerRecords = await readRecordedWorkers(home, "win32");
+    const liveRecords = await readLiveRecords(home);
+    const records: ResetRecordedProcess[] = [
+        ...workerRecords.map((record) => ({ pid: record.pid, startedAt: record.started_at, source: "worker record" as const })),
+        ...liveRecords.filter((record) => record.kind === "annex").map((record) => ({
+            pid: record.pid, startedAt: record.started_at, source: "annex record" as const,
+        })),
+        ...(lock.state === "valid" ? [{ pid: lock.record.pid, startedAt: lock.record.started_at, source: "host lock" as const }] : []),
+    ];
+    const candidates: ResetCandidate[] = [];
+    const unproven: { pid: number; reason: string }[] = [];
+    if (hostAnswer !== undefined && system.isAlive(hostAnswer.pid)) {
+        if (lock.state === "valid" && lock.record.pid === hostAnswer.pid && lock.record.socket_path === socketPath
+            && lock.record.started_at === hostAnswer.started_at && hostAnswer.pid !== (options.selfPid ?? process.pid)) {
+            candidates.push({ pid: hostAnswer.pid, role: "host", startedAt: Date.parse(hostAnswer.started_at), command: "",
+                proof: "host_socket", recorded: true, ...(hostAnswer.build_id === undefined ? {} : { build: hostAnswer.build_id }) });
+        } else {
+            unproven.push({ pid: hostAnswer.pid, reason: "its pipe identity does not match the host lock" });
+        }
+    }
+    for (const record of records) {
+        if (candidates.some((candidate) => candidate.pid === record.pid)) continue;
+        if (system.isAlive(record.pid)) unproven.push({ pid: record.pid, reason: `recorded as the ${record.source} but its identity cannot be verified` });
+    }
+    if (lock.state === "damaged" && (lock.pid === undefined || system.isAlive(lock.pid))) {
+        unproven.push({ pid: lock.pid ?? 0, reason: "the host lock is damaged" });
+    }
+    return { home, runtime, socketPath, candidates, hostAnswer, lock, records, workerRecords, unproven };
 }
 
 async function readLiveRecords(home: string): Promise<{ pid: number; kind: string; started_at: string }[]> {

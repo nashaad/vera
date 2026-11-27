@@ -51,6 +51,7 @@ import { assertWorkerStopped, readRecordedWorkers } from "../host/pool/worker-re
 import { acquireStopStartupClaim } from "../host/stop-claim.ts";
 import { veraHomeDirectory } from "../profile-paths.ts";
 import { hostLaunchEnvironment } from "../host/host-environment.ts";
+import { startupClaimPath } from "../host/windows-pipe.ts";
 
 export type UpgradePhase = "draining" | "activating" | "starting";
 
@@ -403,6 +404,7 @@ function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
 
 async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promise<boolean> {
     if (hasExited(child)) return true;
+    if (process.platform === "win32") return false;
     child.kill("SIGTERM");
     if (await waitForExit(child, graceMs)) return true;
     child.kill("SIGKILL");
@@ -412,7 +414,9 @@ async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promis
 export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     if ((await readRecordedWorkers(home)).length === 0) return;
     const lockPath = defaultHostLockPath(home);
-    const claim = await acquireStopStartupClaim(`${defaultHostSocketPath(home)}.starting`);
+    const claim = await acquireStopStartupClaim(process.platform === "win32"
+        ? startupClaimPath(home)
+        : `${defaultHostSocketPath(home)}.starting`);
     try {
         refuseDamagedHostLock(await inspectHostLockFile(lockPath));
         const live = await liveHostRecord(lockPath);

@@ -1,6 +1,7 @@
 import { readdir, readFile, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { defaultHostSocketPath, readHostLockRecordFile } from "../lockfile.ts";
 import { checkRecordIdentity, processIsAlive, type RecordIdentity } from "../process-identity.ts";
 
@@ -16,8 +17,8 @@ export interface RecordedWorker extends WorkerStopIdentity {
     readonly hostPid?: number;
 }
 
-export async function readRecordedWorkers(home: string): Promise<readonly RecordedWorker[]> {
-    const directory = join(dirname(defaultHostSocketPath(home)), "workers");
+export async function readRecordedWorkers(home: string, platform: NodeJS.Platform = process.platform): Promise<readonly RecordedWorker[]> {
+    const directory = join(platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home)), "workers");
     let names: string[];
     try {
         names = await readdir(directory);

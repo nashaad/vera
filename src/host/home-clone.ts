@@ -112,6 +112,11 @@ export function scrubLiveIdentity(home: string): void {
     for (const name of LIVE_RUNTIME_NAMES) {
         rmSync(join(runtime, name), { force: true });
     }
+    if (process.platform === "win32") {
+        rmSync(join(runtime, "pipe-key"), { force: true });
+        rmSync(join(runtime, "workers"), { recursive: true, force: true });
+        rmSync(join(runtime, "host.sock.starting"), { force: true });
+    }
     rmSync(hostLifecyclePathIn(home), { force: true });
 }
 

@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { windowsPipeName } from "../src/host/windows-pipe.ts";
 
 import { listAgentPageThroughHost } from "../src/host/agent-list-client.ts";
 import { requestHostIdentity } from "../src/host/protocol.ts";
@@ -303,7 +304,10 @@ export async function inspectPoolHealth(runtimeDir: string): Promise<PoolDoctorS
         return { hostFault: true, unavailableSessionProcesses: [] };
     }
     const workers = await Promise.all(Array.from({ length: lock.record.worker_count }, async (_, index) => {
-        const identity = await requestHostIdentity(join(runtimeDir, `w${index}.sock`));
+        const address = process.platform === "win32"
+            ? windowsPipeName(dirname(runtimeDir), `w${index}`)
+            : join(runtimeDir, `w${index}.sock`);
+        const identity = await requestHostIdentity(address);
         return identity?.role === "worker" && identity.worker_index === index
             && identity.worker_count === lock.record.worker_count && identity.build_id === host.build_id
             ? undefined : `w${index}`;

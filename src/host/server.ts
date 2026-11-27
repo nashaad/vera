@@ -88,6 +88,8 @@ import type {
     SessionSearchResults,
 } from "../store/session-search.ts";
 import { acquireHostStartupClaim, type HostStartupClaim } from "./startup-claim.ts";
+import { selectedVeraHome, veraRuntimeDirectoryIn } from "../profile-paths.ts";
+import { startupClaimPath } from "./windows-pipe.ts";
 import {
     ExtensionCommandUnavailableError,
     InvalidExtensionCommandResultError,
@@ -226,6 +228,7 @@ export interface StartHostServerOptions {
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
     readonly socketPath?: string;
+    readonly home?: string;
     readonly lockPath?: string;
     readonly pid?: number;
     readonly startedAt?: string;
@@ -421,6 +424,12 @@ function resolveHostLimits(
     };
 }
 
+export function windowsListenerClaimPath(home: string | undefined, workerIndex?: number): string {
+    const selectedHome = selectedVeraHome(home);
+    return workerIndex === undefined ? startupClaimPath(selectedHome)
+        : join(veraRuntimeDirectoryIn(selectedHome), `w${workerIndex}.sock.starting`);
+}
+
 export async function startHostServer(
     options: StartHostServerOptions = {},
 ): Promise<HostServer> {
@@ -464,7 +473,9 @@ async function startListener(
         }),
     };
     const startupClaim = options.startupClaim ?? await acquireHostStartupClaim({
-        path: options.startupClaimPath ?? `${socketPath}.starting`,
+        path: options.startupClaimPath ?? (process.platform === "win32"
+            ? windowsListenerClaimPath(options.home, worker?.index)
+            : `${socketPath}.starting`),
         pid: identity.pid,
     });
     const sockets = new Set<Socket>();
@@ -716,17 +727,29 @@ async function startListener(
                 lockRestoreRecord!,
                 () => !closing && !shutdownFenced && !restorationPermanentlyStopped,
                 options.log,
+                () => server.listening,
             ).catch(() => {}).finally(() => { lockRestorePending = undefined; });
         }, 1_000);
         lockRestoreTimer.unref();
     };
     try {
-        await prepareSocketDirectory(socketPath);
-        ownedSocketStat = await listenAfterRemovingStaleSocket(
-            server,
-            socketPath,
-            options.lockPath ?? defaultHostLockPath(),
-        );
+        if (process.platform === "win32") {
+            try {
+                await listen(server, socketPath);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+                    throw new Error(`Host pipe is already in use: ${socketPath}`, { cause: error });
+                }
+                throw error;
+            }
+        } else {
+            await prepareSocketDirectory(socketPath);
+            ownedSocketStat = await listenAfterRemovingStaleSocket(
+                server,
+                socketPath,
+                options.lockPath ?? defaultHostLockPath(),
+            );
+        }
         const publish = () => worker === undefined ? createHostLockfile({
             path: options.lockPath ?? defaultHostLockPath(),
             socketPath,
@@ -791,9 +814,10 @@ async function restoreMissingHostLock(
     record: HostLockRecord,
     canRestore: () => boolean,
     log?: (entry: HostLogEntry) => void,
+    listening: () => boolean = () => false,
 ): Promise<void> {
     const owned = ownedSocket;
-    if (owned === undefined) return;
+    if (owned === undefined && process.platform !== "win32") return;
     try {
         if (!canRestore()) return;
         try {
@@ -804,6 +828,8 @@ async function restoreMissingHostLock(
         }
         const ownsSocket = async (): Promise<boolean> => {
             if (!canRestore()) return false;
+            if (process.platform === "win32") return listening() && canRestore();
+            if (owned === undefined) return false;
             const current = await lstat(socketPath);
             return current.isSocket()
                 && current.dev === owned.dev
