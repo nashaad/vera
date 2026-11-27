@@ -47,6 +47,8 @@ function findProgram(name: string, env: NodeJS.ProcessEnv, exists: (path: string
     return undefined;
 }
 
+const cmdMarker = Symbol("cmd argv");
+
 function cmdArgv(script: string, args: readonly string[], env: NodeJS.ProcessEnv): string[] {
     const comspec = windowsEnvironmentValue(env, "ComSpec");
     if (!comspec) throw new Error(`Cannot launch ${script}: ComSpec is not set`);
@@ -54,7 +56,19 @@ function cmdArgv(script: string, args: readonly string[], env: NodeJS.ProcessEnv
     if (values.some((value) => /[\r\n"%!]/.test(value))) {
         throw new Error(`Cannot safely quote arguments for ${script}`);
     }
-    return [comspec, "/d", "/s", "/c", `"${values.map((value) => `"${value}"`).join(" ")}"`];
+    const argv = [comspec, "/d", "/s", "/c", `"${values.map((value) => `"${value}"`).join(" ")}"`];
+    Object.defineProperty(argv, cmdMarker, { value: true });
+    return argv;
+}
+
+export function windowsScriptSpawnOptions(
+    argv: readonly string[],
+    platform: NodeJS.Platform = process.platform,
+): { windowsVerbatimArguments?: true } {
+    if (platform === "win32" && cmdMarker in argv) {
+        return { windowsVerbatimArguments: true };
+    }
+    return {};
 }
 
 export function windowsScriptArgv(script: string, args: readonly string[], options: WindowsScriptOptions = {}): string[] {
@@ -62,6 +76,7 @@ export function windowsScriptArgv(script: string, args: readonly string[], optio
     if (platform !== "win32") return [script, ...args];
     const env = options.env ?? process.env;
     const exists = options.exists ?? existsSync;
+    if (win32.dirname(script) === ".") script = findProgram(script, env, exists) ?? script;
     const extension = win32.extname(script).toLowerCase();
     if (extension === ".exe" || extension === ".com") return [script, ...args];
     if (extension === ".cmd" || extension === ".bat") return cmdArgv(script, args, env);

@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree } from "../windows-process.ts";
-import { windowsScriptArgv, windowsScriptEnvironment } from "../windows-script.ts";
+import { windowsScriptArgv, windowsScriptEnvironment, windowsScriptSpawnOptions } from "../windows-script.ts";
 import type { CommandSandbox, SandboxPreparation } from "../sandbox/types.ts";
 import {
     BASH_CAPTURE_LIMIT_BYTES,
@@ -134,9 +134,12 @@ export async function runSkillScript(
     }
     const prepared = preparation.prepared;
     const spawnArgv = prepared === undefined ? [...argv] : [...prepared.argv];
+    let windowsSpawnOptions: { windowsVerbatimArguments?: true } = {};
     if (process.platform === "win32" && prepared === undefined) {
         try {
-            spawnArgv.splice(0, spawnArgv.length, ...windowsScriptArgv(options.scriptPath, options.args, { env: { ...process.env, ...env } }));
+            const windowsArgv = windowsScriptArgv(options.scriptPath, options.args, { env: { ...process.env, ...env } });
+            windowsSpawnOptions = windowsScriptSpawnOptions(windowsArgv);
+            spawnArgv.splice(0, spawnArgv.length, ...windowsArgv);
             env.CHERE_INVOKING = "1";
         } catch (error) {
             return { kind: "output", output: error instanceof Error ? error.message : String(error), isError: true };
@@ -145,6 +148,7 @@ export async function runSkillScript(
     const subprocess = (() => {
         try {
             return Bun.spawn(spawnArgv, {
+                ...(process.platform === "win32" ? windowsSpawnOptions : {}),
                 cwd: options.workspace,
                 stdout: "pipe",
                 stderr: "pipe",

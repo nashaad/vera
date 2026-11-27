@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { windowsScriptArgv, windowsScriptEnvironment } from "../src/windows-script.ts";
+import { windowsScriptArgv, windowsScriptEnvironment, windowsScriptSpawnOptions } from "../src/windows-script.ts";
 
 const env = { ProgramFiles: "C:\\Program Files", Path: "C:\\Tools", PATHEXT: ".EXE;.CMD", ComSpec: "C:\\Windows\\cmd.exe" };
 const bash = "C:\\Program Files\\Git\\bin\\bash.exe";
@@ -13,6 +13,22 @@ describe("Windows script launcher", () => {
             env.ComSpec, "/d", "/s", "/c", '""C:\\x.bat" "a b" "x&y""',
         ]);
         expect(() => windowsScriptArgv("x.cmd", ["%PATH%"], options)).toThrow("safely quote");
+    });
+
+    test("resolves bare PATH programs and marks command files for verbatim spawning", () => {
+        const pathOptions = {
+            ...options,
+            env: { ...env, PATHEXT: ".exe;.cmd" },
+            exists: (path: string) => ["C:\\Tools\\node.exe", "C:\\Tools\\npx.cmd"].includes(path),
+        };
+        const node = windowsScriptArgv("node", ["a"], pathOptions);
+        expect(node).toEqual(["C:\\Tools\\node.exe", "a"]);
+        expect(windowsScriptSpawnOptions(node, "win32")).toEqual({});
+        const npx = windowsScriptArgv("npx", ["a b"], pathOptions);
+        expect(npx).toEqual([env.ComSpec, "/d", "/s", "/c", '""C:\\Tools\\npx.cmd" "a b""']);
+        expect(windowsScriptSpawnOptions(npx, "win32")).toEqual({ windowsVerbatimArguments: true });
+        expect(windowsScriptSpawnOptions(npx, "linux")).toEqual({});
+        expect(windowsScriptSpawnOptions([env.ComSpec, "/d", "/s", "/c", "echo x"], "win32")).toEqual({});
     });
 
     test("resolves shebang interpreters and extensions", () => {

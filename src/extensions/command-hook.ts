@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree } from "../windows-process.ts";
-import { windowsScriptArgv } from "../windows-script.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../windows-script.ts";
 import type {
     ContextSizeTriggerHook,
     ContextSizeTriggerHookPayload,
@@ -292,7 +292,7 @@ async function runCommand(
     return await new Promise<CommandOutput>((resolve, reject) => {
         const startedAt = new Date().toISOString();
         const child = spawn(argv[0]!, argv.slice(1), {
-            ...(process.platform === "win32" ? { env: { ...process.env, CHERE_INVOKING: "1" } } : {}),
+            ...(process.platform === "win32" ? { env: { ...process.env, CHERE_INVOKING: "1" }, ...windowsScriptSpawnOptions(argv) } : {}),
             shell: false,
             detached: waitForExit && process.platform !== "win32",
             stdio: ["pipe", "pipe", "pipe"],
