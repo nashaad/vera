@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
+import { selectedVeraHome } from "../profile-paths.ts";
+import { existingWindowsPipeName } from "../host/windows-pipe.ts";
 import {
     createHostLockfile,
     HostBuildMismatchError,
@@ -118,7 +120,8 @@ export function retainedClientPath(
 
 // A damaged lock names no build, so nothing is dispatched. It must not throw
 // here: this runs before 'vera host stop' and 'vera doctor', which handle the lock.
-async function inspectLiveHostBuild(): Promise<string | undefined> {
+export async function inspectLiveHostBuild(platform: NodeJS.Platform = process.platform, home = selectedVeraHome()): Promise<string | undefined> {
+    if (platform === "win32" && existingWindowsPipeName(home, "host") === undefined) return undefined;
     try {
         const record = await createHostLockfile().read();
         return record?.build_id;
