@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { defaultHostSocketPath, readHostLockRecordFile } from "../lockfile.ts";
 import { checkRecordIdentity, processIsAlive, type RecordIdentity } from "../process-identity.ts";
+import { windowsPipeOccupied } from "../windows-pipe.ts";
 
 export interface WorkerStopIdentity {
     readonly pid: number;
@@ -16,6 +17,8 @@ export interface RecordedWorker extends WorkerStopIdentity {
     readonly path: string;
     readonly hostPid?: number;
     readonly socketPath?: string;
+    readonly controlPath?: string;
+    readonly index?: number;
 }
 
 export async function readRecordedWorkers(home: string, platform: NodeJS.Platform = process.platform): Promise<readonly RecordedWorker[]> {
@@ -50,6 +53,8 @@ export async function readRecordedWorkers(home: string, platform: NodeJS.Platfor
             id: record.id, pid: record.pid, started_at: record.started_at, path,
             ...(platform === "win32" && typeof record.socket_path === "string" && record.socket_path.length > 0
                 ? { socketPath: record.socket_path } : {}),
+            ...(platform === "win32" && typeof record.control_path === "string" ? { controlPath: record.control_path } : {}),
+            ...(platform === "win32" && typeof record.index === "number" ? { index: record.index } : {}),
             ...(typeof record.start_stamp === "string" ? { start_stamp: record.start_stamp } : {}),
             ...(typeof record.host_pid === "number" && Number.isSafeInteger(record.host_pid) && record.host_pid > 0
                 ? { hostPid: record.host_pid } : {}),
@@ -73,8 +78,30 @@ export function assertWorkerStopped(record: WorkerStopIdentity): void {
     if (state === "unknown") throw new Error(`Could not confirm session process PID ${record.pid} stopped.`);
 }
 
-export async function assertRecordedWorkersStopped(home: string): Promise<void> {
-    for (const record of await readRecordedWorkers(home)) assertWorkerStopped(record);
+export async function assertWindowsWorkerStopped(
+    record: RecordedWorker,
+    pipeOccupied: (path: string) => Promise<boolean> = windowsPipeOccupied,
+): Promise<void> {
+    const match = /^\\\\\.\\pipe\\vera-([a-f0-9]{64})-w(0|[1-9][0-9]*)$/.exec(record.socketPath ?? "");
+    if (match === null || !Number.isSafeInteger(record.index) || String(record.index) !== match[2]
+        || record.id !== `w${match[2]}` || record.path !== join(dirname(record.path), `${record.id}.json`)
+        || record.controlPath !== `\\\\.\\pipe\\vera-${match[1]}-control`) {
+        throw new Error(`Invalid session process record: ${record.path}`);
+    }
+    if (await pipeOccupied(record.socketPath!)) {
+        throw new Error(`Could not confirm session process PID ${record.pid} stopped.`);
+    }
+}
+
+export async function assertRecordedWorkersStopped(
+    home: string,
+    platform: NodeJS.Platform = process.platform,
+    pipeOccupied: (path: string) => Promise<boolean> = windowsPipeOccupied,
+): Promise<void> {
+    for (const record of await readRecordedWorkers(home, platform)) {
+        if (platform === "win32") await assertWindowsWorkerStopped(record, pipeOccupied);
+        else assertWorkerStopped(record);
+    }
 }
 
 export async function removeStoppedPoolLock(

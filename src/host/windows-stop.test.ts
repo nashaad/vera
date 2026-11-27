@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { forceStopHostProcess, forceStopResidentHost, unverifiedHostMessage } from "./force-stop.ts";
+import { forceStopHostProcess, forceStopResidentHost, stopResidentHostWhenIdle, unverifiedHostMessage } from "./force-stop.ts";
 import { targetPidIsAncestor } from "./process-ancestry.ts";
 
 describe("Windows stop safety", () => {
@@ -35,6 +35,7 @@ describe("Windows stop safety", () => {
             const outcome = await forceStopHostProcess({ pid: 123, started_at: "2026-01-01T00:00:00.000Z", socket_path: "pipe" }, {
                 platform: "win32", isProcessAlive: () => true,
                 requestWindowsIdentity: async () => identity,
+                pipeOccupied: async () => true,
                 stopWindowsTree: () => { killed = true; return undefined; },
             });
             expect(outcome.endedBy).toBe("unverified");
@@ -93,6 +94,7 @@ describe("Windows stop safety", () => {
                 home, lockPath, platform: "win32", startupClaim: { release: async () => {} },
                 isProcessAlive: () => true,
                 requestWindowsIdentity: async () => ++checks === 1 ? { pid: 123 } : undefined,
+                pipeOccupied: async () => true,
                 requestWindowsStop: async () => ({ type: "timed_out" }),
                 stopWindowsTree: () => { killed = true; return undefined; },
             });
@@ -104,8 +106,55 @@ describe("Windows stop safety", () => {
         }
     });
 
+    test("@core absent Windows host pipes clear stale locks without signalling", async () => {
+        for (const occupied of [false, true]) {
+            for (const plain of [false, true]) {
+                const home = mkdtempSync(join(tmpdir(), "vera-windows-stale-stop-"));
+                try {
+                    const runtime = join(home, "runtime");
+                    mkdirSync(runtime);
+                    const lockPath = join(runtime, "host.json");
+                    writeFileSync(lockPath, JSON.stringify({ schema_version: 3, pid: 123, started_at: new Date().toISOString(), socket_path: "test-pipe", build_id: "test" }));
+                    const options = {
+                        home, lockPath, platform: "win32" as const,
+                        startupClaim: { release: async () => {} },
+                        isProcessAlive: () => true,
+                        requestWindowsIdentity: async () => undefined,
+                        pipeOccupied: async () => occupied,
+                        stopWindowsTree: () => { throw new Error("unexpected tree stop"); },
+                    };
+                    const result = plain ? await stopResidentHostWhenIdle(options) : await forceStopResidentHost(options);
+                    expect(result?.endedBy).toBe(occupied ? "unverified" : "not_ours");
+                    expect(existsSync(lockPath)).toBe(occupied);
+                } finally {
+                    rmSync(home, { recursive: true, force: true });
+                }
+            }
+        }
+    });
+
+    test("@core Windows stop preserves an unrelated live process when the pipe is absent", async () => {
+        if (process.platform !== "win32") return;
+        const home = mkdtempSync(join(tmpdir(), "vera-windows-real-stale-"));
+        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(3000)"], { stdout: "ignore", stderr: "ignore" });
+        try {
+            const runtime = join(home, "runtime");
+            mkdirSync(runtime);
+            const lockPath = join(runtime, "host.json");
+            writeFileSync(lockPath, JSON.stringify({ schema_version: 3, pid: child.pid, started_at: new Date().toISOString(), socket_path: `\\\\.\\pipe\\vera-test-${crypto.randomUUID()}`, build_id: "test" }));
+            const result = await forceStopResidentHost({ home, lockPath, startupClaim: { release: async () => {} } });
+            expect(result?.endedBy).toBe("not_ours");
+            expect(existsSync(lockPath)).toBe(false);
+            expect(child.exitCode).toBeNull();
+            expect(await child.exited).toBe(0);
+        } finally {
+            await child.exited;
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
     test("Windows ancestry does not invoke ps", () => {
-        expect(targetPidIsAncestor(123, { platform: "win32" })).toBeUndefined();
+        expect(targetPidIsAncestor(123, { platform: "win32", readWindowsTable: () => undefined })).toBeUndefined();
     });
 
     test("a dead PID needs no signal", async () => {
