@@ -6,6 +6,7 @@ import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
 import { PanelIcon, SidebarIcon, SidebarRightIcon } from "../components/Icons.tsx";
 import type { IconProps } from "../components/Icons.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { HomeRoute } from "./routes.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { shortcutKeys } from "../workbench/hints.ts";
 
@@ -28,9 +29,10 @@ export interface HomePageProps {
     readonly folder?: string;
     readonly active?: boolean;
     readonly captureOwner?: DraftCaptureOwner;
+    readonly draftRoute?: HomeRoute;
 }
 
-export function HomePage({ platform, folder, active = true, captureOwner }: HomePageProps) {
+export function HomePage({ platform, folder, active = true, captureOwner, draftRoute }: HomePageProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const { hidden } = useWorkbench();
     return (
@@ -40,7 +42,7 @@ export function HomePage({ platform, folder, active = true, captureOwner }: Home
                     <h1 className="greeting">Where to, captain?</h1>
                     {bridge === undefined ? null : (
                         <div className="home-composer">
-                            <Composer key={folder ?? ""} mode="new" bridge={bridge} active={active} captureOwner={captureOwner} {...(folder === undefined ? {} : { folder })} />
+                            <Composer key={folder ?? ""} mode="new" bridge={bridge} active={active} captureOwner={captureOwner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} />
                         </div>
                     )}
                     <ul className="home-keys">

@@ -31,6 +31,16 @@ test("closing a command retains its unsent draft until its capture is removed", 
     expect(draftCaptureOwner()).toBeUndefined();
 });
 
+test("a retained capture keeps its initiating New Chat page", () => {
+    const route = { kind: "home", folder: "/nest" } as const;
+    const owner = startDraftCaptureOwner(route.folder, route);
+    expect(owner.draftRoute).toBe(route);
+    expect(startDraftCaptureOwner("/shore", { kind: "home", folder: "/shore" }).draftRoute).toBe(route);
+    closeOwnerCommand(owner);
+    closeOwnerCommand(owner);
+    expect(draftCaptureOwner()).toBeUndefined();
+});
+
 test("creation failure retains captures, transfer releases the draft owner", () => {
     const owner = startDraftCaptureOwner(undefined);
     const restored: PageCapture[] = [];

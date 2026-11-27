@@ -28,7 +28,8 @@ export function BrowserCommands({ hasPage, onError, frameName }: BrowserCommands
         if (router.route.kind === "session" && session?.agentId !== router.route.agentId) return;
         const owner = router.route.kind === "session" ? session?.agentId : undefined;
         if (!browserCommandAvailable(item, owner !== undefined, frameName)) return;
-        const draft = owner === undefined ? startDraftCaptureOwner(router.route.kind === "home" ? router.route.folder : undefined) : undefined;
+        const draftRoute = router.route.kind === "home" ? router.route : undefined;
+        const draft = owner === undefined ? startDraftCaptureOwner(draftRoute?.folder, draftRoute) : undefined;
         const deliver = (capture: PageCapture): void => {
             if (owner !== undefined) queuePageCapture(owner, capture);
             else if (draft !== undefined && addOwnerCapture(draft, capture) && draft.recipient.isDraft()) {
