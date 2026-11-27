@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { processStartedAt } from "./process-identity.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import {
     childReleaseRoot,
     RELEASE_SUPERVISOR_NAME,
@@ -56,6 +57,7 @@ export function superviseWorker(
     const child = spawn(executable as string, args, {
         argv0: "vera-supervisor",
         stdio: ["pipe", "pipe", "inherit"],
+        ...backgroundWindowsSpawnOptions(),
     });
 
     const write = (message: Record<string, unknown>): void => {

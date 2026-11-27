@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 
 import { type ControlPeer, type ControlEventHandler, type ControlHandler } from "./control.ts";
 import { startWorkerControlServer, type WorkerControlServer } from "./control-server.ts";
@@ -65,6 +66,13 @@ export interface SessionWorkerSupervisor {
     close(): Promise<void>;
 }
 
+export function sessionWorkerSpawnOptions(home: string, platform: NodeJS.Platform = process.platform): SpawnOptions {
+    return {
+        cwd: process.cwd(), env: { ...process.env, VERA_HOME: home }, stdio: ["ignore", "ignore", "pipe"],
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 export async function startSessionWorkerSupervisor(options: SessionWorkerSupervisorOptions): Promise<SessionWorkerSupervisor> {
     if (!Number.isSafeInteger(options.generation) || options.generation <= 0) {
         throw new Error("Invalid session worker generation");
@@ -127,9 +135,7 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
         const spec = options.spawnSpec ?? sessionWorkerSpawnSpec();
         const args = [...spec.args, "--worker-index", String(index), "--worker-count", String(count), "--worker-generation", String(options.generation), "--control", control.path, "--socket", options.socket];
         const spawnedAt = new Date().toISOString();
-        child = spawn(spec.command, args, {
-            cwd: process.cwd(), env: { ...process.env, VERA_HOME: options.home }, stdio: ["ignore", "ignore", "pipe"],
-        });
+        child = spawn(spec.command, args, sessionWorkerSpawnOptions(options.home));
         if (child.pid !== undefined) {
             childIdentity = { pid: child.pid, started_at: spawnedAt };
             options.onSpawn?.(child.pid, spawnedAt);

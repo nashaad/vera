@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { signalVerifiedProcess, signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree, windowsProcessAlive } from "../windows-process.ts";
 import { resolveWindowsBash } from "../windows-shell.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { captureMarker } from "./bounded-capture.ts";
 import { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
 export { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
@@ -119,6 +120,9 @@ export interface ManagedProcessRegistryOptions {
     readonly onObservationSettled?: (settlement: ManagedProcessObservationSettlement) => Promise<void>;
     readonly onObservationInterrupted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly sandbox?: CommandSandbox;
+    readonly spawnPlatform?: NodeJS.Platform;
+    readonly spawn?: typeof Bun.spawn;
+    readonly windowsBash?: string;
 }
 
 interface OutputChunk {
@@ -202,6 +206,9 @@ export class ManagedProcessRegistry {
     private onObservationSettled: ManagedProcessRegistryOptions["onObservationSettled"];
     private onObservationInterrupted: ManagedProcessRegistryOptions["onObservationInterrupted"];
     readonly sandbox: CommandSandbox | undefined;
+    private readonly spawnPlatform: NodeJS.Platform;
+    private readonly spawn: typeof Bun.spawn;
+    private readonly windowsBash: string | undefined;
     private idSequence = 0;
     private closed = false;
 
@@ -245,6 +252,9 @@ export class ManagedProcessRegistry {
         this.onObservationInterrupted = options.onObservationInterrupted;
         this.onLiveCountChanged = options.onLiveCountChanged ?? (() => {});
         this.sandbox = options.sandbox;
+        this.spawnPlatform = options.spawnPlatform ?? process.platform;
+        this.spawn = options.spawn ?? Bun.spawn;
+        this.windowsBash = options.windowsBash;
     }
 
     bindObservationHandlers(handlers: ManagedProcessObservationHandlers): void {
@@ -343,18 +353,19 @@ export class ManagedProcessRegistry {
                 reason: `Process observation limit reached (${this.maxRetainedPerOwner} awaiting settlement for this session).`,
             };
         }
-        const windowsBash = process.platform === "win32" && prepared === undefined
-            ? resolveWindowsBash(process.platform, options.env)
+        const windowsBash = this.spawnPlatform === "win32" && prepared === undefined
+            ? this.windowsBash ?? resolveWindowsBash(this.spawnPlatform, options.env)
             : undefined;
-        if (process.platform === "win32" && prepared === undefined && windowsBash === undefined) {
+        if (this.spawnPlatform === "win32" && prepared === undefined && windowsBash === undefined) {
             return { kind: "rejected", reason: "Git for Windows is needed to run shell commands." };
         }
         // Record the spawn identity after potentially slow sandbox preparation.
         const identityStartedAt = new Date().toISOString();
         const subprocess = (() => {
             try {
-                if (process.platform === "win32" && prepared === undefined) {
-                    return Bun.spawn([windowsBash!, "-lc", options.command], {
+                if (this.spawnPlatform === "win32" && prepared === undefined) {
+                    return this.spawn([windowsBash!, "-lc", options.command], {
+                        ...backgroundWindowsSpawnOptions(this.spawnPlatform),
                         cwd: options.cwd,
                         stdin: "ignore",
                         stdout: "pipe",
@@ -363,16 +374,17 @@ export class ManagedProcessRegistry {
                         env: { ...options.env, CHERE_INVOKING: "1" },
                     });
                 }
-                return Bun.spawn(
+                return this.spawn(
                     prepared === undefined
                         ? ["bash", "-lc", options.command]
                         : [...prepared.argv],
                     {
+                        ...backgroundWindowsSpawnOptions(this.spawnPlatform),
                         cwd: options.cwd,
                         stdin: "ignore",
                         stdout: "pipe",
                         stderr: "pipe",
-                        detached: process.platform !== "win32",
+                        detached: this.spawnPlatform !== "win32",
                         env: prepared?.env ?? options.env,
                     },
                 );

@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,6 +91,15 @@ export function annexLaunch(options: AnnexLaunchOptions, platform: NodeJS.Platfo
     };
 }
 
+export function annexSpawnOptions(platform: NodeJS.Platform = process.platform): SpawnOptions {
+    return {
+        argv0: "vera-annex",
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env },
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 export async function startAnnexProcess(
     options: StartAnnexProcessOptions,
 ): Promise<AnnexProcess> {
@@ -121,11 +131,7 @@ export async function startAnnexProcess(
             ? []
             : ["--host-socket", options.hostSocketPath]),
     ];
-    const child: ChildProcess = spawn(bin as string, args, {
-        argv0: "vera-annex",
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env },
-    });
+    const child: ChildProcess = spawn(bin as string, args, annexSpawnOptions());
     const pid = child.pid;
     if (pid === undefined || child.stdout === null || child.stderr === null) {
         throw new Error("The annex process did not start");

@@ -3,6 +3,7 @@ import { BOOT_FAILURE_LIMIT, clearBootFailures, countsAsBootFailure, HostBootLoo
 export { clearBootFailures, countsAsBootFailure, HostBootLoopError, recentBootFailures, HOST_STARTUP_RACE_EXIT_CODE } from "./boot-failures.ts";
 
 import { spawn } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 import {
     existsSync,
     readFileSync,
@@ -465,8 +466,7 @@ function isVeraCheckout(root: string): boolean {
 }
 
 export function residentHostWindowsSpawnOptions(platform: NodeJS.Platform = process.platform): { windowsHide?: true } {
-    if (platform === "win32") return { windowsHide: true };
-    return {};
+    return backgroundWindowsSpawnOptions(platform);
 }
 
 function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", releaseRoot?: string): Promise<void> {

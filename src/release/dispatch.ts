@@ -3,6 +3,7 @@ import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
 import { selectedVeraHome } from "../profile-paths.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { existingWindowsPipeName } from "../host/windows-pipe.ts";
 import {
     createHostLockfile,
@@ -140,6 +141,7 @@ async function execRetainedClient(
         return await waitForClient(spawn(clientPath, [join(clientPath, "..", "clients", "cli", "main.ts"), ...argv], {
             stdio: "inherit",
             env,
+            ...backgroundWindowsSpawnOptions(),
         }));
     }
     const child = spawn(clientPath, [...argv], {

@@ -1,9 +1,12 @@
+import { backgroundWindowsSpawnOptions } from "./windows-background-spawn.ts";
+
 export function stopWindowsProcessTree(
     pid: number,
     platform: NodeJS.Platform = process.platform,
     run: (argv: string[]) => number = (argv) => Bun.spawnSync(argv, {
         stdout: "ignore",
         stderr: "ignore",
+        ...backgroundWindowsSpawnOptions(),
     }).exitCode,
 ): string | undefined {
     if (platform !== "win32") throw new Error("Windows process tree stop requires Windows");

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 
 export interface JsonRpcError {
     readonly code: number;
@@ -33,16 +34,25 @@ interface PendingRequest {
     reject(error: Error): void;
 }
 
+export function stdioSpawnOptions(
+    env: Readonly<Record<string, string>>,
+    cwd: string | undefined,
+    platform: NodeJS.Platform = process.platform,
+) {
+    return {
+        cwd,
+        env: { ...process.env, ...env },
+        stdio: ["pipe", "pipe", "ignore"] as ["pipe", "pipe", "ignore"],
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 export function startStdioTransport(
     command: readonly string[],
     env: Readonly<Record<string, string>>,
     cwd: string | undefined,
 ): McpTransport {
-    const child: ChildProcess = spawn(command[0]!, command.slice(1), {
-        cwd,
-        env: { ...process.env, ...env },
-        stdio: ["pipe", "pipe", "ignore"],
-    });
+    const child: ChildProcess = spawn(command[0]!, command.slice(1), stdioSpawnOptions(env, cwd));
     const pending = new Map<number, PendingRequest>();
     let nextId = 1;
     let alive = true;

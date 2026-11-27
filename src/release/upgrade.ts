@@ -9,6 +9,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { canonicalPath } from "../canonical-path.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 import { activateRelease, repointRollbackLink } from "./activate.ts";
 import { exitAt } from "./exit-at.ts";
@@ -469,6 +470,7 @@ function spawnWindowsReleaseHost(releaseRoot: string, pool: boolean, home: strin
         env: hostLaunchEnvironment(home),
         detached: true,
         stdio: "ignore",
+        ...backgroundWindowsSpawnOptions(),
     });
 }
 

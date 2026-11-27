@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { signalVerifiedProcessGroup } from "../../process-group.ts";
 import { stopWindowsProcessTree } from "../../windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 import {
     childReleaseRoot,
     RELEASE_WORKER_NAME,
@@ -190,6 +191,7 @@ export async function startWorker(
         argv0: "vera-worker",
         stdio: ["pipe", "pipe", "inherit"],
         detached: true,
+        ...backgroundWindowsSpawnOptions(),
         ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
         ...(options.env === undefined
             ? {}

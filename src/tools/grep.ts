@@ -1,5 +1,6 @@
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
 const MAX_LINE_BYTES = 2 * 1024;
@@ -244,7 +245,7 @@ function truncateBytes(line: string, limit: number): string {
 
 function spawnRipgrep(args: string[]) {
     try {
-        return Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
+        return Bun.spawn(args, { stdout: "pipe", stderr: "pipe", ...backgroundWindowsSpawnOptions() });
     } catch (error) {
         if (isMissingBinaryError(error)) {
             return null;

@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
 import { stopWindowsProcessTree } from "../windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { windowsScriptArgv, windowsScriptEnvironment, windowsScriptSpawnOptions } from "../windows-script.ts";
 import type { CommandSandbox, SandboxPreparation } from "../sandbox/types.ts";
 import {
@@ -148,6 +149,7 @@ export async function runSkillScript(
     const subprocess = (() => {
         try {
             return Bun.spawn(spawnArgv, {
+                ...backgroundWindowsSpawnOptions(),
                 ...(process.platform === "win32" ? windowsSpawnOptions : {}),
                 cwd: options.workspace,
                 stdout: "pipe",

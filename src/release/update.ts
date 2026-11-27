@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { recoverCurrentJunction } from "./activate.ts";
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { readyDesktopPackage, type DesktopUpdateOutcome } from "./desktop-update.ts";
@@ -701,7 +702,10 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
 
         const extractRoot = join(staging, "x");
         mkdirSync(extractRoot);
-        const untar = spawnSync("tar", ["-xzf", tarball, "-C", extractRoot], { encoding: "utf8" });
+        const untar = spawnSync("tar", ["-xzf", tarball, "-C", extractRoot], {
+            encoding: "utf8",
+            ...backgroundWindowsSpawnOptions(),
+        });
         if (untar.status !== 0) {
             const detail = (untar.stderr ?? "").trim() || `tar exited ${untar.status}`;
             throw new Error(`Could not unpack ${asset}: ${detail}`);

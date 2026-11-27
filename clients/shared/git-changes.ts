@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
+
 import {
     MAX_FULL_FILE_BYTES,
     MAX_FILE_LIST_READ_BYTES,
@@ -94,6 +96,22 @@ export async function runGitTask(task: GitTask): Promise<GitTaskReply> {
     }
 }
 
+export function gitSpawnOptions(cwd: string, platform: NodeJS.Platform = process.platform) {
+    return {
+        cwd,
+        env: {
+            ...process.env,
+            GIT_OPTIONAL_LOCKS: "0",
+            GIT_PAGER: "cat",
+            GIT_TERMINAL_PROMPT: "0",
+            LC_ALL: "C",
+            LANG: "C",
+        },
+        stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"],
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 async function git(
     cwd: string,
     args: readonly string[],
@@ -107,18 +125,7 @@ async function git(
             "-c", "core.fsmonitor=false",
             "-c", "color.ui=false",
             ...args,
-        ], {
-            cwd,
-            env: {
-                ...process.env,
-                GIT_OPTIONAL_LOCKS: "0",
-                GIT_PAGER: "cat",
-                GIT_TERMINAL_PROMPT: "0",
-                LC_ALL: "C",
-                LANG: "C",
-            },
-            stdio: ["pipe", "pipe", "pipe"],
-        });
+        ], gitSpawnOptions(cwd));
         const chunks: Buffer[] = [];
         const errors: string[] = [];
         let size = 0;
