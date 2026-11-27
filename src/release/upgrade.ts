@@ -461,23 +461,15 @@ export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     }
 }
 
-function spawnReleaseHost(releaseRoot: string, pool: boolean, home: string): ChildProcess {
-    if (process.platform === "win32") {
-        return spawn(join(releaseRoot, "bun.exe"), [join(releaseRoot, "clients", "host", "main.ts"), ...(pool ? ["--pool"] : [])], {
-            cwd: home,
-            env: hostLaunchEnvironment(home),
-            detached: true,
-            stdio: "ignore",
-        });
-    }
-    const child = spawn(join(releaseRoot, RELEASE_HOST_NAME), pool ? ["--pool"] : [], {
-        argv0: "vera-host",
+const nativeHostSpawn = spawn;
+
+function spawnWindowsReleaseHost(releaseRoot: string, pool: boolean, home: string): ChildProcess {
+    return spawn(join(releaseRoot, "bun.exe"), [join(releaseRoot, "clients", "host", "main.ts"), ...(pool ? ["--pool"] : [])], {
         cwd: home,
         env: hostLaunchEnvironment(home),
         detached: true,
         stdio: "ignore",
     });
-    return child;
 }
 
 export async function defaultEnsureHost(
@@ -507,7 +499,16 @@ export async function defaultEnsureHost(
     const pool = options.pool ?? previous?.worker_count !== undefined;
     const home = resolve(veraHomeDirectory());
     await stopLeftoverPoolWorkers(home);
-    const child = spawnReleaseHost(releaseRoot, pool, home);
+    const spawn = process.platform === "win32"
+        ? (() => spawnWindowsReleaseHost(releaseRoot, pool, home)) as typeof nativeHostSpawn
+        : nativeHostSpawn;
+    const child = spawn(join(releaseRoot, RELEASE_HOST_NAME), pool ? ["--pool"] : [], {
+        argv0: "vera-host",
+        cwd: home,
+        env: hostLaunchEnvironment(home),
+        detached: true,
+        stdio: "ignore",
+    });
     await new Promise<void>((resolve, reject) => {
         child.once("spawn", () => {
             child.unref();
