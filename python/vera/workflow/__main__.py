@@ -206,6 +206,9 @@ def _alive(pid: int) -> bool:
     A pid the operating system has handed out again reads as alive, which keeps
     a crashed run listed as running rather than resuming something twice.
     """
+    if sys.platform == "win32":
+        from ._windows_process import _alive as windows_alive
+        return windows_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
