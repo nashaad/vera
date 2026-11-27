@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree } from "../windows-process.ts";
 import type { OwnedSidecarContribution } from "../extensions/contribution-set.ts";
 
 export const SIDECAR_BASE_BACKOFF_MS = 1_000;
@@ -385,6 +386,10 @@ function spawnChild(options: SpawnChildOptions): RunningChild {
         signal(name: "SIGTERM" | "SIGKILL"): void {
             const pid = child.pid;
             if (pid === undefined || done) {
+                return;
+            }
+            if (process.platform === "win32") {
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(pid);
                 return;
             }
             const outcome = signalVerifiedProcessGroup({ pid, started_at: startedAt }, name);

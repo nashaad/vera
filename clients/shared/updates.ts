@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 
 import { startingConfigFile } from "../../src/config-starting.ts";
+import { stopWindowsProcessTree } from "../../src/windows-process.ts";
 
 export type UpdateMode = "ask" | "automatic" | "off";
 
@@ -204,6 +205,14 @@ function ownsProcessGroup(): boolean {
 }
 
 function signalRun(child: ChildProcess, signal: NodeJS.Signals): boolean {
+    if (process.platform === "win32") {
+        if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return false;
+        try {
+            return stopWindowsProcessTree(child.pid) === undefined;
+        } catch {
+            return false;
+        }
+    }
     if (ownsProcessGroup() && child.pid !== undefined) {
         try {
             process.kill(-child.pid, signal);

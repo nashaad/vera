@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { signalVerifiedProcess, signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree, windowsProcessAlive } from "../windows-process.ts";
+import { resolveWindowsBash } from "../windows-shell.ts";
 import { captureMarker } from "./bounded-capture.ts";
 import { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
 export { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
@@ -129,6 +131,7 @@ interface SpawnedProcess {
     readonly stdout: ReadableStream<Uint8Array>;
     readonly stderr: ReadableStream<Uint8Array>;
     readonly exited: Promise<number>;
+    readonly exitCode?: number | null;
 }
 
 interface ManagedProcessRecord {
@@ -340,10 +343,26 @@ export class ManagedProcessRegistry {
                 reason: `Process observation limit reached (${this.maxRetainedPerOwner} awaiting settlement for this session).`,
             };
         }
+        const windowsBash = process.platform === "win32" && prepared === undefined
+            ? resolveWindowsBash(process.platform, options.env)
+            : undefined;
+        if (process.platform === "win32" && prepared === undefined && windowsBash === undefined) {
+            return { kind: "rejected", reason: "Git for Windows is needed to run shell commands." };
+        }
         // Record the spawn identity after potentially slow sandbox preparation.
         const identityStartedAt = new Date().toISOString();
         const subprocess = (() => {
             try {
+                if (process.platform === "win32" && prepared === undefined) {
+                    return Bun.spawn([windowsBash!, "-lc", options.command], {
+                        cwd: options.cwd,
+                        stdin: "ignore",
+                        stdout: "pipe",
+                        stderr: "pipe",
+                        detached: false,
+                        env: { ...options.env, CHERE_INVOKING: "1" },
+                    });
+                }
                 return Bun.spawn(
                     prepared === undefined
                         ? ["bash", "-lc", options.command]
@@ -773,6 +792,12 @@ export class ManagedProcessRegistry {
 
     private beginStop(record: ManagedProcessRecord): void {
         if (record.finishedAt !== undefined) return;
+        if (process.platform === "win32" && (record.leaderExited || record.subprocess.exitCode != null)) {
+            for (const stream of record.captures) stream.cancel();
+            record.capturesDrained = true;
+            this.finishIfSettled(record);
+            return;
+        }
         try {
             record.terminationError = this.signalTree === undefined
                 ? stopProcessTree(record.subprocess.pid, record.identityStartedAt)
@@ -1186,16 +1211,7 @@ function decode(bytes: Uint8Array): string {
 function stopProcessTree(pid: number, startedAt: string): string | undefined {
     try {
         if (process.platform === "win32") {
-            const result = Bun.spawnSync(
-                ["taskkill", "/pid", String(pid), "/t", "/f"],
-                {
-                    stdout: "ignore",
-                    stderr: "ignore",
-                },
-            );
-            return result.exitCode === 0
-                ? undefined
-                : `taskkill exited with code ${result.exitCode}`;
+            return stopWindowsProcessTree(pid);
         }
         const record = { pid, started_at: startedAt };
         const group = signalVerifiedProcessGroup(record, "SIGKILL");
@@ -1213,7 +1229,7 @@ function stopProcessTree(pid: number, startedAt: string): string | undefined {
 }
 
 function processGroupAlive(pid: number): boolean {
-    if (process.platform === "win32") return false;
+    if (process.platform === "win32") return windowsProcessAlive(pid);
     try {
         process.kill(-pid, 0);
         return true;
