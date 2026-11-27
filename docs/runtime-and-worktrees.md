@@ -428,9 +428,9 @@ folder. The log records the kind, sequence and update type, not the update's
 payload. It limits the number of individual entries and counts further skips;
 logging is best effort and does not interrupt the conversation.
 
-Before each signal, `vera prune`, `bun run dev:sweep` and the stray-process
-cleanup in `vera doctor` check again that the PID still belongs to the process
-that was listed. The start time must match and the command line must be
+On macOS and Linux, before each signal, `vera prune`, `bun run dev:sweep` and
+the stray-process cleanup in `vera doctor` check again that the PID still
+belongs to the process that was listed. The start time must match and the command line must be
 unchanged. If the command line could not be read when the process was listed,
 the start time alone decides. This includes the SIGKILL that follows an
 unanswered SIGTERM. A PID that another process has taken over is not signalled,
@@ -438,6 +438,12 @@ and the command says so. A process whose start time or command line cannot be
 read at that moment is left running and reported. If that happens after a
 signal was already sent, `bun run dev:sweep` reports that it could not confirm
 the process exited and keeps its registration.
+
+On Windows, doctor and prune check this home's records against the Windows
+process table. A host must answer on its home pipe to be verified. Other
+recorded processes are reported but left running. Prune asks before requesting
+a verified host to stop. CPU and orphan checks are not available, and the
+tmux socket check does not apply on Windows.
 
 An older process that never registered will not appear merely because Activity
 Monitor lists it. `vera prune` accepts no arguments; `--yes` belongs to doctor.

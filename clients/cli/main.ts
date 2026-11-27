@@ -41,6 +41,7 @@ import type {
 } from "../../src/host/session-import-service.ts";
 import {
     createHostLockfile,
+    inspectHostLockFile,
     HostLockUnreadableError,
     HostUnresponsiveError,
     assertMatchingHostBuild,
@@ -56,6 +57,7 @@ import {
 } from "../../src/host/force-stop.ts";
 import { runHostReset as runResidentHostReset, type ResetSystem } from "../../src/host/reset.ts";
 import { cliHostRequester } from "../../src/host/requester.ts";
+import { requestHostStop, type HostStopResult } from "../../src/host/protocol.ts";
 import type { HostRequester } from "../../src/host/requester.ts";
 import { realResetSystem } from "../../src/host/reset-system.ts";
 import type { StopWaitTarget } from "../../src/host/stop-when-idle.ts";
@@ -172,6 +174,7 @@ import {
     type LiveProcessReads,
     type LiveProcessRecord,
 } from "../../src/live-process.ts";
+import { inspectWindowsProcesses, type WindowsProcessDoctorReport } from "../windows-process-doctor.ts";
 import {
     diagnoseProviders,
     renderProviderDoctor,
@@ -350,6 +353,9 @@ export interface CliDependencies {
     }) => Promise<StopWhenIdleOutcome | undefined>;
     readonly forceStopHost?: () => Promise<ForceStopOutcome | undefined>;
     readonly doctor?: () => Promise<VeraDoctorReport>;
+    readonly platform?: NodeJS.Platform;
+    readonly inspectWindowsProcesses?: (home: string) => Promise<WindowsProcessDoctorReport>;
+    readonly requestWindowsPruneStop?: (record: HostLockRecord) => Promise<HostStopResult>;
     readonly prune?: () => Promise<readonly LiveProcessRecord[]>;
     readonly confirmPruneProcess?: (
         process: LiveProcessRecord,
@@ -852,6 +858,43 @@ export async function runCli(
             errorOutput.write(renderCliUsage());
             return 1;
         }
+        if ((dependencies.platform ?? process.platform) === "win32") {
+            const report = await (dependencies.inspectWindowsProcesses ?? inspectWindowsProcesses)(veraHomeDirectory());
+            for (const record of report.records) output.write(`PID ${record.pid} ${record.kind}: ${record.status}.\n`);
+            for (const issue of report.issues) output.write(`${issue}\n`);
+            if (!report.available) return 1;
+            if (report.hostPid === undefined) {
+                output.write(report.records.length === 0 ? "No recorded Vera processes.\n"
+                    : report.records.some((record) => record.status === "unverified")
+                        ? "Unverified processes were left running.\n"
+                        : report.records.some((record) => record.status === "running")
+                            ? "Recorded processes were left running.\n" : "Stale records were left in place.\n");
+                return report.issues.length === 0 ? 0 : 1;
+            }
+            const confirmed = await (dependencies.confirmHostStop ?? confirmResidentHostStop)(false);
+            if (!confirmed) {
+                output.write("Resident Vera host was left running.\n");
+                return 0;
+            }
+            const lock = await inspectHostLockFile(join(veraRuntimeDirectory(), "host.json"));
+            if (lock.state !== "valid" || report.hostRecord === undefined
+                || lock.record.pid !== report.hostRecord.pid
+                || lock.record.started_at !== report.hostRecord.started_at
+                || lock.record.socket_path !== report.hostRecord.socket_path) {
+                output.write("Resident host identity changed; left it running.\n");
+                return 1;
+            }
+            const result = await (dependencies.requestWindowsPruneStop ?? ((record) => requestHostStop(
+                record.socket_path, record, () => {}, { requester: cliHostRequester("prune") },
+            )))(lock.record);
+            if (result.type === "accepted" || result.type === "stopped") {
+                output.write(`Resident Vera host PID ${report.hostPid} accepted the stop request.\n`);
+            } else {
+                output.write(`Resident Vera host PID ${report.hostPid} did not accept the stop request; left it running.\n`);
+            }
+            if (report.records.some((record) => record.status === "running" || record.status === "unverified")) output.write("Other recorded processes were left running.\n");
+            return result.type === "accepted" || result.type === "stopped" ? 0 : 1;
+        }
         const records = (await (dependencies.prune ?? (async () =>
             listLiveProcesses()
         ))()).filter((record) => record.pid !== process.pid);
@@ -936,7 +979,10 @@ export async function runCli(
             return 0;
         }
         const report = await (
-            dependencies.doctor ?? diagnoseVeraProcesses
+            dependencies.doctor ?? (() => diagnoseVeraProcesses({
+                ...(dependencies.platform === undefined ? {} : { platform: dependencies.platform }),
+                ...(dependencies.inspectWindowsProcesses === undefined ? {} : { inspectWindows: dependencies.inspectWindowsProcesses }),
+            }))
         )();
         const sockets = await diagnoseDoctorTmuxSockets(dependencies);
         output.write(colorizeVeraDoctor(renderVeraDoctor(report), {
@@ -2266,6 +2312,7 @@ async function diagnoseDoctorTmuxSockets(
     if (dependencies.tmuxSockets !== undefined) {
         return dependencies.tmuxSockets();
     }
+    if (dependencies.platform === "win32") return diagnoseTmuxSockets({ platform: "win32" });
     if (dependencies.doctor !== undefined) {
         return { healthy: true, directory: "", sockets: [] };
     }

@@ -74,6 +74,38 @@ test("stray sockets are Vera-owned leftovers; default and live pi stay", () => {
     });
 });
 
+test("@core Windows tmux doctor is not applicable and performs no checks or sweep", async () => {
+    const unexpected = () => { throw new Error("unexpected tmux operation"); };
+    const options = {
+        platform: "win32" as const,
+        listNames: unexpected,
+        sampleLiveNames: unexpected,
+        killServer: unexpected,
+        unlinkSocket: unexpected,
+    };
+    const report = await diagnoseTmuxSockets(options);
+    expect(report.healthy).toBe(true);
+    expect(report.sockets).toEqual([]);
+    expect(renderTmuxSocketDoctor(report)).toBe("Tmux sockets\n  Not applicable on Windows.\n");
+    expect(await sweepStaleTmuxSockets(options)).toEqual({ killedServers: 0, unlinkedFiles: 0 });
+    expect(await sweepStaleTmuxSockets(report)).toEqual({ killedServers: 0, unlinkedFiles: 0 });
+});
+
+test("@core macOS and Linux tmux doctor output is unchanged", async () => {
+    for (const platform of ["darwin", "linux"] as const) {
+        const report = await diagnoseTmuxSockets({
+            platform,
+            directory: "/tmp/tmux-501",
+            listNames: async () => ["default", "vera-old"],
+            sampleLiveNames: async () => new Set(["default"]),
+        });
+        expect(report.healthy).toBe(false);
+        expect(renderTmuxSocketDoctor(report)).toBe(
+            "Tmux sockets\n  Directory: /tmp/tmux-501\n  Files: 2 (1 live server, 1 leftover Vera socket)\n1 leftover tmux socket can be removed.\n",
+        );
+    }
+});
+
 test("doctor reports leftover Vera sockets without listing every file", async () => {
     const report = await diagnoseTmuxSockets({
         directory: "/tmp/tmux-501",
