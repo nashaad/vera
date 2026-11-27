@@ -86,17 +86,35 @@ function Invoke-FileRetry([scriptblock]$Operation) {
     }
 }
 
+function Remove-ReleaseLink([string]$Path) {
+    if ($null -ne (Get-LinkTarget $Path)) {
+        Invoke-FileRetry { [IO.Directory]::Delete($Path) }
+    }
+}
+
 function Set-ReleaseLink([string]$Path, [string]$Target) {
-    $previous = Get-LinkTarget $Path
-    if ($null -ne $previous) { Invoke-FileRetry { [IO.Directory]::Delete($Path) } }
+    $parent = Split-Path -Parent $Path
+    $name = Split-Path -Leaf $Path
+    $temporary = Join-Path $parent ".$name.$PID"
+    $backup = Join-Path $parent ".$name.previous"
+    Remove-ReleaseLink $temporary
+    New-Item -ItemType Junction -Path $temporary -Target $Target | Out-Null
+    $moved = $false
     try {
-        New-Item -ItemType Junction -Path $Path -Target $Target | Out-Null
+        if ($null -ne (Get-LinkTarget $Path)) {
+            Remove-ReleaseLink $backup
+            Invoke-FileRetry { [IO.Directory]::Move($Path, $backup) }
+            $moved = $true
+        }
+        Invoke-FileRetry { [IO.Directory]::Move($temporary, $Path) }
     } catch {
-        if ($null -ne $previous) {
-            try { New-Item -ItemType Junction -Path $Path -Target $previous | Out-Null }
-            catch { Write-Warning "Could not restore $Path. Its previous target was $previous." }
+        if ($moved) {
+            try { Invoke-FileRetry { [IO.Directory]::Move($backup, $Path) } }
+            catch { Write-Warning "Could not restore $Path from $backup." }
         }
         throw
+    } finally {
+        Remove-ReleaseLink $temporary
     }
 }
 
