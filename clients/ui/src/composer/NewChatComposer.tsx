@@ -5,6 +5,7 @@ import { useDraftModels } from "../models/useDraftModels.ts";
 import { useRouter } from "../pages/router.tsx";
 import { MAX_FOLDER_CHECKS, type CreateSessionResult, type DesktopBridge } from "../protocol/bridge.ts";
 import { readNotesOffer } from "../state/notesOffer.ts";
+import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import type { NewChatComposerProps } from "./Composer.tsx";
 import { ComposerBox } from "./ComposerBox.tsx";
@@ -209,12 +210,15 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         setFolder(next);
     };
     const capturePaths = new Set(captures.map((capture) => capture.path));
+    const fileChips = uiPlatform() === "win32"
+        ? files.map((path) => ({ key: path, label: windowsPathName(path, "win32")!, name: path, attaching: false }))
+        : files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }));
     const chips = [...images.filter((image) => !capturePaths.has(image.path)).map((image) => ({
         key: image.path,
         label: `Image ${image.number}`,
         name: image.name,
         attaching: false,
-    })), ...files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }))];
+    })), ...fileChips];
 
     return (
         <div className="composer-inner">

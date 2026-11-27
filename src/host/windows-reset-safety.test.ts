@@ -65,7 +65,7 @@ test("@core Windows reset clears absent host and worker pipes despite live PIDs"
     };
     let output = "";
     const result = await runHostReset({ home, assumeYes: true }, {
-        platform: "win32", system: resetSystem, pipeOccupied,
+        platform: "win32", system: resetSystem, pipeOccupied, listWindowsPipes: async function* () {},
         confirm: async () => true, output: (text) => { output += text; }, errorOutput: (text) => { throw new Error(text); },
     });
     expect(result).toBe(0);
@@ -105,7 +105,7 @@ test("Windows reset keeps a record when its pipe reappears during cleanup", asyn
         const resetSystem: ResetSystem = { ...system, commandOf: () => undefined,
             signal: () => { throw new Error("unexpected signal"); }, wait: async () => {} };
         await expect(runHostReset({ home, assumeYes: true }, {
-            platform: "win32", system: resetSystem, pipeOccupied: async () => ++probes > 1,
+            platform: "win32", system: resetSystem, pipeOccupied: async () => ++probes > 1, listWindowsPipes: async function* () {},
             confirm: async () => true, output: () => {}, errorOutput: () => {},
         })).rejects.toThrow("Could not verify");
         expect(existsSync(path)).toBe(true);

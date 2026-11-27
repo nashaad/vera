@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { dropLiveProcessIn } from "../live-process.ts";
 import { inspectHostLockFile, defaultHostLockPath } from "./lockfile.ts";
 import { windowsPipeOccupied } from "./windows-pipe.ts";
+import { checkWindowsResetPipes, type WindowsPipeLister } from "./windows-reset-pipes.ts";
 import { requestHostStop, type HostIdentity, type HostRequester, type HostStopResult } from "./protocol.ts";
 import { cliHostRequester } from "./requester.ts";
 import { listAgentsThroughHost } from "./agent-list-client.ts";
@@ -38,6 +39,7 @@ export interface ResetOptions {
 export interface ResetDependencies {
     readonly platform?: NodeJS.Platform;
     readonly pipeOccupied?: (socketPath: string) => Promise<boolean>;
+    readonly listWindowsPipes?: WindowsPipeLister;
     readonly system: ResetSystem;
     readonly confirm: (question: string) => Promise<boolean>;
     readonly output: (text: string) => void;
@@ -84,6 +86,7 @@ export async function runHostReset(options: ResetOptions, dependencies: ResetDep
     const stoppable = stoppableResetCandidates(discovery.candidates, dependencies.isAncestor);
     if (stoppable.length === 0 && discovery.candidates.length === 0 && discovery.records.length === 0
         && discovery.lock.state === "absent" && discovery.unproven.length === 0 && !hasStaleRuntimeFiles(discovery)) {
+        if ((dependencies.platform ?? process.platform) === "win32" && !await windowsResetPipesClear(discovery, dependencies)) return 1;
         output(`Nothing to reset: no Vera process or record belongs to ${discovery.home}.\n`);
         return 0;
     }
@@ -110,9 +113,22 @@ export async function runHostReset(options: ResetOptions, dependencies: ResetDep
         return 1;
     }
     for (const candidate of stopped) output(`Stopped ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.\n`);
+    if ((dependencies.platform ?? process.platform) === "win32" && !await windowsResetPipesClear(discovery, dependencies)) return 1;
     await clearRuntime(discovery, stopped, dependencies);
     output("Removed stale sockets, session process records and the host lock. The next vera starts a fresh host.\n");
     return 0;
+}
+
+async function windowsResetPipesClear(discovery: ResetDiscovery, dependencies: ResetDependencies): Promise<boolean> {
+    try {
+        const holder = await checkWindowsResetPipes(discovery.home, dependencies.listWindowsPipes, dependencies.pipeOccupied);
+        if (holder === undefined) return true;
+        dependencies.errorOutput(`A pipe is still occupied: ${holder}.\n`);
+    } catch (error) {
+        dependencies.errorOutput(`Windows pipe listing failed: ${error instanceof Error ? error.message : String(error)}.\n`);
+    }
+    dependencies.errorOutput("Stopped records and sockets were left in place. Run 'vera host reset' again after the process above exits.\n");
+    return false;
 }
 
 function hasStaleRuntimeFiles(discovery: ResetDiscovery): boolean {

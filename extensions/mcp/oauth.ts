@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
+import { urlOpenerCommand } from "../../src/url-opener.ts";
 
 export interface AuthorizationEndpoints {
     readonly authorizationEndpoint: string;
@@ -353,7 +354,23 @@ function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
     });
 }
 
-function openInBrowser(url: string): void {
+export function openInBrowser(
+    url: string,
+    platform: NodeJS.Platform = process.platform,
+    run: (argv: readonly string[]) => void = (argv) => {
+        const child = spawn(argv[0]!, argv.slice(1), { stdio: "ignore", detached: true });
+        child.on("error", () => {});
+        child.unref();
+    },
+): void {
+    if (platform === "win32") {
+        try {
+            run(urlOpenerCommand(url, { platform }));
+        } catch {
+            return;
+        }
+        return;
+    }
     const command = process.platform === "darwin" ? "open" : "xdg-open";
     spawn(command, [url], { stdio: "ignore", detached: true }).unref();
 }
