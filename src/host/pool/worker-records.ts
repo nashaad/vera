@@ -15,6 +15,7 @@ export interface RecordedWorker extends WorkerStopIdentity {
     readonly id: string;
     readonly path: string;
     readonly hostPid?: number;
+    readonly socketPath?: string;
 }
 
 export async function readRecordedWorkers(home: string, platform: NodeJS.Platform = process.platform): Promise<readonly RecordedWorker[]> {
@@ -47,6 +48,8 @@ export async function readRecordedWorkers(home: string, platform: NodeJS.Platfor
         }
         records.push({
             id: record.id, pid: record.pid, started_at: record.started_at, path,
+            ...(platform === "win32" && typeof record.socket_path === "string" && record.socket_path.length > 0
+                ? { socketPath: record.socket_path } : {}),
             ...(typeof record.start_stamp === "string" ? { start_stamp: record.start_stamp } : {}),
             ...(typeof record.host_pid === "number" && Number.isSafeInteger(record.host_pid) && record.host_pid > 0
                 ? { hostPid: record.host_pid } : {}),
