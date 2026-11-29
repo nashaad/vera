@@ -773,6 +773,29 @@ with the new choice.
 
 ## Composer
 
+### Add a right pane to context
+
+Choose `Add to context` in the right pane header to add the active tab to the
+main conversation's composer, or to New Chat when no main conversation is open.
+Your draft stays in place and nothing is sent until you send it. The button is
+disabled when the tab has no available context.
+
+An open file is added as a file attachment; save unsaved edits first. Browser
+adds the current URL, not the page contents. An open artifact adds its identity
+and a snapshot of its markdown. Other supported panes add labeled snapshots of
+what they show. A Chat or subagent conversation adds the newest loaded messages
+that fit, without cutting a message; it does not load earlier history.
+
+Text snapshots appear as removable chips and are kept in memory while the
+composer is open, not across a window restart. They share the eight-attachment
+limit with files and images. Each text
+item is limited to 64 KiB, and text items together to 256 KiB. If an item is too
+large, Vera reports it instead of adding it. On New Chat, remove attached text
+context before running an extension slash command, so the context cannot change
+the command's arguments.
+
+### Writing and sending
+
 The composer is a box for your message with a row of chips above it and a bar
 below it. The chips show where the session runs: `This Mac`, the folder by its
 last path segment, and the folder's git branch when it has one. A chat shows
@@ -846,7 +869,8 @@ Files and images:
 - The `+` button opens the system file picker. You can also drop files on the
   composer or transcript, paste files, or paste a line of absolute paths.
   A pasted non-image file needs a path on disk.
-- A message can hold up to eight files, each at most 20 MB. A file over a limit
+- A message can hold up to eight files, images and pane context items together;
+  each file is at most 20 MB. A file over a limit
   is refused and the other selected files stay in the composer. Each file has
   a removable chip; removing it does not change the original.
 - When you send, a chat copies each non-image file into its own folder. A name
