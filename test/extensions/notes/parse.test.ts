@@ -9,6 +9,15 @@ describe("notes parsing", () => {
         expect(readSection(text, "Missing")).toBeUndefined();
     });
 
+    test("@core reads Setext heading sections and checks both heading lines", () => {
+        const text = "Start\r\n=====\r\n\r\nRisks\r\n-----\r\nText\r\n\r\nEnd\r\n===\r\n";
+        expect(readSection(text, "Risks")).toBe("Risks\r\n-----\r\nText\r\n\r\n");
+        expect(readSection(text, "Start")).toBe(text.slice(0, text.indexOf("End")));
+        expect(checkMergeReparse("New\n===\n", "Old\n===\n", "Old\n===\n")).toEqual([
+            { kind: "structural_line", line: 1, text: "New" },
+        ]);
+    });
+
     test("@core ignores headings and links inside fences", () => {
         const text = "# Real\n```md\n## Fake\n[[Hidden]]\n```\n## Next\n[[Doc#^id]] ![[Doc#^other]]";
         expect(parseHeadings(text).map((h) => h.text)).toEqual(["Real", "Next"]);
