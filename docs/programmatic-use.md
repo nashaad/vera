@@ -113,6 +113,22 @@ Add `--format json` for the same user-facing transcript as versioned JSON.
 Output goes to stdout; redirect it to save a file. Export does not modify the
 conversation or workspace.
 
+To print only the latest saved assistant text entry on the active branch:
+
+```sh
+vera export quiet-reef:7e3d --last-reply
+```
+
+Use a session name from `vera ls --all`, a session UUID, or a session-file
+path. A name needs a running host and must be unambiguous across its listing.
+A UUID can also name a file in the current Vera home's session directory when
+the host is stopped. A path works without the host. An existing path takes
+precedence over a session name; use the UUID when both have the same name.
+The reply is written as saved, without an added newline. The saved entry can be
+older than a turn that is still running. A missing session or a branch with no
+reply is an error.
+`--last-reply` cannot be combined with `--format`.
+
 ## Inspect a recorded request
 
 ```sh

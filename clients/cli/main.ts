@@ -12,6 +12,7 @@ import {
 } from "../../src/config.ts";
 import { shippedProviderIds } from "../../src/providers/definitions.ts";
 import { resolveAgentIdentifier } from "./agent-id.ts";
+import { exportLastReply, LastReplyExportError } from "./last-reply.ts";
 import { abortAgentThroughHost, abortPoolAgentThroughHost } from "../../src/host/agent-abort-client.ts";
 import {
     closeAgentThroughHost,
@@ -695,11 +696,7 @@ export async function runCli(
         && (args.length === 1 || (args.length === 2 && args[1] === "--all"))
     ) {
         const all = args.length === 2;
-        const listing = dependencies.listAgentPage !== undefined
-            ? await dependencies.listAgentPage()
-            : dependencies.listAgents === undefined
-                ? await listLiveAgentPage()
-                : { agents: await dependencies.listAgents() };
+        const listing = await listCliAgentPage(dependencies);
         const agents = listing.agents;
         const here = workspaceKey(process.cwd());
         output.write(renderAgentList(
@@ -752,6 +749,19 @@ export async function runCli(
 
     const exportRequest = parseExportRequest(args);
     if (exportRequest !== undefined) {
+        if (exportRequest.kind === "last_reply") {
+            try {
+                output.write(await exportLastReply(
+                    exportRequest.selector,
+                    () => listCliAgentPage(dependencies),
+                ));
+                return 0;
+            } catch (error) {
+                if (!(error instanceof LastReplyExportError)) throw error;
+                errorOutput.write(`${error.message}\n`);
+                return 1;
+            }
+        }
         const rendered = await (dependencies.exportSession ?? exportSession)(
             exportRequest.sessionPath,
             exportRequest.format,
@@ -1595,21 +1605,36 @@ export function renderImportOutcome(
     return `${lead}\nResume it with: vera resume ${outcome.sessionId}\n`;
 }
 
-function parseExportRequest(
-    args: readonly string[],
-): { readonly sessionPath: string; readonly format: SessionExportFormat } | undefined {
-    if (args[0] !== "export" || typeof args[1] !== "string" || args[1].length === 0) {
+interface TranscriptExportRequest {
+    readonly kind: "transcript";
+    readonly sessionPath: string;
+    readonly format: SessionExportFormat;
+}
+
+interface LastReplyExportRequest {
+    readonly kind: "last_reply";
+    readonly selector: string;
+}
+
+type ExportRequest = TranscriptExportRequest | LastReplyExportRequest;
+
+function parseExportRequest(args: readonly string[]): ExportRequest | undefined {
+    if (args[0] !== "export" || typeof args[1] !== "string"
+        || args[1].length === 0 || args[1].startsWith("--")) {
         return undefined;
     }
     if (args.length === 2) {
-        return { sessionPath: args[1], format: "markdown" };
+        return { kind: "transcript", sessionPath: args[1], format: "markdown" };
+    }
+    if (args.length === 3 && args[2] === "--last-reply") {
+        return { kind: "last_reply", selector: args[1] };
     }
     if (
         args.length === 4
         && args[2] === "--format"
         && (args[3] === "markdown" || args[3] === "json")
     ) {
-        return { sessionPath: args[1], format: args[3] };
+        return { kind: "transcript", sessionPath: args[1], format: args[3] };
     }
     return undefined;
 }
@@ -1815,6 +1840,12 @@ async function listLiveAgents(): Promise<readonly RegisteredAgentSummary[]> {
 async function listLiveAgentPage(): Promise<ListedAgentsPage> {
     const host = await readPairedLiveHost();
     return host === undefined ? { agents: [] } : await listAgentPageThroughHost(host.socket_path);
+}
+
+async function listCliAgentPage(dependencies: CliDependencies): Promise<ListedAgentsPage> {
+    if (dependencies.listAgentPage !== undefined) return await dependencies.listAgentPage();
+    if (dependencies.listAgents !== undefined) return { agents: await dependencies.listAgents() };
+    return await listLiveAgentPage();
 }
 
 async function abortLiveAgent(agentId: string): Promise<void | "no_turn"> {
