@@ -8,6 +8,12 @@ describe("paragraph IDs", () => {
         expect(result.ids.map((item) => item.id)).toEqual(["first"]);
     });
 
+    test("@core distinguishes code spans from known inline IDs", () => {
+        const result = liftIds("`` inside ` ^id `` outside ^id after ^tail\n", ["id"]);
+        expect(result.text).toBe("`` inside ` ^id `` outside after\n");
+        expect(result.ids.map((item) => item.id)).toEqual(["id", "tail"]);
+    });
+
     test("@core restores an ID through an edit and records a deleted ID", () => {
         expect(restoreIds("Launch Monday ^launch\n", "Launch Monday ^launch\n", "Launch Tuesday\n", "Launch Tuesday\n").text).toBe("Launch Tuesday ^launch\n");
         expect(restoreIds("Gone ^old\n", "Gone ^old\n", "", "").deletedIds).toEqual(["old"]);
@@ -63,10 +69,20 @@ describe("paragraph IDs", () => {
         expect(result.aliases).toEqual([{ id: "a", target: "b" }]);
     });
 
+    test("@core scans large caret and malformed-link runs", () => {
+        const carets = "^".repeat(500_000);
+        expect(escapeStrayCarets(carets)).toEqual({ text: "\\^".repeat(500_000), escaped: 500_000 });
+        const brackets = "[".repeat(500_000);
+        expect(escapeStrayCarets(`${brackets}^`)).toEqual({ text: `${brackets}\\^`, escaped: 1 });
+        const unclosed = `${"[".repeat(250_000)}](${"x".repeat(250_000)}^`;
+        expect(escapeStrayCarets(unclosed)).toEqual({ text: `${unclosed.slice(0, -1)}\\^`, escaped: 1 });
+    });
+
     test("@core escapes introduced carets and generates unique IDs", () => {
         expect(escapeStrayCarets("score ^42 and \\^safe")).toEqual({ text: "score \\^42 and \\^safe", escaped: 1 });
-        const protectedText = "[[Doc#^id]] `^code`\n```\n^fenced\n```\n";
+        const protectedText = "[[Doc#^id]] [label](path#^id) ![image](path#^id) `^code`\n```\n^fenced\n```\n";
         expect(escapeStrayCarets(protectedText)).toEqual({ text: protectedText, escaped: 0 });
+        expect(escapeStrayCarets("[unclosed ^caret")).toEqual({ text: "[unclosed \\^caret", escaped: 1 });
         let value = 0;
         expect(generateId(["aaaaaa"], (bytes) => bytes.fill(value++))).toBe("bbbbbb");
     });

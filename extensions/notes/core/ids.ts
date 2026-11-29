@@ -57,14 +57,19 @@ function scan(text: string): ScannedLine[] {
     });
 }
 
-function inlineCode(text: string, position: number): boolean {
-    const ticks = text.slice(0, position).match(/`+/g) ?? [];
+function inlineCodeCursor(text: string): (position: number) => boolean {
+    const ticks = text.matchAll(/`+/g);
+    let next = ticks.next();
     let open = 0;
-    for (const tick of ticks) {
-        if (!open) open = tick.length;
-        else if (open === tick.length) open = 0;
-    }
-    return open !== 0;
+    return (position) => {
+        while (!next.done && next.value.index! < position) {
+            const length = next.value[0].length;
+            if (!open) open = length;
+            else if (open === length) open = 0;
+            next = ticks.next();
+        }
+        return open !== 0;
+    };
 }
 
 export function liftIds(text: string, knownIds: readonly string[] = []): LiftedIds {
@@ -74,9 +79,10 @@ export function liftIds(text: string, knownIds: readonly string[] = []): LiftedI
     for (let index = 0; index < scanned.length; index++) {
         const line = scanned[index]!;
         if (line.code || /^(?: {4}|\t)/.test(line.body) && !/^\s*(?:[-+*]|\d+[.)])\s/.test(line.body)) continue;
+        const inlineCode = inlineCodeCursor(line.body);
         for (const embedded of line.body.matchAll(/[ \t]\^([A-Za-z0-9-]+)(?=[ \t])/g)) {
             const caret = embedded.index! + 1;
-            if (!known.has(embedded[1]!) || inlineCode(line.body, caret)) continue;
+            if (!known.has(embedded[1]!) || inlineCode(caret)) continue;
             const start = line.start + embedded.index!;
             const end = start + embedded[0].length;
             ids.push({ id: embedded[1]!, line: index, start, end, standalone: false, leftover: true, marker: embedded[0] });
@@ -84,7 +90,7 @@ export function liftIds(text: string, knownIds: readonly string[] = []): LiftedI
         const match = /(?:^|[ \t])\^([A-Za-z0-9-]+)$/.exec(line.body);
         if (!match) continue;
         const caret = line.body.length - match[1]!.length - 1;
-        if (inlineCode(line.body, caret)) continue;
+        if (inlineCode(caret)) continue;
         const standalone = line.body.slice(0, caret).trim() === "";
         if (standalone && (!scanned[index - 1] || scanned[index - 1]!.body.trim() !== "" || (scanned[index + 1] && scanned[index + 1]!.body.trim() !== ""))) continue;
         const start = line.start + (standalone ? caret : match.index);
@@ -373,6 +379,38 @@ export interface TextRange {
     end: number;
 }
 
+function* linkRanges(text: string): Generator<TextRange> {
+    let position = 0;
+    let closeBracket = -1;
+    let closeParen = -1;
+    let noMoreParens = false;
+    while (position < text.length) {
+        if (text[position] !== "[") {
+            position++;
+            continue;
+        }
+        if (closeBracket < position + 1) closeBracket = text.indexOf("]", position + 1);
+        if (closeBracket < 0) return;
+        if (text[position + 1] === "[" && closeBracket > position + 2 && text[closeBracket + 1] === "]") {
+            yield { start: position, end: closeBracket + 2 };
+            position = closeBracket + 2;
+            continue;
+        }
+        if (text[closeBracket + 1] === "(") {
+            if (!noMoreParens && closeParen < closeBracket + 2) {
+                closeParen = text.indexOf(")", closeBracket + 2);
+                noMoreParens = closeParen < 0;
+            }
+            if (closeParen >= 0) {
+                yield { start: position, end: closeParen + 1 };
+                position = closeParen + 1;
+                continue;
+            }
+        }
+        position++;
+    }
+}
+
 export function escapeStrayCarets(text: string, knownIds: readonly string[] = [], range?: TextRange): { text: string; escaped: number } {
     const known = new Set(knownIds);
     const valid = new Set(liftIds(text, knownIds).ids.filter((item) => known.has(item.id)).map((item) => item.end - item.id.length - 1));
@@ -383,16 +421,16 @@ export function escapeStrayCarets(text: string, knownIds: readonly string[] = []
             parts.push(line.raw);
             continue;
         }
-        const protectedRanges: Array<{ start: number; end: number }> = [];
-        for (const match of line.body.matchAll(/!?\[\[[^\]\n]+\]\]|!?\[[^\]\n]*\]\([^\n)]*\)/g)) {
-            protectedRanges.push({ start: match.index!, end: match.index! + match[0].length });
-        }
+        const inlineCode = inlineCodeCursor(line.body);
+        const links = linkRanges(line.body);
+        let link = links.next();
         let last = 0;
         for (let index = 0; index < line.body.length; index++) {
             const absolute = line.start + index;
             if (line.body[index] !== "^" || (range && (absolute < range.start || absolute >= range.end))
-                || valid.has(absolute) || inlineCode(line.body, index)
-                || protectedRanges.some((protectedRange) => protectedRange.start <= index && index < protectedRange.end)) continue;
+                || valid.has(absolute) || inlineCode(index)) continue;
+            while (!link.done && link.value.end <= index) link = links.next();
+            if (!link.done && link.value.start <= index && index < link.value.end) continue;
             let slashes = 0;
             for (let j = index - 1; j >= 0 && line.body[j] === "\\"; j--) slashes++;
             if (slashes % 2 === 0) {
