@@ -15,7 +15,10 @@ interface PendingSave {
 }
 
 function success(rev: number, patch: readonly NoteTextChange[] | null = null, conflicts: readonly NoteConflict[] = []): SaveNoteResult {
-    return { rev, merged: patch !== null, patch, conflicts };
+    return {
+        rev, merged: patch !== null, patch, conflicts,
+        ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
+    };
 }
 
 async function settle(): Promise<void> {

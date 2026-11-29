@@ -48,7 +48,10 @@ class Buffer implements SaveBuffer {
 }
 
 function success(rev: number, patch: readonly NoteTextChange[] | null = null, conflicts: readonly NoteConflict[] = []): SaveNoteResult {
-    return { rev, merged: patch !== null, patch, conflicts };
+    return {
+        rev, merged: patch !== null, patch, conflicts,
+        ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
+    };
 }
 
 function setup(buffer: SaveBuffer, initialText = buffer.getText()) {
@@ -164,7 +167,15 @@ describe("Notes page save loop", () => {
             id: 1, doc: "note_1", rev: 2, kept: "head text", base: "base", mine: "mine",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
-        calls[0]!.resolve(success(2, [{ from: 0, to: 4, insert: "raven" }], [conflict]));
+        calls[0]!.resolve({
+            ...success(2, [{ from: 0, to: 4, insert: "raven" }], [conflict]),
+            ids: {
+                aliases: [{ id: "old", target: "new" }],
+                deletedIds: ["deleted"],
+                strippedIds: ["copied"],
+                duplicates: ["duplicate"],
+            },
+        });
         expect(await saving).toBe(true);
         expect(buffer.text).toBe("raven sails");
         expect(notices).toEqual([[conflict]]);
