@@ -37,14 +37,23 @@ processes for conversations. Clients attach to a session process and use the
 host to find it again after a disconnect. To choose a different mode, see
 [Host processes](configuration-files.md#host-processes). If a session process exits,
 the host replaces it and an interrupted prompt turn fails. Send the prompt
-again to retry it. After three process failures in one minute, the host leaves that
-process unavailable until the host restarts.
+again to retry it. If the host cannot confirm that the old process has exited
+or cannot finish recovery cleanup, the slot stays unavailable while the host
+retries with increasing delays, up to 30 seconds between checks. `vera ls`
+shows the unavailable process and its reason. If the first session process
+cannot start and its exit cannot be confirmed, the host stays running without
+starting a replacement that could overlap it. After three process failures in
+one minute, the host leaves that process unavailable until the host restarts.
+
 An interrupted inbox, schedule, or watch wake stays unread and appears when
 you next attach. A later entry can wake the conversation normally. A monitored
 command keeps its owning conversation resident until its outcome is handed off.
-If its executor is lost, Vera verifies and stops its remaining command group
-before recording an interruption; it does not rerun the command. A host
-reconnect alone is not executor loss.
+If its executor is lost, Vera attempts to verify and stop its remaining command
+processes before recording an interruption; it does not rerun the command. On
+Windows, if Vera cannot verify a process or confirm it stopped, the interruption
+notice names the PID and says Vera no longer manages it and it may still be
+running. The conversation can resume. A host reconnect alone is not executor
+loss.
 
 If the host crashes while a session process is still running, that process keeps
 its client connections for 30 seconds. A running turn can finish during that
@@ -350,16 +359,20 @@ The command prints Stopped only after the process exits. If the host does not an
 the command leaves it running and exits with status 1. `vera host stop --force`
 asks the host to cut the running turns and drop their queued prompts, then stop.
 The dropped prompts are recorded as not started. If the host does not answer the cut,
-or has not stopped within 10 seconds, the command sends SIGTERM, then SIGKILL
-if the host ignores it, and says which of these happened.
+or has not stopped within 10 seconds, the command attempts to stop the verified
+host and says what happened. On Windows, it verifies the host through its pipe
+again before forcing that host process to stop.
 
 In pool mode, an ordinary stop waits for running turns on every session
 process, then stops all session processes before removing the host lock. A
 forced stop asks the host to cut its turns first. If it cannot answer, the
-command stops the host, then each verified session process.
-If a session process is unavailable, `vera ls` keeps its last known session
-summaries and names the unavailable process after the table. Reconnect host
-and automatic restart use the home configuration when they start a host.
+command stops the host, then each verified session process. On Windows, an
+unverified session process is left running; stop names its PID with
+`left running, not verified` and exits 1 without claiming that its turns
+finished. If a session process is unavailable, `vera ls` keeps its last known
+session summaries and names the unavailable process and its reason after the
+table. Reconnect host and automatic restart use the home configuration when
+they start a host.
 If a host is starting before its lock is published, stop reports the startup
 in progress instead of reporting that no host is running.
 An ordinary stop also reports startup in progress while a pooled host adopts
