@@ -11,9 +11,15 @@ const MAX_CONTEXT_LINES = 50;
 const OUTPUT_MODES = ["files_with_matches", "content", "count"] as const;
 type OutputMode = (typeof OUTPUT_MODES)[number];
 
-const RIPGREP_NOT_FOUND_MESSAGE = "ripgrep (rg) is required for the grep "
-    + "tool but was not found on PATH. Install it (e.g. `brew install "
-    + "ripgrep`, `apt install ripgrep`) and try again.";
+export function ripgrepNotFoundMessage(platform: NodeJS.Platform = process.platform): string {
+    if (platform === "win32") {
+        return "ripgrep (rg) is required for the grep tool but was not found on PATH. "
+            + "Install it (e.g. `winget install BurntSushi.ripgrep.MSVC`) and try again.";
+    }
+    return "ripgrep (rg) is required for the grep "
+        + "tool but was not found on PATH. Install it (e.g. `brew install "
+        + "ripgrep`, `apt install ripgrep`) and try again.";
+}
 
 const DESCRIPTION = [
     "Search file contents with ripgrep. Read-only; does not go through a shell.",
@@ -136,12 +142,12 @@ async function runRipgrep(
     offset: number,
 ): Promise<ToolOutput> {
     if (Bun.which("rg", { PATH: process.env.PATH ?? "" }) === null) {
-        return { kind: "output", output: RIPGREP_NOT_FOUND_MESSAGE, isError: true };
+        return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
     const subprocess = spawnRipgrep(args);
     if (subprocess === null) {
-        return { kind: "output", output: RIPGREP_NOT_FOUND_MESSAGE, isError: true };
+        return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
     const [collected, stderr, exitCode] = await Promise.all([
