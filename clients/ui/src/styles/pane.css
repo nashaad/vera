@@ -103,7 +103,7 @@
     top: calc(100% + var(--vera-space));
     right: 0;
     width: calc(var(--vera-space) * 64);
-    max-width: 80vw;
+    max-width: 100%;
     padding: calc(var(--vera-space) * 2);
     color: var(--vera-text);
     background: var(--vera-surface);
