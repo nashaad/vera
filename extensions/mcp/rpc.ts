@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../../src/windows-script.ts";
 
 export interface JsonRpcError {
     readonly code: number;
@@ -47,12 +48,25 @@ export function stdioSpawnOptions(
     };
 }
 
+export function stdioCommand(
+    command: readonly string[],
+    env: NodeJS.ProcessEnv,
+    platform: NodeJS.Platform = process.platform,
+): readonly string[] {
+    if (platform === "win32" && /\.(cmd|bat)$/i.test(command[0]!)) {
+        return windowsScriptArgv(command[0]!, command.slice(1), { platform, env });
+    }
+    return command;
+}
+
 export function startStdioTransport(
     command: readonly string[],
     env: Readonly<Record<string, string>>,
     cwd: string | undefined,
 ): McpTransport {
-    const child: ChildProcess = spawn(command[0]!, command.slice(1), stdioSpawnOptions(env, cwd));
+    const options = stdioSpawnOptions(env, cwd);
+    const argv = stdioCommand(command, options.env);
+    const child: ChildProcess = spawn(argv[0]!, argv.slice(1), { ...options, ...windowsScriptSpawnOptions(argv) });
     const pending = new Map<number, PendingRequest>();
     let nextId = 1;
     let alive = true;
