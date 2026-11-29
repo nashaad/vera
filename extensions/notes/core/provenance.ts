@@ -1,4 +1,5 @@
 import { diffHunks, lines } from "./diff.ts";
+import type { DiffHunk } from "./diff.ts";
 import type { IdLineSpan, IdProvenance, LiftedId, LiftedIds } from "./ids.ts";
 
 type MergeSource = "base" | "head" | "incoming";
@@ -22,7 +23,7 @@ interface SideAlignment {
     sideToBase: Map<number, readonly IdLineSpan[]>;
 }
 
-function identityLine(tokens: readonly MergeLine[], marker: LiftedId): number {
+export function identityLine(tokens: readonly MergeLine[], marker: LiftedId): number {
     return marker.standalone ? tokens[marker.line]?.identityOwner ?? marker.line : marker.line;
 }
 
@@ -129,12 +130,15 @@ export function lineComparator(sources: readonly MergeLine[][]): (left: MergeLin
     };
 }
 
-function align(base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean): SideAlignment {
+export function align(
+    base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean,
+    hunks: readonly DiffHunk<MergeLine>[] = diffHunks(base, side, equal),
+): SideAlignment {
     const baseToSide = new Map<number, readonly IdLineSpan[]>();
     const sideToBase = new Map<number, readonly IdLineSpan[]>();
     let baseIndex = 0;
     let sideIndex = 0;
-    for (const hunk of diffHunks(base, side, equal)) {
+    for (const hunk of hunks) {
         while (baseIndex < hunk.start) {
             baseToSide.set(baseIndex, [{ start: sideIndex, end: sideIndex + 1 }]);
             sideToBase.set(sideIndex, [{ start: baseIndex, end: baseIndex + 1 }]);

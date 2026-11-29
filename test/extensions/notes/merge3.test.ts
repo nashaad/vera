@@ -362,7 +362,7 @@ describe("note diff and merge", () => {
         expect(merge3("Gone ^old\nNext\n", "Gone edit ^old\nNext\n", "Next\n")).toMatchObject({
             ok: true, text: "Next\n",
             conflicts: [{ kept: "", base: "Gone ^old", mine: "Gone edit ^old", suggested: null }],
-            ids: { deletedIds: ["old"] },
+            ids: { deletedIds: [] },
         });
     });
 

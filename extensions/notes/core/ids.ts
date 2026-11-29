@@ -73,9 +73,12 @@ function inlineCodeCursor(text: string): (position: number) => boolean {
 }
 
 export function liftIds(text: string, knownIds: readonly string[] = []): LiftedIds {
+    return liftIdsWithKnown(text, new Set(knownIds));
+}
+
+export function liftIdsWithKnown(text: string, known: ReadonlySet<string>): LiftedIds {
     const scanned = scan(text);
     const ids: LiftedId[] = [];
-    const known = new Set(knownIds);
     for (let index = 0; index < scanned.length; index++) {
         const line = scanned[index]!;
         if (line.code || /^(?: {4}|\t)/.test(line.body) && !/^\s*(?:[-+*]|\d+[.)])\s/.test(line.body)) continue;

@@ -4,6 +4,8 @@ import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
 import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds, restoreIdsForMerge } from "./ids.ts";
 import type { IdAlias } from "./ids.ts";
+import { addIdConflictHunks, resolveIncomingIdCorrespondence, stripDeletedStandaloneMarkers } from "./id-correspondence.ts";
+import { reconcileMergeIds } from "./id-results.ts";
 import { resolveDivergentMoves } from "./moves.ts";
 import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
 import type { MergeLine, MergeOrigin } from "./provenance.ts";
@@ -320,16 +322,36 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
                 else result.conflicts[index] = conflict;
             }
             result.ids.strippedIds = [...new Set([...normalized.strippedIds, ...result.ids.strippedIds])];
+            result.ids = reconcileMergeIds(base, mine, result.text, result.conflicts, result.ids);
             return result;
         }
     }
-    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, prepared);
+    const correspondence = resolveIncomingIdCorrespondence(
+        { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, prepared.head, prepared.mine, equal,
+    );
+    const withoutStandalone = stripDeletedStandaloneMarkers(normalized.text, liftedMine, prepared.mine, correspondence);
+    if (withoutStandalone.strippedIds.length) {
+        const result = merge3Internal(base, withoutStandalone.text, head, resolveMoves);
+        if (!result.ok) return result;
+        result.ids.strippedIds = [...normalized.strippedIds, ...result.ids.strippedIds, ...withoutStandalone.strippedIds];
+        result.ids = reconcileMergeIds(base, mine, result.text, result.conflicts, result.ids);
+        return result;
+    }
+    const mineHunks = addIdConflictHunks(tokens.incoming, prepared.mine, correspondence.conflicts);
+    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, {
+        head: prepared.head, mine: mineHunks,
+    });
     const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
+    const ambiguous = [...correspondence.conflicts, ...correspondence.noSuggestions].sort((left, right) => left.start - right.start);
+    let ambiguousIndex = 0;
     const conflicts = merged.conflicts.map((conflict): MergeConflict => {
         const kept = headLines.slice(conflict.headStart, conflict.headStart + conflict.kept.length).join("");
         const original = baseLines.slice(conflict.start, conflict.start + conflict.base.length).join("");
         const incoming = mineLines.slice(conflict.mineStart, conflict.mineStart + conflict.mine.length).join("");
-        const suggestion = wordSuggestion(textOf(conflict.base), textOf(conflict.mine), textOf(conflict.kept));
+        while (ambiguousIndex < ambiguous.length && ambiguous[ambiguousIndex]!.end <= conflict.start) ambiguousIndex++;
+        const overlapsAmbiguity = ambiguous[ambiguousIndex] !== undefined
+            && ambiguous[ambiguousIndex]!.start < conflict.start + conflict.base.length;
+        const suggestion = overlapsAmbiguity ? null : wordSuggestion(textOf(conflict.base), textOf(conflict.mine), textOf(conflict.kept));
         let restoredSuggestion: string | null = null;
         if (suggestion !== null) {
             try {
@@ -352,18 +374,26 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
     const provenance = mergeProvenance(
         { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal,
     );
+    const incomingProvenance = provenance.incoming as Map<number, readonly { start: number; end: number }[]>;
+    for (const line of correspondence.excluded) incomingProvenance.delete(line);
+    if (correspondence.targets.size) {
+        const headOutputs = new Map<number, number>();
+        for (const [output, origin] of merged.origins.entries()) {
+            if (origin.head !== undefined) headOutputs.set(origin.head, output);
+        }
+        for (const [line, headLine] of correspondence.targets) {
+            const output = headOutputs.get(headLine);
+            if (output !== undefined) incomingProvenance.set(line, [{ start: output, end: output + 1 }]);
+        }
+    }
     const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance);
     const failures = checkMergeReparse(restored.text, head, mine);
     if (failures.length) return { ok: false, error: "invalid_merge", failures };
-    return {
-        ok: true,
-        text: restored.text,
-        conflicts,
-        ids: {
-            aliases: restored.aliases,
-            deletedIds: restored.deletedIds,
-            strippedIds: [...normalized.strippedIds, ...restored.strippedIds],
-            duplicates: restored.duplicates,
-        },
-    };
+    const ids = reconcileMergeIds(base, mine, restored.text, conflicts, {
+        aliases: restored.aliases,
+        deletedIds: restored.deletedIds,
+        strippedIds: [...normalized.strippedIds, ...restored.strippedIds, ...correspondence.strippedIds],
+        duplicates: restored.duplicates,
+    });
+    return { ok: true, text: restored.text, conflicts, ids };
 }

@@ -1,8 +1,29 @@
 import { expect, test } from 'bun:test';
-import { applyAnchoredPatch, checkMergeReparse, createReversePatch, merge3, parseLinks, readSection, rebuildRevision } from '../../../extensions/notes/core/index.ts';
+import { applyAnchoredPatch, checkMergeReparse, createReversePatch, liftIds, merge3 as mergeNotes, parseLinks, readSection, rebuildRevision } from '../../../extensions/notes/core/index.ts';
 import { examples } from '../../fixtures/notes/examples.ts';
-import { idMergeCases } from '../../fixtures/notes/id-merges.ts';
+import { idDeletionConflicts, idMergeCases } from '../../fixtures/notes/id-merges.ts';
 import { reparseCases } from '../../fixtures/notes/reparse.ts';
+
+function merge3(base: string, mine: string, head: string) {
+    const result = mergeNotes(base, mine, head);
+    if (!result.ok) return result;
+    const baseIds = liftIds(base).ids.map((marker) => marker.id);
+    const incoming = liftIds(mine, baseIds).ids.map((marker) => marker.id);
+    const known = [...new Set([...baseIds, ...incoming])];
+    const merged = new Set(liftIds(result.text, known).ids.map((marker) => marker.id));
+    const conflictIds = new Set(result.conflicts.flatMap((conflict) => liftIds(conflict.mine, known).ids.map((marker) => marker.id)));
+    for (const id of new Set(incoming)) {
+        if (merged.has(id)) continue;
+        const locations = [
+            result.ids.deletedIds.includes(id),
+            result.ids.aliases.some((alias) => alias.id === id),
+            result.ids.strippedIds.includes(id),
+            conflictIds.has(id),
+        ];
+        expect(locations.filter(Boolean).length).toBe(1);
+    }
+    return result;
+}
 
 for (const fixture of idMergeCases) {
     test(`@core Notes ID merge: ${fixture.name}`, () => {
@@ -11,6 +32,15 @@ for (const fixture of idMergeCases) {
             text: fixture.expected.text,
             conflicts: [],
             ids: fixture.expected.ids,
+        });
+    });
+}
+
+for (const fixture of idDeletionConflicts) {
+    test(`@core Notes ID deletion conflict: ${fixture.name}`, () => {
+        expect(merge3(fixture.base, fixture.mine, fixture.head)).toEqual({
+            ok: true,
+            ...fixture.expected,
         });
     });
 }
