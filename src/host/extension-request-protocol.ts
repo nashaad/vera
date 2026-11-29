@@ -1,4 +1,4 @@
-import type { JsonValue } from "../sdk/hooks.ts";
+import type { JsonValue } from "../sdk/json.ts";
 
 export interface ExtensionRequest {
     readonly type: "extension_request";
