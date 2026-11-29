@@ -1,0 +1,12 @@
+{
+    "id": "vera.notes",
+    "version": "0.1.0",
+    "sdk": "1",
+    "entrypoint": "extension.ts",
+    "capabilities": [],
+    "contributes": {
+        "pages": [
+            { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true }
+        ]
+    }
+}
