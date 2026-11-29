@@ -1,0 +1,102 @@
+# Notes
+
+Notes is a framework-independent CodeMirror 6 markdown editor. It edits the
+markdown source and uses decorations for live preview. The package exports
+TypeScript source for Bun and bundlers that support TypeScript.
+
+## Use
+
+Add `notes` as a dependency of the consuming project. In another Bun
+workspace in this repository, use `"notes": "workspace:*"`, then run
+`bun install`. Mount an editor:
+
+```ts
+import { getText, mountEditor } from "notes";
+
+const parent = document.querySelector<HTMLElement>("#editor");
+if (!parent) throw new Error("Missing editor container");
+
+const view = mountEditor(parent, {
+    text: "# Crow notes\n\nA **bold** word.\n",
+    onChange(text) {
+        console.log(text);
+    },
+});
+
+const markdown = getText(view);
+```
+
+Call `view.destroy()` when the editor is no longer needed. `getText` returns the source with its line endings and final newline state.
+`onChange` receives the source after a local edit. Remote changes do not call
+`onChange`. Set `readOnly: true` for a non-editable view or `source: true` to
+show markdown without live-preview decorations. Pass extra CodeMirror
+extensions in `extensions`.
+
+To create the CodeMirror state yourself, pass the same initial text to
+`notesExtensions` so it selects the correct line separator:
+
+```ts
+import { EditorState } from "@codemirror/state";
+import { notesExtensions } from "notes";
+
+const text = "First\r\nSecond\r\n";
+const state = EditorState.create({ doc: text, extensions: notesExtensions({ text }) });
+```
+
+## Remote changes
+
+`applyRemoteChange` takes a list of non-overlapping changes against the current
+source. Offsets count UTF-16 code units in `getText(view)`, including both
+characters of a CRLF. This differs from CodeMirror document positions when the
+separator has more than one character. All changes are applied in one
+transaction, map the selection, and stay out of local undo history.
+
+```ts
+import { applyRemoteChange, getText } from "notes";
+
+const text = getText(view);
+const start = text.indexOf("bold");
+if (start !== -1) {
+    applyRemoteChange(view, [{ from: start, to: start + 4, insert: "clear" }]);
+}
+```
+
+## Widgets and embeds
+
+Pass a `widgets` record keyed by fence language. A renderer receives the
+language, the full fenced markdown source and a `replace` function. That
+function replaces only the widget's source range. Use the block's `Edit source`
+button or move the selection inside the block to show the source. Stale widget
+callbacks and writes in a
+read-only editor are ignored.
+
+```ts
+const view = mountEditor(parent, {
+    text: "```demo\nold\n```\n",
+    widgets: {
+        demo({ source, replace }) {
+            const button = document.createElement("button");
+            button.textContent = "Update";
+            button.onclick = () => replace(source.replace("old", "new"));
+            return button;
+        },
+    },
+    resolveEmbed(target) {
+        const element = document.createElement("span");
+        element.textContent = target;
+        return element;
+    },
+});
+```
+
+`resolveEmbed` resolves `![[target]]` to an element or returns `null` to leave
+the source visible. Tables are shown as markdown, not as an editable grid.
+
+## Example and tests
+
+Run `bun run --cwd packages/notes demo` and open the printed address. Stop the
+example with Ctrl+C. `NOTES_DEMO_PORT` changes its port.
+
+Run `bun run test:core` from the repository root. The real-browser test also
+runs when `NOTES_TEST_BROWSER` names a Chromium executable. Without it, the
+browser test is skipped and the DOM tests use stubbed layout measurements.
