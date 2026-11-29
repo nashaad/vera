@@ -231,10 +231,52 @@ remains available for retry on host restart.
 | `vera.sessions.send(sessionId, text)` | `sessions.send` | Puts a message in an open session's inbox. |
 | `vera.sessions.show(sessionId, target)` | `sessions.show` | Asks the windows and terminals attached to a session to open one of Vera's own screens. |
 | `vera.agents.investigate(request)` | `agents.investigate` | Runs the explorer agent read-only under an open session and returns its answer. |
+| `vera.requests.call(extensionId, name, payload?, signal?)` | `requests.call` | Calls a registered host handler in an extension. |
 
-These calls work once the host has started its sessions. Called earlier, or
-after the host has shut extensions down, they reject. Worker processes load
-extensions for tools only, so these calls reject there too.
+Host services that use sessions work once the host has started its sessions.
+Called earlier, or after the host has shut extensions down, they reject.
+
+### Call another extension
+
+A host extension declares `requests.call` to call a handler with
+`vera.requests.call(extensionId, name, payload?, signal?)`. An annex page
+server uses `page.host.call(extensionId, name, payload?, signal?)` and its
+extension declares the same capability. The callee declares `requests.handle`
+and registers the handler with `vera.requests.handle(name, handler)`.
+
+To make a handler available to other extensions, the callee lists its name in
+its manifest's optional `open_requests` array:
+
+```json
+"open_requests": ["block-id"]
+```
+
+Names use the existing lower-kebab validation. A caller can reach its own
+registered handlers without listing them in `open_requests`; calls from another
+extension can reach only listed names. For example:
+
+```ts
+const block = await vera.requests.call("acme.hoard", "block-id", { id: "treasure" });
+const pageBlock = await page.host.call("acme.hoard", "block-id", { id: "treasure" });
+```
+
+Calls use the existing request's 30-second timeout and result limits. A routing
+failure has a `code`: `extension_not_found`, `extension_not_running`,
+`request_not_open`, `request_not_registered`, or `credential_invalid`. In a
+worker, including an in-process session worker, `vera.requests.call` rejects
+with `host_process_only`: the call is available only to the host extension
+instance in the host process. Host calls during extension activation reject as
+not ready. Handler failures and cancellations reject separately. A missing
+`requests.call` capability fails like other extension APIs. The host binds the
+identity of a host-side caller. For an annex call, the host issues one credential
+to the annex through its environment, never its arguments; the annex loader stamps
+the calling extension ID, which the host trusts only on a credentialed annex
+request. Caller identity claims in the payload are ignored.
+
+`open_requests` governs calls between extensions, not access by other processes
+run by the same user, which can already access the local socket and stores.
+Existing `page.host.request` and TUI and desktop `extension_request` calls are
+unchanged.
 
 ### Ask a model for one answer
 
@@ -530,6 +572,8 @@ export function activatePage(page) {
 - `page.host.request(name, payload)` calls a handler your host code
   registered with `vera.requests.handle`. Use it for anything only the host
   can do, such as `vera.sessions.send`.
+- `page.host.call(extensionId, name, payload?, signal?)` calls a registered
+  handler in your own or another extension. See [Call another extension](#call-another-extension).
 
 The `browser` module runs in the page and exports `mount(root, context)`. It
 cannot import other files. `context.api` is the prefix for your routes:
