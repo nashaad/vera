@@ -300,7 +300,7 @@ function standaloneInsertion(scanned: readonly ScannedLine[], ownerIndex: number
 }
 
 export function restoreIds(base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance): RestoredIds {
-    const { strippedIds: _, ...restored } = restoreIdsForMerge(base, head, incoming, merged, provenance);
+    const { strippedIds: _, linePositions: __, ...restored } = restoreIdsForMerge(base, head, incoming, merged, provenance);
     return restored;
 }
 
@@ -310,10 +310,37 @@ interface RestorationSources {
     incoming: LiftedIds;
 }
 
+interface MergeRestoredIds extends RestoredIds {
+    strippedIds: string[];
+    linePositions: number[];
+}
+
+function restoredLinePositions(
+    anchors: readonly number[], scanned: readonly ScannedLine[], insertions: readonly IdInsertion[],
+    original: string, restored: string, originalLineCount: number,
+): number[] {
+    const ordered = anchors.map((line, index) => ({ line, index, offset: scanned[line]?.start ?? original.length }))
+        .sort((left, right) => left.offset - right.offset);
+    const result = new Array<number>(anchors.length);
+    const endsInLine = (text: string) => text.length > 0 && !text.endsWith("\n") ? 1 : 0;
+    const trailingAdjustment = endsInLine(restored) - endsInLine(original);
+    let insertionIndex = 0;
+    let addedLines = 0;
+    for (const anchor of ordered) {
+        while (insertionIndex < insertions.length && insertions[insertionIndex]!.position <= anchor.offset) {
+            const text = insertions[insertionIndex++]!.text;
+            for (let index = 0; index < text.length; index++) if (text[index] === "\n") addedLines++;
+        }
+        result[anchor.index] = anchor.line + addedLines
+            + (anchor.line >= originalLineCount ? trailingAdjustment : 0);
+    }
+    return result;
+}
+
 export function restoreIdsForMerge(
     base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance,
-    lifted?: RestorationSources,
-): RestoredIds & { strippedIds: string[] } {
+    lifted?: RestorationSources, anchors: readonly number[] = [],
+): MergeRestoredIds {
     const original = lifted?.base ?? liftIds(base);
     const originalIds = new Set(original.ids.map((item) => item.id));
     const strippedIds: string[] = [];
@@ -321,12 +348,12 @@ export function restoreIdsForMerge(
     const sources = [lifted?.head ?? liftIds(head, known), lifted?.incoming ?? liftIds(incoming, known), original];
     const output = merged.includes("^") ? liftIds(merged, known) : { text: merged, ids: [] };
     if (sources.every((source) => source.ids.length === 0) && output.ids.length === 0) {
-        return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds };
+        return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds, linePositions: [...anchors] };
     }
     if (head === incoming && output.text === sources[0]!.text && new Set(sources[0]!.ids.map((item) => item.line)).size === sources[0]!.ids.length) {
         const counts = new Map<string, number>();
         for (const item of sources[0]!.ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
+        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds, linePositions: [...anchors] };
     }
     if (!provenance && sources.some(hasRepeatedIdText)) throw new MissingIdProvenanceError();
     const target = lines(output.text);
@@ -434,9 +461,10 @@ export function restoreIdsForMerge(
     }
     pieces.push(output.text.slice(cursor));
     const text = pieces.join("");
+    const linePositions = restoredLinePositions(anchors, scanned, insertions, output.text, text, target.length);
     const counts = new Map<string, number>();
     for (const item of liftIds(text).ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
+    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds, linePositions };
 }
 
 export interface TextRange {

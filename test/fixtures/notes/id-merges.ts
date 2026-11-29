@@ -360,7 +360,7 @@ export const idDeletionConflicts = [
         head: 'two edited\n',
         expected: {
             text: 'two edited\n',
-            conflicts: [{ kept: 'two edited', base: 'one\ntwo', mine: 'one changed ^id\ntwo', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'two edited', base: 'one\ntwo', mine: 'one changed ^id\ntwo', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -371,7 +371,7 @@ export const idDeletionConflicts = [
         head: 'two\n',
         expected: {
             text: 'two\n',
-            conflicts: [{ kept: '', base: 'one', mine: 'one changed ^id', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: '', base: 'one', mine: 'one changed ^id', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -382,7 +382,7 @@ export const idDeletionConflicts = [
         head: 'one edited\n',
         expected: {
             text: 'one edited\n',
-            conflicts: [{ kept: 'one edited', base: 'one\ntwo', mine: 'one\ntwo changed ^id', suggested: null }],
+            conflicts: [{ at: 0, id: null, kept: 'one edited', base: 'one\ntwo', mine: 'one\ntwo changed ^id', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -393,7 +393,7 @@ export const idDeletionConflicts = [
         head: 'two\n',
         expected: {
             text: 'two\n',
-            conflicts: [{ kept: '', base: 'one ^id', mine: 'one changed ^id', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: '', base: 'one ^id', mine: 'one changed ^id', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -404,7 +404,7 @@ export const idDeletionConflicts = [
         head: 'two edited\n\nthree\n',
         expected: {
             text: 'two edited\n\nthree\n',
-            conflicts: [{ kept: 'two edited', base: 'one', mine: 'one changed ^id', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'two edited', base: 'one', mine: 'one changed ^id', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -415,7 +415,7 @@ export const idDeletionConflicts = [
         head: 'two edited\n',
         expected: {
             text: 'two edited\n',
-            conflicts: [{ kept: 'two edited', base: 'one\n\ntwo', mine: 'one changed\n\n^id\n\ntwo', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'two edited', base: 'one\n\ntwo', mine: 'one changed\n\n^id\n\ntwo', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -427,8 +427,8 @@ export const idDeletionConflicts = [
         expected: {
             text: 'alpha changed\nseparator\nbeta changed\n',
             conflicts: [
-                { kept: 'alpha changed', base: 'alpha left\nalpha right', mine: 'alpha left ^a\nalpha right', suggested: null },
-                { kept: 'beta changed', base: 'beta left\nbeta right', mine: 'beta left ^b\nbeta right', suggested: null },
+                { at: 0, id: 'a', kept: 'alpha changed', base: 'alpha left\nalpha right', mine: 'alpha left ^a\nalpha right', suggested: null },
+                { at: 2, id: 'b', kept: 'beta changed', base: 'beta left\nbeta right', mine: 'beta left ^b\nbeta right', suggested: null },
             ],
             ids: emptyIds,
         },
@@ -440,7 +440,7 @@ export const idDeletionConflicts = [
         head: 'different\nthree\n',
         expected: {
             text: 'different\nthree\n',
-            conflicts: [{ kept: 'different', base: 'one\ntwo', mine: 'one ^id\ntwo', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'different', base: 'one\ntwo', mine: 'one ^id\ntwo', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -451,7 +451,7 @@ export const idDeletionConflicts = [
         head: 'completely different\n',
         expected: {
             text: 'completely different\n',
-            conflicts: [{ kept: 'completely different', base: 'one\ntwo', mine: 'one ^id\ntwo', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'completely different', base: 'one\ntwo', mine: 'one ^id\ntwo', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -462,7 +462,7 @@ export const idDeletionConflicts = [
         head: 'alpha changed\n',
         expected: {
             text: 'alpha changed\n',
-            conflicts: [{ kept: 'alpha changed', base: 'alpha left\nalpha right', mine: 'alpha left ^id\nalpha right', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'alpha changed', base: 'alpha left\nalpha right', mine: 'alpha left ^id\nalpha right', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -473,7 +473,7 @@ export const idDeletionConflicts = [
         head: 'same edited\n',
         expected: {
             text: 'same edited\n',
-            conflicts: [{ kept: 'same edited', base: 'same\nsame', mine: 'same ^id\nsame', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'same edited', base: 'same\nsame', mine: 'same ^id\nsame', suggested: null }],
             ids: emptyIds,
         },
     },
@@ -484,7 +484,7 @@ export const idDeletionConflicts = [
         head: 'same\n',
         expected: {
             text: 'same\n',
-            conflicts: [{ kept: 'same', base: 'same\nsame', mine: 'same ^id\nsame', suggested: null }],
+            conflicts: [{ at: 0, id: 'id', kept: 'same', base: 'same\nsame', mine: 'same ^id\nsame', suggested: null }],
             ids: emptyIds,
         },
     },
