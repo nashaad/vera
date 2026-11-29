@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
+import type { DesktopBridge } from "../protocol/bridge.ts";
+import { requestPaneDraft, usePaneContextProvider, usePaneContextScope } from "../workbench/pane-context.tsx";
+
+const CHANNEL = "vera-pane-context-v1";
+const REQUEST_TIMEOUT_MS = 10_000;
+const encoder = new TextEncoder();
+
+interface FrameIdentity {
+    readonly identity: string;
+    readonly generation: number;
+    readonly documentGeneration: number;
+}
+
+interface PendingRequest {
+    readonly id: string;
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly identity: FrameIdentity;
+    readonly resolve: (item: { readonly kind: "text"; readonly label: string; readonly text: string } | undefined) => void;
+    readonly reject: (error: Error) => void;
+}
+
+function sameDocument(a: FrameIdentity | undefined, b: FrameIdentity | undefined): boolean {
+    return a !== undefined && b !== undefined && a.identity === b.identity && a.documentGeneration === b.documentGeneration;
+}
+
+function sameFrame(a: FrameIdentity | undefined, b: FrameIdentity | undefined): boolean {
+    return sameDocument(a, b) && a?.generation === b?.generation;
+}
+
+export interface AnnexPaneContext {
+    readonly name: string;
+    readonly loaded: () => void;
+}
+
+export function useAnnexPaneContext(
+    frame: RefObject<HTMLIFrameElement | null>,
+    annexUrl: string,
+    path: string,
+    entry: string,
+    visible: boolean,
+    eligible: boolean,
+    round: number,
+): AnnexPaneContext {
+    const scope = usePaneContextScope();
+    const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
+    const [ready, setReady] = useState(false);
+    const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
+    const loaded = useRef<() => void>(() => {});
+    usePaneContextProvider(ready ? () => request.current?.() : undefined);
+
+    useEffect(() => {
+        const bridge = window.veraDesktop as DesktopBridge | undefined;
+        const element = frame.current;
+        if (bridge === undefined || element === null || scope === undefined || !eligible || !visible) {
+            request.current = undefined;
+            loaded.current = () => {};
+            setReady(false);
+            return undefined;
+        }
+        const origin = new URL(annexUrl).origin;
+        let alive = true;
+        let serial = 0;
+        let token: string | undefined;
+        let identity: FrameIdentity | undefined;
+        let pending: PendingRequest | undefined;
+        const cancel = (reason: string): void => {
+            if (pending === undefined) return;
+            clearTimeout(pending.timer);
+            pending.reject(new Error(reason));
+            pending = undefined;
+        };
+        const valid = (): boolean => alive && frame.current === element && element.isConnected
+            && element.closest("[hidden]") === null && document.visibilityState !== "hidden";
+        const verify = async (): Promise<FrameIdentity | undefined> => {
+            if (!valid()) return undefined;
+            const result = await bridge.verifyAnnexFrame(name, path).catch(() => undefined);
+            return valid() ? result : undefined;
+        };
+        const begin = async (): Promise<void> => {
+            const current = ++serial;
+            token = undefined;
+            identity = undefined;
+            setReady(false);
+            cancel("This page changed before its context was ready.");
+            const verified = await verify();
+            if (current !== serial || verified === undefined || !valid()) return;
+            identity = verified;
+            token = crypto.randomUUID();
+            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token }, origin);
+        };
+        const receive = (event: MessageEvent): void => {
+            if (!valid() || event.source !== element.contentWindow || event.origin !== origin) return;
+            if (typeof event.data !== "object" || event.data === null || Array.isArray(event.data)) return;
+            const message = event.data as Record<string, unknown>;
+            if (message.channel !== CHANNEL || typeof message.kind !== "string") return;
+            if (message.kind === "available") {
+                void begin();
+                return;
+            }
+            if (typeof token !== "string" || message.token !== token) return;
+            const expectedToken = token;
+            const expectedIdentity = identity;
+            if (message.kind === "ready" && typeof message.hasContext === "boolean") {
+                void verify().then((current) => {
+                    if (!valid() || token !== expectedToken) return;
+                    if (!sameDocument(expectedIdentity, current)) { void begin(); return; }
+                    identity = current;
+                    setReady(message.hasContext as boolean);
+                });
+            } else if (message.kind === "draft" && typeof message.text === "string"
+                && message.text.length > 0 && message.text.length <= CONTEXT_ITEM_SIZE_LIMIT
+                && encoder.encode(message.text).length <= CONTEXT_ITEM_SIZE_LIMIT) {
+                const text = message.text;
+                void verify().then((current) => {
+                    if (!valid() || token !== expectedToken) return;
+                    if (!sameDocument(expectedIdentity, current)) { void begin(); return; }
+                    identity = current;
+                    requestPaneDraft(scope, text);
+                });
+            } else if (message.kind === "result" && typeof message.id === "string" && pending?.id === message.id) {
+                const selected = pending;
+                const item = message.item;
+                const error = message.error;
+                void verify().then((current) => {
+                    if (pending !== selected) return;
+                    clearTimeout(selected.timer);
+                    pending = undefined;
+                    if (!valid() || token !== expectedToken || !sameFrame(selected.identity, current)) {
+                        selected.reject(new Error("This page changed before its context was ready."));
+                        if (valid()) void begin();
+                        return;
+                    }
+                    if (typeof error === "string") {
+                        selected.reject(new Error(error.slice(0, 300)));
+                        return;
+                    }
+                    if (item === undefined) { selected.resolve(undefined); return; }
+                    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+                        selected.reject(new Error("This page returned invalid context."));
+                        return;
+                    }
+                    const value = item as Record<string, unknown>;
+                    if (typeof value.label !== "string" || value.label.length === 0 || typeof value.text !== "string"
+                        || value.label.length + value.text.length > CONTEXT_ITEM_SIZE_LIMIT
+                        || encoder.encode(value.label).length + encoder.encode(value.text).length > CONTEXT_ITEM_SIZE_LIMIT) {
+                        selected.reject(new Error("This page returned invalid or oversized context."));
+                        return;
+                    }
+                    selected.resolve({ kind: "text", label: value.label, text: value.text });
+                });
+            }
+        };
+        window.addEventListener("message", receive);
+        loaded.current = () => { void begin(); };
+        request.current = async () => {
+            const current = await verify();
+            if (!valid() || token === undefined || !sameDocument(identity, current) || current === undefined) {
+                void begin();
+                throw new Error("This page changed. Try adding its context again.");
+            }
+            identity = current;
+            if (pending !== undefined) throw new Error("This page is already preparing context.");
+            const id = crypto.randomUUID();
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    if (pending?.id === id) pending = undefined;
+                    reject(new Error("This page did not provide context."));
+                }, REQUEST_TIMEOUT_MS);
+                pending = { id, timer, identity: current, resolve, reject };
+                element.contentWindow?.postMessage({ channel: CHANNEL, kind: "get", token, id }, origin);
+            });
+        };
+        void begin();
+        return () => {
+            alive = false;
+            serial += 1;
+            cancel("This page is no longer visible.");
+            request.current = undefined;
+            loaded.current = () => {};
+            window.removeEventListener("message", receive);
+        };
+    }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view]);
+
+    return { name, loaded: () => loaded.current() };
+}

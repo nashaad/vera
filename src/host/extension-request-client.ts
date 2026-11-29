@@ -1,4 +1,4 @@
-import type { JsonValue } from "../sdk/hooks.ts";
+import type { JsonValue } from "../sdk/json.ts";
 import { ExtensionRequestError, isExtensionRequestErrorCode } from "../extensions/request-error.ts";
 import { connectHost } from "./connection.ts";
 import type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";

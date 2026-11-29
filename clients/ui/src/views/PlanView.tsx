@@ -9,6 +9,8 @@ import { gateView } from "../session/liveSession.ts";
 import type { Checklist } from "../session/model.ts";
 import { StartOffer } from "../session/StartSession.tsx";
 import type { ViewProps } from "./env.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { PaneSnapshot } from "./pane-context-snapshot.ts";
 
 export function PlanView({ visible }: ViewProps) {
     const session = useActiveSession();
@@ -23,6 +25,15 @@ function PlanBody({ session, visible }: { readonly session: ActiveSession; reado
         () => (visible ? latestChecklist([...history, ...live]) : undefined),
         [visible, history, live],
     );
+    usePaneContextProvider(gate.kind === "open" && checklist !== undefined ? () => {
+        const snapshot = new PaneSnapshot("Plan");
+        let done = 0;
+        for (const item of checklist.items) if (item.done) done += 1;
+        snapshot.add(`${checklist.title ?? "Plan"}\n${done} of ${checklist.items.length} done\n`);
+        for (const item of checklist.items) snapshot.add(`${item.done ? "[x]" : "[ ]"} ${item.text}\n`);
+        snapshot.add(`Plan file: ${checklist.path}`);
+        return snapshot.item();
+    } : undefined);
     if (gate.kind === "start") return <StartOffer text="This session is not running. Start it to see its plan." onStart={session.start} />;
     if (gate.kind === "unavailable") return <p className="view-empty">{gate.reason}</p>;
     if (checklist === undefined) {

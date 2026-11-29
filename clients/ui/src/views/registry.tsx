@@ -38,7 +38,7 @@ export function renderViewHeaderAction(viewId: string): ReactNode {
 // A registered view with no renderer in this client shows nothing. A view an extension page's pane
 // registered is drawn as that page.
 export function renderView(viewId: string, props: ViewProps): ReactNode {
-    if (viewId === GENERIC_PAGE_KIND) return <GenericPageView />;
+    if (viewId === GENERIC_PAGE_KIND) return <GenericPageView {...props} />;
     const page = pagePathOfKind(viewId);
     if (page !== undefined) return <PageView {...props} path={page} />;
     return CORE_RENDERERS[viewId]?.(props) ?? null;

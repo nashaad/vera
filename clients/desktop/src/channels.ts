@@ -86,6 +86,7 @@ export const CHANNELS = {
     desktopExtensionMain: "vera:desktop-extension-main",
     desktopExtensionLog: "vera:desktop-extension-log",
     annexPages: "vera:annex-pages",
+    annexFrameVerify: "vera:annex-frame-verify",
     annexOpen: "vera:annex-open",
     browser: "vera:browser",
     browserFindSearch: "vera:browser-find-search",

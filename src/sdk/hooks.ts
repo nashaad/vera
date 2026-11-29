@@ -2,14 +2,9 @@ import type {
     ContextSizeAction,
     ContextSizeTriggerReason,
 } from "../engine/context-size-triggers.ts";
+import type { JsonObject, JsonValue } from "./json.ts";
 
-export type JsonPrimitive = string | number | boolean | null;
-
-export interface JsonObject {
-    readonly [key: string]: JsonValue;
-}
-
-export type JsonValue = JsonPrimitive | JsonObject | readonly JsonValue[];
+export type { JsonObject, JsonPrimitive, JsonValue } from "./json.ts";
 
 export interface HookToolCall {
     readonly id: string;

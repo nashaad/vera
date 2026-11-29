@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
+import type { VeraAnnexBrowserContext } from "../../src/sdk/annex-pages.ts";
 import { AnnexChrome } from "./App.tsx";
+import { setupDesktopPageContext } from "./desktop-page-context.ts";
 
 interface BrowserPageModule {
-    mount?(root: HTMLElement, context: { readonly api: string; readonly page: string }): void | (() => void);
+    mount?(root: HTMLElement, context: VeraAnnexBrowserContext): void | (() => void);
 }
 
 export function ExtensionPageApp({ path }: { readonly path: string }) {
@@ -15,6 +17,7 @@ export function ExtensionPageApp({ path }: { readonly path: string }) {
         if (root === null) return;
         let unmount: (() => void) | undefined;
         let cancelled = false;
+        const bridge = setupDesktopPageContext();
         // A runtime URL keeps the bundler from trying to resolve the page module.
         const source = `${path}/page.js`;
         void (import(/* @vite-ignore */ source) as Promise<BrowserPageModule>)
@@ -24,7 +27,7 @@ export function ExtensionPageApp({ path }: { readonly path: string }) {
                     setFailure("This page has no mount function.");
                     return;
                 }
-                const result = module.mount(root, { api: `${path}/api/`, page: path });
+                const result = module.mount(root, { api: `${path}/api/`, page: path, desktop: bridge.desktop });
                 if (typeof result === "function") unmount = result;
             })
             .catch((error: unknown) => {
@@ -34,6 +37,7 @@ export function ExtensionPageApp({ path }: { readonly path: string }) {
             });
         return () => {
             cancelled = true;
+            bridge.dispose();
             unmount?.();
         };
     }, [path]);

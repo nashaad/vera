@@ -52,6 +52,7 @@ test("activation opens its profile database, purges expired notes and closes on 
     try {
         activate({
             storage: { profile, machine: join(root, "machine") },
+            requests: { handle: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
         } as never);
         expect(existsSync(path)).toBe(true);

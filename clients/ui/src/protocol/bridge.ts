@@ -427,6 +427,7 @@ export interface DesktopBridge {
     runStorageCleanup(area: StorageCleanupArea, maxAgeDays: number): Promise<StorageCleaned>;
     // The host's annex address and the pages it serves.
     readAnnexPages(): Promise<AnnexPagesResult>;
+    verifyAnnexFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
     // Opens an annex path in the system browser; false when there is no annex to open it on.
     openAnnexPage(path: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;

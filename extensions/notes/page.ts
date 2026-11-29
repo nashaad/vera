@@ -3,7 +3,7 @@ interface Context {
 }
 
 interface NotesBundle {
-    mount(root: HTMLElement): () => void;
+    mount(root: HTMLElement, context: Context): () => void;
 }
 
 export function mount(root: HTMLElement, context: Context): () => void {
@@ -12,7 +12,7 @@ export function mount(root: HTMLElement, context: Context): () => void {
     const bundleUrl = `${context.api}bundle`;
     void (import(bundleUrl) as Promise<NotesBundle>)
         .then((bundle) => {
-            if (!disposed) unmount = bundle.mount(root);
+            if (!disposed) unmount = bundle.mount(root, context);
         })
         .catch(() => {
             if (!disposed) root.textContent = "Notes could not be loaded.";

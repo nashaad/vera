@@ -1,0 +1,11 @@
+{
+    "extends": "../../../tsconfig.json",
+    "compilerOptions": {
+        "lib": ["ESNext", "DOM", "DOM.Iterable"]
+    },
+    "include": [
+        "page-editor.test.ts",
+        "../../../extensions/notes/browser/**/*.ts"
+    ],
+    "exclude": []
+}

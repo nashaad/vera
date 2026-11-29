@@ -57,6 +57,9 @@ interface Draft {
 interface Context {
     readonly api: string;
     readonly page: string;
+    readonly desktop: {
+        setContextProvider(provider: (() => Promise<{ readonly label: string; readonly text: string } | undefined>) | undefined): void;
+    };
 }
 
 type CommentMode = "open" | "all" | "hidden";
@@ -215,6 +218,7 @@ class ArtifactView {
         document.removeEventListener("keydown", this.closeMenu);
         document.removeEventListener("visibilitychange", this.onVisible);
         window.removeEventListener("message", this.onEmbedHeight);
+        this.context.desktop.setContextProvider(undefined);
     }
 
     private async refresh(force = false): Promise<void> {
@@ -228,11 +232,28 @@ class ArtifactView {
             this.failed = false;
             if (!force && !recovered && next.version === this.state?.version) return;
             this.state = next;
+            this.context.desktop.setContextProvider(next.exists ? () => this.snapshot() : undefined);
         } catch {
             if (this.failed) return;
             this.failed = true;
         }
         this.render();
+    }
+
+    private async snapshot(): Promise<{ readonly label: string; readonly text: string }> {
+        const query = `session=${encodeURIComponent(this.session)}&artifact=${encodeURIComponent(this.artifact)}`;
+        const response = await fetch(`${this.context.api}snapshot?${query}`);
+        if (!response.ok) {
+            throw new Error(response.status === 413
+                ? "Artifact is too large to add to context."
+                : `Cannot add artifact to context (HTTP ${response.status}).`);
+        }
+        const snapshot = await response.json() as { readonly sessionId: string; readonly name: string; readonly markdown: string };
+        const title = this.state?.title ?? this.artifact;
+        return {
+            label: title,
+            text: `Session: ${snapshot.sessionId}\nArtifact: ${snapshot.name}\nTitle: ${title}\n\n${snapshot.markdown}`,
+        };
     }
 
     private async post(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {

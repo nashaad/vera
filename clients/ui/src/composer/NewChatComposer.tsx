@@ -12,6 +12,8 @@ import { ContextChips } from "./ContextChips.tsx";
 import { pathsOfFiles } from "./files.ts";
 import { ImageChips } from "./ImageChips.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
+import { PaneContextChips } from "./PaneContextChips.tsx";
+import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
 import { appendPageCaptureText, queuePageCapture, type PageCapture } from "./page-captures.ts";
 import { mergeNewChatPrefill, takeNewChatPrefill, useNewChatPrefill } from "./newChatPrefill.ts";
 import { IMAGE_LIMIT } from "./images.ts";
@@ -45,6 +47,9 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     const [pick, setPick] = useState<string | undefined>(undefined);
     const [text, setText] = useState("");
     const prefill = useNewChatPrefill();
+    const [contextItems, setContextItems] = useState<readonly PaneTextContext[]>([]);
+    const contextCount = useRef(0);
+    contextCount.current = contextItems.length;
     const [images, setImages] = useState<readonly DraftImage[]>([]);
     const imageRef = useRef<readonly DraftImage[]>([]);
     const [captures, setCaptures] = useState<readonly PageCapture[]>([]);
@@ -55,24 +60,41 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     // What a slash command said; the typed text stays or clears as that command needs.
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
-    const empty = appendPageCaptureText(text.trim(), captures).trim().length === 0;
+    const empty = appendPaneContexts(appendPageCaptureText(text.trim(), captures), contextItems).trim().length === 0;
     const branch = useBranch(active ? bridge : undefined, folder);
     const { controls: models, draft } = useDraftModels(bridge, folder, active && connection.phase === "attached", !busy && active);
     const mounted = useRef(true);
     const stopCreatingObserver = useRef<(() => void) | undefined>(undefined);
     const addImages = useCallback((paths: readonly string[]) => {
-        const next = addDraftImages(imageRef.current, paths.slice(0, Math.max(0, IMAGE_LIMIT - fileCount.current - imageRef.current.length)));
+        const next = addDraftImages(imageRef.current, paths.slice(0, Math.max(0, IMAGE_LIMIT - fileCount.current - imageRef.current.length - contextCount.current)));
         imageRef.current = next;
         setImages(next);
     }, []);
-    const { files, add: addPaths, remove: removeFile, busy: checkingFiles } = useFiles(bridge, folder, folder === undefined, images.length, addImages, setProblem);
+    const { files, add: addPaths, addAtomic, remove: removeFile, clear: clearFiles, busy: checkingFiles, isBusy: filesBusy } = useFiles(bridge, folder, folder === undefined, images.length + contextItems.length, addImages, setProblem);
     fileCount.current = files.length;
+    usePaneOffers({
+        target: "new",
+        active: active && route.kind === "home" && !busy,
+        items: contextItems,
+        setItems: setContextItems,
+        otherCount: images.length + files.length,
+        fileBusy: checkingFiles,
+        addFilesAtomic: addAtomic,
+        onDraft: (value) => setText((current) => current.length === 0 ? value : `${current}\n${value}`),
+        onNotice: setProblem,
+    });
     const slash = useSlashMenu({
         text,
         setText,
         session: undefined,
         hostBridge: bridge,
-        onNewChatExtension: (line) => void startSession(line, true),
+        onNewChatExtension: (line) => {
+            if (contextItems.length > 0) {
+                setProblem("Remove the attached context before running this command.");
+                return;
+            }
+            void startSession(line, true);
+        },
         notify: setNotice,
     });
     const listing = useNewSessionAgents(bridge, folder, active && connection.phase === "attached");
@@ -85,7 +107,12 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     useEffect(() => {
         if (captureOwner === undefined) return undefined;
         return captureOwner.recipient.subscribe((capture) => {
-            if (imageRef.current.length + fileCount.current < IMAGE_LIMIT && !imageRef.current.some((image) => image.path === capture.path)) {
+            if (filesBusy()) { setProblem("Wait for files to finish attaching."); return; }
+            if (imageRef.current.length + fileCount.current + contextCount.current >= IMAGE_LIMIT) {
+                setProblem(`A message can have up to ${IMAGE_LIMIT} attachments.`);
+                return;
+            }
+            if (!imageRef.current.some((image) => image.path === capture.path)) {
                 const next = addDraftImages(imageRef.current, [capture.path]);
                 imageRef.current = next;
                 setImages(next);
@@ -94,7 +121,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             }
             setOwnerCaptureCount(captureOwner, capturesRef.current.length);
         });
-    }, [captureOwner]);
+    }, [captureOwner, filesBusy]);
     useEffect(() => {
         if (!active || prefill === undefined) return;
         const value = takeNewChatPrefill(prefill.id);
@@ -138,7 +165,8 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         const agent = agentToStart(pick, listing);
         const snapshot = capturesRef.current;
         let owner = captureOwner;
-        const attachmentCount = imageRef.current.length + files.length;
+        const attachmentCount = imageRef.current.length + files.length + contextItems.length;
+        const firstPrompt = appendPaneContexts(appendPageCaptureText(content, snapshot), contextItems);
         if (owner !== undefined) beginOwnerCreate(owner, attachmentCount);
         else stopCreatingObserver.current = observeCreatingDraft((created) => {
             owner = created;
@@ -158,18 +186,29 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             owner.recipient.created(result.agentId, queuePageCapture);
         }
         holdFirstTurn(result.agentId, agent, {
-            text: appendPageCaptureText(content, snapshot),
+            text: firstPrompt,
             ...(owner === undefined ? {} : { captureRecipient: owner.recipient }),
             images: images.map((image) => image.path),
             files,
             ...(draft === undefined ? {} : { model: draft }),
             ...(slashCommand ? { slashCommand: true } : {}),
+            ...(contextItems.length === 0 ? {} : { hasPaneContexts: true }),
         });
         if (owner !== undefined) transferOwner(owner);
+        setText("");
+        setContextItems([]);
+        imageRef.current = [];
+        capturesRef.current = [];
+        setImages([]);
+        setCaptures([]);
+        clearFiles();
+        setPick(undefined);
+        setApprovalMode(undefined);
+        setBusy(false);
         navigate({
             kind: "session",
             agentId: result.agentId,
-            title: sessionTitle(appendPageCaptureText(content, snapshot)),
+            title: sessionTitle(content.length > 0 ? content : contextItems[0]?.label ?? firstPrompt),
             workspace: result.workspace,
             ...(folder === undefined ? { chat: true } : {}),
         });
@@ -177,7 +216,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
 
     const submit = async (): Promise<void> => {
         const content = text.trim();
-        if (appendPageCaptureText(content, capturesRef.current).trim().length === 0 || busy || checkingFiles) return;
+        if (appendPaneContexts(appendPageCaptureText(content, capturesRef.current), contextItems).trim().length === 0 || busy || checkingFiles) return;
         if (content.length > 0 && slash.runLine(content)) return;
         await startSession(content);
     };
@@ -231,6 +270,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                     },
                 }}
             />
+            <PaneContextChips items={contextItems} onRemove={(id) => setContextItems((items) => items.filter((item) => item.id !== id))} />
             <ImageChips chips={chips} onRemove={(path) => { removeFile(path); imageRef.current = imageRef.current.filter((image) => image.path !== path); setImages(imageRef.current); }} />
             {captures.length === 0 ? null : <div className="context-chips attached">
                 {captures.map((capture) => {

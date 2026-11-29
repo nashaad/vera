@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
-import { NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import type { JsonValue } from "../../src/sdk/hooks.ts";
+import type { NoteCursor } from "./types.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -25,5 +27,52 @@ export function activate(vera: VeraExtensionApi): void {
         if (timer !== undefined) clearTimeout(timer);
         store.close();
     });
+    vera.requests.handle("list", (payload) => {
+        const input = record(payload);
+        if (input.query !== undefined && typeof input.query !== "string") throw new Error("invalid query");
+        if (input.limit !== undefined && typeof input.limit !== "number") throw new Error("invalid limit");
+        let cursor: NoteCursor | undefined;
+        if (input.cursor !== undefined && input.cursor !== null) {
+            const value = record(input.cursor);
+            if (typeof value.updatedAt !== "number" || typeof value.id !== "string") throw new Error("invalid note cursor");
+            cursor = { updatedAt: value.updatedAt, id: value.id };
+        }
+        const options = { cursor, limit: input.limit as number | undefined };
+        const result = typeof input.query === "string" && input.query.trim() !== ""
+            ? store.search(input.query, options) : store.list(options);
+        return { notes: result.notes, next_cursor: result.nextCursor } as unknown as JsonValue;
+    });
+    vera.requests.handle("read", (payload) => {
+        const note = store.read(stringField(record(payload), "id"));
+        if (note === undefined) throw new NoteNotFoundError();
+        return { rev: note.headRev, title: note.title, text: note.text };
+    });
+    vera.requests.handle("save", (payload) => {
+        const input = record(payload);
+        if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
+        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "user" }) as unknown as JsonValue;
+    });
+    vera.requests.handle("create", (payload) => {
+        const input = record(payload);
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "user" }) as unknown as JsonValue;
+    });
+    vera.requests.handle("rename", (payload) => {
+        const input = record(payload);
+        const note = store.rename(stringField(input, "id"), stringField(input, "title"));
+        if (note === undefined) throw new NoteNotFoundError();
+        return note as unknown as JsonValue;
+    });
+    vera.requests.handle("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
     purge();
+}
+
+function record(value: unknown): Record<string, unknown> {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid request");
+    return value as Record<string, unknown>;
+}
+
+function stringField(input: Record<string, unknown>, field: string): string {
+    const value = input[field];
+    if (typeof value !== "string") throw new Error(`invalid ${field}`);
+    return value;
 }

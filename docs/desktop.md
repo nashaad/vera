@@ -275,6 +275,26 @@ Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
+## Notes
+
+Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
+Search notes by title or text, and use Next page or First page to browse the
+results. Choose New note to create a note, then edit its title and text.
+
+Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
+Linux) to save without waiting. The title saves when you finish editing it.
+Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+
+If a note changed elsewhere since it was opened, a save merges the changes.
+When edits conflict, the stored text is kept for the conflicting part. A notice
+shows the kept text and your text, which you can copy back into the note.
+Changes made elsewhere do not appear live; reopen the note to read them.
+If saving fails, the page shows an error and keeps the typed text; press Cmd+S
+(or Ctrl+S) to retry.
+
+The Suggest keeping notes setting is separate from this page and does not direct
+sessions to the Notes store.
+
 ## Find text in the window
 
 Press Cmd+F on macOS or Ctrl+F on Windows and Linux, or choose Edit > Find.
@@ -773,6 +793,29 @@ with the new choice.
 
 ## Composer
 
+### Add a right pane to context
+
+Choose `Add to context` in the right pane header to add the active tab to the
+main conversation's composer, or to New Chat when no main conversation is open.
+Your draft stays in place and nothing is sent until you send it. The button is
+disabled when the tab has no available context.
+
+An open file is added as a file attachment; save unsaved edits first. Browser
+adds the current URL, not the page contents. An open artifact adds its identity
+and a snapshot of its markdown. Other supported panes add labeled snapshots of
+what they show. A Chat or subagent conversation adds the newest loaded messages
+that fit, without cutting a message; it does not load earlier history.
+
+Text snapshots appear as removable chips and are kept in memory while the
+composer is open, not across a window restart. They share the eight-attachment
+limit with files and images. Each text
+item is limited to 64 KiB, and text items together to 256 KiB. If an item is too
+large, Vera reports it instead of adding it. On New Chat, remove attached text
+context before running an extension slash command, so the context cannot change
+the command's arguments.
+
+### Writing and sending
+
 The composer is a box for your message with a row of chips above it and a bar
 below it. The chips show where the session runs: `This Mac`, the folder by its
 last path segment, and the folder's git branch when it has one. A chat shows
@@ -846,7 +889,8 @@ Files and images:
 - The `+` button opens the system file picker. You can also drop files on the
   composer or transcript, paste files, or paste a line of absolute paths.
   A pasted non-image file needs a path on disk.
-- A message can hold up to eight files, each at most 20 MB. A file over a limit
+- A message can hold up to eight files, images and pane context items together;
+  each file is at most 20 MB. A file over a limit
   is refused and the other selected files stay in the composer. Each file has
   a removable chip; removing it does not change the original.
 - When you send, a chat copies each non-image file into its own folder. A name

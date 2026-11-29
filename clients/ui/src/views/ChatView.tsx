@@ -3,6 +3,8 @@ import { useCallback, useState } from "react";
 import { useChatEntry, type ChatEntry } from "../chat/store.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { Conversation, type ConversationState } from "../session/Conversation.tsx";
+import { conversationPaneSnapshot, hasConversationPaneMessages } from "../session/pane-snapshot.ts";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { usePaneTab, usePublishTabTitle } from "../workbench/tab-context.tsx";
 import type { ViewProps } from "./env.tsx";
 
@@ -18,8 +20,12 @@ export function ChatView(_props: ViewProps) {
 }
 
 function ChatBody({ bridge, entry }: { readonly bridge: DesktopBridge; readonly entry: ChatEntry }) {
-    const [named, setNamed] = useState<string | undefined>(undefined);
-    const onState = useCallback((state: ConversationState) => setNamed(state.title), []);
+    const [state, setState] = useState<ConversationState | undefined>(undefined);
+    const onState = useCallback((next: ConversationState) => setState(next), []);
+    const named = state?.title;
+    usePaneContextProvider(state === undefined || !hasConversationPaneMessages(state.watch.history, state.watch.live)
+        ? undefined
+        : () => conversationPaneSnapshot(state.title, state.watch.history, state.watch.live));
     // A sidekick keeps its own name: its session inherits the title of the conversation it branched from.
     usePublishTabTitle(entry.kind === "help" ? named ?? entry.title : entry.title);
     return (
