@@ -6,8 +6,12 @@
       "name": "vera",
       "dependencies": {
         "@anthropic-ai/sandbox-runtime": "0.0.83",
+        "@codemirror/commands": "^6.11.0",
+        "@codemirror/lang-markdown": "^6.5.2",
+        "@codemirror/language": "^6.12.4",
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.43.9",
+        "@lezer/markdown": "^1.7.2",
         "@openrouter/sdk": "^0.13.55",
         "@opentui/core": "^0.2.6",
         "@pierre/diffs": "1.6.4",
