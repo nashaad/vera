@@ -8,14 +8,16 @@ import { includedExtensions } from "../../../src/extensions/included.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
 import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
 
-test("@core the notes extension is included without tools or a page", () => {
+test("@core the notes extension is included with its page and no tools", () => {
     const extension = includedExtensions().find((entry) => entry.id === "vera.notes");
     expect(extension?.core).toBe(false);
     const { manifest } = loadExtensionManifest(extension!.path);
     expect(manifest.id).toBe("vera.notes");
     expect(manifest.version).toBe("0.1.0");
     expect(manifest.capabilities).toEqual(["requests.handle"]);
-    expect(manifest.contributes.pages).toEqual([]);
+    expect(manifest.contributes.pages).toEqual([
+        { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true },
+    ]);
 });
 
 test("the host registry activates the included extension in its own storage", async () => {
