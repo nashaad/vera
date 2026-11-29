@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activate } from "../../../extensions/notes/extension.ts";
+import { activatePage } from "../../../extensions/notes/page-server.ts";
+import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { JsonValue } from "../../../src/sdk/hooks.ts";
+
+interface HistoryResult {
+    readonly revisions: readonly { readonly rev: number }[];
+    readonly next_before: number | null;
+}
+
+async function withPage(run: (post: (name: string, payload: JsonValue) => Promise<Response>, root: string) => Promise<void>): Promise<void> {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-history-requests-"));
+    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    try {
+        activate({
+            storage: { profile: root, machine: root },
+            onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+            requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+        } as never);
+        activatePage({
+            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
+        } as never);
+        await run(async (name, payload) => {
+            const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
+            return routes.get(name)!(request, new URL(request.url));
+        }, root);
+    } finally {
+        if (dispose !== undefined) await dispose();
+        rmSync(root, { recursive: true, force: true });
+    }
+}
+
+async function json<T = unknown>(response: Response, status = 200): Promise<T> {
+    expect(response.status).toBe(status);
+    return await response.json() as T;
+}
+
+test("@core history requests page revisions and restore without deleting old revisions", async () => {
+    await withPage(async (post) => {
+        const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "First harbor" }));
+        for (let revision = 2; revision <= 55; revision++) {
+            const result = await json<{ rev: number }>(await post("save", {
+                id: created.id, base_rev: revision - 1, text: `Harbor ${revision}`,
+            }));
+            expect(result.rev).toBe(revision);
+        }
+        const page = await json<HistoryResult>(await post("history", { id: created.id, limit: 200 }));
+        expect(page.revisions).toHaveLength(50);
+        expect(page.revisions[0]?.rev).toBe(55);
+        expect(page.next_before).toBe(6);
+        const older = await json<HistoryResult>(await post("history", { id: created.id, before: page.next_before }));
+        expect(older.revisions.map((revision) => revision.rev)).toEqual([5, 4, 3, 2, 1]);
+        expect(older.next_before).toBeNull();
+        expect(await json<{ text: string }>(await post("revision", { id: created.id, rev: 1 }))).toEqual({ text: "First harbor" });
+        expect(await json<{ rev: number }>(await post("restore", { id: created.id, rev: 1 }))).toEqual({ rev: 56 });
+        expect(await json<{ text: string }>(await post("revision", { id: created.id, rev: 55 }))).toEqual({ text: "Harbor 55" });
+        expect(await json<{ rev: number; title: string; text: string }>(await post("read", { id: created.id }))).toEqual({ rev: 56, title: "Crow chart", text: "First harbor" });
+        const after = await json<HistoryResult>(await post("history", { id: created.id, limit: 3 }));
+        expect(after.revisions.map((revision) => revision.rev)).toEqual([56, 55, 54]);
+        expect((await post("revision", { id: created.id, rev: 0 })).status).toBe(500);
+        expect((await post("history", { id: "missing" })).status).toBe(500);
+    });
+});
+
+test("@core conflict requests preserve the current paragraph in a stale-choice refusal", async () => {
+    await withPage(async (post, root) => {
+        const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "Launch Monday ^launch" }));
+        const database = new Database(join(root, "notes.db"));
+        let conflict: number;
+        try {
+            const row = database.query<{ id: number }, [string]>(
+                `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
+                 VALUES (?, 1, 'Launch Monday ^launch', 'Launch Friday ^launch', 'Launch Tuesday ^launch', NULL,
+                         'person', 'open', 1, 0, 'launch') RETURNING id`,
+            ).get(created.id);
+            conflict = row!.id;
+        } finally {
+            database.close();
+        }
+        const open = await json<{ conflicts: readonly { id: number }[] }>(await post("conflicts", { id: created.id, state: "open" }));
+        expect(open.conflicts.map((row) => row.id)).toEqual([conflict]);
+        await json(await post("save", { id: created.id, base_rev: 1, text: "Launch Wednesday ^launch" }));
+        const refusal = await json<{ error: string; current_text: string }>(await post("resolve", { conflict, choice: "mine" }), 409);
+        expect(refusal.error).toBe("paragraph_changed");
+        expect(refusal.current_text).toContain("Launch Wednesday");
+        const stillOpen = await json<{ conflicts: readonly { id: number }[] }>(await post("conflicts", { id: created.id, state: "open" }));
+        expect(stillOpen.conflicts.map((row) => row.id)).toEqual([conflict]);
+        expect(await json<Record<string, never>>(await post("resolve", { conflict, choice: "theirs" }))).toEqual({});
+        const resolved = await json<{ conflicts: readonly { id: number; state: string }[] }>(await post("conflicts", { id: created.id, state: "resolved" }));
+        expect(resolved.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "theirs"]]);
+        expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id }))).toMatchObject({
+            rev: 2, text: "Launch Wednesday ^launch",
+        });
+        expect((await post("resolve", { conflict, choice: "edited" })).status).toBe(500);
+        expect((await post("conflicts", { id: created.id, state: "wrong" })).status).toBe(500);
+        for (const [name, payload] of [
+            ["history", { id: created.id, before: 0 }],
+            ["history", { id: created.id, limit: 1.5 }],
+            ["revision", { id: created.id, rev: "1" }],
+            ["restore", { id: created.id, rev: -1 }],
+            ["conflicts", { id: created.id, state: "open", before: -1 }],
+            ["resolve", { conflict: 0, choice: "mine" }],
+            ["resolve", { conflict, choice: "unknown" }],
+        ] as const) {
+            expect((await post(name, payload)).status).toBe(500);
+        }
+    });
+});

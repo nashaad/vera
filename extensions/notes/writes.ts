@@ -92,7 +92,7 @@ export function requireNote(database: Database, id: string): NoteDocument {
     return note;
 }
 
-function writeRevision(
+export function writeRevision(
     database: Database,
     note: NoteDocument,
     text: string,
@@ -125,8 +125,8 @@ function insertConflict(
     now: number,
 ): NoteConflict {
     return database.query<NoteConflict, [string, number, string, string, string, string | null, string, number]>(
-        `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
-         RETURNING id, doc, rev, kept, base, mine, suggested, author, state, created_at AS createdAt`,
+        `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL, NULL)
+         RETURNING id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, state, created_at AS createdAt`,
     ).get(id, rev, conflict.kept, conflict.base, conflict.mine, conflict.suggested, author, now)!;
 }

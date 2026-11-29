@@ -24,6 +24,11 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
         } as never);
+        expect([...handlers.keys()].sort()).toEqual([
+            "list", "read", "save", "create", "rename", "delete",
+            "history", "revision", "restore", "conflicts", "resolve",
+        ].sort());
+        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle"].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));

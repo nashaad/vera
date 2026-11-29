@@ -285,6 +285,12 @@ Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 
+Choose History to see the note's revisions, newest first, and select a revision
+to see its changes. Load more lists earlier revisions. The list holds up to 200
+rows; loading more then drops the newest page, and Back to latest returns to the
+first page. Restore makes the selected revision the current text as a new
+revision, so the later history stays available.
+
 If a note changed elsewhere since it was opened, a save merges the changes.
 When edits conflict, the stored text is kept for the conflicting part. A notice
 shows the kept text and your text, which you can copy back into the note.

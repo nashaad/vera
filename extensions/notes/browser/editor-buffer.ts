@@ -46,6 +46,10 @@ export class EditorBuffer implements SaveBuffer {
         this.localChanges = undefined;
     }
 
+    applyReplacement(text: string): void {
+        applyRemoteChange(this.view, [{ from: 0, to: this.getText().length, insert: text }]);
+    }
+
     destroy(): void {
         this.view.destroy();
     }

@@ -1,6 +1,7 @@
 import type { NoteConflict } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
+import { HistoryView } from "./history-view.ts";
 import { SaveLoop, type SaveStatus } from "./save-loop.ts";
 
 export class NoteView {
@@ -12,6 +13,12 @@ export class NoteView {
     private readonly saver: SaveLoop;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
+    private readonly editor: HTMLElement;
+    private readonly noteTab: HTMLButtonElement;
+    private readonly historyTab: HTMLButtonElement;
+    private history: HistoryView | undefined;
+    private transition: Promise<void> | undefined;
+    private destroyed = false;
 
     constructor(
         private readonly api: NotesApi,
@@ -42,10 +49,22 @@ export class NoteView {
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
-        const editor = document.createElement("div");
-        editor.className = "notes-editor-content";
-        this.element.append(head, this.notice, editor);
-        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed());
+        const tabs = document.createElement("div");
+        tabs.className = "notes-tabs";
+        this.noteTab = document.createElement("button");
+        this.noteTab.type = "button";
+        this.noteTab.textContent = "Note";
+        this.noteTab.setAttribute("aria-current", "true");
+        this.historyTab = document.createElement("button");
+        this.historyTab.type = "button";
+        this.historyTab.textContent = "History";
+        this.noteTab.addEventListener("click", () => this.showNote());
+        this.historyTab.addEventListener("click", () => void this.showHistory());
+        tabs.append(this.noteTab, this.historyTab);
+        this.editor = document.createElement("div");
+        this.editor.className = "notes-editor-content";
+        this.element.append(head, tabs, this.notice, this.editor);
+        this.buffer = new EditorBuffer(this.editor, note.text, () => this.saver.changed());
         this.saver = new SaveLoop({
             rev: note.rev,
             text: note.text,
@@ -64,6 +83,7 @@ export class NoteView {
     }
 
     async flush(): Promise<boolean> {
+        if (this.transition !== undefined) await this.transition;
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
         return saved && named;
@@ -75,7 +95,56 @@ export class NoteView {
     }
 
     destroy(): void {
+        this.destroyed = true;
+        this.history?.destroy();
         this.buffer.destroy();
+    }
+
+    private async showHistory(): Promise<void> {
+        if (this.history !== undefined || this.transition !== undefined) return;
+        this.editor.hidden = true;
+        const pending = (async () => {
+            if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed) {
+                if (!this.destroyed) this.editor.hidden = false;
+                return;
+            }
+            this.noteTab.removeAttribute("aria-current");
+            this.historyTab.setAttribute("aria-current", "true");
+            this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
+            this.element.append(this.history.element);
+            this.history.open();
+        })();
+        this.transition = pending;
+        try { await pending; } finally { if (this.transition === pending) this.transition = undefined; }
+    }
+
+    private showNote(): void {
+        if (this.transition !== undefined) return;
+        this.history?.destroy();
+        this.history?.element.remove();
+        this.history = undefined;
+        this.editor.hidden = false;
+        this.historyTab.removeAttribute("aria-current");
+        this.noteTab.setAttribute("aria-current", "true");
+    }
+
+    private async restoreRevision(rev: number): Promise<void> {
+        if (this.transition !== undefined) return;
+        const pending = (async () => {
+            await this.api.restore(this.id, rev);
+            const note = await this.api.read(this.id);
+            if (this.destroyed) return;
+            this.buffer.applyReplacement(note.text);
+            this.saver.reset(note.rev, note.text);
+            this.onRename();
+        })();
+        this.transition = pending;
+        try {
+            await pending;
+        } finally {
+            if (this.transition === pending) this.transition = undefined;
+        }
+        if (!this.destroyed) this.showNote();
     }
 
     private saveTitle(): Promise<boolean> {
