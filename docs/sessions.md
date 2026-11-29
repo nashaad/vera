@@ -34,7 +34,20 @@ Ctrl+Up and Ctrl+Down scroll one row. Ctrl+U and Ctrl+D scroll half a page,
 and Ctrl+End returns to the bottom. When the terminal width changes while you
 read earlier text, the row containing that text stays at the top. Returning to
 the original width restores the original row until you scroll or the transcript
-changes. At the bottom, the transcript continues to follow new text.
+changes. At the bottom, the transcript continues to follow new text, except
+when a late subagent update arrives after the reply.
+
+A late subagent attention message or completion holds the reply in view, even
+if Vera starts an automatic follow-up. If you were already scrolled up, your
+view stays in place. The status band counts the updates, for example
+`2 subagent updates · Ctrl+End to view`, and adds `1 needs attention` when an
+attention message is included. Press Ctrl+End or scroll deliberately to the
+bottom to see the messages and resume following. Sending a new prompt also
+resumes following.
+
+Late attention messages are labelled `Subagent update after the reply, may be out of date`.
+Their content stays intact, and completions remain distinguishable. On reopening,
+messages whose timing cannot be established keep their original labels.
 
 A `write`, `edit` or generic extension tool that ran and returned an error is
 headed Failed, also when you reopen the conversation. A call denied by the

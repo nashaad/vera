@@ -49,7 +49,8 @@ import { handleWorkTabKey } from "../work-tab.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import type { KeyEvent } from "@opentui/core";
 import { randomUUID } from "node:crypto";
-import { clearTranscriptAnchorPadding } from "./transcript-nodes.ts";
+import { clearTranscriptAnchorPadding, transcriptFollowsBottom } from "./transcript-nodes.ts";
+import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 const ENTER_ROUTE_LOG_INTERVAL_MS = 250;
 
@@ -118,8 +119,13 @@ export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefine
     rt.historyPaging.anchor = undefined;
     settleTranscriptScrollState(rt);
     if (scrollLines === undefined) {
-        resumeTuiTranscriptFollow(rt.transcript);
-        renderJumpToBottom(rt, false);
+        if (rt.state.lateSubagentUpdates !== undefined) {
+            resumeLateSubagentFollow(rt);
+            renderStatus(rt);
+        } else {
+            resumeTuiTranscriptFollow(rt.transcript);
+            renderJumpToBottom(rt, false);
+        }
     } else {
         const previousTop = rt.transcript.scrollTop;
         rt.transcript.scrollBy(scrollLines);
@@ -1653,8 +1659,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiThinking(rt.state);
@@ -1746,8 +1751,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiToolDetails(rt.state);
