@@ -1,7 +1,16 @@
-import type { NoteConflict } from "../types.ts";
+import { ChangeSet } from "@codemirror/state";
+import { noteChanges } from "../changes.ts";
+import type { NoteConflict, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
+import { ConflictBuffer } from "./conflict-buffer.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
-import { SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
+import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
+import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
+
+export interface NoteViewOptions {
+    readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
+}
 
 export class NoteView {
     readonly element: HTMLElement;
@@ -9,7 +18,13 @@ export class NoteView {
     private readonly status: HTMLElement;
     private readonly notice: HTMLElement;
     private readonly buffer: EditorBuffer;
+    private readonly conflicts = new ConflictBuffer();
     private readonly saver: SaveLoop;
+    private readonly poller: PollLoop;
+    private savedConflicts: readonly NoteConflict[] = [];
+    private stopped = false;
+    private paneVisible = typeof IntersectionObserver === "undefined";
+    private liveError = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
 
@@ -18,6 +33,7 @@ export class NoteView {
         readonly id: string,
         note: NoteContent,
         private readonly onRename: () => void,
+        options: NoteViewOptions = {},
     ) {
         this.savedTitle = note.title;
         this.element = document.createElement("section");
@@ -45,15 +61,64 @@ export class NoteView {
         const editor = document.createElement("div");
         editor.className = "notes-editor-content";
         this.element.append(head, this.notice, editor);
-        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed());
+        this.buffer = new EditorBuffer(
+            editor,
+            note.text,
+            () => {
+                this.saver.changed();
+                this.renderConflicts();
+            },
+            (changes, oldText) => this.conflicts.map(changes, oldText),
+            [remoteMarks],
+        );
         this.saver = new SaveLoop({
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
             save: (rev, text) => this.api.save(this.id, rev, text),
+            prepareText: () => this.conflicts.project(this.buffer.getText()),
+            applySaveResult: (sent, saved, patch) => {
+                if (this.conflicts.list(this.buffer.getText()).length === 0) {
+                    if (patch !== null) this.buffer.applyPatch(patch);
+                } else {
+                    this.reconcile(sent, saved);
+                }
+            },
             onStatus: (status, message) => this.showStatus(status, message),
-            onConflicts: conflicts => this.showConflicts(conflicts),
+            onConflicts: (conflicts) => {
+                this.savedConflicts = conflicts;
+                this.renderConflicts();
+            },
         });
+        this.poller = new PollLoop({
+            ...options.pollTiming,
+            poll: () => this.poll(),
+            isSaving: () => this.saver.isSaving(),
+            isVisible: () => this.isVisible(),
+            subscribeVisibility: (listener) => {
+                document.addEventListener("visibilitychange", listener);
+                const page = document.documentElement;
+                const observer = typeof IntersectionObserver === "undefined" ? undefined : new IntersectionObserver((entries) => {
+                    const entry = entries.find((item) => item.target === page);
+                    if (entry === undefined || this.paneVisible === entry.isIntersecting) return;
+                    this.paneVisible = entry.isIntersecting;
+                    listener();
+                });
+                observer?.observe(page);
+                return () => {
+                    observer?.disconnect();
+                    document.removeEventListener("visibilitychange", listener);
+                };
+            },
+            onError: (error) => {
+                if (this.stopped) return;
+                this.liveError = true;
+                const message = error instanceof Error && error.message ? error.message : "Please try again.";
+                this.status.textContent = `Live update failed: ${message}`;
+                this.status.classList.add("notes-error");
+            },
+        });
+        this.poller.start();
         this.element.addEventListener("keydown", (event) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
                 event.preventDefault();
@@ -66,7 +131,7 @@ export class NoteView {
     async flush(): Promise<boolean> {
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
-        return saved && named;
+        return saved && named && this.conflicts.list(this.buffer.getText()).length === 0;
     }
 
     focusTitle(): void {
@@ -75,6 +140,9 @@ export class NoteView {
     }
 
     destroy(): void {
+        this.stopped = true;
+        this.poller.stop();
+        this.saver.stop();
         this.buffer.destroy();
     }
 
@@ -114,19 +182,107 @@ export class NoteView {
         else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
     }
 
-    private showConflicts(conflicts: readonly NoteConflict[]): void {
+    private async poll(): Promise<void> {
+        const base = this.saver.snapshot();
+        const head = await this.api.head(this.id);
+        if (!this.canApply(base.rev)) return;
+        if (head.rev <= base.rev) {
+            this.clearLiveError();
+            return;
+        }
+        const changes = await this.api.changes(this.id, base.rev);
+        if (!this.canApply(base.rev)) return;
+        const text = "text" in changes ? changes.text : applyPatch(base.text, changes.patch);
+        this.saver.receive(base.rev, changes.rev, text, () => {
+            this.reconcile(base.text, text);
+            this.showMarks(text, changes.marks);
+        });
+        this.clearLiveError();
+    }
+
+    private isVisible(): boolean {
+        if (document.visibilityState !== "visible" || !this.paneVisible) return false;
+        if (typeof IntersectionObserver === "undefined") return true;
+        const bounds = document.documentElement.getBoundingClientRect();
+        return bounds.width > 0 && bounds.height > 0;
+    }
+
+    private canApply(rev: number): boolean {
+        return !this.stopped
+            && this.isVisible()
+            && !this.saver.isSaving()
+            && this.saver.snapshot().rev === rev;
+    }
+
+    private reconcile(base: string, head: string): void {
+        const mine = this.buffer.getText();
+        const result = this.conflicts.prepare(base, mine, head);
+        this.buffer.applyRemote(noteChanges(mine, result.text));
+        this.conflicts.replace(result.conflicts);
+        this.renderConflicts();
+    }
+
+    private showMarks(head: string, marks: readonly NoteMark[]): void {
+        const text = this.buffer.getText();
+        const map = ChangeSet.of(noteChanges(head, text), head.length);
+        const visible = marks
+            .filter((mark) => isKnownAuthor(mark.author) && mark.start >= 0 && mark.end >= mark.start && mark.end <= head.length)
+            .map((mark) => ({
+                ...mark,
+                start: map.mapPos(mark.start, -1),
+                end: map.mapPos(mark.end, 1),
+            }));
+        addRemoteMarks(this.buffer.view, visible);
+    }
+
+    private clearLiveError(): void {
+        if (!this.liveError) return;
+        this.liveError = false;
+        const status = this.buffer.getText() === this.saver.snapshot().text ? "saved" : "waiting";
+        this.showStatus(status);
+    }
+
+    private renderConflicts(): void {
+        const live = this.conflicts.list(this.buffer.getText());
+        const count = this.savedConflicts.length + live.length;
         this.notice.replaceChildren();
+        this.notice.hidden = count === 0;
+        if (count === 0) return;
         const heading = document.createElement("p");
-        heading.textContent = `${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"}. The stored text was kept:`;
+        heading.textContent = `${count} ${count === 1 ? "conflict" : "conflicts"}. The stored text was kept:`;
         this.notice.append(heading);
-        for (const conflict of conflicts) {
+        for (const conflict of this.savedConflicts) {
             const pair = document.createElement("div");
             pair.className = "notes-conflict";
             pair.append(conflictText("Kept text", conflict.kept), conflictText("Your text", conflict.mine));
             this.notice.append(pair);
         }
-        this.notice.hidden = false;
+        for (const conflict of live) {
+            const pair = document.createElement("div");
+            pair.className = "notes-conflict";
+            const choices = document.createElement("div");
+            choices.className = "notes-conflict-actions";
+            for (const [label, choice] of [["Keep theirs", "theirs"], ["Use mine", "mine"]] as const) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "notes-button";
+                button.textContent = label;
+                button.addEventListener("click", () => {
+                    const changes = this.conflicts.resolve(conflict.id, choice, this.buffer.getText());
+                    this.buffer.applyRemote(changes);
+                    this.saver.changed();
+                    this.renderConflicts();
+                });
+                choices.append(button);
+            }
+            pair.append(conflictText("Your text", conflict.mine), conflictText("Their text", conflict.kept), choices);
+            this.notice.append(pair);
+        }
     }
+}
+
+function isKnownAuthor(author: string): boolean {
+    return author === "person" || author === "user" || author.startsWith("agent:") || author.startsWith("editor:");
 }
 
 function conflictText(label: string, text: string): HTMLElement {

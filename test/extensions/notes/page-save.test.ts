@@ -199,4 +199,16 @@ describe("Notes page save loop", () => {
         expect(await retry).toBe(true);
         expect(statuses.at(-1)?.status).toBe("saved");
     });
+
+    test("@core stopping during a save does not update the closed editor", async () => {
+        const buffer = new Buffer("crow");
+        const { calls, statuses, loop } = setup(buffer);
+        buffer.text = "crow sails";
+        const saving = loop.saveNow();
+        loop.stop();
+        calls[0]!.resolve(success(2, [{ from: 0, to: 4, insert: "raven" }]));
+        expect(await saving).toBe(false);
+        expect(buffer.text).toBe("crow sails");
+        expect(statuses.at(-1)?.status).toBe("saving");
+    });
 });

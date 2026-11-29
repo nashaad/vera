@@ -41,5 +41,11 @@
     "scripts/**/*.ts",
     "dev/model/**/*.ts"
   ],
-  "exclude": ["python/vera/_bun", "test/desktop", "test/extensions/notes/page-editor.test.ts"]
+  "exclude": [
+    "python/vera/_bun",
+    "test/desktop",
+    "test/extensions/notes/page-editor.test.ts",
+    "test/extensions/notes/page-live.test.ts",
+    "test/extensions/notes/remote-marks.test.ts"
+  ]
 }

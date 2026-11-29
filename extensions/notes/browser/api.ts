@@ -1,4 +1,4 @@
-import type { NoteCursor, NoteDocument, NoteSummary, SaveNoteResult } from "../types.ts";
+import type { NoteCursor, NoteDocument, NoteLiveChanges, NoteSummary, SaveNoteResult } from "../types.ts";
 
 export interface NoteListing {
     readonly notes: readonly NoteSummary[];
@@ -32,6 +32,14 @@ export class NotesApi {
 
     save(id: string, baseRev: number, text: string): Promise<SaveNoteResult> {
         return this.request("save", { id, base_rev: baseRev, text });
+    }
+
+    head(id: string): Promise<{ rev: number }> {
+        return this.request("head", { id });
+    }
+
+    changes(id: string, from: number): Promise<NoteLiveChanges> {
+        return this.request("changes", { id, from });
     }
 
     private async request<T>(name: string, body: object): Promise<T> {

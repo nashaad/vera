@@ -103,7 +103,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const database = new Database(join(root, "notes.db"), { readonly: true });
         try {
             const authors = database.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id);
-            expect(authors.map((row) => row.author)).toEqual(["user", "user", "user"]);
+            expect(authors.map((row) => row.author)).toEqual(["person", "person", "person"]);
         } finally {
             database.close();
         }

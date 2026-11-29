@@ -47,14 +47,20 @@ export function activate(vera: VeraExtensionApi): void {
         if (note === undefined) throw new NoteNotFoundError();
         return { rev: note.headRev, title: note.title, text: note.text };
     });
+    vera.requests.handle("head", (payload) => ({ rev: store.head(stringField(record(payload), "id")) }));
+    vera.requests.handle("changes", (payload) => {
+        const input = record(payload);
+        if (typeof input.from !== "number") throw new Error("invalid base revision");
+        return store.changes(stringField(input, "id"), input.from) as unknown as JsonValue;
+    });
     vera.requests.handle("save", (payload) => {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
-        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "user" }) as unknown as JsonValue;
+        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
     });
     vera.requests.handle("create", (payload) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "user" }) as unknown as JsonValue;
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
     });
     vera.requests.handle("rename", (payload) => {
         const input = record(payload);

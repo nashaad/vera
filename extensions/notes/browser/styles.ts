@@ -34,6 +34,7 @@ export function installStyle(): void {
         .notes-notice p { margin: 0 0 6px; }
         .notes-conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
         .notes-conflict-label { font-weight: 600; }
+        .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
         .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }

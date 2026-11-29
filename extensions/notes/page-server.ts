@@ -4,7 +4,7 @@ import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 
 export function activatePage(page: VeraAnnexPageApi): void {
-    for (const name of ["list", "read", "save", "create", "rename", "delete"]) {
+    for (const name of ["list", "read", "head", "changes", "save", "create", "rename", "delete"]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {

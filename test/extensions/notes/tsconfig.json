@@ -5,6 +5,8 @@
     },
     "include": [
         "page-editor.test.ts",
+        "page-live.test.ts",
+        "remote-marks.test.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []
