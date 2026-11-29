@@ -11,8 +11,17 @@ function withMemory(run: (store: NotesStore) => void): void {
     }
 }
 
-function applyChanges(changes: readonly NoteTextChange[]): string {
-    return changes.filter((change) => !change.removed).map((change) => change.value).join("");
+function applyChanges(text: string, changes: readonly NoteTextChange[]): string {
+    const parts: string[] = [];
+    let position = 0;
+    for (const change of changes) {
+        expect(change.from).toBeGreaterThanOrEqual(position);
+        expect(change.to).toBeGreaterThanOrEqual(change.from);
+        parts.push(text.slice(position, change.from), change.insert);
+        position = change.to;
+    }
+    parts.push(text.slice(position));
+    return parts.join("");
 }
 
 test("a clean save updates text and search, while a no-op makes no revision", () => {
@@ -46,10 +55,27 @@ test("a behind save merges independent changes and returns the change from its i
         const result = store.save({ id: note.id, baseRev: 1, text: mine, author: "editor:b", now: 3 });
         expect(result).toMatchObject({ rev: 3, merged: true, conflicts: [] });
         expect(result.patch).not.toBeNull();
-        expect(applyChanges(result.patch!)).toBe("one\nTWO\nTHREE\nfour\n");
+        expect(result.patch).toEqual([{ from: 4, to: 8, insert: "TWO\n" }]);
+        expect(applyChanges(mine, result.patch!)).toBe("one\nTWO\nTHREE\nfour\n");
         expect(store.read(note.id)?.text).toBe("one\nTWO\nTHREE\nfour\n");
         expect(store.history(note.id).revisions[0]).toMatchObject({ rev: 3, baseRev: 1, author: "editor:b", kind: "merge" });
         expect(store.revision(note.id, 2)).toBe(head);
+    });
+});
+
+test("@core retried saves and shared edits do not duplicate text or create conflicts", () => {
+    withMemory((store) => {
+        const base = "one\ntwo\nthree\n";
+        const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
+        const head = "one\ninserted\ntwo\nthree\n";
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
+        expect(store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 3 }))
+            .toEqual({ rev: 2, merged: true, patch: null, conflicts: [] });
+        const incoming = "one\ninserted\ntwo\nTHREE\n";
+        expect(store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 4 }))
+            .toEqual({ rev: 3, merged: true, patch: null, conflicts: [] });
+        expect(store.read(note.id)?.text).toBe(incoming);
+        expect(store.history(note.id).revisions.map((entry) => entry.rev)).toEqual([3, 2, 1]);
     });
 });
 
@@ -61,7 +87,7 @@ test("an overlapping save persists a conflict even when no text changes", () => 
         const result = store.save({ id: note.id, baseRev: 1, text: "Launch on Friday with toast", author: "editor:b", now: 3 });
         expect(result.rev).toBe(2);
         expect(result.merged).toBe(true);
-        expect(applyChanges(result.patch!)).toBe("Launch on Monday");
+        expect(applyChanges("Launch on Friday with toast", result.patch!)).toBe("Launch on Monday");
         expect(result.conflicts).toEqual([{
             id: expect.any(Number), doc: note.id, rev: 2, kept: "Launch on Monday", base,
             mine: "Launch on Friday with toast", suggested: "Launch on Monday with toast",

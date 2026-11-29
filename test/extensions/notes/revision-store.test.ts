@@ -97,6 +97,22 @@ test("@core concurrent file saves merge and every revision rebuilds after reopen
         const reopened = NotesStore.open(path);
         try {
             expect(reopened.search("lastharbor").notes.map((entry) => entry.id)).toEqual([note.id]);
+            const corrupt = new Database(path);
+            try {
+                const patch = corrupt.query<{ reverse_patch: string }, [string]>(
+                    "SELECT reverse_patch FROM revisions WHERE doc = ? AND rev = 104",
+                ).get(note.id)!.reverse_patch;
+                corrupt.query<null, [string, string]>(
+                    "UPDATE revisions SET reverse_patch = ? WHERE doc = ? AND rev = 104",
+                ).run("invalid patch", note.id);
+                expect(reopened.revision(note.id, 49)).toBe(texts[48]!);
+                expect(() => reopened.revision(note.id, 103)).toThrow("Invalid reverse patch at revision 104");
+                corrupt.query<null, [string, string]>(
+                    "UPDATE revisions SET reverse_patch = ? WHERE doc = ? AND rev = 104",
+                ).run(patch, note.id);
+            } finally {
+                corrupt.close();
+            }
             for (let rev = 1; rev <= texts.length; rev += 1) {
                 expect(reopened.revision(note.id, rev)).toBe(texts[rev - 1]!);
             }

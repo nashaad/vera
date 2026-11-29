@@ -69,10 +69,9 @@ export interface RestoreNoteInput {
 }
 
 export interface NoteTextChange {
-    readonly value: string;
-    readonly added?: boolean;
-    readonly removed?: boolean;
-    readonly count?: number;
+    readonly from: number;
+    readonly to: number;
+    readonly insert: string;
 }
 
 export interface NoteConflict {

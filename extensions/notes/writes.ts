@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { lineDiff } from "./core/diff.ts";
+import { noteChanges } from "./changes.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict } from "./core/merge3.ts";
 import type { ReparseFailure } from "./core/parse.ts";
@@ -52,7 +52,7 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
         return {
             rev,
             merged,
-            patch: text === input.text ? null : lineDiff(input.text, text),
+            patch: text === input.text ? null : noteChanges(input.text, text),
             conflicts: savedConflicts,
         };
     });
