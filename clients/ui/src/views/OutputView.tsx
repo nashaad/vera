@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { useOutputLog } from "../state/outputLog.ts";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { PaneSnapshot } from "./pane-context-snapshot.ts";
 import { useViewEnvironment, type ViewProps } from "./env.tsx";
 
 function clock(time: number): string {
@@ -12,6 +14,11 @@ export function OutputView(_props: ViewProps) {
     const entries = useOutputLog(log);
     const scroller = useRef<HTMLDivElement>(null);
     const pinned = useRef(true);
+    usePaneContextProvider(entries.length === 0 ? undefined : () => {
+        const snapshot = new PaneSnapshot("Output");
+        for (const entry of entries) snapshot.add(`${clock(entry.time)} ${entry.text}\n`);
+        return snapshot.item();
+    });
 
     // Follows new lines only while the person is already at the bottom.
     useLayoutEffect(() => {

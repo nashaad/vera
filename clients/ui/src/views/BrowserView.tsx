@@ -11,6 +11,8 @@ import { ArrowLeftIcon, ArrowRightIcon, ClockIcon, ExternalIcon, RefreshIcon } f
 import { BrowserCommands } from "../extensions/BrowserCommands.tsx";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { PaneSnapshot } from "./pane-context-snapshot.ts";
 import { usePaneTab, usePublishTabTitle } from "../workbench/tab-context.tsx";
 import { BrowserHistory } from "./BrowserHistory.tsx";
 import type { ViewProps } from "./env.tsx";
@@ -35,6 +37,11 @@ export function BrowserView({ visible }: ViewProps) {
     const historyRequest = useSyncExternalStore(subscribeHistoryRequest, historyRequestVersion, historyRequestVersion);
     const surface = useNativeSurface(visible && !historyOpen && page !== undefined);
     usePublishTabTitle(page?.title);
+    usePaneContextProvider(!historyOpen && page?.url ? () => {
+        const snapshot = new PaneSnapshot("Browser URL");
+        snapshot.add(page.url);
+        return snapshot.item();
+    } : undefined);
 
     useEffect(() => {
         if (!visible || !takeAddressRequest(key)) return;

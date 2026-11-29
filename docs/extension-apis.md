@@ -587,6 +587,38 @@ export function mount(root, context) {
 }
 ```
 
+A page can offer context and draft text to the desktop composer through
+`context.desktop` in `mount`:
+
+```ts
+export function mount(root, context) {
+    context.desktop.setContextProvider(() => ({
+        label: "Crow's hoard",
+        text: "Three shiny buttons are buried on Skull Rock.",
+    }));
+    const button = document.createElement("button");
+    button.textContent = "Check the hoard";
+    button.addEventListener("click", () => {
+        context.desktop.offerDraft("Check the hoard for more buttons.");
+    });
+    root.append(button);
+    return () => {
+        context.desktop.setContextProvider(undefined);
+        button.remove();
+    };
+}
+```
+
+The provider can return `{label, text}`, `undefined`, or a promise of either.
+It runs when the user chooses `Add to context` for the active, visible right
+pane. The label and text together must fit 64 KiB. Returning `undefined` adds
+nothing. A failed, invalid, oversized or late result is not attached; the
+window can report the reason. Pass `undefined` to unregister the provider.
+`offerDraft(text)` appends text to the main conversation's draft, or New Chat
+when no main conversation is open. It does not send a message. Offers from
+pages outside the active visible right pane are ignored. These APIs do not
+send to a composer when the page is open outside the desktop right pane.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 

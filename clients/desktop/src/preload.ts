@@ -216,6 +216,16 @@ const bridge: DesktopBridge = {
     readFolderCustomizations: async (workspace: string | undefined) =>
         (await ipcRenderer.invoke(CHANNELS.folderCustomizations, workspace)) as FolderCustomizationsResult,
     readAnnexPages: async () => (await ipcRenderer.invoke(CHANNELS.annexPages)) as AnnexPagesResult,
+    verifyAnnexFrame: async (name: string, pagePath: string) => {
+        if (typeof name !== "string" || typeof pagePath !== "string") return undefined;
+        const value: unknown = await ipcRenderer.invoke(CHANNELS.annexFrameVerify, name, pagePath);
+        if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+        const result = value as Record<string, unknown>;
+        if (typeof result.identity !== "string" || !/^\d+:\d+$/.test(result.identity)
+            || typeof result.generation !== "number" || !Number.isSafeInteger(result.generation) || result.generation < 0
+            || typeof result.documentGeneration !== "number" || !Number.isSafeInteger(result.documentGeneration) || result.documentGeneration < 0) return undefined;
+        return { identity: result.identity, generation: result.generation, documentGeneration: result.documentGeneration };
+    },
     openAnnexPage: async (path: string) => (await ipcRenderer.invoke(CHANNELS.annexOpen, path)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>
         (await ipcRenderer.invoke(CHANNELS.browser, command, value)) as BrowserState,

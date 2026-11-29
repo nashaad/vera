@@ -1,5 +1,7 @@
 import { userInfo } from "node:os";
+import { join } from "node:path";
 
+import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
 import type { VeraAnnexPageApi, VeraMarkdownBlock } from "../../src/sdk/annex-pages.ts";
 import {
     ARTIFACT_LIST_LIMIT,
@@ -7,6 +9,7 @@ import {
     addComment,
     deleteComment,
     artifactTitle,
+    artifactDirectory,
     isArtifactName,
     isOutdated,
     isSessionId,
@@ -51,6 +54,20 @@ export function activatePage(page: VeraAnnexPageApi): void {
             comments,
         };
         return json({ ...state, version: String(Bun.hash(JSON.stringify(state))) });
+    });
+
+    page.route("snapshot", async (_request, url) => {
+        const ref = artifactRef(url.searchParams.get("session"), url.searchParams.get("artifact"));
+        if (ref === undefined) return json({ error: "unknown artifact" }, 400);
+        try {
+            const file = Bun.file(join(artifactDirectory(root(), ref), "artifact.md"));
+            const buffer = Buffer.from(await file.slice(0, CONTEXT_ITEM_SIZE_LIMIT + 1).arrayBuffer());
+            if (buffer.length > CONTEXT_ITEM_SIZE_LIMIT) return json({ error: "artifact is too large" }, 413);
+            return json({ ...ref, markdown: buffer.toString("utf8") });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return json({ error: "not found" }, 404);
+            throw error;
+        }
     });
 
     page.route("comments", async (request) => {

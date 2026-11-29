@@ -16,6 +16,8 @@ import { MAX_PATCH_LINES, capDiff } from "../session/diff/cap.ts";
 import { lineOrdinal, resolveKeyedRange } from "../session/diff/commentRange.ts";
 import { diffOptions, type DiffStyle, type OverflowMode } from "../session/diff/pierreOptions.ts";
 import { useDiffsFit } from "../session/diff/useDiffsFit.ts";
+import { diffPaneSnapshot } from "../session/diff/pane-snapshot.ts";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { parseKeyedPatches, reviewItemId, splitKeyedPatches, type KeyedPatch } from "../session/diff/patches.ts";
 import { OpenFileIcon } from "../components/Icons.tsx";
 import { DiffFileMenu, isAbsolutePath } from "../session/DiffFileMenu.tsx";
@@ -158,6 +160,17 @@ function ReviewBody({ session, visible }: { readonly session: ActiveSession; rea
         };
     })), [files, annotations, collapsed]);
 
+    const gate = gateView(CORE_VIEWS.review, session.watch);
+    usePaneContextProvider(visible && gate.kind === "open" && files.some((file) => file.runs.length > 0) ? () => diffPaneSnapshot(
+        `Review: ${scope === "turn" ? "last turn" : "loaded session"}, loaded diff hunks, expanded context excluded`,
+        files.filter((file) => file.runs.length > 0).map((file) => ({
+            path: file.change.path,
+            collapsed: collapsed.has(file.change.path),
+            diffs: file.runs,
+        })),
+        scope === "session" && hasOlder ? "Earlier conversation history is not loaded." : undefined,
+    ) : undefined);
+
     const diffsFit = useDiffsFit(view, items);
 
     const toggle = (path: string): void => {
@@ -265,7 +278,6 @@ function ReviewBody({ session, visible }: { readonly session: ActiveSession; rea
     const added = changes.reduce((total, change) => total + change.added, 0);
     const removed = changes.reduce((total, change) => total + change.removed, 0);
     const noun = changes.length === 1 ? "file" : "files";
-    const gate = gateView(CORE_VIEWS.review, session.watch);
     if (gate.kind === "start") return <StartOffer text="This session is not running. Start it to see its changes." onStart={session.start} />;
     if (gate.kind === "unavailable") return <p className="view-empty">{gate.reason}</p>;
 
