@@ -209,6 +209,48 @@ describe("note diff and merge", () => {
         });
     });
 
+    test("@core restores a removed standalone block ID with its spacing", () => {
+        for (const ending of ["\n", "\r\n"]) {
+            const base = ["> quote", "", "^id", "", "After", ""].join(ending);
+            const mine = ["> quote edit", "", "After", ""].join(ending);
+            const head = base.replace("After", "Head");
+            const expected = ["> quote edit", "", "^id", "", "Head", ""].join(ending);
+            expect(merge3(base, mine, head)).toMatchObject({
+                ok: true, text: expected, conflicts: [], ids: { aliases: [], deletedIds: [] },
+            });
+        }
+        const base = "> quote\n\n^id";
+        expect(merge3(base, "> quote", base)).toMatchObject({
+            ok: true, text: base, conflicts: [], ids: { aliases: [], deletedIds: [] },
+        });
+    });
+
+    test("@core tracks standalone IDs on repeated blocks without guessing", () => {
+        const base = "> same\n\n^a\n\n> same\n\n^b\n\nEnd\n";
+        for (const [removed, kept] of [["a", "b"], ["b", "a"]]) {
+            const mine = `> same\n\n^${kept}\n\nEnd\n`;
+            expect(merge3(base, mine, base)).toMatchObject({
+                ok: true, text: mine, conflicts: [], ids: { aliases: [], deletedIds: [removed] },
+            });
+        }
+        expect(merge3(base, "> same\n\nEnd\n", base)).toMatchObject({
+            ok: false, error: "invalid_merge", failures: [{ kind: "ambiguous_id" }],
+        });
+    });
+
+    test("@core refuses to move a deleted block ID onto another edited block", () => {
+        const base = "> quote\n\n^id\n\nAfter\n";
+        expect(merge3(base, "After changed\n", base)).toMatchObject({
+            ok: false, error: "invalid_merge", failures: [{
+                kind: "ambiguous_id",
+                message: "A block ID cannot be matched unambiguously. Edit the block separately or restore its ID.",
+            }],
+        });
+        expect(merge3(base, "After\n", base)).toMatchObject({
+            ok: true, text: "After\n", ids: { aliases: [], deletedIds: ["id"] },
+        });
+    });
+
     test("@core retains paragraph IDs in conflict choices", () => {
         expect(merge3("A ^x\n", "A mine ^x\n", "A head ^x\n")).toMatchObject({
             ok: true, text: "A head ^x\n",

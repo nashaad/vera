@@ -4,7 +4,7 @@ import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
 import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds } from "./ids.ts";
 import type { IdAlias } from "./ids.ts";
-import { hasAmbiguousIdentity, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
+import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
 import type { MergeLine, MergeOrigin } from "./provenance.ts";
 
 export interface MergeConflict {
@@ -260,17 +260,22 @@ export function merge3(base: string, mine: string, head: string): MergeResult {
         head: mergeLines(liftedHead, "head"),
         incoming: mergeLines(liftedMine, "incoming"),
     };
-    if (hasAmbiguousIdentity(tokens.base, tokens.head) || hasAmbiguousIdentity(tokens.base, tokens.incoming)) {
+    const equal = lineComparator([tokens.base, tokens.head, tokens.incoming]);
+    const repeated = hasAmbiguousIdentity(tokens.base, tokens.head) || hasAmbiguousIdentity(tokens.base, tokens.incoming);
+    const ambiguousBlock = hasAmbiguousStandaloneEdit(tokens.base, tokens.head, equal)
+        || hasAmbiguousStandaloneEdit(tokens.base, tokens.incoming, equal);
+    if (repeated || ambiguousBlock) {
         return {
             ok: false,
             error: "invalid_merge",
             failures: [{
                 kind: "ambiguous_id",
-                message: "Repeated paragraphs lost their IDs. Restore the paragraph IDs and retry.",
+                message: repeated
+                    ? "Repeated paragraphs lost their IDs. Restore the paragraph IDs and retry."
+                    : "A block ID cannot be matched unambiguously. Edit the block separately or restore its ID.",
             }],
         };
     }
-    const equal = lineComparator([tokens.base, tokens.head, tokens.incoming]);
     const equalInsert = (left: MergeLine, right: MergeLine) => equal(left, right)
         && (left.id === undefined || right.id === undefined || left.id === right.id);
     const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert);

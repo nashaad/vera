@@ -1,5 +1,5 @@
 import { diffHunks, lines } from "./diff.ts";
-import type { IdLineSpan, IdProvenance, LiftedIds } from "./ids.ts";
+import type { IdLineSpan, IdProvenance, LiftedId, LiftedIds } from "./ids.ts";
 
 type MergeSource = "base" | "head" | "incoming";
 
@@ -7,6 +7,8 @@ export interface MergeLine {
     text: string;
     source: MergeSource;
     id?: string;
+    identityOwner?: number;
+    standaloneIds?: string[];
 }
 
 export interface MergeOrigin {
@@ -20,11 +22,33 @@ interface SideAlignment {
     sideToBase: Map<number, readonly IdLineSpan[]>;
 }
 
+function identityLine(tokens: readonly MergeLine[], marker: LiftedId): number {
+    return marker.standalone ? tokens[marker.line]?.identityOwner ?? marker.line : marker.line;
+}
+
 export function mergeLines(lifted: LiftedIds, source: MergeSource): MergeLine[] {
     const result = lines(lifted.text).map((text): MergeLine => ({ text, source }));
+    const owners: number[] = [];
+    const hasStandalone = lifted.ids.some((marker) => marker.standalone);
+    let preceding = -1;
+    if (hasStandalone) {
+        for (const [index, line] of result.entries()) {
+            owners.push(preceding);
+            if (line.text.trim()) preceding = index;
+        }
+    }
     for (const marker of lifted.ids) {
-        while (result.length <= marker.line) result.push({ text: "", source });
+        while (result.length <= marker.line) {
+            result.push({ text: "", source });
+            if (hasStandalone) owners.push(preceding);
+        }
         if (!marker.leftover || result[marker.line]!.id === undefined) result[marker.line]!.id = marker.id;
+        if (marker.standalone && owners[marker.line]! >= 0) {
+            const owner = owners[marker.line]!;
+            result[marker.line]!.identityOwner = owner;
+            if (result[owner]!.id === undefined) result[owner]!.id = marker.id;
+            (result[owner]!.standaloneIds ??= []).push(marker.id);
+        }
     }
     return result;
 }
@@ -53,6 +77,32 @@ export function hasAmbiguousIdentity(base: readonly MergeLine[], side: readonly 
         const unanchoredSource = group.filter((line) => line.id === undefined || !sideIds.has(line.id)).length;
         const unanchoredTarget = target.some((line) => line.id === undefined || !originalIds.has(line.id));
         if (unanchoredSource > 1 && unanchoredTarget) return true;
+    }
+    return false;
+}
+
+export function hasAmbiguousStandaloneEdit(
+    base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean,
+): boolean {
+    if (!base.some((line) => line.standaloneIds?.length)) return false;
+    const sideIds = new Set<string>();
+    for (const line of side) if (line.id !== undefined) sideIds.add(line.id);
+    for (const hunk of diffHunks(base, side, equal)) {
+        if (!hunk.replacement.some((line) => line.text.trim())) continue;
+        let blocks = 0;
+        let inBlock = false;
+        let missing = false;
+        for (let index = hunk.start; index < hunk.end; index++) {
+            const line = base[index]!;
+            if (!line.text.trim()) {
+                inBlock = false;
+                continue;
+            }
+            if (!inBlock) blocks++;
+            inBlock = true;
+            if (line.standaloneIds?.some((id) => !sideIds.has(id))) missing = true;
+        }
+        if (blocks > 1 && missing) return true;
     }
     return false;
 }
@@ -182,7 +232,7 @@ export function mergeProvenance(
         const grouped = new Map<string, number[]>();
         for (const marker of sources[source].ids) {
             const group = grouped.get(marker.id) ?? [];
-            group.push(marker.line);
+            group.push(identityLine(tokens[source], marker));
             grouped.set(marker.id, group);
         }
         for (const [id, group] of grouped) {
@@ -212,14 +262,15 @@ export function mergeProvenance(
         const mapped = result[source] as Map<number, readonly IdLineSpan[]>;
         for (const marker of sources[source].ids) {
             if (mapped.has(marker.line)) continue;
-            let found = lookup[source]([{ start: marker.line, end: marker.line + 1 }]);
+            const sourceLine = identityLine(tokens[source], marker);
+            let found = lookup[source]([{ start: sourceLine, end: sourceLine + 1 }]);
             if (found.length === 0) {
                 const anchors = unique.get(marker.id) ?? [];
                 found = combine(anchors.flatMap((anchor) => lookup[anchor.source]([{ start: anchor.line, end: anchor.line + 1 }])));
             }
             if (found.length === 0) {
-                const baseSpans = source === "base" ? [{ start: marker.line, end: marker.line + 1 }]
-                    : (source === "head" ? headAlignment : incomingAlignment).sideToBase.get(marker.line) ?? [];
+                const baseSpans = source === "base" ? [{ start: sourceLine, end: sourceLine + 1 }]
+                    : (source === "head" ? headAlignment : incomingAlignment).sideToBase.get(sourceLine) ?? [];
                 const derived: IdLineSpan[] = [];
                 for (const span of baseSpans) {
                     for (let line = span.start; line < span.end; line++) derived.push(...outputsForBase(line));

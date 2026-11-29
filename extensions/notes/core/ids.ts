@@ -265,6 +265,34 @@ function hasRepeatedIdText(source: LiftedIds): boolean {
         : (counts.get(sourceLines[item.line] ?? "") ?? 0) > 1);
 }
 
+interface IdInsertion {
+    position: number;
+    text: string;
+}
+
+function standaloneInsertion(scanned: readonly ScannedLine[], ownerIndex: number, marker: string, fallbackNewline: string): IdInsertion {
+    const owner = scanned[ownerIndex]!;
+    const newline = owner.raw.endsWith("\r\n") ? "\r\n" : owner.raw.endsWith("\n") ? "\n" : fallbackNewline;
+    const next = scanned[ownerIndex + 1];
+    if (!next) {
+        return {
+            position: owner.start + owner.raw.length,
+            text: (owner.raw.endsWith("\n") ? newline : newline + newline) + marker,
+        };
+    }
+    if (next.body.trim()) {
+        return { position: next.start, text: `${newline}${marker}${newline}${newline}` };
+    }
+    const second = scanned[ownerIndex + 2];
+    if (!second) return { position: next.start + next.raw.length, text: marker };
+    if (second.body.trim()) return { position: second.start, text: `${marker}${newline}${newline}` };
+    const following = scanned[ownerIndex + 3];
+    return {
+        position: second.start + second.body.length,
+        text: marker + (following && following.body.trim() ? newline : ""),
+    };
+}
+
 export function restoreIds(base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance): RestoredIds {
     const original = liftIds(base);
     const known = original.ids.map((item) => item.id);
@@ -283,7 +311,7 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
     const incomingLines = lines(sources[1]!.text);
     const incomingMap = provenance?.incoming
         ?? new Map([...alignment(incomingLines, target)].map(([line, span]) => [line, [span]]));
-    const assignments = new Map<number, { id: string; marker: string; standalone: boolean }>();
+    const assignments = new Map<number, { id: string; marker: string; standalone: boolean; newline: string }>();
     const aliases: IdAlias[] = [];
     const placed = new Set<string>();
     const placedLines = new Map<string, Set<number>>();
@@ -305,6 +333,7 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
     const incomingOffsets = new Map<string, number>();
     for (const [sourceIndex, source] of sources.entries()) {
         const sourceLines = lines(source.text);
+        const newline = source.text.includes("\r\n") ? "\r\n" : "\n";
         const sourceAlignment = provenance ? undefined : alignment(sourceLines, target);
         const mapped = provenance
             ? [provenance.head, provenance.incoming, provenance.base][sourceIndex]!
@@ -347,25 +376,35 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
             placedLines.set(item.id, existingLines);
             const previous = assignments.get(targetLine);
             if (previous && previous.id !== item.id) aliases.push({ id: item.id, target: previous.id });
-            else assignments.set(targetLine, item);
+            else assignments.set(targetLine, { ...item, newline });
             placed.add(item.id);
         }
     }
+    const outputNewline = output.text.includes("\r\n") ? "\r\n" : "\n";
     for (const item of output.ids) {
-        if (!placed.has(item.id)) { assignments.set(item.line, item); placed.add(item.id); }
+        if (!placed.has(item.id)) {
+            assignments.set(item.line, { ...item, newline: outputNewline });
+            placed.add(item.id);
+        }
     }
     const scanned = scan(output.text);
     if (assignments.has(scanned.length) && (output.text === "" || output.text.endsWith("\n"))) {
         scanned.push({ raw: "", body: "", start: output.text.length, code: false });
     }
-    const pieces: string[] = [];
-    let cursor = 0;
-    for (const [index, item] of [...assignments].sort((a, b) => a[0] - b[0])) {
+    const insertions: IdInsertion[] = [];
+    for (const [index, item] of assignments) {
         const line = scanned[index];
         if (!line) continue;
-        const position = line.start + line.body.length;
-        pieces.push(output.text.slice(cursor, position), item.marker);
-        cursor = position;
+        insertions.push(item.standalone && line.body.trim()
+            ? standaloneInsertion(scanned, index, item.marker, item.newline)
+            : { position: line.start + line.body.length, text: item.marker });
+    }
+    insertions.sort((left, right) => left.position - right.position);
+    const pieces: string[] = [];
+    let cursor = 0;
+    for (const insertion of insertions) {
+        pieces.push(output.text.slice(cursor, insertion.position), insertion.text);
+        cursor = insertion.position;
     }
     pieces.push(output.text.slice(cursor));
     const text = pieces.join("");
