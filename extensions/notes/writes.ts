@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
 import { merge3 } from "./core/merge3.ts";
-import type { MergeConflict } from "./core/merge3.ts";
-import type { ReparseFailure } from "./core/parse.ts";
+import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
 import { createReversePatch } from "./core/revs.ts";
+import { recordNoteIds, recordRestoredNoteIds } from "./id-records.ts";
 import { noteBytes } from "./limits.ts";
 import { readNote } from "./queries.ts";
 import { rebuildNoteRevision, SNAPSHOT_INTERVAL } from "./revisions.ts";
@@ -38,7 +38,7 @@ export class NoteNotFoundError extends Error {
 export class InvalidNoteMergeError extends Error {
     readonly code = "invalid_merge";
 
-    constructor(readonly failures: readonly ReparseFailure[]) {
+    constructor(readonly failures: ReadonlyArray<MergeFailure["failures"][number]>) {
         super("note merge failed validation");
         this.name = "InvalidNoteMergeError";
     }
@@ -53,25 +53,21 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
         }
         const now = input.now ?? Date.now();
         const merged = input.baseRev !== note.headRev;
-        let text = input.text;
-        let conflicts: readonly MergeConflict[] = [];
-        if (merged) {
-            const base = rebuildNoteRevision(database, note, input.baseRev);
-            const result = merge3(base, input.text, note.text);
-            if (!result.ok) throw new InvalidNoteMergeError(result.failures);
-            text = result.text;
-            conflicts = result.conflicts;
-        }
-        const bytes = noteBytes(text);
-        const rev = text === note.text
+        const base = merged ? rebuildNoteRevision(database, note, input.baseRev) : note.text;
+        const result = merge3(base, input.text, note.text);
+        if (!result.ok) throw new InvalidNoteMergeError(result.failures);
+        const bytes = noteBytes(result.text);
+        const rev = result.text === note.text
             ? note.headRev
-            : writeRevision(database, note, text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
-        const savedConflicts = conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
+            : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
+        recordNoteIds(database, input.id, rev, result.text, result.ids);
+        const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
         return {
             rev,
             merged,
-            patch: text === input.text ? null : noteChanges(input.text, text),
+            patch: result.text === input.text ? null : noteChanges(input.text, result.text),
             conflicts: savedConflicts,
+            ids: result.ids,
         };
     });
     return save.immediate();
@@ -84,6 +80,7 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
         const rev = writeRevision(
             database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now(),
         );
+        recordRestoredNoteIds(database, input.id, rev, note.text, text);
         return { rev };
     });
     return restore.immediate();

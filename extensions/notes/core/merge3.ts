@@ -2,6 +2,11 @@ import { diffHunks, lines, words } from "./diff.ts";
 import type { DiffHunk } from "./diff.ts";
 import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
+import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds, restoreIdsForMerge } from "./ids.ts";
+import type { IdAlias } from "./ids.ts";
+import { resolveDivergentMoves } from "./moves.ts";
+import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
+import type { MergeLine, MergeOrigin } from "./provenance.ts";
 
 export interface MergeConflict {
     kept: string;
@@ -14,12 +19,25 @@ export interface MergeSuccess {
     ok: true;
     text: string;
     conflicts: MergeConflict[];
+    ids: MergeIdChanges;
+}
+
+export interface MergeIdChanges {
+    aliases: IdAlias[];
+    deletedIds: string[];
+    strippedIds: string[];
+    duplicates: string[];
+}
+
+export interface MergeIdentityFailure {
+    kind: "ambiguous_id";
+    message: string;
 }
 
 export interface MergeFailure {
     ok: false;
     error: "invalid_merge";
-    failures: ReparseFailure[];
+    failures: Array<ReparseFailure | MergeIdentityFailure>;
 }
 
 export type MergeResult = MergeSuccess | MergeFailure;
@@ -28,19 +46,38 @@ interface TokenConflict<T> {
     kept: T[];
     base: T[];
     mine: T[];
+    start: number;
+    headStart: number;
+    mineStart: number;
 }
 
 interface TokenMerge<T> {
     values: T[];
     conflicts: TokenConflict<T>[];
+    origins: MergeOrigin[];
+}
+
+interface TokenHunks<T> {
+    mine: DiffHunk<T>[];
+    head: DiffHunk<T>[];
 }
 
 function append<T>(output: T[], values: readonly T[]): void {
     for (const value of values) output.push(value);
 }
 
-function sameValues<T>(left: readonly T[], right: readonly T[]): boolean {
-    return left.length === right.length && left.every((value, index) => value === right[index]);
+function sameValues<T>(left: readonly T[], right: readonly T[], equal: (a: T, b: T) => boolean): boolean {
+    return left.length === right.length && left.every((value, index) => equal(value, right[index]!));
+}
+
+function appendOrigins<T>(
+    values: T[], origins: MergeOrigin[], source: readonly T[], start: number, end: number,
+    kind: keyof MergeOrigin,
+): void {
+    for (let index = start; index < end; index++) {
+        values.push(source[index]!);
+        origins.push({ [kind]: index });
+    }
 }
 
 function isInsert<T>(hunk: DiffHunk<T>): boolean {
@@ -71,13 +108,21 @@ function renderRange<T>(base: T[], start: number, end: number, hunks: DiffHunk<T
     return result;
 }
 
-function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
-    const myHunks = diffHunks(base, mine);
-    const headHunks = diffHunks(base, head);
+function mergeTokens<T>(
+    base: T[], mine: T[], head: T[], keepBothInserts = true,
+    equal: (a: T, b: T) => boolean = (a, b) => a === b,
+    equalInsert: (a: T, b: T) => boolean = equal,
+    prepared?: TokenHunks<T>,
+): TokenMerge<T> {
+    const myHunks = prepared?.mine ?? diffHunks(base, mine, equal);
+    const headHunks = prepared?.head ?? diffHunks(base, head, equal);
     const result: T[] = [];
+    const origins: MergeOrigin[] = [];
     const conflicts: TokenConflict<T>[] = [];
     let myIndex = 0;
     let headIndex = 0;
+    let myDelta = 0;
+    let headDelta = 0;
     let position = 0;
 
     while (myIndex < myHunks.length || headIndex < headHunks.length) {
@@ -85,21 +130,38 @@ function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
         const headHunk = headHunks[headIndex];
 
         if (myHunk && headHunk && myHunk.start === headHunk.start && myHunk.end === headHunk.end
-            && sameValues(myHunk.replacement, headHunk.replacement)) {
-            append(result, base.slice(position, headHunk.start));
-            append(result, headHunk.replacement);
+            && sameValues(myHunk.replacement, headHunk.replacement, isInsert(myHunk) ? equalInsert : equal)) {
+            appendOrigins(result, origins, base, position, headHunk.start, "base");
+            for (let index = 0; index < headHunk.replacement.length; index++) {
+                result.push(headHunk.replacement[index]!);
+                origins.push({ head: headHunk.start + headDelta + index, incoming: myHunk.start + myDelta + index });
+            }
             position = headHunk.end;
+            myDelta += myHunk.replacement.length - (myHunk.end - myHunk.start);
+            headDelta += headHunk.replacement.length - (headHunk.end - headHunk.start);
             myIndex++;
             headIndex++;
             continue;
         }
 
         if (myHunk && headHunk && overlaps(myHunk, headHunk)) {
-            append(result, base.slice(position, Math.min(myHunk.start, headHunk.start)));
+            appendOrigins(result, origins, base, position, Math.min(myHunk.start, headHunk.start), "base");
             if (isInsert(myHunk) && isInsert(headHunk)) {
-                append(result, headHunk.replacement);
-                append(result, myHunk.replacement);
+                appendOrigins(result, origins, head, headHunk.start + headDelta, headHunk.start + headDelta + headHunk.replacement.length, "head");
+                if (keepBothInserts) appendOrigins(result, origins, mine, myHunk.start + myDelta, myHunk.start + myDelta + myHunk.replacement.length, "incoming");
+                else if (!sameValues(headHunk.replacement, myHunk.replacement, equal)) {
+                    conflicts.push({
+                        kept: headHunk.replacement,
+                        base: [],
+                        mine: myHunk.replacement,
+                        start: myHunk.start,
+                        headStart: myHunk.start + headDelta,
+                        mineStart: myHunk.start + myDelta,
+                    });
+                }
                 position = myHunk.start;
+                myDelta += myHunk.replacement.length;
+                headDelta += headHunk.replacement.length;
                 myIndex++;
                 headIndex++;
                 continue;
@@ -129,10 +191,19 @@ function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
             }
             const kept = renderRange(base, start, end, headGroup);
             const incoming = renderRange(base, start, end, mineGroup);
-            append(result, kept);
-            if (!sameValues(kept, incoming)) {
-                conflicts.push({ kept, base: base.slice(start, end), mine: incoming });
+            appendOrigins(result, origins, head, start + headDelta, start + headDelta + kept.length, "head");
+            if (!sameValues(kept, incoming, equal)) {
+                conflicts.push({
+                    kept,
+                    base: base.slice(start, end),
+                    mine: incoming,
+                    start,
+                    headStart: start + headDelta,
+                    mineStart: start + myDelta,
+                });
             }
+            for (const hunk of mineGroup) myDelta += hunk.replacement.length - (hunk.end - hunk.start);
+            for (const hunk of headGroup) headDelta += hunk.replacement.length - (hunk.end - hunk.start);
             position = end;
             continue;
         }
@@ -143,14 +214,20 @@ function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
             || (headHunk.start === myHunk.start && isInsert(headHunk))
         );
         const next = takeHead ? headHunk! : myHunk!;
-        append(result, base.slice(position, next.start));
-        append(result, next.replacement);
+        appendOrigins(result, origins, base, position, next.start, "base");
+        const sourceStart = next.start + (takeHead ? headDelta : myDelta);
+        appendOrigins(result, origins, takeHead ? head : mine, sourceStart, sourceStart + next.replacement.length, takeHead ? "head" : "incoming");
         position = next.end;
-        if (takeHead) headIndex++;
-        else myIndex++;
+        if (takeHead) {
+            headIndex++;
+            headDelta += next.replacement.length - (next.end - next.start);
+        } else {
+            myIndex++;
+            myDelta += next.replacement.length - (next.end - next.start);
+        }
     }
-    append(result, base.slice(position));
-    return { values: result, conflicts };
+    appendOrigins(result, origins, base, position, base.length, "base");
+    return { values: result, conflicts, origins };
 }
 
 function commonLineEnding(values: string[]): string {
@@ -167,18 +244,100 @@ function commonLineEnding(values: string[]): string {
 
 function wordSuggestion(base: string, mine: string, head: string): string | null {
     if (mine === head) return mine;
-    const result = mergeTokens(words(base), words(mine), words(head));
+    const result = mergeTokens(words(base), words(mine), words(head), false);
     return result.conflicts.length === 0 ? result.values.join("") : null;
 }
 
 export function merge3(base: string, mine: string, head: string): MergeResult {
-    if (mine === head) return { ok: true, text: head, conflicts: [] };
-    const merged = mergeTokens(lines(base), lines(mine), lines(head));
+    return merge3Internal(base, mine, head, true);
+}
+
+function merge3Internal(base: string, mine: string, head: string, resolveMoves: boolean): MergeResult {
+    if (mine === head) {
+        const baseIds = [...new Set(liftIds(base).ids.map((marker) => marker.id))];
+        const retained = new Set(liftIds(head, baseIds).ids.map((marker) => marker.id));
+        return {
+            ok: true,
+            text: head,
+            conflicts: [],
+            ids: {
+                aliases: [],
+                deletedIds: baseIds.filter((id) => !retained.has(id)),
+                strippedIds: [],
+                duplicates: normalizePastedIds(head, head).duplicates,
+            },
+        };
+    }
+    const normalized = normalizePastedIds(base, mine);
+    const liftedBase = liftIds(base);
+    const known = liftedBase.ids.map((id) => id.id);
+    const liftedHead = liftIds(head, known);
+    const liftedMine = liftIds(normalized.text, known);
+    const tokens = {
+        base: mergeLines(liftedBase, "base"),
+        head: mergeLines(liftedHead, "head"),
+        incoming: mergeLines(liftedMine, "incoming"),
+    };
+    const equal = lineComparator([tokens.base, tokens.head, tokens.incoming]);
+    const repeated = hasAmbiguousIdentity(tokens.base, tokens.head) || hasAmbiguousIdentity(tokens.base, tokens.incoming);
+    const ambiguousBlock = hasAmbiguousStandaloneEdit(tokens.base, tokens.head, equal)
+        || hasAmbiguousStandaloneEdit(tokens.base, tokens.incoming, equal);
+    if (repeated || ambiguousBlock) {
+        return {
+            ok: false,
+            error: "invalid_merge",
+            failures: [{
+                kind: "ambiguous_id",
+                message: repeated
+                    ? "Repeated paragraphs lost their IDs. Restore the paragraph IDs and retry."
+                    : "A block ID cannot be matched unambiguously. Edit the block separately or restore its ID.",
+            }],
+        };
+    }
+    const equalInsert = (left: MergeLine, right: MergeLine) => equal(left, right)
+        && (left.id === undefined || right.id === undefined || left.id === right.id);
+    const baseLines = lines(base);
+    const headLines = lines(head);
+    const mineLines = lines(normalized.text);
+    const prepared = {
+        head: diffHunks(tokens.base, tokens.head, equal),
+        mine: diffHunks(tokens.base, tokens.incoming, equal),
+    };
+    if (resolveMoves) {
+        const moves = resolveDivergentMoves(
+            { rawLines: baseLines, lifted: liftedBase, tokens: tokens.base },
+            { rawLines: headLines, lifted: liftedHead, tokens: tokens.head },
+            { rawLines: mineLines, lifted: liftedMine, tokens: tokens.incoming },
+            prepared.head, prepared.mine,
+        );
+        if (moves.incoming !== null) {
+            const result = merge3Internal(base, moves.incoming, head, false);
+            if (!result.ok) return result;
+            const existing = new Map(result.conflicts.map((conflict, index) => [JSON.stringify([conflict.base, conflict.mine]), index]));
+            for (const conflict of moves.conflicts) {
+                const index = existing.get(JSON.stringify([conflict.base, conflict.mine]));
+                if (index === undefined) result.conflicts.push(conflict);
+                else result.conflicts[index] = conflict;
+            }
+            result.ids.strippedIds = [...new Set([...normalized.strippedIds, ...result.ids.strippedIds])];
+            return result;
+        }
+    }
+    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, prepared);
+    const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
     const conflicts = merged.conflicts.map((conflict): MergeConflict => {
-        const kept = conflict.kept.join("");
-        const original = conflict.base.join("");
-        const incoming = conflict.mine.join("");
-        const suggestion = wordSuggestion(original, incoming, kept);
+        const kept = headLines.slice(conflict.headStart, conflict.headStart + conflict.kept.length).join("");
+        const original = baseLines.slice(conflict.start, conflict.start + conflict.base.length).join("");
+        const incoming = mineLines.slice(conflict.mineStart, conflict.mineStart + conflict.mine.length).join("");
+        const suggestion = wordSuggestion(textOf(conflict.base), textOf(conflict.mine), textOf(conflict.kept));
+        let restoredSuggestion: string | null = null;
+        if (suggestion !== null) {
+            try {
+                restoredSuggestion = restoreIds(original, kept, incoming, suggestion).text;
+            } catch (error) {
+                if (!(error instanceof MissingIdProvenanceError)) throw error;
+            }
+        }
         const ending = commonLineEnding([kept, original, incoming]);
         const trimEnding = (value: string) => ending && value.endsWith(ending)
             ? value.slice(0, -ending.length)
@@ -187,11 +346,24 @@ export function merge3(base: string, mine: string, head: string): MergeResult {
             kept: trimEnding(kept),
             base: trimEnding(original),
             mine: trimEnding(incoming),
-            suggested: suggestion === null ? null : trimEnding(suggestion),
+            suggested: restoredSuggestion === null ? null : trimEnding(restoredSuggestion),
         };
     });
-    const text = merged.values.join("");
-    const failures = checkMergeReparse(text, head, mine);
+    const provenance = mergeProvenance(
+        { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal,
+    );
+    const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance);
+    const failures = checkMergeReparse(restored.text, head, mine);
     if (failures.length) return { ok: false, error: "invalid_merge", failures };
-    return { ok: true, text, conflicts };
+    return {
+        ok: true,
+        text: restored.text,
+        conflicts,
+        ids: {
+            aliases: restored.aliases,
+            deletedIds: restored.deletedIds,
+            strippedIds: [...normalized.strippedIds, ...restored.strippedIds],
+            duplicates: restored.duplicates,
+        },
+    };
 }

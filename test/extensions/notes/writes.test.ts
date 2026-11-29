@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { MAX_NOTE_BYTES, NotesStore } from "../../../extensions/notes/store.ts";
+import { InvalidNoteMergeError, MAX_NOTE_BYTES, NotesStore } from "../../../extensions/notes/store.ts";
 import type { NoteTextChange } from "../../../extensions/notes/types.ts";
+
+const NO_ID_CHANGES = { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] };
 
 function withMemory(run: (store: NotesStore) => void): void {
     const store = NotesStore.open(":memory:");
@@ -29,11 +31,11 @@ test("a clean save updates text and search, while a no-op makes no revision", ()
         const text = "船\tfirst\r\nsecond\nlast";
         const note = store.create({ title: "Chart", text, author: "person", now: 1 });
         expect(store.save({ id: note.id, baseRev: 1, text, author: "person", now: 2 }))
-            .toEqual({ rev: 1, merged: false, patch: null, conflicts: [] });
+            .toEqual({ rev: 1, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES });
         expect(store.read(note.id)?.updatedAt).toBe(1);
         const changed = "船\tfirst\r\nchanged\nlast\n";
         expect(store.save({ id: note.id, baseRev: 1, text: changed, author: "person", now: 3 }))
-            .toEqual({ rev: 2, merged: false, patch: null, conflicts: [] });
+            .toEqual({ rev: 2, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES });
         expect(store.read(note.id)).toMatchObject({ text: changed, headRev: 2, bytes: Buffer.byteLength(changed), updatedAt: 3 });
         expect(store.search("changed").notes[0]?.id).toBe(note.id);
         expect(store.history(note.id).revisions).toMatchObject([
@@ -70,10 +72,10 @@ test("@core retried saves and shared edits do not duplicate text or create confl
         const head = "one\ninserted\ntwo\nthree\n";
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         expect(store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 3 }))
-            .toEqual({ rev: 2, merged: true, patch: null, conflicts: [] });
+            .toEqual({ rev: 2, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES });
         const incoming = "one\ninserted\ntwo\nTHREE\n";
         expect(store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 4 }))
-            .toEqual({ rev: 3, merged: true, patch: null, conflicts: [] });
+            .toEqual({ rev: 3, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES });
         expect(store.read(note.id)?.text).toBe(incoming);
         expect(store.history(note.id).revisions.map((entry) => entry.rev)).toEqual([3, 2, 1]);
     });
@@ -98,25 +100,77 @@ test("an overlapping save persists a conflict even when no text changes", () => 
     });
 });
 
-test("an invalid merged document is rejected without changing the note", () => {
+test("@core a merge keeps the head placement and reports the stripped ID", () => {
     withMemory((store) => {
         const base = "one\ntwo\n";
         const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
         const head = "one ^id\ntwo\n";
+        const incoming = "one\ntwo ^id\n";
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
+        const result = store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 3 });
+        expect(result).toMatchObject({
+            rev: 2, merged: true, conflicts: [], ids: { strippedIds: ["id"] },
+        });
+        expect(applyChanges(incoming, result.patch!)).toBe(head);
+        expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 2 });
+        expect(store.history(note.id).revisions).toHaveLength(2);
+    });
+});
+
+test("pasted duplicate IDs are stripped and reported on clean and behind saves", () => {
+    withMemory((store) => {
+        const base = "one ^id\ntwo\n";
+        const incoming = "one ^id\ntwo ^id\n";
+        const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
+        const clean = store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:a", now: 2 });
+        expect(clean).toMatchObject({ rev: 1, merged: false, conflicts: [], ids: { strippedIds: ["id"] } });
+        expect(applyChanges(incoming, clean.patch!)).toBe(base);
+        const head = `${base}head\n`;
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 3 });
+        const behind = store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 4 });
+        expect(behind).toMatchObject({ rev: 2, merged: true, conflicts: [], ids: { strippedIds: ["id"] } });
+        expect(applyChanges(incoming, behind.patch!)).toBe(head);
+        expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 3 });
+    });
+});
+
+test("existing duplicate IDs remain in the document and are reported", () => {
+    withMemory((store) => {
+        const base = "One ^x\nTwo ^x\nThree\n";
+        const note = store.create({ title: "Chart", text: base, author: "import", now: 1 });
+        const text = "One ^x\nTwo ^x\nChanged\n";
+        const result = store.save({ id: note.id, baseRev: 1, text, author: "person", now: 2 });
+        expect(result).toMatchObject({ rev: 2, merged: false, patch: null, ids: { duplicates: ["x"] } });
+        expect(store.read(note.id)?.text).toBe(text);
+    });
+});
+
+test("an ambiguous merged ID is rejected with its message and no changes", () => {
+    withMemory((store) => {
+        const base = "same ^a\nsame ^b\nother\n";
+        const head = "same ^a\nsame ^b\nOTHER\n";
+        const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         let failure: unknown;
         try {
-            store.save({ id: note.id, baseRev: 1, text: "one\ntwo ^id\n", author: "editor:b", now: 3 });
+            store.save({ id: note.id, baseRev: 1, text: "same\nother\n", author: "editor:b", now: 3 });
         } catch (error) {
             failure = error;
         }
+        expect(failure).toBeInstanceOf(InvalidNoteMergeError);
         expect(failure).toMatchObject({
             code: "invalid_merge",
-            failures: [{ kind: "duplicate_id", id: "id", count: 2, allowed: 1 }],
+            failures: [{
+                kind: "ambiguous_id",
+                message: "Repeated paragraphs lost their IDs. Restore the paragraph IDs and retry.",
+            }],
         });
+        if (!(failure instanceof InvalidNoteMergeError)) throw new Error("expected an invalid merge");
+        const identityFailure = failure.failures[0];
+        if (identityFailure?.kind !== "ambiguous_id") throw new Error("expected an ambiguous ID");
+        expect(identityFailure.message).toContain("Restore the paragraph IDs");
         expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 2 });
         expect(store.history(note.id).revisions).toHaveLength(2);
-        expect(store.save({ id: note.id, baseRev: 2, text: "one ^id\nchanged\n", author: "person", now: 4 }).rev).toBe(3);
     });
 });
 
