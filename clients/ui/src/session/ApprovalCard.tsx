@@ -7,6 +7,7 @@ import { shortenPath } from "../components/homePath.ts";
 import { ChevronRightIcon, WarningIcon } from "../components/Icons.tsx";
 import { ChoiceCard, type ChoiceRow } from "./ChoiceCard.tsx";
 import { approvalAnswersFor, isSubagentApproval, type ApprovalDecision, type ApprovalRequest } from "./requests.ts";
+import { SessionIconView } from "./SessionIcon.tsx";
 import { actionOf, askTarget, askTitle } from "./toolTitle.ts";
 
 const INPUT_PREVIEW_LIMIT = 400;
@@ -90,7 +91,7 @@ export function ApprovalCard({
             aside={(
                 <>
                     {request.sourceAgentId === undefined ? null : (
-                        <span className="request-badge">subagent {request.sourceAgentId.slice(0, 8)}</span>
+                        <span className="request-badge"><SessionIconView sessionId={request.sourceAgentId} subagent /> subagent {request.sourceAgentId.slice(0, 8)}</span>
                     )}
                     {request.sourceTask === undefined ? null : <span className="request-task">{request.sourceTask}</span>}
                 </>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
-import { sessionRowMenu } from "../../clients/ui/src/commands/session-row-menu.ts";
+import { sessionRowColorMenu, sessionRowMenu } from "../../clients/ui/src/commands/session-row-menu.ts";
 import {
     registerSessionWindowCommands,
     SESSION_ROW_COMMANDS,
@@ -322,12 +322,12 @@ describe("session row menu", () => {
     const labels = (entries: ReturnType<typeof sessionRowMenu>) => entries.map((entry) => (entry.kind === "item" ? entry.label : "-"));
 
     test("@core offers rename, pin, files, clone and close for a live session", () => {
-        expect(labels(sessionRowMenu(row, false))).toEqual(["Rename…", "Pin Session", "Archive Session", "Open Files Pane", "-", "Clone Session", "Close Session"]);
-        expect(labels(sessionRowMenu(row, true))[1]).toBe("Unpin Session");
+        expect(labels(sessionRowMenu(row, false))).toEqual(["Rename…", "Color", "Change icon…", "Pin Session", "Archive Session", "Open Files Pane", "-", "Clone Session", "Close Session"]);
+        expect(labels(sessionRowMenu(row, true))).toContain("Unpin Session");
     });
 
     test("@core the files entry is offered only while the window shows Files", () => {
-        expect(labels(sessionRowMenu(row, false, false))).toEqual(["Rename…", "Pin Session", "Archive Session", "-", "Clone Session", "Close Session"]);
+        expect(labels(sessionRowMenu(row, false, false))).toEqual(["Rename…", "Color", "Change icon…", "Pin Session", "Archive Session", "-", "Clone Session", "Close Session"]);
         expect(labels(sessionRowMenu(row, false, true))).toContain("Open Files Pane");
     });
 
@@ -336,6 +336,12 @@ describe("session row menu", () => {
         expect(nested).not.toContain("Pin Session");
         expect(nested).not.toContain("Unpin Session");
         expect(nested).toContain("Archive Session");
+    });
+
+    test("the color menu offers the palette and marks the selected color", () => {
+        const colors = sessionRowColorMenu("blue");
+        expect(labels(colors)).toEqual(["None", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink", "Gray"]);
+        expect(colors.filter((entry) => entry.kind === "item" && entry.checked).map((entry) => entry.kind === "item" && entry.label)).toEqual(["Blue"]);
     });
 
     test("an archived child row unarchives the parent family", () => {

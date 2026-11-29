@@ -1,5 +1,20 @@
 /* views */
 
+:root {
+    --session-tag-red: var(--vera-danger);
+    --session-tag-yellow: var(--vera-warning);
+    --session-tag-green: var(--vera-success);
+    --session-tag-blue: var(--vera-link);
+    --session-tag-gray: var(--vera-text-muted);
+}
+
+.menu-color-swatch {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 2.5);
+    height: calc(var(--vera-space) * 2.5);
+    border-radius: 50%;
+}
+
 .view-stack {
     display: flex;
     flex: 1 1 0;
@@ -368,6 +383,31 @@
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size);
     border-radius: var(--vera-radius);
+}
+
+.session-tag-slot {
+    display: inline-flex;
+    flex: 0 0 calc(var(--vera-space) * 2.25);
+    align-items: center;
+    justify-content: center;
+}
+
+.session-tag-dot {
+    width: calc(var(--vera-space) * 2);
+    height: calc(var(--vera-space) * 2);
+    border-radius: 50%;
+}
+
+svg[data-session-icon="glyph"] {
+    width: var(--vera-font-size);
+    height: var(--vera-font-size);
+}
+
+.session-row-icon {
+    flex: 0 0 auto;
+    width: var(--vera-font-size);
+    height: var(--vera-font-size);
+    line-height: 1;
 }
 
 .session-row:focus-visible {

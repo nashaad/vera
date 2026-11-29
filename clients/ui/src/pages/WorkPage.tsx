@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 
 import { BellIcon, ChevronRightIcon } from "../components/Icons.tsx";
 import { rowFolderName, rowFolderPath } from "../protocol/sessionGroups.ts";
+import type { SessionIcon as SavedSessionIcon } from "../protocol/session-tags.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
 import { type FinishedEntry, useFinished } from "../state/finished.ts";
+import { useSessionTags } from "../state/useSessionTags.ts";
 import { NOW_TICK_MS } from "../state/frameBudget.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState, Page } from "./Page.tsx";
@@ -11,6 +14,7 @@ import { useRouter } from "./router.tsx";
 
 export interface WorkRowView {
     readonly id: string;
+    readonly parentId?: string;
     readonly name: string;
     readonly workspace: string;
     readonly chat: boolean;
@@ -38,7 +42,7 @@ export function finishedDetail(finishedAt: number, now: number): string {
 }
 
 function rowOf(row: SessionRow, detail: string): WorkRowView {
-    return { id: row.id, name: row.name, workspace: row.workspace, chat: row.chat, status: row.status, detail };
+    return { id: row.id, ...(row.parentId === undefined ? {} : { parentId: row.parentId }), name: row.name, workspace: row.workspace, chat: row.chat, status: row.status, detail };
 }
 
 // A session that is waiting or running now is listed there only, even if it finished earlier.
@@ -56,6 +60,7 @@ export function workBuckets(
         .filter((entry) => !claimed.has(entry.agentId))
         .map((entry): WorkRowView => ({
             id: entry.agentId,
+            ...(entry.parentId === undefined ? {} : { parentId: entry.parentId }),
             name: entry.name,
             workspace: entry.workspace,
             chat: entry.chat,
@@ -97,7 +102,7 @@ function useNow(): number {
     return now;
 }
 
-function WorkRow({ row }: { readonly row: WorkRowView }) {
+function WorkRow({ row, desktop, icon }: { readonly row: WorkRowView; readonly desktop: boolean; readonly icon?: SavedSessionIcon }) {
     const { navigate } = useRouter();
     const running = row.status === "working" || row.status === "waiting";
     return (
@@ -112,6 +117,7 @@ function WorkRow({ row }: { readonly row: WorkRowView }) {
                 <span className="session-dot" data-running={running} aria-hidden="true" />
                 <span className="list-row-body">
                     <span className="list-row-name">
+                        {desktop && row.parentId !== undefined ? <SessionIcon sessionId={row.id} subagent icon={icon} className="session-row-icon" /> : null}
                         <span className="list-row-title">{row.name}</span>
                         <span className="badge" title={rowFolderPath(row)}>{rowFolderName(row)}</span>
                     </span>
@@ -126,6 +132,8 @@ function WorkRow({ row }: { readonly row: WorkRowView }) {
 export function WorkPage() {
     const { connection } = useViewEnvironment();
     const { navigate } = useRouter();
+    const tags = useSessionTags();
+    const desktop = window.veraDesktop !== undefined;
     const now = useNow();
     const finished = useFinished(now);
     const buckets = workBuckets(connection.sessionRows ?? [], finished, now);
@@ -149,7 +157,7 @@ export function WorkPage() {
                     </h2>
                     <p className="section-note">{bucket.note}</p>
                     <ul className="list">
-                        {bucket.rows.map((row) => <WorkRow key={row.id} row={row} />)}
+                        {bucket.rows.map((row) => <WorkRow key={row.id} row={row} desktop={desktop} icon={tags.sessions[row.id]?.icon} />)}
                     </ul>
                 </section>
             ))}

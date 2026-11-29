@@ -114,6 +114,17 @@ test("Work rows keep the chat flag of a running session and of a finished one", 
     expect(buckets.flatMap((bucket) => bucket.rows.map((item) => [item.id, item.chat]))).toEqual([["b", true], ["a", true]]);
 });
 
+test("Work rows keep subagent identity after they finish", () => {
+    const store = new FinishedSessions();
+    store.observe([row("lookout", "working", { parentId: "captain" })], T0, undefined);
+    store.observe([row("lookout", "idle", { parentId: "captain" })], T0 + MINUTE, undefined);
+    const buckets = workBuckets([row("sailor", "working", { parentId: "captain" })], store.list(T0 + MINUTE), T0 + MINUTE);
+    expect(buckets.flatMap((bucket) => bucket.rows.map((item) => [item.id, item.parentId]))).toEqual([
+        ["sailor", "captain"],
+        ["lookout", "captain"],
+    ]);
+});
+
 test("Work buckets keep their order and show each session once", () => {
     const rows = [
         row("waiting", "waiting", { updatedAt: T0 }),

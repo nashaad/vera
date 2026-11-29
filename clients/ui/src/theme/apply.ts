@@ -1,5 +1,6 @@
 import { BUILTIN_COLOR_SCHEME, BUILTIN_THEMES } from "./builtin.ts";
 import { importedFileById, importedSchemeById } from "./imported-registry.ts";
+import sessionTagPalette from "./session-tag-palette.json";
 import {
     COLOR_TOKENS,
     DEFAULT_THEME,
@@ -44,9 +45,17 @@ export function applyTheme(
     for (const token of VALUE_TOKENS) {
         root.style.setProperty(`--vera-${token}`, theme.values[token]);
     }
+    const scheme = colorScheme(applied);
+    for (const [color, pair] of Object.entries(sessionTagPalette[scheme])) {
+        root.style.setProperty(`--session-glyph-${color}-primary`, pair[0]!);
+        root.style.setProperty(`--session-glyph-${color}-secondary`, pair[1]!);
+    }
+    for (const color of ["orange", "purple", "pink"] as const) {
+        root.style.setProperty(`--session-tag-${color}`, sessionTagPalette[scheme][color][0]!);
+    }
     root.setAttribute("data-theme", applied);
     root.setAttribute("data-color-scheme", colorScheme(applied));
-    root.style.setProperty("color-scheme", colorScheme(applied));
+    root.style.setProperty("color-scheme", scheme);
     return applied;
 }
 

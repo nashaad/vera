@@ -12,6 +12,7 @@ export const FINISHED_LIMIT = 50;
 
 export interface FinishedEntry {
     readonly agentId: string;
+    readonly parentId?: string;
     readonly name: string;
     readonly workspace: string;
     readonly chat: boolean;
@@ -39,6 +40,7 @@ export class FinishedSessions {
             if (row.id === viewing) continue;
             this.entries.set(row.id, {
                 agentId: row.id,
+                ...(row.parentId === undefined ? {} : { parentId: row.parentId }),
                 name: row.name,
                 workspace: row.workspace,
                 chat: row.chat,

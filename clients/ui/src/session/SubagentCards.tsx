@@ -9,6 +9,7 @@ import type { Block, ToolCall } from "./model.ts";
 import { callChildId, callDescription, callStatusWord, isCardCall, matchSubagentCalls, runSegments } from "./subagentCards.ts";
 import { isRunningRow, statusWord } from "./subagents.ts";
 import { RunLine } from "./ToolRuns.tsx";
+import { SessionIconView } from "./SessionIcon.tsx";
 
 interface CardMatches {
     readonly parentId: string;
@@ -16,6 +17,11 @@ interface CardMatches {
 }
 
 const CardContext = createContext<CardMatches | undefined>(undefined);
+
+export function useSubagentCallId(call: ToolCall | undefined): string | undefined {
+    const cards = useContext(CardContext);
+    return call === undefined || !isCardCall(call) ? undefined : callChildId(call, cards?.matches.get(call));
+}
 
 function sameMatches(left: ReadonlyMap<ToolCall, SessionRow>, right: ReadonlyMap<ToolCall, SessionRow>): boolean {
     if (left.size !== right.size) return false;
@@ -82,6 +88,7 @@ function SubagentCard({ call, child, parentId }: {
     const word = child === undefined ? callStatusWord(call.state) : statusWord(child.status);
     const running = child === undefined ? call.state === "running" : isRunningRow(child);
     const failed = child === undefined && call.state === "failed";
+    const childId = callChildId(call, child);
     return (
         <button
             type="button"
@@ -92,7 +99,7 @@ function SubagentCard({ call, child, parentId }: {
             title={title}
             onClick={() => openSubagents(workbench, parentId, callChildId(call, child))}
         >
-            <AgentIcon className="subagent-card-icon" />
+            {childId === undefined ? <AgentIcon className="subagent-card-icon" /> : <SessionIconView sessionId={childId} subagent className="subagent-card-icon" fallback={<AgentIcon className="subagent-card-icon" />} />}
             <span className="subagent-card-title">{title}</span>
             <span className="session-dot" data-running={running} data-failed={failed} aria-hidden="true" />
             <span className="subagent-card-status">{word}</span>

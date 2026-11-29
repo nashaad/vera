@@ -9,6 +9,7 @@ import { useWorkbench } from "../workbench/context.tsx";
 import { useActiveSession } from "./activeSession.ts";
 import { deliverySender } from "./deliverySource.ts";
 import type { DeliveryBlock, NoticeBlock, SubstitutionBlock } from "./model.ts";
+import { SessionIconView } from "./SessionIcon.tsx";
 
 const PREVIEW_LINES = 3;
 
@@ -52,7 +53,7 @@ export function DeliveryRow({ block }: { readonly block: DeliveryBlock }) {
         <div className="inbox-banner" data-kind={block.deliveryKind}>
             <InboxIcon className="inbox-icon" />
             <div className="inbox-body">
-                <div className="inbox-title">{sender} has something for you</div>
+                <div className="inbox-title">{row?.parentId === undefined ? null : <SessionIconView sessionId={row.id} subagent />} {sender} has something for you</div>
                 <div className="inbox-text">{text}</div>
                 {lines.length > PREVIEW_LINES ? (
                     <button type="button" className="inbox-toggle" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
