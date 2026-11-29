@@ -81,22 +81,22 @@ export async function moveSession(
     try {
         try {
             await entry.store.materialize();
-        } catch {
-            return { status: "failed" };
+        } catch (error) {
+            return failedMove(reg, id, error);
         }
         let closed: ClosedMember[];
         try {
             closed = [...(await closeTree(reg, id, "closed")).closed];
-        } catch {
+        } catch (error) {
             await restartClosedAgents(reg, restartable);
-            return { status: "failed" };
+            return failedMove(reg, id, error);
         }
         try {
             await applyPlan(planned);
         } catch (error) {
             await restartClosedAgents(reg, restartable);
             await reportClosedMembers(reg, closed);
-            return error instanceof MoveRefusal ? { status: error.status } : { status: "failed" };
+            return error instanceof MoveRefusal ? { status: error.status } : failedMove(reg, id, error);
         }
         // A child whose resume began before the reservation can register during the move.
         closed.push(...(await closeTree(reg, id, "closed")).closed);
@@ -134,8 +134,8 @@ export async function moveStoredSession(
         let store: SessionStore;
         try {
             store = await SessionStore.open(sessionPath);
-        } catch {
-            return { status: "failed" };
+        } catch (error) {
+            return failedMove(reg, id, error);
         }
         if (sessionIsSubagent(store.header)) return { status: "invalid" };
         const planned = await planMove(reg, {
@@ -148,13 +148,26 @@ export async function moveStoredSession(
         try {
             await applyPlan(planned);
         } catch (error) {
-            return error instanceof MoveRefusal ? { status: error.status } : { status: "failed" };
+            return error instanceof MoveRefusal ? { status: error.status } : failedMove(reg, id, error);
         }
         reg.notifyRosterChanged();
         return { status: "moved", workspace: planned.workspace };
     } finally {
         release(reg, id);
     }
+}
+
+function failedMove(reg: AgentRegistry, id: string, error: unknown): MoveFailure {
+    try {
+        reg.options.hostLog?.({
+            type: "session_move_failed",
+            level: "warn",
+            session_id: id,
+            message: error instanceof Error ? error.message : String(error),
+        });
+    } catch {
+    }
+    return { status: "failed" };
 }
 
 function reserve(reg: AgentRegistry, id: string): void {
@@ -199,8 +212,8 @@ async function planMove(
         try {
             const names = await topLevelNames(chatFolder);
             if (await firstCollision(names, workspace) !== undefined) return { status: "collision" };
-        } catch {
-            return { status: "failed" };
+        } catch (error) {
+            return failedMove(reg, subject.id, error);
         }
     }
 
@@ -237,7 +250,7 @@ async function applyPlan(plan: MovePlan): Promise<void> {
         if (plan.chatFolder !== undefined) {
             const outcome = await moveFolderContents(plan.chatFolder, plan.workspace);
             if (outcome.status === "collision") throw new MoveRefusal("collision");
-            if (outcome.status !== "moved") throw new Error("The chat files could not be moved.");
+            if (outcome.status === "failed") throw outcome.error;
             const { names } = outcome;
             const chatFolder = plan.chatFolder;
             undo.push(() => returnFolderContents(chatFolder, plan.workspace, names));

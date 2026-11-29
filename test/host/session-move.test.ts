@@ -40,6 +40,7 @@ async function withMoves<T>(
         readonly delayMs?: number;
         readonly eventLogs?: boolean;
         readonly trash?: (path: string) => Promise<void>;
+        readonly hostLog?: (entry: Record<string, unknown>) => void;
     } = {},
 ): Promise<T> {
     const root = await mkdtemp(join(tmpdir(), "vera-move-"));
@@ -54,6 +55,7 @@ async function withMoves<T>(
     const logs = join(root, "logs");
     const eventLog = (id: string, cwd: string) => defaultEventLogPath(id, cwd, logs);
     const registry = new AgentRegistry({
+        ...(options.hostLog === undefined ? {} : { hostLog: options.hostLog }),
         createAdapter: () => new FauxAdapter([textResponse("done")], { delayMs: options.delayMs ?? 0 }),
         ...(options.eventLogs === true ? { eventLogPathForId: eventLog } : {}),
         model: "faux/test",
@@ -357,6 +359,7 @@ test("a stored session's event log follows it to the new folder's key", async ()
 });
 
 test("a failed header rewrite puts the chat files and the event log back and restarts the session where it was", async () => {
+    const logs: Record<string, unknown>[] = [];
     await withMoves(async (context) => {
         const { registry, project, sessions, path, eventLog } = context;
         const before = await chatWithFiles(context);
@@ -377,7 +380,11 @@ test("a failed header rewrite puts the chat files and the event log back and res
         expect(registry.agents.get("chat")!.eventLogPath).toBe(from);
         expect(registry.trashingIds.has("chat")).toBe(false);
         expect(registry.movingIds.has("chat")).toBe(false);
-    }, { eventLogs: true });
+        const failures = logs.filter((entry) => entry.type === "session_move_failed");
+        expect(failures).toHaveLength(1);
+        expect(failures[0]).toMatchObject({ level: "warn", session_id: "chat" });
+        expect(String(failures[0]!.message)).toContain("moving");
+    }, { eventLogs: true, hostLog: (entry) => logs.push(entry) });
 });
 
 test("a stored session moves without a resident agent and its listing follows the new folder", async () => {
