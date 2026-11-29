@@ -173,8 +173,11 @@ function bestLine(source: string, candidates: readonly IdLineSpan[] | undefined,
 }
 
 export function normalizePastedIds(head: string, incoming: string): { text: string; strippedIds: string[]; duplicates: string[] } {
-    const existing = liftIds(head);
     const pasted = liftIds(incoming);
+    if (new Set(pasted.ids.map((item) => item.id)).size === pasted.ids.length) {
+        return { text: incoming, strippedIds: [], duplicates: [] };
+    }
+    const existing = liftIds(head);
     const headCounts = new Map<string, number>();
     for (const item of existing.ids) headCounts.set(item.id, (headCounts.get(item.id) ?? 0) + 1);
     const positions = alignment(lines(existing.text), lines(pasted.text));
@@ -301,15 +304,22 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
     return restored;
 }
 
+interface RestorationSources {
+    base: LiftedIds;
+    head: LiftedIds;
+    incoming: LiftedIds;
+}
+
 export function restoreIdsForMerge(
     base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance,
+    lifted?: RestorationSources,
 ): RestoredIds & { strippedIds: string[] } {
-    const original = liftIds(base);
+    const original = lifted?.base ?? liftIds(base);
     const originalIds = new Set(original.ids.map((item) => item.id));
     const strippedIds: string[] = [];
     const known = original.ids.map((item) => item.id);
-    const sources = [liftIds(head, known), liftIds(incoming, known), original];
-    const output = liftIds(merged, known);
+    const sources = [lifted?.head ?? liftIds(head, known), lifted?.incoming ?? liftIds(incoming, known), original];
+    const output = merged.includes("^") ? liftIds(merged, known) : { text: merged, ids: [] };
     if (sources.every((source) => source.ids.length === 0) && output.ids.length === 0) {
         return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds };
     }

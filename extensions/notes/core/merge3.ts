@@ -3,11 +3,12 @@ import type { DiffHunk } from "./diff.ts";
 import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
 import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds, restoreIdsForMerge } from "./ids.ts";
-import type { IdAlias } from "./ids.ts";
+import type { IdAlias, IdLineSpan } from "./ids.ts";
 import { addIdConflictHunks, resolveIncomingIdCorrespondence, stripDeletedStandaloneMarkers } from "./id-correspondence.ts";
 import { reconcileMergeIds } from "./id-results.ts";
 import { resolveDivergentMoves } from "./moves.ts";
-import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
+import { tryPlainSave } from "./plain-save.ts";
+import { ambiguousIdentityRanges, ambiguousStandaloneRanges, lineComparator, mergeLines, mergeProvenance, oneSidedProvenance } from "./provenance.ts";
 import type { MergeLine, MergeOrigin } from "./provenance.ts";
 
 export interface MergeConflict {
@@ -251,7 +252,31 @@ function wordSuggestion(base: string, mine: string, head: string): string | null
 }
 
 export function merge3(base: string, mine: string, head: string): MergeResult {
+    if (base === head && mine !== head) {
+        const result = tryPlainSave(base, mine);
+        if (result) return result;
+    }
     return merge3Internal(base, mine, head, true);
+}
+
+export function merge3Reference(base: string, mine: string, head: string): MergeResult {
+    return merge3Internal(base, mine, head, true);
+}
+
+function changedInRanges(ranges: readonly IdLineSpan[], hunks: readonly DiffHunk<MergeLine>[], length: number): boolean {
+    if (ranges.length === 0 || hunks.length === 0) return false;
+    const changed = new Uint8Array(length);
+    const inserted = new Uint8Array(length + 1);
+    for (const hunk of hunks) {
+        if (hunk.start === hunk.end) inserted[hunk.start] = 1;
+        else for (let index = hunk.start; index < hunk.end; index++) changed[index] = 1;
+    }
+    const lineCounts = new Uint32Array(length + 1);
+    const insertCounts = new Uint32Array(length + 2);
+    for (let index = 0; index < length; index++) lineCounts[index + 1] = lineCounts[index]! + changed[index]!;
+    for (let index = 0; index <= length; index++) insertCounts[index + 1] = insertCounts[index]! + inserted[index]!;
+    return ranges.some(({ start, end }) => lineCounts[end]! > lineCounts[start]!
+        || insertCounts[end]! > insertCounts[start + 1]!);
 }
 
 function merge3Internal(base: string, mine: string, head: string, resolveMoves: boolean): MergeResult {
@@ -281,9 +306,23 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         incoming: mergeLines(liftedMine, "incoming"),
     };
     const equal = lineComparator([tokens.base, tokens.head, tokens.incoming]);
-    const repeated = hasAmbiguousIdentity(tokens.base, tokens.head) || hasAmbiguousIdentity(tokens.base, tokens.incoming);
-    const ambiguousBlock = hasAmbiguousStandaloneEdit(tokens.base, tokens.head, equal)
-        || hasAmbiguousStandaloneEdit(tokens.base, tokens.incoming, equal);
+    let repeated = false;
+    let ambiguousBlock = false;
+    if (base !== head && base !== mine) {
+        const headRepeated = ambiguousIdentityRanges(tokens.base, tokens.head);
+        const mineRepeated = ambiguousIdentityRanges(tokens.base, tokens.incoming);
+        const headBlocks = ambiguousStandaloneRanges(tokens.base, tokens.head, equal);
+        const mineBlocks = ambiguousStandaloneRanges(tokens.base, tokens.incoming, equal);
+        const identityEqual = (left: MergeLine, right: MergeLine) => left.text === right.text && left.id === right.id;
+        const headChanges = mineRepeated.length || mineBlocks.length
+            ? diffHunks(tokens.base, tokens.head, identityEqual) : [];
+        const mineChanges = headRepeated.length || headBlocks.length
+            ? diffHunks(tokens.base, tokens.incoming, identityEqual) : [];
+        repeated = changedInRanges(headRepeated, mineChanges, tokens.base.length)
+            || changedInRanges(mineRepeated, headChanges, tokens.base.length);
+        ambiguousBlock = changedInRanges(headBlocks, mineChanges, tokens.base.length)
+            || changedInRanges(mineBlocks, headChanges, tokens.base.length);
+    }
     if (repeated || ambiguousBlock) {
         return {
             ok: false,
@@ -305,7 +344,7 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         head: diffHunks(tokens.base, tokens.head, equal),
         mine: diffHunks(tokens.base, tokens.incoming, equal),
     };
-    if (resolveMoves) {
+    if (resolveMoves && base !== head && base !== mine) {
         const moves = resolveDivergentMoves(
             { rawLines: baseLines, lifted: liftedBase, tokens: tokens.base },
             { rawLines: headLines, lifted: liftedHead, tokens: tokens.head },
@@ -338,9 +377,13 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         return result;
     }
     const mineHunks = addIdConflictHunks(tokens.incoming, prepared.mine, correspondence.conflicts);
-    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, {
-        head: prepared.head, mine: mineHunks,
-    });
+    const merged: TokenMerge<MergeLine> = base === head
+        ? { values: tokens.incoming, conflicts: [], origins: tokens.incoming.map((_, incoming) => ({ incoming })) }
+        : base === mine
+            ? { values: tokens.head, conflicts: [], origins: tokens.head.map((_, head) => ({ head })) }
+            : mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, {
+                head: prepared.head, mine: mineHunks,
+            });
     const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
     const ambiguous = [...correspondence.conflicts, ...correspondence.noSuggestions].sort((left, right) => left.start - right.start);
     let ambiguousIndex = 0;
@@ -371,9 +414,12 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
             suggested: restoredSuggestion === null ? null : trimEnding(restoredSuggestion),
         };
     });
-    const provenance = mergeProvenance(
-        { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal,
-    );
+    const directIncoming = base === head && !liftedHead.text.includes("^") && !liftedMine.text.includes("^")
+        && !liftedHead.ids.some((marker) => marker.leftover || marker.standalone)
+        && !liftedMine.ids.some((marker) => marker.leftover || marker.standalone);
+    const provenance = directIncoming
+        ? oneSidedProvenance(liftedMine, tokens.incoming)
+        : mergeProvenance({ base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal);
     const incomingProvenance = provenance.incoming as Map<number, readonly { start: number; end: number }[]>;
     for (const line of correspondence.excluded) incomingProvenance.delete(line);
     if (correspondence.targets.size) {
@@ -386,7 +432,9 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
             if (output !== undefined) incomingProvenance.set(line, [{ start: output, end: output + 1 }]);
         }
     }
-    const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance);
+    const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance, {
+        base: liftedBase, head: liftedHead, incoming: liftedMine,
+    });
     const failures = checkMergeReparse(restored.text, head, mine);
     if (failures.length) return { ok: false, error: "invalid_merge", failures };
     const ids = reconcileMergeIds(base, mine, restored.text, conflicts, {
@@ -394,6 +442,10 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         deletedIds: restored.deletedIds,
         strippedIds: [...normalized.strippedIds, ...restored.strippedIds, ...correspondence.strippedIds],
         duplicates: restored.duplicates,
+    }, {
+        base: liftedBase,
+        mine: normalized.text === mine ? liftedMine : undefined,
+        output: restored.text === normalized.text && !liftedMine.text.includes("^") ? liftedMine : undefined,
     });
     return { ok: true, text: restored.text, conflicts, ids };
 }

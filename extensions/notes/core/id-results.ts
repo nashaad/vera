@@ -1,15 +1,23 @@
 import { liftIds, liftIdsWithKnown } from "./ids.ts";
+import type { LiftedIds } from "./ids.ts";
 import type { MergeConflict, MergeIdChanges } from "./merge3.ts";
+
+interface ReconciliationSources {
+    base: LiftedIds;
+    mine?: LiftedIds;
+    output?: LiftedIds;
+}
 
 export function reconcileMergeIds(
     base: string, mine: string, text: string, conflicts: readonly MergeConflict[], ids: MergeIdChanges,
+    lifted?: ReconciliationSources,
 ): MergeIdChanges {
     if (!mine.includes("^")) return ids;
-    const known = new Set(liftIds(base).ids.map((marker) => marker.id));
-    const incoming = liftIdsWithKnown(mine, known).ids.map((marker) => marker.id);
+    const known = new Set((lifted?.base ?? liftIds(base)).ids.map((marker) => marker.id));
+    const incoming = (lifted?.mine ?? liftIdsWithKnown(mine, known)).ids.map((marker) => marker.id);
     if (incoming.length === 0) return ids;
     for (const id of incoming) known.add(id);
-    const merged = new Set(liftIdsWithKnown(text, known).ids.map((marker) => marker.id));
+    const merged = new Set((lifted?.output ?? liftIdsWithKnown(text, known)).ids.map((marker) => marker.id));
     const missing = new Set(incoming.filter((id) => !merged.has(id)));
     if (missing.size === 0) return ids;
     const inConflict = new Set(conflicts.flatMap((conflict) => liftIdsWithKnown(conflict.mine, known).ids.map((marker) => marker.id)));
