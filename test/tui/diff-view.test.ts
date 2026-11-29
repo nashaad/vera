@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createTestRenderer } from "@opentui/core/testing";
-import { DiffRenderable, type Renderable, ScrollBoxRenderable } from "@opentui/core";
+import { CliRenderEvents, DiffRenderable, type Renderable, ScrollBoxRenderable } from "@opentui/core";
 import { createDiffView } from "../../extensions/diff/view.ts";
 import { createTuiExperimentalHost } from "../../clients/tui/experimental-tui-host.ts";
 import { VERA_TUI_THEME } from "../../clients/tui/theme.ts";
@@ -57,6 +57,36 @@ for (const width of [80, 120, 160]) {
         } finally { setup.renderer.destroy(); }
     });
 }
+
+test("diff mounts return selection listeners to a baseline above ten", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 30 });
+    setup.renderer.setMaxListeners(32);
+    const warnings: Error[] = [];
+    const onWarning = (warning: Error): void => { if (warning.name === "MaxListenersExceededWarning") warnings.push(warning); };
+    process.on("warning", onWarning);
+    const host = createTuiExperimentalHost({ renderer: setup.renderer, theme: VERA_TUI_THEME, workspace: () => "/workspace", transcript: () => [], onFailure() {}, onRenderRequested() {} });
+    try {
+        for (let i = 0; i < 11; i++) {
+            setup.renderer.root.add(new ScrollBoxRenderable(setup.renderer, { id: `existing-scroll-${i}` }));
+        }
+        const baseline = setup.renderer.listenerCount(CliRenderEvents.SELECTION);
+        expect(baseline).toBeGreaterThan(10);
+        for (let i = 0; i < 3; i++) {
+            const dispose = host.adapter.mountRenderable("fixture", { id: "diff", slot: "overlay", fullscreen: true, modal: true, create({ renderer }) { return createDiffView(renderer, snapshot, () => {}).root; } });
+            host.render();
+            await setup.flush();
+            expect(setup.renderer.listenerCount(CliRenderEvents.SELECTION)).toBeGreaterThan(baseline);
+            await dispose();
+            expect(setup.renderer.listenerCount(CliRenderEvents.SELECTION)).toBe(baseline);
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(warnings).toEqual([]);
+    } finally {
+        process.off("warning", onWarning);
+        await host.close();
+        setup.renderer.destroy();
+    }
+});
 
 test("full-screen extension overlays mount without dialog chrome and dispose cleanly", async () => {
     const setup = await createTestRenderer({ width: 100, height: 30 });
