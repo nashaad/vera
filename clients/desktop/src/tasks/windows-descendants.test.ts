@@ -10,6 +10,8 @@ test("Windows descendants require a root and follow creation order without signa
     expect(await snapshotWindowsDescendants(1, async () => [grandchild, older, child, root])).toEqual({ root, descendants: [child, grandchild] });
     expect(await snapshotWindowsDescendants(1, async () => [child])).toBeUndefined();
     expect(await snapshotWindowsDescendants(1, async () => undefined)).toBeUndefined();
+    expect(await snapshotWindowsDescendants(1, async () => [{ pid: 1, parentPid: 0 }, child])).toBeUndefined();
+    expect(await snapshotWindowsDescendants(1, async () => [root, { pid: 2, parentPid: 1 }, grandchild])).toEqual({ root, descendants: [] });
 });
 
 test("Windows process listing uses shared argv and parser without signals", async () => {

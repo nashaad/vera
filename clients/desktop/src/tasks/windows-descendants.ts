@@ -39,7 +39,7 @@ export interface WindowsDescendantSnapshot {
 export async function snapshotWindowsDescendants(pid: number, list: WindowsProcessLister): Promise<WindowsDescendantSnapshot | undefined> {
     const records = await list();
     const root = records?.find((record) => record.pid === pid);
-    if (records === undefined || root === undefined) return undefined;
+    if (records === undefined || root === undefined || root.createdAt === undefined) return undefined;
     const children = new Map<number, WindowsProcessEntry[]>();
     for (const record of records) {
         const siblings = children.get(record.parentPid);
@@ -52,7 +52,7 @@ export async function snapshotWindowsDescendants(pid: number, list: WindowsProce
     for (let index = 0; index < queue.length; index++) {
         const parent = queue[index]!;
         for (const record of children.get(parent.pid) ?? []) {
-            if (seen.has(record.pid) || BigInt(record.createdAt) < BigInt(parent.createdAt)) continue;
+            if (seen.has(record.pid) || record.createdAt === undefined || parent.createdAt === undefined || BigInt(record.createdAt) < BigInt(parent.createdAt)) continue;
             seen.add(record.pid);
             descendants.push(record);
             queue.push(record);

@@ -41,7 +41,7 @@ export function windowsDescendantKillArgs(records: readonly WindowsProcessEntry[
     let length = prefix.length + suffix.length;
     let omitted = 0;
     for (const record of records) {
-        if (!Number.isSafeInteger(record.pid) || record.pid <= 0 || record.pid > 2147483647 || !/^[0-9]{1,19}$/.test(record.createdAt) || BigInt(record.createdAt) > 9223372036854775807n) {
+        if (!Number.isSafeInteger(record.pid) || record.pid <= 0 || record.pid > 2147483647 || record.createdAt === undefined || !/^[0-9]{1,19}$/.test(record.createdAt) || BigInt(record.createdAt) > 9223372036854775807n) {
             omitted++;
             continue;
         }
@@ -76,7 +76,7 @@ export function stopWindowsTask(options: WindowsStopOptions): () => void {
                     new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("process table timed out")), WINDOWS_PROCESS_LIST_TIMEOUT_MS); }),
                 ]);
                 if (!options.alive()) throw new Error("task exited before process table resolved");
-                if (records === undefined) throw new Error("process table unavailable or root missing");
+                if (records === undefined || records.root.createdAt === undefined) throw new Error("process table unavailable or root identity missing");
                 if (rootCreatedAt !== undefined && BigInt(rootCreatedAt) !== BigInt(records.root.createdAt)) {
                     throw new Error("process table root identity changed");
                 }

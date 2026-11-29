@@ -83,7 +83,7 @@ test("@core Windows doctor reports recorded processes without using ps or signal
 test("@core Windows doctor classifies missing, reused and contradictory process records", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-win-doctor-status-"));
     try {
-        for (const pid of [101, 102, 103, 104, 105]) {
+        for (const pid of [101, 102, 103, 104, 105, 106]) {
             postLiveProcessIn(home, "worker", { pid, startedAt: started, runtimeDir: join(home, "runtime") });
         }
         const report = await inspectWindowsProcesses(home, {
@@ -93,6 +93,7 @@ test("@core Windows doctor classifies missing, reused and contradictory process 
                 { pid: 103, parentPid: 1, createdAt, commandLine: "bun C:\\vera\\clients\\host\\main.ts" },
                 { pid: 104, parentPid: 1, createdAt: "invalid" },
                 { pid: 105, parentPid: 1, createdAt },
+                { pid: 106, parentPid: 1 },
             ],
         });
         const status = (pid: number) => report.records.find((record) => record.pid === pid)?.status;
@@ -101,8 +102,10 @@ test("@core Windows doctor classifies missing, reused and contradictory process 
         expect(status(103)).toBe("unverified");
         expect(status(104)).toBe("unverified");
         expect(status(105)).toBe("running");
+        expect(status(106)).toBe("unverified");
         expect(report.issues.join("\n")).toContain("PID 103: command line does not confirm the recorded role.");
         expect(report.issues.join("\n")).toContain("PID 104: recorded process identity is unverified.");
+        expect(report.issues.join("\n")).toContain("PID 106: recorded process identity is unverified.");
         expect(report.issues.join("\n")).not.toContain("PID 101:");
         expect(report.issues.join("\n")).not.toContain("PID 102:");
         expect(report.issues.join("\n")).not.toContain("PID 105:");

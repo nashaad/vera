@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
     parseWindowsProcessTable,
     readWindowsProcessTable,
+    readWindowsProcessTableAsync,
     WINDOWS_PROCESS_TABLE_ARGV,
     windowsFiletimeToEpochMs,
 } from "../src/windows-process-table.ts";
@@ -18,9 +19,11 @@ describe("Windows process table", () => {
     test("@core parses encoded command lines and missing values", () => {
         const commandLine = 'crow "\u2603"\tline\nnext';
         const encoded = Buffer.from(commandLine, "utf8").toString("base64");
-        expect(parseWindowsProcessTable(`42 1 123 ${encoded}\r\n43 1 124\r\n`)).toEqual([
+        expect(parseWindowsProcessTable(`42 1 123 ${encoded}\r\n43 1 124\r\n44 1 - ${encoded}\r\n45 1 -\r\n`)).toEqual([
             { pid: 42, parentPid: 1, createdAt: "123", commandLine },
             { pid: 43, parentPid: 1, createdAt: "124" },
+            { pid: 44, parentPid: 1, commandLine },
+            { pid: 45, parentPid: 1 },
         ]);
         for (const invalid of ["YQ", "Y===", "/w==", "YQ== extra"]) {
             expect(parseWindowsProcessTable(`42 1 123 ${invalid}`)).toBeUndefined();
@@ -53,11 +56,27 @@ describe("Windows process table", () => {
             calls++;
             expect(argv).toEqual(WINDOWS_PROCESS_TABLE_ARGV);
             expect(argv.slice(0, 4)).toEqual(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]);
-            expect(argv[4]).toContain("Get-CimInstance Win32_Process | Where-Object { $null -ne $_.CreationDate } | ForEach-Object");
+            expect(argv[4]).toContain("Get-CimInstance Win32_Process | ForEach-Object");
+            expect(argv[4]).not.toContain("Where-Object");
             return "42 1 133500000000000001\n";
         });
         expect(calls).toBe(1);
         expect(result).toEqual([{ pid: 42, parentPid: 1, createdAt: "133500000000000001" }]);
+    });
+
+    test("@core async reader uses the shared command and parser", async () => {
+        let calls = 0;
+        const result = await readWindowsProcessTableAsync("win32", async (argv) => {
+            calls++;
+            expect(argv).toEqual(WINDOWS_PROCESS_TABLE_ARGV);
+            return "42 1 -\n43 1 123\n";
+        });
+        expect(calls).toBe(1);
+        expect(result).toEqual([{ pid: 42, parentPid: 1 }, { pid: 43, parentPid: 1, createdAt: "123" }]);
+        expect(await readWindowsProcessTableAsync("linux", async () => { throw new Error("unexpected"); })).toBeUndefined();
+        expect(await readWindowsProcessTableAsync("win32", async () => { throw new Error("failed"); })).toBeUndefined();
+        expect(await readWindowsProcessTableAsync("win32", async () => "invalid")).toBeUndefined();
+        expect(await readWindowsProcessTableAsync("win32", async () => "x".repeat(8 * 1024 * 1024 + 1))).toBeUndefined();
     });
 
     test("@core fails closed without invoking the runner on other platforms", () => {
