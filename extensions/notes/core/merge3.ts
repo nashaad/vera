@@ -2,7 +2,7 @@ import { diffHunks, lines, words } from "./diff.ts";
 import type { DiffHunk } from "./diff.ts";
 import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
-import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds } from "./ids.ts";
+import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds, restoreIdsForMerge } from "./ids.ts";
 import type { IdAlias } from "./ids.ts";
 import { resolveDivergentMoves } from "./moves.ts";
 import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
@@ -254,11 +254,18 @@ export function merge3(base: string, mine: string, head: string): MergeResult {
 
 function merge3Internal(base: string, mine: string, head: string, resolveMoves: boolean): MergeResult {
     if (mine === head) {
+        const baseIds = [...new Set(liftIds(base).ids.map((marker) => marker.id))];
+        const retained = new Set(liftIds(head, baseIds).ids.map((marker) => marker.id));
         return {
             ok: true,
             text: head,
             conflicts: [],
-            ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: normalizePastedIds(head, head).duplicates },
+            ids: {
+                aliases: [],
+                deletedIds: baseIds.filter((id) => !retained.has(id)),
+                strippedIds: [],
+                duplicates: normalizePastedIds(head, head).duplicates,
+            },
         };
     }
     const normalized = normalizePastedIds(base, mine);
@@ -345,7 +352,7 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
     const provenance = mergeProvenance(
         { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal,
     );
-    const restored = restoreIds(base, head, normalized.text, textOf(merged.values), provenance);
+    const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance);
     const failures = checkMergeReparse(restored.text, head, mine);
     if (failures.length) return { ok: false, error: "invalid_merge", failures };
     return {
@@ -355,7 +362,7 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         ids: {
             aliases: restored.aliases,
             deletedIds: restored.deletedIds,
-            strippedIds: normalized.strippedIds,
+            strippedIds: [...normalized.strippedIds, ...restored.strippedIds],
             duplicates: restored.duplicates,
         },
     };

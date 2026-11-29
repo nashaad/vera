@@ -1,7 +1,19 @@
 import { expect, test } from 'bun:test';
 import { applyAnchoredPatch, checkMergeReparse, createReversePatch, merge3, parseLinks, readSection, rebuildRevision } from '../../../extensions/notes/core/index.ts';
 import { examples } from '../../fixtures/notes/examples.ts';
+import { idMergeCases } from '../../fixtures/notes/id-merges.ts';
 import { reparseCases } from '../../fixtures/notes/reparse.ts';
+
+for (const fixture of idMergeCases) {
+    test(`@core Notes ID merge: ${fixture.name}`, () => {
+        expect(merge3(fixture.base, fixture.mine, fixture.head)).toEqual({
+            ok: true,
+            text: fixture.expected.text,
+            conflicts: [],
+            ids: fixture.expected.ids,
+        });
+    });
+}
 
 for (const fixture of reparseCases) {
     test(`@core Notes re-parse: ${fixture.name}`, () => {
