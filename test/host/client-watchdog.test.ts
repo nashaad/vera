@@ -79,6 +79,26 @@ test("@core host records stalled, recovered and unavailable heartbeats once per 
     expect(identityChecks).toBe(1);
 });
 
+test("@core non-Windows watchdog matches the original client identity fields", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+        const home = tempHome();
+        const id = instance(8);
+        const paths = seed(home, 12_352, id);
+        let time = epoch;
+        const watchdog = startClientWatchdog(home, {
+            platform, now: () => time, isAlive: () => true, identity: () => "match", intervalMs: 1_000_000,
+        });
+        watchdogs.push(watchdog);
+        postLiveProcessIn(home, "tui", {
+            pid: 12_352, startedAt: new Date(epoch).toISOString(), runtimeDir: join(home, "other"), clientInstanceId: id,
+        });
+        writeFileSync(paths.heartbeatPath, new Date(epoch - 6_000).toISOString());
+        time += 1_000;
+        watchdog.scan();
+        expect(entries(paths.logPath).map((entry) => entry.type)).toEqual(["client_started", "client_heartbeat_stalled"]);
+    }
+});
+
 test("@core host records a killed client and removes its real live record", async () => {
     const home = tempHome();
     const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
