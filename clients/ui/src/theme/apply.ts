@@ -46,12 +46,13 @@ export function applyTheme(
         root.style.setProperty(`--vera-${token}`, theme.values[token]);
     }
     const scheme = colorScheme(applied);
-    for (const [color, pair] of Object.entries(sessionTagPalette[scheme])) {
-        root.style.setProperty(`--session-glyph-${color}-primary`, pair[0]!);
-        root.style.setProperty(`--session-glyph-${color}-secondary`, pair[1]!);
+    for (const [color, tones] of Object.entries(sessionTagPalette[scheme])) {
+        root.style.setProperty(`--session-glyph-${color}-primary`, tones[0]!);
+        root.style.setProperty(`--session-glyph-${color}-secondary`, tones[1]!);
+        root.style.setProperty(`--session-glyph-${color}-highlight`, tones[2]!);
     }
     for (const color of ["orange", "purple", "pink"] as const) {
-        root.style.setProperty(`--session-tag-${color}`, sessionTagPalette[scheme][color][0]!);
+        root.style.setProperty(`--session-tag-${color}`, sessionTagPalette.dots[scheme][color]);
     }
     root.setAttribute("data-theme", applied);
     root.setAttribute("data-color-scheme", colorScheme(applied));

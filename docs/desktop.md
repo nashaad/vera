@@ -494,7 +494,7 @@ Eight views ship with the app:
 
   - Rename… opens the session and its rename sheet.
   - Color picks a colored dot before the name, or None removes it.
-  - Change icon… opens a picker for an emoji or a two-tone glyph. Filter finds
+  - Change icon… opens a picker for an emoji or a shaded glyph. Filter finds
     entries by name, Shuffle picks one, and the tabs switch between emoji and
     glyphs. Choose a skin tone or glyph color in the picker. Recent shows the
     last selections; the emoji category buttons jump to their sections. Arrow
