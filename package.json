@@ -8,6 +8,7 @@
   },
   "type": "module",
   "private": true,
+  "workspaces": ["packages/*"],
   "scripts": {
     "dev:manual": "bash docs/site/run",
     "start": "bun run clients/stdio/main.ts",
@@ -36,10 +37,10 @@
     "models:verify": "bun run scripts/verify-model-catalog.ts",
     "smoke:codex": "bun run scripts/codex-smoke.ts",
     "test": "bun test",
-    "test:core": "bun test --bail --test-name-pattern @core && bun test --bail test/locked",
+    "test:core": "bun test --bail --test-name-pattern @core ./packages/notes/test && bun test --bail --test-name-pattern @core && bun test --bail test/locked",
     "test:desktop": "bun run scripts/test-desktop.ts",
     "test:soak": "bun test ./dev/soak/memory-soak.test.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/notes/tsconfig.json"
   },
   "devDependencies": {
     "@types/bun": "latest",

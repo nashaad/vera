@@ -1,0 +1,274 @@
+import { syntaxTree } from "@codemirror/language";
+import { EditorState, StateField, type Extension, type Range } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { previewTheme } from "./theme";
+
+export interface FenceWidgetContext {
+    language: string;
+    source: string;
+    replace: (source: string) => void;
+}
+
+export type FenceWidget = (context: FenceWidgetContext) => HTMLElement;
+export type EmbedResolver = (target: string) => HTMLElement | null;
+
+export interface PreviewOptions {
+    widgets?: Readonly<Record<string, FenceWidget>>;
+    resolveEmbed?: EmbedResolver;
+}
+
+const hidden = Decoration.replace({});
+const mark = (name: string) => Decoration.mark({ class: `cm-note-${name}` });
+const lineStyle = (name: string) => Decoration.line({ class: `cm-note-${name}` });
+
+function active(state: EditorState, from: number, to: number): boolean {
+    return state.selection.ranges.some(range => range.from <= to && range.to >= from);
+}
+
+class Checkbox extends WidgetType {
+    constructor(readonly pos: number, readonly text: string) { super(); }
+    override eq(other: Checkbox): boolean { return this.pos === other.pos && this.text === other.text; }
+    toDOM(view: EditorView): HTMLElement {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cm-note-checkbox";
+        button.setAttribute("aria-label", "Toggle task");
+        button.setAttribute("aria-pressed", String(this.text !== "[ ]"));
+        button.textContent = this.text === "[ ]" ? "" : "✓";
+        button.disabled = view.state.readOnly;
+        button.addEventListener("mousedown", event => event.preventDefault());
+        button.addEventListener("click", () => {
+            if (!view.dom.contains(button) || view.state.readOnly || view.state.doc.sliceString(this.pos, this.pos + 3) !== this.text) return;
+            view.dispatch({ changes: { from: this.pos, to: this.pos + 3, insert: this.text === "[ ]" ? "[x]" : "[ ]" } });
+        });
+        return button;
+    }
+    override ignoreEvent(): boolean { return false; }
+}
+
+class InlineImage extends WidgetType {
+    constructor(readonly alt: string, readonly src: string) { super(); }
+    override eq(other: InlineImage): boolean { return this.alt === other.alt && this.src === other.src; }
+    toDOM(): HTMLElement {
+        const image = document.createElement("img");
+        image.className = "cm-note-image";
+        image.alt = this.alt;
+        image.src = this.src;
+        return image;
+    }
+}
+
+class InlineEmbed extends WidgetType {
+    constructor(readonly element: HTMLElement) { super(); }
+    toDOM(): HTMLElement { return this.element; }
+}
+
+class Rule extends WidgetType {
+    toDOM(): HTMLElement {
+        const element = document.createElement("span");
+        element.className = "cm-note-rule";
+        return element;
+    }
+}
+
+class Block extends WidgetType {
+    constructor(readonly from: number, readonly to: number, readonly source: string, readonly render: (view: EditorView) => HTMLElement) { super(); }
+    override eq(other: Block): boolean { return this.from === other.from && this.to === other.to && this.source === other.source && this.render === other.render; }
+    toDOM(view: EditorView): HTMLElement {
+        const wrapper = document.createElement("div");
+        wrapper.className = "cm-note-block-widget";
+        wrapper.append(this.render(view));
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "cm-note-edit-source";
+        edit.textContent = "Edit source";
+        edit.addEventListener("click", () => {
+            if (!view.dom.contains(wrapper) || view.state.sliceDoc(this.from, this.to) !== this.source) return;
+            view.dispatch({ selection: { anchor: this.from } });
+            view.focus();
+        });
+        wrapper.append(edit);
+        return wrapper;
+    }
+    override ignoreEvent(): boolean { return true; }
+}
+
+function blockDecorations(state: EditorState, options: PreviewOptions): DecorationSet {
+    if (!options.widgets && !options.resolveEmbed) return Decoration.none;
+    const ranges: Range<Decoration>[] = [];
+    const doc = state.doc;
+    if (options.widgets) syntaxTree(state).iterate({
+        enter(node) {
+            if (node.name !== "FencedCode") return;
+            const first = doc.lineAt(node.from);
+            const last = doc.lineAt(node.to);
+            const match = first.text.match(/^\s*(`{3,}|~{3,})\s*([^\s`~]*)/);
+            const language = match?.[2] ?? "";
+            const renderer = options.widgets?.[language];
+            if (!renderer || active(state, first.from, last.to)) return;
+            const from = first.from;
+            const to = last.to;
+            const source = state.sliceDoc(from, to);
+            const widget = new Block(from, to, source, view => {
+                let element: HTMLElement;
+                element = renderer({
+                    language,
+                    source,
+                    replace(next) {
+                        if (!element || !view.dom.contains(element) || view.state.readOnly || to > view.state.doc.length || view.state.sliceDoc(from, to) !== source) return;
+                        view.dispatch({ changes: { from, to, insert: next } });
+                    },
+                });
+                return element;
+            });
+            ranges.push(Decoration.replace({ widget, block: true }).range(from, to));
+            return false;
+        },
+    });
+    if (options.resolveEmbed) {
+        for (let number = 1; number <= doc.lines; number++) {
+            const line = doc.line(number);
+            let node = syntaxTree(state).resolveInner(line.from, 1);
+            while (node.parent && node.name !== "FencedCode" && node.name !== "CodeBlock") node = node.parent;
+            if (node.name === "FencedCode" || node.name === "CodeBlock") continue;
+            const match = line.text.match(/^\s*!\[\[([^\]\r\n]+)\]\]\s*\r?$/);
+            if (!match?.[1] || active(state, line.from, line.to)) continue;
+            const target = match[1];
+            const element = options.resolveEmbed(target);
+            if (!element) continue;
+            const source = state.sliceDoc(line.from, line.to);
+            const widget = new Block(line.from, line.to, source, () => element);
+            ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
+        }
+    }
+    return Decoration.set(ranges, true);
+}
+
+function inlineDecorations(view: EditorView, options: PreviewOptions): DecorationSet {
+    const state = view.state;
+    const doc = state.doc;
+    const ranges: Range<Decoration>[] = [];
+    const push = (from: number, to: number, decoration: Decoration) => {
+        if (from <= to) ranges.push(decoration.range(from, to));
+    };
+    const seen = new Set<string>();
+    for (const visible of view.visibleRanges) {
+        syntaxTree(state).iterate({
+            from: visible.from,
+            to: visible.to,
+            enter(node) {
+                const key = `${node.name}:${node.from}:${node.to}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                const line = doc.lineAt(node.from);
+                const last = doc.lineAt(node.to);
+                const selected = active(state, line.from, last.to);
+                const marker = (from: number, to: number) => push(from, to, selected ? mark("marker") : hidden);
+                if (/^ATXHeading[1-6]$/.test(node.name)) push(line.from, line.from, lineStyle(`h${node.name.slice(-1)}`));
+                if (node.name === "HeaderMark" || node.name === "QuoteMark") {
+                    const end = doc.sliceString(node.to, Math.min(node.to + 1, line.to)) === " " ? node.to + 1 : node.to;
+                    marker(node.from, end);
+                }
+                const styles: Record<string, [string, number]> = { StrongEmphasis: ["bold", 2], Emphasis: ["italic", 1], Strikethrough: ["strike", 2] };
+                const style = styles[node.name];
+                if (style) {
+                    push(node.from, node.to, mark(style[0]));
+                    marker(node.from, node.from + style[1]);
+                    marker(node.to - style[1], node.to);
+                }
+                if (node.name === "InlineCode") {
+                    const text = doc.sliceString(node.from, node.to);
+                    const ticks = text.match(/^`+/)?.[0].length ?? 1;
+                    push(node.from, node.to, mark("inline-code"));
+                    marker(node.from, node.from + ticks);
+                    marker(node.to - ticks, node.to);
+                }
+                if (node.name === "Link") {
+                    const text = doc.sliceString(node.from, node.to);
+                    const match = text.match(/^\[([^\]]+)\]\(([^)]*)\)$/);
+                    if (match?.[1]) {
+                        const end = node.from + 1 + match[1].length;
+                        push(node.from + 1, end, mark("link"));
+                        marker(node.from, node.from + 1);
+                        marker(end, node.to);
+                    }
+                }
+                if (node.name === "Image") {
+                    const match = doc.sliceString(node.from, node.to).match(/^!\[([^\]]*)\]\(([^\s)]+)(?:\s+[^)]*)?\)$/);
+                    if (match && match[1] !== undefined && match[2] !== undefined && !selected) push(node.from, node.to, Decoration.replace({ widget: new InlineImage(match[1], match[2]) }));
+                    return false;
+                }
+                if (node.name === "HorizontalRule") {
+                    if (!selected) push(node.from, node.to, Decoration.replace({ widget: new Rule() }));
+                }
+                if (node.name === "Blockquote" || node.name === "FencedCode" || node.name === "Table") {
+                    const className = node.name === "Blockquote" ? (/^\s*>\s*\[!/.test(line.text) ? "callout" : "quote") : node.name === "FencedCode" ? "code-block" : "table";
+                    const start = Math.max(line.number, doc.lineAt(visible.from).number);
+                    const end = Math.min(last.number, doc.lineAt(visible.to).number);
+                    for (let n = start; n <= end; n++) push(doc.line(n).from, doc.line(n).from, lineStyle(className));
+                }
+                if (node.name === "CodeMark" && node.node.parent?.name === "FencedCode" && !selected) {
+                    const parent = node.node.parent;
+                    if (!active(state, doc.lineAt(parent.from).from, doc.lineAt(parent.to).to)) push(line.from, line.to, hidden);
+                }
+                if (node.name === "ListMark") push(node.from, node.to, mark("bullet"));
+                if (node.name === "ListItem") {
+                    const task = line.text.match(/^\s*(?:[-+*]|\d+[.)])\s+\[([ xX])\]/);
+                    if (task) {
+                        const pos = line.from + task[0].length - 3;
+                        const text = doc.sliceString(pos, pos + 3);
+                        if (!active(state, pos, pos + 3)) push(pos, pos + 3, Decoration.replace({ widget: new Checkbox(pos, text) }));
+                    }
+                }
+            },
+        });
+        const first = doc.lineAt(visible.from).number;
+        const last = doc.lineAt(visible.to).number;
+        for (let n = first; n <= last; n++) {
+            const line = doc.line(n);
+            if (options.resolveEmbed && !active(state, line.from, line.to)
+                && !/^\s*!\[\[[^\]\r\n]+\]\]\s*\r?$/.test(line.text)) {
+                for (const embed of line.text.matchAll(/!\[\[([^\]\r\n]+)\]\]/g)) {
+                    if (!embed[1]) continue;
+                    const from = line.from + embed.index;
+                    let parent = syntaxTree(state).resolveInner(from, 1);
+                    while (parent.parent && parent.name !== "FencedCode" && parent.name !== "CodeBlock" && parent.name !== "InlineCode") parent = parent.parent;
+                    if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode") continue;
+                    const element = options.resolveEmbed(embed[1]);
+                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(element) }));
+                }
+            }
+            const match = line.text.match(/(?:^|\s)(\^[A-Za-z0-9-]+)(?=\s*\r?$)/);
+            if (match?.[1]) {
+                const from = line.from + match.index! + match[0].length - match[1].length;
+                const treeNode = syntaxTree(state).resolveInner(from, 1);
+                let parent = treeNode;
+                while (parent.parent && parent.name !== "FencedCode" && parent.name !== "InlineCode") parent = parent.parent;
+                if (parent.name !== "FencedCode" && parent.name !== "InlineCode") push(from, from + match[1].length, mark("id"));
+            }
+        }
+    }
+    return Decoration.set(ranges, true);
+}
+
+export function livePreview(options: PreviewOptions = {}): Extension {
+    const blocks = StateField.define<DecorationSet>({
+        create: state => blockDecorations(state, options),
+        update(value, transaction) {
+            return transaction.docChanged || transaction.selection || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
+                ? blockDecorations(transaction.state, options)
+                : value;
+        },
+        provide: field => EditorView.decorations.from(field),
+    });
+    const inline = ViewPlugin.fromClass(class {
+        decorations: DecorationSet;
+        constructor(view: EditorView) { this.decorations = inlineDecorations(view, options); }
+        update(update: ViewUpdate): void {
+            if (update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+                this.decorations = inlineDecorations(update.view, options);
+            }
+        }
+    }, { decorations: value => value.decorations });
+    return [blocks, inline, previewTheme];
+}
