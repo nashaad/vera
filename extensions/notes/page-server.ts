@@ -1,8 +1,27 @@
 import { fileURLToPath } from "node:url";
 
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
+import type { JsonValue } from "../../src/sdk/hooks.ts";
 
 export function activatePage(page: VeraAnnexPageApi): void {
+    for (const name of ["list", "read", "save", "create", "rename", "delete"]) {
+        page.route(name, async (request) => {
+            if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
+            try {
+                const payload = await request.json() as JsonValue;
+                const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
+                return Response.json(await page.host.request(name, payload, signal), {
+                    headers: { "cache-control": "no-store" },
+                });
+            } catch (error) {
+                const message = error instanceof Error && error.message ? error.message : "Notes request failed.";
+                return Response.json({ error: message }, {
+                    status: 500,
+                    headers: { "cache-control": "no-store" },
+                });
+            }
+        });
+    }
     let bundle: Promise<string> | undefined;
     page.route("bundle", async () => {
         bundle ??= buildBundle().catch((error: unknown) => {

@@ -23,6 +23,9 @@ const RUNTIME_ENTRIES = [
     "clients",
     "config",
     "extensions",
+    "packages/notes/src",
+    "packages/notes/package.json",
+    "packages/notes/LICENSE",
     "src",
     "index.ts",
     "tsconfig.json",
@@ -106,7 +109,9 @@ try {
         const source = join(sourceRoot, entry);
         if (!existsSync(source)) fail(`runtime entry is missing: ${entry}`);
         rejectSymlinks(source);
-        cpSync(source, join(stage, entry), { recursive: true, errorOnExist: true });
+        const destination = join(stage, entry);
+        mkdirSync(resolve(destination, ".."), { recursive: true });
+        cpSync(source, destination, { recursive: true, errorOnExist: true });
     }
 
     const launcher = join(sourceRoot, "scripts", "npm-launcher.sh");

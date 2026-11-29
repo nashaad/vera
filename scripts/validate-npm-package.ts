@@ -25,6 +25,7 @@ const ALLOWED_ROOTS = new Set([
     "index.ts",
     "npm-shrinkwrap.json",
     "package.json",
+    "packages",
     "src",
     "tsconfig.json",
 ]);
@@ -66,6 +67,14 @@ for (const entry of entries) {
     const root = relative.split("/", 1)[0]!;
     if (!ALLOWED_ROOTS.has(root)) fail(`unexpected package root: ${root}`);
     if (relative.split("/").includes("..")) fail(`unsafe package path: ${entry}`);
+    if (root === "packages") {
+        const path = relative.replace(/\/$/, "");
+        if (path !== "packages" && path !== "packages/notes" && path !== "packages/notes/src"
+            && !path.startsWith("packages/notes/src/")
+            && path !== "packages/notes/package.json" && path !== "packages/notes/LICENSE") {
+            fail(`unexpected package entry: ${relative}`);
+        }
+    }
 }
 
 const detailLines = run(["tar", "-tvzf", archive]).split("\n").filter(Boolean);

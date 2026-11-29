@@ -34,7 +34,8 @@ test("the Notes page serves a self-contained browser bundle through the annex", 
         expect(first.headers.get("cache-control")).toBe("no-store");
         const source = await first.text();
         expect(await second.text()).toBe(source);
-        expect(source).toContain("The crow charts a course for the island.");
+        expect(source).toContain("Search notes");
+        expect(source).toContain("New note");
         expect(new Bun.Transpiler({ loader: "js" }).scanImports(source)).toEqual([]);
     } finally {
         await server?.close();

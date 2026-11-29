@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -68,6 +69,14 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(entries).toContain("package/src/core-extensions/web-search/search.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/vera.extension.json");
         expect(entries).toContain("package/config/tui-themes.json");
+        expect(entries).toContain("package/packages/notes/src/index.ts");
+        expect(entries).toContain("package/packages/notes/package.json");
+        expect(entries).toContain("package/packages/notes/LICENSE");
+        expect(entries.filter((entry) => entry.startsWith("package/packages/notes/")).every(
+            (entry) => entry.startsWith("package/packages/notes/src/")
+                || entry === "package/packages/notes/package.json"
+                || entry === "package/packages/notes/LICENSE",
+        )).toBe(true);
         expect(entries).toContain("package/npm-shrinkwrap.json");
         expect(entries.some((entry) => entry.startsWith("package/test/"))).toBe(false);
         expect(entries.some((entry) => entry.startsWith("package/scripts/"))).toBe(false);
@@ -92,6 +101,16 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect((metadata.dependencies as Record<string, string>)["@opentui/core"])
             .toMatch(/^\d+\.\d+\.\d+$/);
         expect((metadata.dependencies as Record<string, string>).sharp).toBe("0.35.3");
+        for (const name of [
+            "@codemirror/commands",
+            "@codemirror/lang-markdown",
+            "@codemirror/language",
+            "@lezer/markdown",
+        ]) {
+            expect((metadata.dependencies as Record<string, string>)[name]).toBe(
+                packages[`node_modules/${name}`]?.version,
+            );
+        }
         expect(readFileSync(join(packageRoot, "VERSION"), "utf8")).toBe("1.2.3\n");
         expect(statSync(join(packageRoot, "bin", "vera")).mode & 0o111).not.toBe(0);
 
@@ -99,6 +118,14 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(validated.exitCode).toBe(0);
         expect(JSON.parse(validated.stdout?.toString() ?? "{}").name)
             .toBe("@nashaad/vera");
+
+        mkdirSync(join(packageRoot, "packages", "notes", "test"));
+        writeFileSync(join(packageRoot, "packages", "notes", "test", "extra.ts"), "");
+        const extraArchive = join(root, "extra.tgz");
+        expect(run(["tar", "-czf", extraArchive, "-C", root, "package"]).exitCode).toBe(0);
+        const rejected = run(["bun", validator, extraArchive, "1.2.3"]);
+        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.stderr?.toString()).toContain("unexpected package entry: packages/notes/test");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
