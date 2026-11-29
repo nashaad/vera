@@ -17,6 +17,24 @@ import type {
     SaveNoteResult,
 } from "./types.ts";
 
+export class InvalidBaseRevisionError extends Error {
+    readonly code = "invalid_base_revision";
+
+    constructor() {
+        super("invalid base revision");
+        this.name = "InvalidBaseRevisionError";
+    }
+}
+
+export class NoteNotFoundError extends Error {
+    readonly code = "note_not_found";
+
+    constructor() {
+        super("note not found");
+        this.name = "NoteNotFoundError";
+    }
+}
+
 export class InvalidNoteMergeError extends Error {
     readonly code = "invalid_merge";
 
@@ -31,7 +49,7 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
     const save = database.transaction(() => {
         const note = requireNote(database, input.id);
         if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
-            throw new Error("invalid base revision");
+            throw new InvalidBaseRevisionError();
         }
         const now = input.now ?? Date.now();
         const merged = input.baseRev !== note.headRev;
@@ -73,7 +91,7 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
 
 export function requireNote(database: Database, id: string): NoteDocument {
     const note = readNote(database, id, false);
-    if (note === undefined) throw new Error("note not found");
+    if (note === undefined) throw new NoteNotFoundError();
     return note;
 }
 

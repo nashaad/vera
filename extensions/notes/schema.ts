@@ -9,7 +9,8 @@ export function migrateNotes(database: Database): void {
 
         database.exec(`
             CREATE TABLE documents (
-                id TEXT PRIMARY KEY,
+                seq INTEGER PRIMARY KEY,
+                id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 kind TEXT NOT NULL CHECK (kind = 'markdown'),
                 head_rev INTEGER NOT NULL,
@@ -59,18 +60,18 @@ export function migrateNotes(database: Database): void {
                 PRIMARY KEY (doc, id)
             );
 
-            CREATE VIRTUAL TABLE notes_fts USING fts5(title, text, content='documents');
+            CREATE VIRTUAL TABLE notes_fts USING fts5(title, text, content='documents', content_rowid='seq');
             CREATE TRIGGER documents_fts_insert AFTER INSERT ON documents BEGIN
-                INSERT INTO notes_fts(rowid, title, text) VALUES (new.rowid, new.title, new.text);
+                INSERT INTO notes_fts(rowid, title, text) VALUES (new.seq, new.title, new.text);
             END;
             CREATE TRIGGER documents_fts_delete AFTER DELETE ON documents BEGIN
                 INSERT INTO notes_fts(notes_fts, rowid, title, text)
-                VALUES ('delete', old.rowid, old.title, old.text);
+                VALUES ('delete', old.seq, old.title, old.text);
             END;
             CREATE TRIGGER documents_fts_update AFTER UPDATE OF title, text ON documents BEGIN
                 INSERT INTO notes_fts(notes_fts, rowid, title, text)
-                VALUES ('delete', old.rowid, old.title, old.text);
-                INSERT INTO notes_fts(rowid, title, text) VALUES (new.rowid, new.title, new.text);
+                VALUES ('delete', old.seq, old.title, old.text);
+                INSERT INTO notes_fts(rowid, title, text) VALUES (new.seq, new.title, new.text);
             END;
         `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);

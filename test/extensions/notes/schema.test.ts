@@ -88,6 +88,81 @@ test("a failed create rolls back the document and its search entry", () => {
     });
 });
 
+test("search keeps the right note ids after VACUUM and VACUUM INTO", () => {
+    withPath((path) => {
+        const store = NotesStore.open(path);
+        let secondId: string;
+        let thirdId: string;
+        try {
+            const removed = store.create({ title: "Discard", text: "unused", author: "person", now: 1 });
+            const second = store.create({ title: "Juniper", text: "cedar flag", author: "person", now: 2 });
+            const third = store.create({ title: "Mariner", text: "quartz flag", author: "person", now: 3 });
+            secondId = second.id;
+            thirdId = third.id;
+            store.delete(removed.id, 4);
+            expect(store.purgeDeleted(DELETED_RETENTION_MS + 4)).toBe(1);
+        } finally {
+            store.close();
+        }
+
+        const snapshot = `${path}.copy`;
+        const raw = new Database(path);
+        let before: { rowid: number; id: string }[];
+        let after: { rowid: number; id: string }[];
+        let columns: { name: string; type: string; notnull: number; pk: number }[];
+        let ftsSchema: string;
+        try {
+            columns = raw.query<{ name: string; type: string; notnull: number; pk: number }, []>(
+                "PRAGMA table_info(documents)",
+            ).all();
+            ftsSchema = raw.query<{ sql: string }, []>(
+                "SELECT sql FROM sqlite_master WHERE name = 'notes_fts'",
+            ).get()!.sql;
+            before = raw.query<{ rowid: number; id: string }, []>(
+                "SELECT rowid AS rowid, id FROM documents ORDER BY rowid",
+            ).all();
+            raw.exec("VACUUM");
+            after = raw.query<{ rowid: number; id: string }, []>(
+                "SELECT rowid AS rowid, id FROM documents ORDER BY rowid",
+            ).all();
+            raw.query<null, [string]>("VACUUM INTO ?").run(snapshot);
+        } finally {
+            raw.close();
+        }
+        for (const databasePath of [path, snapshot]) {
+            const reopened = NotesStore.open(databasePath);
+            try {
+                expect(reopened.search("juniper").notes.map((note) => note.id)).toEqual([secondId]);
+                expect(reopened.search("cedar").notes.map((note) => note.id)).toEqual([secondId]);
+                expect(reopened.search("mariner").notes.map((note) => note.id)).toEqual([thirdId]);
+                expect(reopened.search("quartz").notes.map((note) => note.id)).toEqual([thirdId]);
+            } finally {
+                reopened.close();
+            }
+        }
+        expect(after!).toEqual(before!);
+        expect(columns!.find((column) => column.name === "seq")).toMatchObject({ type: "INTEGER", pk: 1 });
+        expect(columns!.find((column) => column.name === "id")).toMatchObject({ type: "TEXT", notnull: 1, pk: 0 });
+        expect(ftsSchema!).toMatch(/content_rowid\s*=\s*['"]?seq/i);
+
+        const reopened = NotesStore.open(path);
+        try {
+            reopened.rename(secondId!, "Sailor", 5);
+            reopened.save({ id: secondId!, baseRev: 1, text: "amber flag", author: "person", now: 6 });
+            expect(reopened.search("juniper").notes).toEqual([]);
+            expect(reopened.search("cedar").notes).toEqual([]);
+            expect(reopened.search("sailor amber").notes.map((note) => note.id)).toEqual([secondId]);
+            reopened.delete(thirdId!, 7);
+            expect(reopened.purgeDeleted(DELETED_RETENTION_MS + 7)).toBe(1);
+            expect(reopened.search("mariner").notes).toEqual([]);
+            expect(reopened.search("quartz").notes).toEqual([]);
+            expect(reopened.search("amber").notes.map((note) => note.id)).toEqual([secondId]);
+        } finally {
+            reopened.close();
+        }
+    });
+});
+
 test("purge is bounded and cascades revisions, conflicts, block ids and search entries", () => {
     withPath((path) => {
         const store = NotesStore.open(path);

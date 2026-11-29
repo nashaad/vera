@@ -57,7 +57,7 @@ export function searchNotes(
     parameters.push(limit + 1);
     const rows = database.query<NoteSearchHit, Bindings>(
         `SELECT ${SUMMARY_COLUMNS}, substr(snippet(notes_fts, -1, '', '', '...', 16), 1, 200) AS snippet
-         FROM notes_fts JOIN documents d ON d.rowid = notes_fts.rowid
+         FROM notes_fts JOIN documents d ON d.seq = notes_fts.rowid
          WHERE notes_fts MATCH ? AND d.deleted_at IS NULL ${cursor}
          ORDER BY d.updated_at DESC, d.id DESC LIMIT ?`,
     ).all(...parameters);

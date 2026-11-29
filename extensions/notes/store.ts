@@ -31,6 +31,7 @@ import type {
 } from "./types.ts";
 
 export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
+export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PURGE_BATCH_SIZE = 50;
 

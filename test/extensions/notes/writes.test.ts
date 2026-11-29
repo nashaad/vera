@@ -156,6 +156,36 @@ test("invalid revisions, deleted notes and oversized saves are refused without w
     });
 });
 
+test("invalid base and missing note errors carry actionable codes", () => {
+    withMemory((store) => {
+        const note = store.create({ title: "Chart", text: "first", author: "person", now: 1 });
+        const errorFrom = (run: () => unknown): unknown => {
+            try {
+                run();
+            } catch (error) {
+                return error;
+            }
+            throw new Error("expected the operation to fail");
+        };
+        for (const baseRev of [0, -1, 1.5, 2, NaN, Infinity]) {
+            expect(errorFrom(() => store.save({ id: note.id, baseRev, text: "changed", author: "person" })))
+                .toMatchObject({ code: "invalid_base_revision", message: "invalid base revision" });
+        }
+        const missingErrors = (id: string): unknown[] => [
+            errorFrom(() => store.save({ id, baseRev: 1, text: "changed", author: "person" })),
+            errorFrom(() => store.revision(id, 1)),
+            errorFrom(() => store.restore({ id, rev: 1, author: "person" })),
+        ];
+        for (const error of missingErrors("missing")) {
+            expect(error).toMatchObject({ code: "note_not_found", message: "note not found" });
+        }
+        store.delete(note.id);
+        for (const error of missingErrors(note.id)) {
+            expect(error).toMatchObject({ code: "note_not_found", message: "note not found" });
+        }
+    });
+});
+
 test("a merge larger than 1 MiB is refused even when each input fits", () => {
     withMemory((store) => {
         const note = store.create({ title: "Chart", text: "a\n\nb", author: "person", now: 1 });
