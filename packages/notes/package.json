@@ -1,0 +1,27 @@
+{
+    "name": "notes",
+    "version": "0.1.0",
+    "type": "module",
+    "license": "MIT",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "demo": "bun ./example/server.ts",
+        "test": "bun test",
+        "typecheck": "tsc --noEmit -p tsconfig.json"
+    },
+    "dependencies": {
+        "@codemirror/commands": "^6.11.0",
+        "@codemirror/lang-markdown": "^6.5.2",
+        "@codemirror/language": "^6.12.4",
+        "@codemirror/state": "^6.7.1",
+        "@codemirror/view": "^6.43.9",
+        "@lezer/markdown": "^1.7.2"
+    },
+    "devDependencies": {
+        "@types/jsdom": "^21.1.7",
+        "jsdom": "^26.1.0",
+        "playwright-core": "^1.65.0"
+    }
+}
