@@ -719,7 +719,11 @@ export async function runCli(
         ));
         if ("unavailableWorkers" in listing && listing.unavailableWorkers !== undefined
             && listing.unavailableWorkers.length > 0) {
-            output.write(`Unavailable session processes: ${listing.unavailableWorkers.join(", ")}.\n`);
+            const reasons = "unavailableWorkerReasons" in listing ? listing.unavailableWorkerReasons : undefined;
+            output.write(`Unavailable session processes: ${listing.unavailableWorkers.map((id) => {
+                const reason = reasons?.find((entry) => entry.id === id)?.reason;
+                return reason === undefined ? id : `${id} (${reason})`;
+            }).join(", ")}.\n`);
         }
         return 0;
     }

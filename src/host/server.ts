@@ -247,6 +247,7 @@ export interface StartHostServerOptions {
     readonly readyLocation?: (agentId: string) => Promise<AgentLocationResponse | undefined>;
     readonly readWorkersReady?: () => number;
     readonly readUnavailableWorkers?: () => readonly string[];
+    readonly readWorkerHealth?: () => readonly { readonly id: string; readonly reason?: string }[];
     readonly forwardHostRequest?: (
         request: HostRequest,
         send: (message: object) => Promise<void>,
@@ -612,6 +613,7 @@ async function startListener(
             options.readyLocation,
             options.readWorkersReady,
             options.readUnavailableWorkers,
+            options.readWorkerHealth,
             options.forwardHostRequest,
             options.routeRequest,
             options.listAgents ?? (() => []),
@@ -911,6 +913,7 @@ function receiveConnection(
     readyLocation: StartHostServerOptions["readyLocation"],
     readWorkersReady: StartHostServerOptions["readWorkersReady"],
     readUnavailableWorkers: StartHostServerOptions["readUnavailableWorkers"],
+    readWorkerHealth: StartHostServerOptions["readWorkerHealth"],
     forwardHostRequest: StartHostServerOptions["forwardHostRequest"],
     routeRequest: StartHostServerOptions["routeRequest"],
     listAgents: () =>
@@ -2063,6 +2066,9 @@ function receiveConnection(
                 const rows = listRequest.include === undefined
                     ? pageAgents
                     : await readSessionFacts(pageAgents, listRequest.include);
+                const reasons = (readWorkerHealth?.() ?? []).flatMap((worker) =>
+                    unavailableWorkers.includes(worker.id) && worker.reason !== undefined
+                        ? [{ id: worker.id, reason: worker.reason }] : []);
                 return send({
                     type: "agent_list",
                     agents: rows,
@@ -2071,6 +2077,7 @@ function receiveConnection(
                         : { next_cursor: page.next_cursor }),
                     total: page.total,
                     ...(unavailableWorkers.length === 0 ? {} : { unavailable_workers: unavailableWorkers }),
+                    ...(reasons.length === 0 ? {} : { unavailable_worker_reasons: reasons }),
                 });
             }).then(() => socket.end(), () => socket.destroy());
             return;

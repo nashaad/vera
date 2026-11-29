@@ -1469,6 +1469,7 @@ async function startHostRuntime(
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                readWorkerHealth: () => inProcessWorker?.workerHealth?.() ?? [],
                 storageMeasure: (refresh) => storageMeasurer.measure(refresh),
                 storageCleanupPreview: (area, maxAgeDays) =>
                     previewStorageCleanup(area, maxAgeDays, storageCleanupOptions()),

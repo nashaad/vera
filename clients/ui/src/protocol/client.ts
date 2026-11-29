@@ -12,6 +12,7 @@ export interface AgentListFacts {
     readonly next_cursor?: string;
     readonly total?: number;
     readonly unavailable_workers?: readonly string[];
+    readonly unavailable_worker_reasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
 export interface ListAgentsOptions {
@@ -197,7 +198,13 @@ function isAgentList(value: unknown): value is AgentListFacts {
         && (list.next_cursor === undefined || typeof list.next_cursor === "string")
         && (list.unavailable_workers === undefined
             || (Array.isArray(list.unavailable_workers)
-                && list.unavailable_workers.every((worker) => typeof worker === "string")));
+                && list.unavailable_workers.every((worker) => typeof worker === "string")))
+        && (list.unavailable_worker_reasons === undefined
+            || (Array.isArray(list.unavailable_worker_reasons)
+                && list.unavailable_worker_reasons.every((entry) =>
+                    typeof entry === "object" && entry !== null && !Array.isArray(entry)
+                    && typeof entry.id === "string" && entry.id.length > 0
+                    && typeof entry.reason === "string" && entry.reason.length > 0)));
 }
 
 // A page with more rows behind it and no total has no honest count.

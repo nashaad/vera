@@ -772,6 +772,7 @@ export interface AgentListResponse {
     /** Rows in the whole listing, not in this page. */
     readonly total?: number;
     readonly unavailable_workers?: readonly string[];
+    readonly unavailable_worker_reasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
 export interface AgentReadyResponse {
