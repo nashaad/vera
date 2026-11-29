@@ -5,6 +5,10 @@ import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { defaultHostSocketPath, readHostLockRecordFile } from "../lockfile.ts";
 import { checkRecordIdentity, processIsAlive, type RecordIdentity } from "../process-identity.ts";
 import { windowsPipeOccupied } from "../windows-pipe.ts";
+import { windowsProcessIdentity } from "../windows-process-identity.ts";
+import { readWindowsProcessTableAsync, type WindowsProcessEntry } from "../../windows-process-table.ts";
+
+export type WindowsTableReader = () => Promise<readonly WindowsProcessEntry[] | undefined>;
 
 export interface WorkerStopIdentity {
     readonly pid: number;
@@ -81,6 +85,7 @@ export function assertWorkerStopped(record: WorkerStopIdentity): void {
 export async function assertWindowsWorkerStopped(
     record: RecordedWorker,
     pipeOccupied: (path: string) => Promise<boolean> = windowsPipeOccupied,
+    readTable: WindowsTableReader = readWindowsProcessTableAsync,
 ): Promise<void> {
     const match = /^\\\\\.\\pipe\\vera-([a-f0-9]{64})-w(0|[1-9][0-9]*)$/.exec(record.socketPath ?? "");
     if (match === null || !Number.isSafeInteger(record.index) || String(record.index) !== match[2]
@@ -88,7 +93,8 @@ export async function assertWindowsWorkerStopped(
         || record.controlPath !== `\\\\.\\pipe\\vera-${match[1]}-control`) {
         throw new Error(`Invalid session process record: ${record.path}`);
     }
-    if (await pipeOccupied(record.socketPath!)) {
+    const state = windowsProcessIdentity(record, await readTable());
+    if (state === "match" || state === "unknown" || await pipeOccupied(record.socketPath!)) {
         throw new Error(`Could not confirm session process PID ${record.pid} stopped.`);
     }
 }
@@ -97,9 +103,12 @@ export async function assertRecordedWorkersStopped(
     home: string,
     platform: NodeJS.Platform = process.platform,
     pipeOccupied: (path: string) => Promise<boolean> = windowsPipeOccupied,
+    readTable: WindowsTableReader = readWindowsProcessTableAsync,
 ): Promise<void> {
-    for (const record of await readRecordedWorkers(home, platform)) {
-        if (platform === "win32") await assertWindowsWorkerStopped(record, pipeOccupied);
+    const records = await readRecordedWorkers(home, platform);
+    const table = platform === "win32" && records.length > 0 ? await readTable() : undefined;
+    for (const record of records) {
+        if (platform === "win32") await assertWindowsWorkerStopped(record, pipeOccupied, async () => table);
         else assertWorkerStopped(record);
     }
 }
