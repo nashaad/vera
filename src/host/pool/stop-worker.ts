@@ -33,6 +33,7 @@ export async function stopRecordedWorkers(
 }
 
 export async function stopWorkerProcess(record: WorkerStopIdentity): Promise<void> {
+    if (process.platform === "win32") throw new Error(`Could not confirm session process PID ${record.pid} stopped.`);
     await stopVerifiedWorker(record);
 }
 
@@ -54,6 +55,7 @@ async function stopVerifiedWorker(record: WorkerStopIdentity, kill?: (pid: numbe
 }
 
 export function killWorkerProcess(record: WorkerStopIdentity): void {
+    if (process.platform === "win32") throw new Error(`Could not confirm session process PID ${record.pid}.`);
     const state = recordedWorkerState(record);
     if (state === "stopped") return;
     if (state !== "match") throw new Error(`Could not confirm session process PID ${record.pid}.`);

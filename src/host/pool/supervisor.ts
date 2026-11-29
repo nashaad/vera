@@ -8,10 +8,12 @@ import type { WorkerBootstrap } from "./worker-control.ts";
 import { sessionWorkerSpawnSpec } from "./worker-launch.ts";
 import { releaseLaunchWarning } from "../release-launch-warning.ts";
 import { adoptWorkerRecord, publishWorkerRecord, type RecoverableWorker, type WorkerRecordHandle } from "./worker-record.ts";
-import { killWorkerProcess, stopWorkerProcess, WORKER_SIGTERM_GRACE_MS, type WorkerStopIdentity } from "./stop-worker.ts";
+import { killWorkerProcess, stopWorkerProcess, WORKER_SIGKILL_GRACE_MS, WORKER_SIGTERM_GRACE_MS, type WorkerStopIdentity } from "./stop-worker.ts";
 import { checkRecordIdentity, processIsAlive } from "../process-identity.ts";
 import { requestHostIdentity } from "../protocol.ts";
 import { verifiedWorkerHello } from "./worker-sockets.ts";
+import { readWindowsProcessTableAsync, type WindowsProcessEntry } from "../../windows-process-table.ts";
+import { windowsProcessIdentity } from "../windows-process-identity.ts";
 
 export { controlSocketPath } from "./control-server.ts";
 
@@ -51,6 +53,7 @@ export interface SessionWorkerSupervisorOptions {
     readonly onConnected: (peer: ControlPeer) => void;
     readonly onReady?: () => void;
     readonly onSpawn?: (pid: number, startedAt?: string) => void;
+    readonly onCleanupReady?: (close: () => Promise<void>) => void;
     readonly spawnSpec?: WorkerSpawnSpec;
     readonly startupTimeoutMs?: number;
     readonly adopt?: RecoverableWorker;
@@ -67,6 +70,16 @@ export interface SessionWorkerSupervisor {
     close(): Promise<void>;
 }
 
+export async function confirmWindowsWorkerExit(
+    identity: WorkerStopIdentity,
+    readTable: () => Promise<readonly WindowsProcessEntry[] | undefined> = readWindowsProcessTableAsync,
+): Promise<void> {
+    const state = windowsProcessIdentity(identity, await readTable());
+    if (state !== "gone" && state !== "mismatch") {
+        throw new Error(`Could not confirm session process PID ${identity.pid} stopped.`);
+    }
+}
+
 export async function waitForSpawnedWorkerExit(ended: Promise<number | null>, timeoutMs = WORKER_SIGTERM_GRACE_MS): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -79,6 +92,22 @@ export async function waitForSpawnedWorkerExit(ended: Promise<number | null>, ti
     }
 }
 
+export async function closeWindowsWorker(
+    identity: WorkerStopIdentity,
+    child: Pick<ChildProcess, "kill"> | undefined,
+    ended: Promise<number | null>,
+    options: { graceMs?: number; confirmMs?: number; confirm?: (identity: WorkerStopIdentity) => Promise<void> } = {},
+): Promise<boolean> {
+    if (child === undefined) {
+        await (options.confirm ?? confirmWindowsWorkerExit)(identity);
+        return false;
+    }
+    if (await waitForSpawnedWorkerExit(ended, options.graceMs)) return true;
+    child.kill();
+    if (await waitForSpawnedWorkerExit(ended, options.confirmMs ?? WORKER_SIGKILL_GRACE_MS)) return true;
+    throw new Error(`Could not confirm session process PID ${identity.pid} stopped.`);
+}
+
 export function sessionWorkerSpawnOptions(home: string, platform: NodeJS.Platform = process.platform): SpawnOptions {
     return {
         cwd: process.cwd(), env: { ...process.env, VERA_HOME: home }, stdio: ["ignore", "ignore", "pipe"],
@@ -86,7 +115,15 @@ export function sessionWorkerSpawnOptions(home: string, platform: NodeJS.Platfor
     };
 }
 
-export async function startSessionWorkerSupervisor(options: SessionWorkerSupervisorOptions): Promise<SessionWorkerSupervisor> {
+export async function startSessionWorkerSupervisor(
+    options: SessionWorkerSupervisorOptions,
+    dependencies: {
+        readonly spawn?: typeof spawn;
+        readonly startControlServer?: typeof startWorkerControlServer;
+        readonly stopWorkerProcess?: typeof stopWorkerProcess;
+        readonly platform?: NodeJS.Platform;
+    } = {},
+): Promise<SessionWorkerSupervisor> {
     if (!Number.isSafeInteger(options.generation) || options.generation <= 0) {
         throw new Error("Invalid session worker generation");
     }
@@ -95,7 +132,7 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
     if (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) || index < 0 || count <= index) {
         throw new Error("Invalid session worker index or count");
     }
-    const ownedControl = options.control === undefined ? await startWorkerControlServer(options.home) : undefined;
+    const ownedControl = options.control === undefined ? await (dependencies.startControlServer ?? startWorkerControlServer)(options.home) : undefined;
     const control = options.control ?? ownedControl!;
     let child: ChildProcess | undefined;
     let peer: ControlPeer | undefined;
@@ -105,7 +142,57 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
     let adoptedReady = false;
     let startedAt: string | undefined;
     const ready = Promise.withResolvers<SessionSnapshot>();
-    const unregister = control.register(`w${index}`, async (candidate, hello) => {
+    const monitor = new AbortController();
+    let unregister: (() => void) | undefined;
+    let recorded: ReturnType<typeof monitorRecordedProcess> | undefined;
+    let ended: Promise<number | null> | undefined;
+    let exited: Promise<number | null> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let closed: Promise<void> | undefined;
+    const close = (): Promise<void> => {
+        if (closed !== undefined) return closed;
+        closed = (async () => {
+            unregister?.();
+            if (options.adopt?.unrecorded === true && !adoptedReady && (dependencies.platform ?? process.platform) !== "win32") {
+                monitor.abort();
+                peer?.close();
+                await peer?.closed;
+                await ownedControl?.close();
+                return;
+            }
+            if (peer !== undefined) {
+                await Promise.race([peer.event("shutdown").catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 250))]);
+                peer.close();
+                await peer.closed;
+            }
+            try {
+                const identity = options.adopt?.record ?? childIdentity;
+                if (ended === undefined || exited === undefined) return;
+                if ((dependencies.platform ?? process.platform) === "win32" && identity !== undefined) {
+                    const childExited = await closeWindowsWorker(identity, child, ended);
+                    if (childExited) {
+                        await exited;
+                    } else {
+                        monitor.abort();
+                        const published = await record?.catch(() => undefined);
+                        await published?.remove();
+                    }
+                } else {
+                    if (identity !== undefined) await (dependencies.stopWorkerProcess ?? stopWorkerProcess)(identity);
+                    recorded?.check();
+                    await exited;
+                }
+            } finally {
+                await ownedControl?.close();
+            }
+        })();
+        void closed.catch(() => { closed = undefined; });
+        return closed;
+    };
+    try {
+    options.onCleanupReady?.(close);
+    if (closed !== undefined) throw new Error("Session worker closed before start");
+    unregister = control.register(`w${index}`, async (candidate, hello) => {
         if (peer !== undefined || hello.id !== `w${index}` || hello.index !== index || hello.count !== count
             || hello.pid !== (options.adopt?.record.pid ?? child?.pid) || hello.socket !== options.socket
             || hello.build_id !== options.bootstrap.buildId || typeof hello.started_at !== "string") {
@@ -144,62 +231,41 @@ export async function startSessionWorkerSupervisor(options: SessionWorkerSupervi
         void candidate.closed.then(() => ready.reject(new Error("Session worker control connection closed")));
         return options.adopt === undefined ? options.bootstrap : { ...options.bootstrap, adopt: true };
     });
+    if (closed !== undefined) throw new Error("Session worker closed before start");
     if (options.adopt === undefined) {
         const spec = options.spawnSpec ?? sessionWorkerSpawnSpec(undefined, process.platform, releaseLaunchWarning(options.home));
         const args = [...spec.args, "--worker-index", String(index), "--worker-count", String(count), "--worker-generation", String(options.generation), "--control", control.path, "--socket", options.socket];
         const spawnedAt = new Date().toISOString();
-        child = spawn(spec.command, args, sessionWorkerSpawnOptions(options.home));
-        if (child.pid !== undefined) {
-            childIdentity = { pid: child.pid, started_at: spawnedAt };
-            options.onSpawn?.(child.pid, spawnedAt);
+        child = (dependencies.spawn ?? spawn)(spec.command, args, sessionWorkerSpawnOptions(options.home));
+        child.on("error", () => {});
+        ended = new Promise<number | null>((resolve) => child!.once("close", (code) => resolve(code)));
+        const spawned = child;
+        if (spawned.pid !== undefined) {
+            childIdentity = { pid: spawned.pid, started_at: spawnedAt };
+        }
+        exited = ended.then(async (code) => {
+            const published = await record?.catch(() => undefined);
+            await published?.remove();
+            return code;
+        });
+        if (spawned.pid !== undefined) {
+            options.onSpawn?.(spawned.pid, spawnedAt);
         }
         child.stderr?.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-16_384); });
     }
     const pid = options.adopt?.record.pid ?? child?.pid;
     const identity = options.adopt?.record ?? childIdentity;
-    const monitor = new AbortController();
-    const recorded = options.adopt === undefined ? undefined : monitorRecordedProcess(options.adopt.record, monitor.signal);
-    const ended = options.adopt === undefined
-        ? new Promise<number | null>((resolve) => child!.once("close", (code) => resolve(code)))
-        : recorded!.exited;
-    const exited = ended.then(async (code) => {
-        const published = await record?.catch(() => undefined);
-        await published?.remove();
-        return code;
-    });
+    if (options.adopt !== undefined) {
+        recorded = monitorRecordedProcess(options.adopt.record, monitor.signal);
+        ended = recorded.exited;
+        exited = ended.then(async (code) => {
+            const published = await record?.catch(() => undefined);
+            await published?.remove();
+            return code;
+        });
+    }
+    if (exited === undefined) throw new Error("Session worker was not started");
     const spawnError = new Promise<never>((_resolve, reject) => child?.once("error", reject));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let closed: Promise<void> | undefined;
-    const close = (): Promise<void> => {
-        if (closed !== undefined) return closed;
-        closed = (async () => {
-            unregister();
-            if (options.adopt?.unrecorded === true && !adoptedReady) {
-                monitor.abort();
-                peer?.close();
-                await peer?.closed;
-                await ownedControl?.close();
-                return;
-            }
-            if (peer !== undefined) {
-                await Promise.race([peer.event("shutdown").catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 250))]);
-                peer.close();
-                await peer.closed;
-            }
-            try {
-                const childExited = process.platform === "win32" && child !== undefined && peer !== undefined
-                    ? await waitForSpawnedWorkerExit(ended)
-                    : false;
-                if (!childExited && identity !== undefined) await stopWorkerProcess(identity);
-                recorded?.check();
-                await exited;
-            } finally {
-                await ownedControl?.close();
-            }
-        })();
-        return closed;
-    };
-    try {
         const snapshot = await Promise.race([
             ready.promise,
             exited.then((code): never => { throw new Error(`Session worker exited before ready (${code}): ${stderr.trim()}`); }),
