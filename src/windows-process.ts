@@ -18,6 +18,24 @@ export function stopWindowsProcessTree(
     }
 }
 
+export function stopWindowsProcess(
+    pid: number,
+    platform: NodeJS.Platform = process.platform,
+    run: (argv: string[]) => number = (argv) => Bun.spawnSync(argv, {
+        stdout: "ignore",
+        stderr: "ignore",
+        ...backgroundWindowsSpawnOptions(),
+    }).exitCode,
+): string | undefined {
+    if (platform !== "win32") throw new Error("Windows process stop requires Windows");
+    try {
+        const exitCode = run(["taskkill", "/pid", String(pid), "/f"]);
+        return exitCode === 0 ? undefined : `taskkill exited with code ${exitCode}`;
+    } catch (error) {
+        return `Could not run taskkill: ${error instanceof Error ? error.message : String(error)}`;
+    }
+}
+
 export function windowsProcessAlive(
     pid: number,
     platform: NodeJS.Platform = process.platform,

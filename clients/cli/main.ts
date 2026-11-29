@@ -350,8 +350,9 @@ export interface CliDependencies {
         readonly onWaiting: (waiting: readonly StopWaitTarget[]) => void;
         readonly force?: boolean;
         readonly requester?: HostRequester;
+        readonly reportUnverifiedWindowsWorkers?: boolean;
     }) => Promise<StopWhenIdleOutcome | undefined>;
-    readonly forceStopHost?: () => Promise<ForceStopOutcome | undefined>;
+    readonly forceStopHost?: (options?: { readonly reportUnverifiedWindowsWorkers?: boolean }) => Promise<ForceStopOutcome | undefined>;
     readonly doctor?: () => Promise<VeraDoctorReport>;
     readonly platform?: NodeJS.Platform;
     readonly inspectWindowsProcesses?: (home: string) => Promise<WindowsProcessDoctorReport>;
@@ -1145,7 +1146,8 @@ export async function runCli(
             };
             if (force) {
                 const stopPool = async (): Promise<boolean> => {
-                    if (dependencies.stopHost !== undefined || dependencies.forceStopHost !== undefined) return false;
+                    if ((dependencies.platform ?? process.platform) === "win32"
+                        || dependencies.stopHost !== undefined || dependencies.forceStopHost !== undefined) return false;
                     const pool = await forceStopPool(veraHomeDirectory());
                     if (pool === undefined) return false;
                     if (pool.hostPid !== undefined) {
@@ -1163,12 +1165,15 @@ export async function runCli(
                 try {
                     cut = await (dependencies.stopHost ?? stopResidentHostWhenIdle)({
                         onWaiting, force: true, requester: cliHostRequester("host stop --force"),
+                        reportUnverifiedWindowsWorkers: true,
                     });
                 } catch (error) {
                     if (await stopPool()) return 0;
                     throw error;
                 }
                 if (cut !== undefined && !cutNeedsSignal(cut)) {
+                    const workers = renderUnverifiedWorkers(cut);
+                    if (workers !== undefined) { output.write(workers.text); return workers.exitCode; }
                     const rendered = cut.endedBy === "stopped"
                         ? {
                             text: `Stopped resident Vera host PID ${cut.pid} after cutting its running turns.\n`,
@@ -1186,23 +1191,23 @@ export async function runCli(
                 output.write(cutFallbackNotice(cut));
                 const outcome = await (
                     dependencies.forceStopHost ?? forceStopResidentHost
-                )();
+                )({ reportUnverifiedWindowsWorkers: true });
                 if (outcome === undefined) {
                     output.write("No resident Vera host is recorded.\n");
                     return 0;
                 }
-                const rendered = renderForceStopOutcome(outcome);
+                const rendered = renderUnverifiedWorkers(outcome) ?? renderForceStopOutcome(outcome);
                 output.write(rendered.text);
                 return rendered.exitCode;
             }
             const outcome = await (
                 dependencies.stopHost ?? stopResidentHostWhenIdle
-            )({ onWaiting, requester: cliHostRequester("host stop") });
+            )({ onWaiting, requester: cliHostRequester("host stop"), reportUnverifiedWindowsWorkers: true });
             if (outcome === undefined) {
                 output.write("No resident Vera host is running.\n");
                 return 0;
             }
-            const rendered = renderStopWhenIdleOutcome(outcome);
+            const rendered = renderUnverifiedWorkers(outcome) ?? renderStopWhenIdleOutcome(outcome);
             output.write(rendered.text);
             return rendered.exitCode;
         } catch (error) {
@@ -1539,7 +1544,7 @@ function cutNeedsSignal(outcome: StopWhenIdleOutcome): boolean {
 
 function cutFallbackNotice(outcome: StopWhenIdleOutcome): string {
     const pid = outcome.pid === undefined ? "" : ` PID ${outcome.pid}`;
-    if (process.platform === "win32") return `Checking resident Vera host${pid} before stopping its process tree.\n`;
+    if (process.platform === "win32") return `Checking resident Vera host${pid} before stopping it.\n`;
     switch (outcome.endedBy) {
         case "unsupported":
             return `Resident Vera host${pid} is a build that cannot cut its turns. Sending it the stop signal.\n`;
@@ -1548,6 +1553,15 @@ function cutFallbackNotice(outcome: StopWhenIdleOutcome): string {
         default:
             return `Resident Vera host${pid} did not answer the cut request. Sending it the stop signal.\n`;
     }
+}
+
+function renderUnverifiedWorkers(outcome: StopWhenIdleOutcome): StopRendering | undefined {
+    if (outcome.unverifiedWorkerPids === undefined || outcome.unverifiedWorkerPids.length === 0) return undefined;
+    return {
+        text: `Stopped resident Vera host PID ${outcome.pid}.\n`
+            + outcome.unverifiedWorkerPids.map((pid) => `Session process PID ${pid}: left running, not verified.\n`).join(""),
+        exitCode: 1,
+    };
 }
 
 function renderStopWhenIdleOutcome(outcome: StopWhenIdleOutcome): StopRendering {

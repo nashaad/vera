@@ -4,8 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forceStopHostProcess, forceStopResidentHost, stopResidentHostWhenIdle, unverifiedHostMessage } from "./force-stop.ts";
 import { targetPidIsAncestor } from "./process-ancestry.ts";
+import { stopWindowsProcess } from "../windows-process.ts";
 
 describe("Windows stop safety", () => {
+    test("host-only termination does not request a process tree", () => {
+        let command: string[] = [];
+        expect(stopWindowsProcess(123, "win32", (args) => { command = args; return 0; })).toBeUndefined();
+        expect(command).toEqual(["taskkill", "/pid", "123", "/f"]);
+    });
     test("a live unverified PID is never signalled", async () => {
         let signalled = false;
         const result = await forceStopHostProcess({ pid: 123, started_at: new Date().toISOString() }, {
@@ -17,26 +23,26 @@ describe("Windows stop safety", () => {
         expect(signalled).toBe(false);
     });
 
-    test("tree stop requires a fresh matching pipe identity", async () => {
+    test("host stop requires a fresh matching pipe identity", async () => {
         let alive = true;
         const events: string[] = [];
         const outcome = await forceStopHostProcess({ pid: 123, started_at: "2026-01-01T00:00:00.000Z", socket_path: "pipe" }, {
             platform: "win32", isProcessAlive: () => alive,
             requestWindowsIdentity: async (path) => { events.push(`identity:${path}`); return { pid: 123 }; },
-            stopWindowsTree: (pid) => { events.push(`taskkill:${pid}`); alive = false; return undefined; },
+            stopWindowsProcess: (pid) => { events.push(`taskkill:${pid}`); alive = false; return undefined; },
         });
         expect(outcome.endedBy).toBe("sigkill");
         expect(events).toEqual(["identity:pipe", "taskkill:123"]);
     });
 
-    test("tree stop refuses unanswered and mismatched identities", async () => {
+    test("host stop refuses unanswered and mismatched identities", async () => {
         for (const identity of [undefined, { pid: 456 }]) {
             let killed = false;
             const outcome = await forceStopHostProcess({ pid: 123, started_at: "2026-01-01T00:00:00.000Z", socket_path: "pipe" }, {
                 platform: "win32", isProcessAlive: () => true,
                 requestWindowsIdentity: async () => identity,
                 pipeOccupied: async () => true,
-                stopWindowsTree: () => { killed = true; return undefined; },
+                stopWindowsProcess: () => { killed = true; return undefined; },
             });
             expect(outcome.endedBy).toBe("unverified");
             expect(killed).toBe(false);
@@ -44,11 +50,11 @@ describe("Windows stop safety", () => {
         }
     });
 
-    test("a tree-stop failure leaves the host recorded", async () => {
+    test("a host-stop failure leaves the host recorded", async () => {
         const outcome = await forceStopHostProcess({ pid: 123, started_at: "2026-01-01T00:00:00.000Z", socket_path: "pipe" }, {
             platform: "win32", isProcessAlive: () => true,
             requestWindowsIdentity: async () => ({ pid: 123 }),
-            stopWindowsTree: () => "taskkill failed",
+            stopWindowsProcess: () => "taskkill failed",
         });
         expect(outcome.endedBy).toBe("survived");
     });
@@ -81,7 +87,7 @@ describe("Windows stop safety", () => {
         }
     });
 
-    test("a timed-out stop rechecks identity before tree stop", async () => {
+    test("a timed-out stop rechecks identity before host stop", async () => {
         const home = mkdtempSync(join(tmpdir(), "vera-windows-stop-"));
         try {
             const runtime = join(home, "runtime");
@@ -96,7 +102,7 @@ describe("Windows stop safety", () => {
                 requestWindowsIdentity: async () => ++checks === 1 ? { pid: 123 } : undefined,
                 pipeOccupied: async () => true,
                 requestWindowsStop: async () => ({ type: "timed_out" }),
-                stopWindowsTree: () => { killed = true; return undefined; },
+                stopWindowsProcess: () => { killed = true; return undefined; },
             });
             expect(checks).toBe(2);
             expect(outcome?.endedBy).toBe("unverified");
@@ -121,7 +127,7 @@ describe("Windows stop safety", () => {
                         isProcessAlive: () => true,
                         requestWindowsIdentity: async () => undefined,
                         pipeOccupied: async () => occupied,
-                        stopWindowsTree: () => { throw new Error("unexpected tree stop"); },
+                        stopWindowsProcess: () => { throw new Error("unexpected tree stop"); },
                     };
                     const result = plain ? await stopResidentHostWhenIdle(options) : await forceStopResidentHost(options);
                     expect(result?.endedBy).toBe(occupied ? "unverified" : "not_ours");
