@@ -48,6 +48,33 @@ describe("annex page context", () => {
         context.dispose();
     });
 
+    test("@core reports draft availability only from the current trusted desktop handshake", () => {
+        const { target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        const changes: boolean[] = [];
+        const unsubscribe = context.desktop.subscribeDraftAvailability((available) => changes.push(available));
+        expect(changes).toEqual([false]);
+        send("hello", { token: "fake", draftAvailable: true }, "https://example.test");
+        send("hello", { token: "fake", draftAvailable: true }, "file://", {});
+        expect(changes).toEqual([false]);
+        send("hello", { token: "one", draftAvailable: true });
+        send("disconnect", { token: "wrong" });
+        expect(changes).toEqual([false, true]);
+        send("hello", { token: "two", draftAvailable: false });
+        send("disconnect", { token: "one" });
+        expect(changes).toEqual([false, true, false]);
+        send("hello", { token: "three", draftAvailable: true });
+        send("disconnect", { token: "three" });
+        expect(changes).toEqual([false, true, false, true, false]);
+        send("hello", { token: "four", draftAvailable: true });
+        unsubscribe();
+        context.dispose();
+        expect(changes).toEqual([false, true, false, true, false, true]);
+        const afterDispose: boolean[] = [];
+        context.desktop.subscribeDraftAvailability((available) => afterDispose.push(available));
+        expect(afterDispose).toEqual([false]);
+    });
+
     test("@core cancels a changed provider and rejects oversized context", async () => {
         const { posts, target, send } = frame();
         const context = setupDesktopPageContext(target);
