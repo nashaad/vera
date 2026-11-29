@@ -1,3 +1,5 @@
+import type { MergeIdChanges } from "./core/merge3.ts";
+
 export interface NoteSummary {
     readonly id: string;
     readonly title: string;
@@ -92,6 +94,7 @@ export interface SaveNoteResult {
     readonly merged: boolean;
     readonly patch: readonly NoteTextChange[] | null;
     readonly conflicts: readonly NoteConflict[];
+    readonly ids: MergeIdChanges;
 }
 
 export interface RestoreNoteResult {
