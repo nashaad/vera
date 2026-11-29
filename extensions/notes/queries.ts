@@ -47,9 +47,12 @@ export function searchNotes(
     maxLimit: number,
 ): NotePage<NoteSearchHit> {
     const limit = pageLimit(options.limit, defaultLimit, maxLimit);
-    const text = query.replaceAll("\0", " ");
-    if (text.trim().length === 0) return { notes: [], nextCursor: null };
-    const parameters: Bindings = [`"${text.replaceAll('"', '""')}"`];
+    const text = query.replaceAll("\0", " ").trim();
+    if (text.length === 0) return { notes: [], nextCursor: null };
+    const expression = text.split(/\s+/u)
+        .map((term) => `"${term.replaceAll('"', '""')}"`)
+        .join(" AND ");
+    const parameters: Bindings = [expression];
     const cursor = cursorClause(options.cursor, parameters);
     parameters.push(limit + 1);
     const rows = database.query<NoteSearchHit, Bindings>(

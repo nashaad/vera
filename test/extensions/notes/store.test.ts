@@ -80,16 +80,38 @@ test("list and search page by updated time and id, without loading note bodies",
     });
 });
 
+test("search requires every term in any order across title and text", () => {
+    withMemory((store) => {
+        const first = store.create({ title: "Brief", text: "The launch is next week. Pick a date.", author: "person", now: 1 });
+        const reversed = store.create({ title: "Schedule", text: "Set the date before the launch.", author: "person", now: 2 });
+        const across = store.create({ title: "Launch planning", text: "Confirm the date.", author: "person", now: 3 });
+        store.create({ title: "Launch", text: "No schedule yet.", author: "person", now: 4 });
+        store.create({ title: "Date", text: "No schedule yet.", author: "person", now: 5 });
+        const expected = [across.id, reversed.id, first.id];
+        expect(store.search("launch date").notes.map((note) => note.id)).toEqual(expected);
+        expect(store.search("date launch").notes.map((note) => note.id)).toEqual(expected);
+        expect(store.search(" \tlaunch\n\u00a0date  ").notes.map((note) => note.id)).toEqual(expected);
+        expect(store.find("launch date").notes.map((note) => note.id)).toEqual(expected);
+        const page = store.search("launch date", { limit: 1 });
+        expect(page.notes.map((note) => note.id)).toEqual([across.id]);
+        expect(store.search("launch date", { cursor: page.nextCursor! }).notes.map((note) => note.id))
+            .toEqual([reversed.id, first.id]);
+    });
+});
+
 test("FTS treats punctuation, operators and unmatched quotes as text", () => {
     withMemory((store) => {
-        const first = store.create({ title: "Crow", text: `foo-bar and "silver"`, author: "person" });
-        store.create({ title: "Squall", text: "foo and bar", author: "person" });
+        const first = store.create({ title: "Crow", text: `foo-bar and "silver"`, author: "person", now: 1 });
+        const second = store.create({ title: "Squall", text: "foo and bar", author: "person", now: 2 });
+        const literal = store.create({ title: "Syntax", text: "foo OR bar", author: "person", now: 3 });
         expect(store.search("foo-bar").notes.map((note) => note.id)).toEqual([first.id]);
         expect(store.search('"silver').notes.map((note) => note.id)).toEqual([first.id]);
-        expect(store.search("foo OR bar").notes).toEqual([]);
+        expect(store.search("foo OR bar").notes.map((note) => note.id)).toEqual([literal.id]);
+        expect(store.search('foo" OR bar').notes.map((note) => note.id)).toEqual([literal.id]);
         expect(store.search('"').notes).toEqual([]);
+        expect(store.search("").notes).toEqual([]);
         expect(store.search("\0").notes).toEqual([]);
-        expect(store.search("foo\0bar").notes.map((note) => note.id)).toEqual([first.id]);
+        expect(store.search("foo\0bar").notes.map((note) => note.id)).toEqual([literal.id, second.id, first.id]);
         expect(store.search("   ").notes).toEqual([]);
         expect(store.search("silver").notes[0]!.snippet.length).toBeLessThanOrEqual(200);
     });
@@ -138,6 +160,7 @@ test("@core file store persists changes, triggers and history across two connect
         }
         expect(second.search("tide").notes).toEqual([]);
         expect(second.search("voyage").notes.map((entry) => entry.id)).toEqual([note.id]);
+        expect(second.search("new voyage").notes.map((entry) => entry.id)).toEqual([note.id]);
         const p1 = first.history(note.id, { limit: 500 });
         const p2 = first.history(note.id, { before: p1.nextBefore! });
         const p3 = first.history(note.id, { before: p2.nextBefore! });
@@ -151,6 +174,7 @@ test("@core file store persists changes, triggers and history across two connect
         try {
             expect(reopened.read(note.id)).toMatchObject({ title: "New chart", text: "last voyage" });
             expect(reopened.search("voyage").notes[0]?.id).toBe(note.id);
+            expect(reopened.search("voyage new").notes[0]?.id).toBe(note.id);
         } finally {
             reopened.close();
         }
