@@ -47,6 +47,7 @@ export interface StartAnnexServerOptions {
     readonly extensionDirectories?: readonly string[];
     /** Lets page servers call their extension's host handlers. */
     readonly hostSocketPath?: string;
+    readonly extensionCallCredential?: string;
 }
 
 interface PackedAnnexAssets {
@@ -80,7 +81,11 @@ export async function startAnnexServer(
         ...await extensionPageRoutes(
             options.extensionDirectories ?? [],
             assets.html,
-            options.hostSocketPath === undefined ? {} : { hostSocketPath: options.hostSocketPath },
+            {
+                ...(options.hostSocketPath === undefined ? {} : { hostSocketPath: options.hostSocketPath }),
+                ...(options.extensionCallCredential === undefined
+                    ? {} : { extensionCallCredential: options.extensionCallCredential }),
+            },
         ),
         ...(options.extraRoutes ?? []),
     ];

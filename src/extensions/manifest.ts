@@ -26,6 +26,7 @@ export interface ExtensionManifest {
     readonly sdk: typeof VERA_EXTENSION_SDK_VERSION;
     readonly entrypoint: string;
     readonly capabilities: readonly string[];
+    readonly openRequests: readonly string[];
     readonly contributes: ExtensionContributions;
     // Tools that may declare an extension.storage operation and so skip review.
     readonly unreviewedTools: readonly string[];
@@ -41,6 +42,16 @@ export interface LoadedExtensionManifest {
 export function loadExtensionManifest(
     configuredDirectory: string,
 ): LoadedExtensionManifest {
+    const { directory, manifestPath, manifest } = loadExtensionManifestMetadata(configuredDirectory);
+    const entrypointPath = realEntrypoint(directory, manifest.entrypoint);
+    return { directory, manifestPath, entrypointPath, manifest };
+}
+
+export function loadExtensionManifestMetadata(configuredDirectory: string): {
+    readonly directory: string;
+    readonly manifestPath: string;
+    readonly manifest: ExtensionManifest;
+} {
     const directory = realDirectory(configuredDirectory);
     const manifestPath = realFileWithin(
         directory,
@@ -55,13 +66,7 @@ export function loadExtensionManifest(
         );
     }
 
-    const entrypointPath = realEntrypoint(directory, manifest.entrypoint);
-    return {
-        directory,
-        manifestPath,
-        entrypointPath,
-        manifest,
-    };
+    return { directory, manifestPath, manifest };
 }
 
 export function parseExtensionManifest(
@@ -73,6 +78,7 @@ export function parseExtensionManifest(
 
     const capabilities = parseCapabilities(value.capabilities);
     const unreviewedTools = parseUnreviewedTools(value.unreviewed_tools);
+    const openRequests = parseOpenRequests(value.open_requests);
     if (
         typeof value.id !== "string"
         || !isExtensionId(value.id)
@@ -84,6 +90,7 @@ export function parseExtensionManifest(
         || isAbsolute(value.entrypoint)
         || capabilities === undefined
         || unreviewedTools === undefined
+        || openRequests === undefined
     ) {
         return undefined;
     }
@@ -94,9 +101,27 @@ export function parseExtensionManifest(
         sdk: VERA_EXTENSION_SDK_VERSION,
         entrypoint: value.entrypoint,
         capabilities,
+        openRequests,
         contributes: parseExtensionContributions(value.contributes, value.id),
         unreviewedTools,
     };
+}
+
+export function isExtensionRequestName(value: string): boolean {
+    return /^[a-z][a-z0-9-]{0,63}$/.test(value);
+}
+
+function parseOpenRequests(value: unknown): readonly string[] | undefined {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) return undefined;
+    const names: string[] = [];
+    const seen = new Set<string>();
+    for (const name of value) {
+        if (typeof name !== "string" || !isExtensionRequestName(name) || seen.has(name)) return undefined;
+        seen.add(name);
+        names.push(name);
+    }
+    return names;
 }
 
 function parseUnreviewedTools(value: unknown): readonly string[] | undefined {

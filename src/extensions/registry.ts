@@ -15,6 +15,7 @@ import {
     stripWatchConfigOverrides,
 } from "./contributions.ts";
 import { resolveEnvReferences } from "./env-refs.ts";
+import { ExtensionRequestError } from "./request-error.ts";
 import {
     findLiteralSecrets,
     type LiteralSecretFinding,
@@ -102,7 +103,9 @@ import {
 } from "./contribution-set.ts";
 import {
     extensionServesHost,
+    isExtensionRequestName,
     loadExtensionManifest,
+    loadExtensionManifestMetadata,
     type LoadedExtensionManifest,
 } from "./manifest.ts";
 
@@ -124,6 +127,7 @@ const SESSION_IDENTITY_CAPABILITY = "sessions.identity";
 const SEARCH_PROVIDERS_REGISTER_CAPABILITY = "search.providers.register";
 const SEARCH_PROVIDERS_USE_CAPABILITY = "search.providers.use";
 const REQUESTS_HANDLE_CAPABILITY = "requests.handle";
+const REQUESTS_CALL_CAPABILITY = "requests.call";
 const TURN_FINISHED_HOOK_CAPABILITY = "hooks.turn_finished";
 const SESSION_UPDATED_HOOK_CAPABILITY = "hooks.session_updated";
 const PRE_COMPACT_HOOK_CAPABILITY = "hooks.pre_compact";
@@ -151,9 +155,12 @@ export interface RegisteredTurnEndingHook {
 
 export interface StartExtensionRegistryOptions {
     readonly extensions: readonly VeraExtensionConfig[];
+    readonly knownExtensionIds?: readonly string[];
+    readonly requestCallsAvailable?: boolean;
     readonly storageRoots?: ExtensionStorageRoots;
     readonly activationTimeoutMs?: number;
     readonly handlerTimeoutMs?: number;
+    readonly requestTimeoutMs?: number;
     readonly disposeTimeoutMs?: number;
     readonly onFailure?: (failure: ExtensionRegistryFailure) => void;
     readonly onLiteralSecret?: (finding: LiteralSecretFinding) => void;
@@ -227,6 +234,13 @@ export interface ExtensionRegistry {
         payload: JsonValue,
         signal: AbortSignal,
     ): Promise<JsonValue>;
+    callRequest(
+        callerExtensionId: string,
+        targetExtensionId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+    ): Promise<JsonValue>;
     formatProcessOutcome(
         extensionId: string,
         outcome: VeraExtensionProcessOutcome,
@@ -273,6 +287,8 @@ interface LoadedRegistryExtension {
     readonly modelRequestHooks: readonly RegisteredModelRequestHook[];
     readonly identityProvider?: SessionIdentityProvider;
     readonly requestHandlers: ReadonlyMap<string, VeraExtensionRequestHandler>;
+    readonly capabilities: readonly string[];
+    readonly openRequests: readonly string[];
     readonly processOutcomeHandler?: VeraExtensionProcessOutcomeHandler;
     readonly disposers: readonly VeraExtensionDisposer[];
     readonly activeInvocations: Set<ActiveExtensionInvocation>;
@@ -296,10 +312,13 @@ export async function startExtensionRegistry(
         ?? DEFAULT_ACTIVATION_TIMEOUT_MS;
     const handlerTimeoutMs = options.handlerTimeoutMs
         ?? DEFAULT_HANDLER_TIMEOUT_MS;
+    const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
     const disposeTimeoutMs = options.disposeTimeoutMs
         ?? DEFAULT_DISPOSE_TIMEOUT_MS;
     const loaded: LoadedRegistryExtension[] = [];
     const owners = new Map<string, LoadedRegistryExtension>();
+    const knownIds = new Set(options.knownExtensionIds ?? []);
+    let registry: ExtensionRegistry | undefined;
     const commands = new Map<string, RegisteredCommandOwner>();
     const tools = new Map<string, LoadedRegistryExtension>();
     const modelRequestNamespaces = new Set<string>();
@@ -333,6 +352,9 @@ export async function startExtensionRegistry(
     for (const configured of options.extensions) {
         if (closing !== undefined) break;
         if (!configured.enabled) {
+            try {
+                knownIds.add(loadExtensionManifestMetadata(configured.path).manifest.id);
+            } catch {}
             continue;
         }
 
@@ -343,6 +365,7 @@ export async function startExtensionRegistry(
         let activationOutcome: "loaded" | "failed" | "skipped" = "failed";
         try {
             const manifest = loadExtensionManifest(configured.path);
+            knownIds.add(manifest.manifest.id);
             if (!extensionServesHost(manifest.manifest)) {
                 activationOutcome = "skipped";
                 continue;
@@ -385,6 +408,11 @@ export async function startExtensionRegistry(
                 options.onToolDescriptionChanged,
                 trackActivation,
                 () => hostLossClosing !== undefined,
+                options.requestCallsAvailable === true,
+                (callerId, targetId, name, payload, signal) => {
+                    if (registry === undefined) throw new Error("Extension registry is not ready");
+                    return registry.callRequest(callerId, targetId, name, payload, signal);
+                },
             );
             if (closing !== undefined) {
                 contributions.withdraw(extension.id);
@@ -432,6 +460,11 @@ export async function startExtensionRegistry(
                 identityOwner = extension.id;
             }
         } catch (error) {
+            if (extensionId === undefined) {
+                try {
+                    knownIds.add(loadExtensionManifestMetadata(configured.path).manifest.id);
+                } catch {}
+            }
             let message = errorMessage(error);
             if (admitted && extensionId !== undefined) {
                 contributions.withdraw(extensionId);
@@ -463,7 +496,7 @@ export async function startExtensionRegistry(
 
     contributions.freeze();
 
-    return {
+    registry = {
         contributions(): HostContributionSet {
             return contributions;
         },
@@ -669,8 +702,8 @@ export async function startExtensionRegistry(
                 const value = await runExtensionOperation(
                     (operationSignal) => handler(structuredClone(payload), { signal: operationSignal }),
                     {
-                        timeoutMs: REQUEST_TIMEOUT_MS,
-                        timeoutMessage: `Extension ${extensionId} request ${name} timed out after ${REQUEST_TIMEOUT_MS}ms`,
+                        timeoutMs: requestTimeoutMs,
+                        timeoutMessage: `Extension ${extensionId} request ${name} timed out after ${requestTimeoutMs}ms`,
                         abortMessage: `Extension ${extensionId} request ${name} was cancelled`,
                         signal: AbortSignal.any([signal, controller.signal]),
                         onExecutionStart(execution) {
@@ -688,6 +721,37 @@ export async function startExtensionRegistry(
                 if (active !== undefined) {
                     void active.completion.finally(() => owner.activeInvocations.delete(active!));
                 }
+            }
+        },
+        async callRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
+            if (closing !== undefined) throw new Error("Extension registry is closing");
+            const caller = owners.get(callerExtensionId);
+            if (caller === undefined || caller.disposing) {
+                throw new Error(`Calling extension ${callerExtensionId} is not running`);
+            }
+            if (!caller.capabilities.includes(REQUESTS_CALL_CAPABILITY)) {
+                throw new Error(`Extension did not declare ${REQUESTS_CALL_CAPABILITY}`);
+            }
+            if (options.requestCallsAvailable !== true) {
+                throw new ExtensionRequestError("host_process_only", "Extension request calls are only available in the host process");
+            }
+            const target = owners.get(targetExtensionId);
+            if (target === undefined || target.disposing) {
+                if (knownIds.has(targetExtensionId)) {
+                    throw new ExtensionRequestError("extension_not_running", `Extension ${targetExtensionId} is not running; enable it and check activation errors`);
+                }
+                throw new ExtensionRequestError("extension_not_found", `Extension ${targetExtensionId} was not found; install or configure it`);
+            }
+            if (callerExtensionId !== targetExtensionId && !target.openRequests.includes(name)) {
+                throw new ExtensionRequestError("request_not_open", `Extension ${targetExtensionId} does not open request ${name}`);
+            }
+            if (!target.requestHandlers.has(name)) {
+                throw new ExtensionRequestError("request_not_registered", `Extension ${targetExtensionId} did not register request ${name}`);
+            }
+            try {
+                return await registry!.handleRequest(targetExtensionId, name, payload, signal);
+            } catch (error) {
+                throw new Error(errorMessage(error));
             }
         },
         async formatProcessOutcome(extensionId, outcome, signal) {
@@ -727,6 +791,7 @@ export async function startExtensionRegistry(
             return closing;
         },
     };
+    return registry;
 
     async function close(parallel = false): Promise<void> {
         host.close();
@@ -770,6 +835,8 @@ async function activateExtension(
     onToolDescriptionChanged: StartExtensionRegistryOptions["onToolDescriptionChanged"],
     trackActivation: (execution: Promise<unknown>) => void,
     hostLost: () => boolean,
+    requestCallsAvailable: boolean,
+    callRequest: (callerId: string, targetId: string, name: string, payload: JsonValue, signal: AbortSignal) => Promise<JsonValue>,
 ): Promise<LoadedRegistryExtension> {
     const commands: RegisteredExtensionCommand[] = [];
     const commandNames = new Set<string>();
@@ -1001,6 +1068,16 @@ async function activateExtension(
             },
         }),
         requests: Object.freeze({
+            async call(extensionId: string, name: string, payload: JsonValue = null, signal?: AbortSignal): Promise<JsonValue> {
+                if (!loaded.manifest.capabilities.includes(REQUESTS_CALL_CAPABILITY)) {
+                    throw new Error(`Extension did not declare ${REQUESTS_CALL_CAPABILITY}`);
+                }
+                if (!requestCallsAvailable) {
+                    throw new ExtensionRequestError("host_process_only", "Extension request calls are only available in the host process");
+                }
+                if (phase !== "active") throw new Error("Extension registry is not ready");
+                return callRequest(loaded.manifest.id, extensionId, name, payload, signal ?? new AbortController().signal);
+            },
             handle(name: string, handler: VeraExtensionRequestHandler): VeraExtensionDisposer {
                 if (phase !== "activating") {
                     throw new Error("Host requests must be registered during activation");
@@ -1008,7 +1085,7 @@ async function activateExtension(
                 if (!loaded.manifest.capabilities.includes(REQUESTS_HANDLE_CAPABILITY)) {
                     throw new Error(`Extension did not declare ${REQUESTS_HANDLE_CAPABILITY}`);
                 }
-                if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name) || typeof handler !== "function") {
+                if (typeof name !== "string" || !isExtensionRequestName(name) || typeof handler !== "function") {
                     throw new Error("Invalid host request handler");
                 }
                 if (requestHandlers.has(name)) throw new Error(`Duplicate host request: ${name}`);
@@ -1382,6 +1459,8 @@ async function activateExtension(
                 ? {}
                 : { identityProvider }),
             requestHandlers,
+            capabilities: loaded.manifest.capabilities,
+            openRequests: loaded.manifest.openRequests,
             ...(processOutcomeHandler === undefined ? {} : { processOutcomeHandler }),
             disposers,
             activeInvocations,

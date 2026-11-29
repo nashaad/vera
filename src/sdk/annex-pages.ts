@@ -25,10 +25,10 @@ export interface VeraAnnexPageApi {
     readonly host: VeraAnnexPageHost;
 }
 
-/** Calls a handler this page's own extension registered with `vera.requests.handle`. */
 export interface VeraAnnexPageHost {
     /** Rejects with the handler's error message, or after 30 seconds without a signal. */
     request(name: string, payload?: JsonValue, signal?: AbortSignal): Promise<JsonValue>;
+    call(extensionId: string, name: string, payload?: JsonValue, signal?: AbortSignal): Promise<JsonValue>;
 }
 
 export interface VeraAnnexPageModule {

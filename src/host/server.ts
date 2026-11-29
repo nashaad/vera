@@ -6,6 +6,7 @@ import type { ModelOperationResult, ModelOperationStep } from "../model/model-op
 import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import { createServer, type Server, type Socket } from "node:net";
+import { timingSafeEqual } from "node:crypto";
 import { chmod, link, lstat, mkdir, mkdtemp, rmdir, stat, unlink } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
@@ -95,6 +96,7 @@ import {
     type ExtensionCommandDescriptor,
 } from "../extensions/commands.ts";
 import { ExtensionOperationTimeoutError } from "../extensions/operation.ts";
+import { ExtensionRequestError } from "../extensions/request-error.ts";
 import {
     ProviderUnavailableError,
     UserFacingError,
@@ -164,6 +166,17 @@ export type ExtensionRequestHandler = (
     signal: AbortSignal,
 ) => Promise<JsonValue>;
 
+export interface AnnexExtensionCalls {
+    readonly credential: string;
+    readonly handle: (
+        callerExtensionId: string,
+        extensionId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+    ) => Promise<JsonValue>;
+}
+
 export interface RestartRecordsPort {
     list(): readonly RestartRecordWire[] | Promise<readonly RestartRecordWire[]>;
     dismiss(sessionId: string): number | Promise<number>;
@@ -197,6 +210,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "refresh_catalogs":
         case "annex_url":
         case "extension_load_failures":
+        case "extension_call":
         case "storage_measure":
         case "storage_cleanup_preview":
         case "storage_cleanup":
@@ -277,6 +291,7 @@ export interface StartHostServerOptions {
     ) => Promise<ModelTurnSettings | undefined>;
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
     readonly handleExtensionRequest?: ExtensionRequestHandler;
+    readonly annexExtensionCalls?: AnnexExtensionCalls;
     readonly providerSignIn?: ProviderSignInService;
     readonly selectProviderModel?: (provider: string, model: string) => Promise<void>;
     readonly forgetProvider?: (provider: string, workspace?: string) => Promise<ModelTurnSettings | undefined>;
@@ -677,6 +692,7 @@ async function startListener(
             options.readFolderCustomizations,
             options.checkpointStores,
             options.handleExtensionRequest,
+            options.annexExtensionCalls,
             options.stopWhenIdle,
             options.stopWaitObserver ?? options.stopWhenIdle,
             options.restartRecords ?? { list: () => [], dismiss: () => 0 },
@@ -999,6 +1015,7 @@ function receiveConnection(
         readonly databases: readonly string[];
     }>) | undefined,
     handleExtensionRequest: ExtensionRequestHandler | undefined,
+    annexExtensionCalls: AnnexExtensionCalls | undefined,
     stopWhenIdle: StopWhenIdleControl | undefined,
     stopWaitObserver: Pick<StopWhenIdleControl, "observe"> | undefined,
     restartRecords: RestartRecordsPort,
@@ -1804,6 +1821,44 @@ function receiveConnection(
                     }
                     : { type: "model_settings", settings },
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "extension_call") {
+            clearDeadline();
+            finished = true;
+            if (!validAnnexCredential(annexExtensionCalls?.credential, request.credential)) {
+                void send({
+                    type: "extension_request_failed",
+                    code: "credential_invalid",
+                    message: "The annex credential is invalid",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const operationClosed = operationOpened();
+            const controller = new AbortController();
+            socket.once("close", () => controller.abort());
+            const extensionCall = request;
+            void (async () => {
+                try {
+                    const value = await annexExtensionCalls!.handle(
+                        extensionCall.callerExtensionId,
+                        extensionCall.extensionId,
+                        extensionCall.name,
+                        extensionCall.payload,
+                        controller.signal,
+                    );
+                    await send({ type: "extension_response", value });
+                } catch (error) {
+                    await send({
+                        type: "extension_request_failed",
+                        message: error instanceof Error ? error.message : String(error),
+                        ...(error instanceof ExtensionRequestError ? { code: error.code } : {}),
+                    }).catch(() => {});
+                } finally {
+                    operationClosed();
+                    socket.end();
+                }
+            })();
             return;
         }
         if (request?.type === "extension_request") {
@@ -2865,6 +2920,15 @@ function receiveConnection(
             return undefined;
         }
     }
+}
+
+function validAnnexCredential(expected: string | undefined, received: string | undefined): boolean {
+    if (expected === undefined || received === undefined) return false;
+    const expectedBytes = Buffer.from(expected, "utf8");
+    const receivedBytes = Buffer.from(received, "utf8");
+    return expectedBytes.length > 0
+        && expectedBytes.length === receivedBytes.length
+        && timingSafeEqual(expectedBytes, receivedBytes);
 }
 
 function writeSocketMessage(socket: Socket, message: object): Promise<void> {

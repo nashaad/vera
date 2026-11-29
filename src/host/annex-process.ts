@@ -33,6 +33,7 @@ export interface StartAnnexProcessOptions {
     readonly extensionDirectories?: readonly string[];
     /** Page servers call their extension's host handlers through it. */
     readonly hostSocketPath?: string;
+    readonly extensionCallCredential?: string;
     readonly command?: readonly string[];
     /** The home that may use the default port. Defaults to the one used without VERA_HOME. */
     readonly defaultHome?: string;
@@ -116,7 +117,10 @@ export async function startAnnexProcess(
     const child: ChildProcess = spawn(bin as string, args, {
         argv0: "vera-annex",
         stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env },
+        env: {
+            ...process.env,
+            VERA_ANNEX_EXTENSION_CREDENTIAL: options.extensionCallCredential,
+        },
     });
     const pid = child.pid;
     if (pid === undefined || child.stdout === null || child.stderr === null) {

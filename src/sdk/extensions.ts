@@ -120,10 +120,10 @@ export type VeraExtensionRequestHandler = (
     context: { readonly signal: AbortSignal },
 ) => JsonValue | Promise<JsonValue>;
 
-/** Answers `vera.host.request` calls from this extension's own client code. */
 export interface VeraExtensionRequests {
     /** Needs `requests.handle`. Register during activation. */
     handle(name: string, handler: VeraExtensionRequestHandler): VeraExtensionDisposer;
+    call(extensionId: string, name: string, payload?: JsonValue, signal?: AbortSignal): Promise<JsonValue>;
 }
 
 /**

@@ -364,6 +364,55 @@ test("@core a disabled included id still rejects a colliding plugin host part", 
     }
 });
 
+test("@core session-worker extension calls are host-process only", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-session-worker-request-"));
+    const extension = join(root, "extension");
+    const hostHome = join(root, "host");
+    const workerHome = join(root, "worker");
+    await mkdir(extension, { recursive: true });
+    await mkdir(hostHome, { recursive: true });
+    await mkdir(workerHome, { recursive: true });
+    await writeFile(join(extension, "vera.extension.json"), JSON.stringify({
+        id: "crow.requests", version: "1.0.0", sdk: "1", entrypoint: "extension.ts",
+        capabilities: ["requests.handle", "requests.call"],
+    }));
+    await writeFile(join(extension, "extension.ts"), `
+        export function activate(vera) {
+            vera.requests.handle("relay", (_payload, { signal }) =>
+                vera.requests.call("crow.requests", "private", null, signal));
+            vera.requests.handle("private", () => "host handler ran");
+        }
+    `);
+    const entries = [{ path: extension, enabled: true, config: {} }];
+    let host: Awaited<ReturnType<typeof openSessionHost>> | undefined;
+    let worker: Awaited<ReturnType<typeof openSessionHost>> | undefined;
+    try {
+        host = await openSessionHost(hostHome, { extensions: entries });
+        worker = await openSessionHost(workerHome, {
+            sessionWorker: true,
+            ...inProcessExtensionBootstrap(host.host),
+            extensions: entries,
+        });
+        const signal = new AbortController().signal;
+        expect(await host.host.extensions.handleRequest("crow.requests", "relay", null, signal))
+            .toBe("host handler ran");
+        let failure: unknown;
+        try {
+            await worker.host.extensions.handleRequest("crow.requests", "relay", null, signal);
+        } catch (error) {
+            failure = error;
+        }
+        expect(failure).toMatchObject({
+            code: "host_process_only",
+            message: "Extension request calls are only available in the host process",
+        });
+    } finally {
+        await worker?.close();
+        await host?.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("@core a session worker does not read the plugin registry at start", async () => {
     const home = await mkdtemp(join(tmpdir(), "vera-session-worker-plugins-"));
     await mkdir(join(home, "machine"), { recursive: true });

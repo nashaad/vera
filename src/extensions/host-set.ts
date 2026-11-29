@@ -13,6 +13,7 @@ import { canonicalExtensionPath as canonicalPath, withoutPluginExtensionPaths } 
 
 export interface HostExtensionConfigSet {
     readonly extensions: readonly VeraExtensionConfig[];
+    readonly knownExtensionIds: readonly string[];
     /** Plugin conflicts reported in the host startup log. */
     readonly warnings: readonly string[];
     readonly failures: readonly ExtensionRegistryFailure[];
@@ -92,7 +93,12 @@ export function hostExtensionConfigSet(
         }];
     });
     const composed = composePluginMcpServers([...extensions, ...pluginExtensions], config, plugins);
-    return { extensions: composed.extensions, warnings: [...warnings, ...composed.warnings], failures };
+    return {
+        extensions: composed.extensions,
+        knownExtensionIds: [...new Set([...reserved, ...hostOwners.keys()])],
+        warnings: [...warnings, ...composed.warnings],
+        failures,
+    };
 }
 
 /**

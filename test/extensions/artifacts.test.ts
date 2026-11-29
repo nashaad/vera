@@ -123,7 +123,10 @@ test("the artifact list spans sessions, newest first, and reads only the page it
         storage: { profile, machine: profile },
         route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         markdownBlocks,
-        host: { request: async () => "queued" },
+        host: {
+            request: async () => "queued",
+            call: async () => { throw new Error("Unexpected extension call"); },
+        },
     } as VeraAnnexPageApi);
     const url = new URL("http://annex/api/artifacts?limit=3");
     const body = await (await routes.get("artifacts")!(new Request(url.href), url)).json() as Record<string, any>;
@@ -197,6 +200,7 @@ test("a comment posted with send is saved first, then marked sent only when queu
                 asked.push({ name, payload: payload ?? null });
                 return await answer();
             },
+            call: async () => { throw new Error("Unexpected extension call"); },
         },
     } as VeraAnnexPageApi);
     writeArtifact(profile, { sessionId: "s1", name: "raid" }, "# Raid\n\n- Dig");
