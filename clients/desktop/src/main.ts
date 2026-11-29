@@ -40,6 +40,7 @@ import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.t
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import { annexAddress, readAnnexPages } from "./annex-requests.ts";
+import { FrameGenerations, isAnnexFrameName, isAnnexFrameUrl } from "./annex-frame.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
 import { BrowserPane } from "./browser/pane.ts";
 import { BrowserCdp } from "./browser/cdp.ts";
@@ -145,6 +146,7 @@ let hostSocketPath: string | undefined;
 // The annex base URL from the last page list the window read; app frames may only load from it.
 let annexUrl: string | undefined;
 let annexReadVersion = 0;
+const navigationGenerations = new WeakMap<WebContents, FrameGenerations>();
 let browserPane: BrowserPane | undefined;
 let browserGateway: BrowserGateway | undefined;
 let browserHandoff: BrowserHandoff | undefined;
@@ -456,8 +458,11 @@ function createWindow(): BrowserWindow {
     created.on("restore", sendShown);
     // The window only ever shows the bundled page.
     created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    created.webContents.on("did-start-navigation", (_event, _url, _inPlace, mainFrame) => {
-        if (mainFrame) { pageCommands.stop(); localPreviews.clear(); filesEditorFocused = false; }
+    navigationGenerations.set(created.webContents, new FrameGenerations());
+    created.webContents.on("did-start-navigation", (event) => {
+        const frame = event.frame;
+        if (frame !== null) navigationGenerations.get(created.webContents)?.changed(`${frame.processId}:${frame.routingId}`, event.isSameDocument);
+        if (event.isMainFrame) { pageCommands.stop(); localPreviews.clear(); filesEditorFocused = false; }
     });
     created.webContents.on("render-process-gone", () => { pageCommands.stop(); localPreviews.clear(); });
     created.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -1014,6 +1019,21 @@ ipcMain.handle(CHANNELS.annexPages, async (event) => {
     annexUrl = result.ok ? result.url : undefined;
     browserPane?.setAnnexUrl(annexUrl);
     return result;
+});
+ipcMain.handle(CHANNELS.annexFrameVerify, (event, name: unknown, pagePath: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !isAnnexFrameName(name)) return undefined;
+    try {
+        const matches = event.sender.mainFrame.framesInSubtree.filter((frame) => frame !== event.sender.mainFrame && frame.name === name);
+        if (matches.length !== 1) return undefined;
+        const frame = matches[0]!;
+        if (frame.detached || !isAnnexFrameUrl(frame.url, annexUrl, pagePath)) return undefined;
+        const generations = navigationGenerations.get(event.sender);
+        if (generations === undefined) return undefined;
+        const identity = `${frame.processId}:${frame.routingId}`;
+        return { identity, ...generations.current(identity) };
+    } catch {
+        return undefined;
+    }
 });
 ipcMain.handle(CHANNELS.annexOpen, async (event, path: unknown): Promise<boolean> => {
     const address = annexUrl === undefined ? undefined : annexAddress(annexUrl, path);

@@ -1,5 +1,8 @@
+import { useRef } from "react";
+
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { recordRecent, RECENT_TITLE_LIMIT } from "../browser/recents.ts";
+import { useAnnexPaneContext } from "./useAnnexPaneContext.ts";
 
 interface AnnexFrameProps {
     readonly annex: AnnexPagesAnswer;
@@ -8,16 +11,26 @@ interface AnnexFrameProps {
     readonly title: string;
     // Changes when the frame should load again.
     readonly round: number;
+    readonly path: string;
+    readonly visible: boolean;
+    readonly eligible: boolean;
 }
 
-export function AnnexFrame({ annex, entry, title, round }: AnnexFrameProps) {
+export function AnnexFrame({ annex, entry, title, round, path, visible, eligible }: AnnexFrameProps) {
+    const ref = useRef<HTMLIFrameElement>(null);
+    const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round);
     return (
         <iframe
             key={`${annex.url}${entry}:${round}`}
+            ref={ref}
+            name={context.name}
             className="browser-frame"
             title={title}
             src={`${annex.url}${entry.slice(1)}`}
-            onLoad={() => recordRecent({ kind: "annex", target: entry, title: title.slice(0, RECENT_TITLE_LIMIT) })}
+            onLoad={() => {
+                recordRecent({ kind: "annex", target: entry, title: title.slice(0, RECENT_TITLE_LIMIT) });
+                context.loaded();
+            }}
             sandbox="allow-scripts allow-same-origin allow-forms"
         />
     );

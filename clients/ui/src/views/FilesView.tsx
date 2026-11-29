@@ -12,6 +12,8 @@ import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
 import { Sash } from "../workbench/Sash.tsx";
 import { WindowFillButton } from "../workbench/WindowFillButton.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { filePaneContext } from "./pane-context-snapshot.ts";
 import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
 import type { ViewProps } from "./env.tsx";
 import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
@@ -147,6 +149,13 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
     const opened = fileTabs.activePath ?? undefined;
     const openedTab = fileTabs.tabs.find((tab) => tab.path === opened);
     const openedDraft = opened === undefined ? undefined : draftText(draftSession, opened);
+    usePaneContextProvider(opened === undefined ? undefined : () => {
+        const tabs = fileTabsSnapshot(draftSession);
+        const path = tabs.activePath;
+        if (path === null) return undefined;
+        const tab = tabs.tabs.find((entry) => entry.path === path);
+        return filePaneContext(path, tab !== undefined && fileTabDirty(tab));
+    });
     const onCleanDisk = useCallback((read: Extract<FileEditRead, { readonly ok: true }>) => {
         if (opened !== undefined) advanceCleanDraft(draftSession, opened, read);
     }, [draftSession, opened]);

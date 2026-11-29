@@ -12,10 +12,11 @@ interface PageFrameProps {
     // What the frame shows: the page's path with any query. Defaults to the page bare.
     readonly shown?: string;
     readonly allowUnlisted?: boolean;
+    readonly visible?: boolean;
 }
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
-export function PageFrame({ path, shown = path, allowUnlisted = false }: PageFrameProps) {
+export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false }: PageFrameProps) {
     const { annex } = usePageLinks();
     const [round, setRound] = useState(0);
     const page = annex === undefined ? undefined : pageAt(shown, annex.pages);
@@ -43,7 +44,10 @@ export function PageFrame({ path, shown = path, allowUnlisted = false }: PageFra
                     <p>The annex serves nothing at {path}.</p>
                 </div>
             ) : null}
-            {annex !== undefined && available ? <AnnexFrame annex={annex} entry={shown} title={page?.label ?? shown} round={round} /> : null}
+            {annex !== undefined && available ? (
+                <AnnexFrame annex={annex} entry={shown} title={page?.label ?? shown} round={round}
+                    path={path} visible={visible} eligible={page?.path === path || path === "/usage" || path === "/runs"} />
+            ) : null}
         </div>
     );
 }

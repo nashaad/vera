@@ -10,6 +10,8 @@ import { copyText } from "../session/copyText.ts";
 import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
 import { diffOptions, type DiffStyle, type OverflowMode } from "../session/diff/pierreOptions.ts";
 import { useDiffsFit } from "../session/diff/useDiffsFit.ts";
+import { diffPaneSnapshot } from "../session/diff/pane-snapshot.ts";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { resolveKeyedRange } from "../session/diff/commentRange.ts";
 import { ChangesTree, type ChangesTreeModel } from "../session/ChangesTree.tsx";
 import { firstNewSideLine, openFileInFiles } from "../session/fileOpen.ts";
@@ -161,6 +163,22 @@ function ChangesBody({ session, folder, visible }: ChangesBodyProps) {
             version,
         }];
     }), [visibleFiles, annotations, collapsed, patchVersion]);
+
+    usePaneContextProvider(visible && status === "ready" && visibleFiles.length > 0 ? () => diffPaneSnapshot(
+        `Changes: ${scope === "branch" ? `against ${query.destination ?? "destination"}` : "uncommitted"}, loaded diff hunks, expanded context excluded`,
+        visibleFiles.map((file) => {
+            const patch = cache.current.get(file.path);
+            return {
+                path: file.path,
+                status: file.status,
+                previousPath: file.prevPath,
+                collapsed: collapsed.has(file.path),
+                diffs: patch === undefined ? [] : [{ diff: patch.diff, cut: patch.cut }],
+                unavailable: patch === undefined ? (patchError === undefined ? "Diff not loaded." : `Diff not loaded: ${patchError}`) : undefined,
+            };
+        }),
+        oneFileMode ? "Showing one selected file." : remaining > 0 ? "More files are not loaded." : undefined,
+    ) : undefined);
 
     const diffsFit = useDiffsFit(view, items);
 
