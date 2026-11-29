@@ -4,7 +4,7 @@ import { BrowserGateway } from "../../clients/desktop/src/browser/gateway.ts";
 import type { BrowserCdp } from "../../clients/desktop/src/browser/cdp.ts";
 import type { BrowserRequest } from "../../extensions/builtin-browser/arguments.ts";
 import type { requestExtensionThroughHost } from "../../src/host/extension-request-client.ts";
-import type { JsonValue } from "../../src/sdk/hooks.ts";
+import type { JsonValue } from "../../src/sdk/json.ts";
 
 interface PendingSetting {
     readonly resolve: (value: JsonValue) => void;

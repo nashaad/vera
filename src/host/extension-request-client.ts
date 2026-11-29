@@ -1,4 +1,4 @@
-import type { JsonValue } from "../sdk/hooks.ts";
+import type { JsonValue } from "../sdk/json.ts";
 import { connectHost } from "./connection.ts";
 
 /** Sends one extension request on its own connection. Closing it cancels the handler. */
