@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
-import { ConflictChangedError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 
@@ -93,7 +93,7 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
     });
-    vera.requests.handle("resolve", (payload) => {
+    vera.requests.handle("resolve", (payload): JsonValue => {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
@@ -105,6 +105,9 @@ export function activate(vera: VeraExtensionApi): void {
         } catch (error) {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };
+            }
+            if (error instanceof ConflictUnanchoredError) {
+                return { error: error.code };
             }
             throw error;
         }

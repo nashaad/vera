@@ -35,7 +35,7 @@ import type {
     SaveNoteResult,
 } from "./types.ts";
 
-export { ConflictChangedError, ConflictNotFoundError, ConflictAlreadyResolvedError } from "./conflicts.ts";
+export { ConflictChangedError, ConflictUnanchoredError, ConflictNotFoundError, ConflictAlreadyResolvedError } from "./conflicts.ts";
 export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;

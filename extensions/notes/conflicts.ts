@@ -15,6 +15,14 @@ export class ConflictChangedError extends Error {
     }
 }
 
+export class ConflictUnanchoredError extends Error {
+    readonly code = "conflict_unanchored";
+    constructor() {
+        super("conflict has no anchor");
+        this.name = "ConflictUnanchoredError";
+    }
+}
+
 export class ConflictNotFoundError extends Error {
     readonly code = "conflict_not_found";
     constructor() { super("conflict not found"); this.name = "ConflictNotFoundError"; }
@@ -83,14 +91,14 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
             database.query("UPDATE conflicts SET state = 'theirs' WHERE id = ?").run(conflict.id);
             return {};
         }
+        const at = conflict.at;
+        if (at == null) throw new ConflictUnanchoredError();
         if (input.choice === "edited" && input.text === undefined) throw new Error("edited conflict requires text");
         if (input.choice === "suggested" && conflict.suggested === null) throw new Error("conflict has no suggestion");
         const note = requireNote(database, conflict.doc);
         const old = lines(rebuildNoteRevision(database, note, conflict.rev));
         const current = lines(note.text);
         const kept = lines(conflict.kept);
-        const at = conflict.at;
-        if (at == null) throw new ConflictChangedError("");
         if (!Number.isSafeInteger(at) || at < 0 || at > old.length || old.slice(at, at + kept.length).join("\n") !== kept.join("\n")) throw new ConflictChangedError("");
         const mapped = locate(old, current, at, kept.length);
         const currentText = kept.length === 0 ? mapped.changed : current.slice(mapped.index, mapped.index + kept.length).join("\n");

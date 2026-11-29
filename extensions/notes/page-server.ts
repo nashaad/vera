@@ -11,10 +11,10 @@ export function activatePage(page: VeraAnnexPageApi): void {
                 const payload = await request.json() as JsonValue;
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
                 const result = await page.host.request(name, payload, signal);
-                const changed = name === "resolve" && result !== null && typeof result === "object"
-                    && "error" in result && result.error === "paragraph_changed";
+                const refused = name === "resolve" && result !== null && typeof result === "object"
+                    && "error" in result && (result.error === "paragraph_changed" || result.error === "conflict_unanchored");
                 return Response.json(result, {
-                    status: changed ? 409 : 200,
+                    status: refused ? 409 : 200,
                     headers: { "cache-control": "no-store" },
                 });
             } catch (error) {

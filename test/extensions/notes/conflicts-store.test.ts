@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConflictChangedError, NotesStore } from "../../../extensions/notes/store.ts";
+import { ConflictChangedError, ConflictUnanchoredError, NotesStore } from "../../../extensions/notes/store.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -34,7 +34,7 @@ test("@core choices and state persist after reopen", () => {
     }
 });
 
-test("@core changed paragraphs and unanchored conflicts refuse without writes", () => {
+test("@core changed paragraphs refuse without writes", () => {
     const { store, note, db } = setup();
     const id = insert(db, note.id, 1);
     store.save({ id: note.id, baseRev: 1, text: "first\nchanged\nlast", author: "person" });
@@ -51,13 +51,34 @@ test("@core changed paragraphs and unanchored conflicts refuse without writes", 
     expect(store.resolve({ conflict: id, choice: "theirs", author: "person" })).toEqual({});
     expect(store.read(note.id)).toMatchObject({ headRev: 2, text: "first\nchanged\nlast" });
     expect(store.conflicts(note.id, { state: "resolved" }).conflicts[0]!.state).toBe("theirs");
-    const unanchored = insert(db, note.id, null);
-    for (const choice of ["mine", "suggested", "edited"] as const) {
-        expect(() => store.resolve({ conflict: unanchored, choice, text: "edited", author: "person" })).toThrow(ConflictChangedError);
-    }
-    expect(store.resolve({ conflict: unanchored, choice: "theirs", author: "person" })).toEqual({});
-    expect(store.read(note.id)!.headRev).toBe(2);
     db.close(); store.close();
+});
+
+test("@core unanchored conflicts refuse writing choices without reporting a changed paragraph", () => {
+    const { store, note, db, path } = setup();
+    store.save({ id: note.id, baseRev: 1, text: "first\nchanged\nlast", author: "person" });
+    const id = insert(db, note.id, null);
+    for (const choice of ["mine", "suggested", "edited"] as const) {
+        try {
+            store.resolve({ conflict: id, choice, text: "edited", author: "person" });
+            throw new Error("expected refusal");
+        } catch (error) {
+            expect(error).toBeInstanceOf(ConflictUnanchoredError);
+            expect(error).toMatchObject({ code: "conflict_unanchored" });
+            expect(error).not.toHaveProperty("currentText");
+        }
+    }
+    expect(store.conflicts(note.id, { state: "open" }).conflicts).toMatchObject([{ id, state: "open", at: null }]);
+    expect(store.read(note.id)).toMatchObject({ headRev: 2, text: "first\nchanged\nlast" });
+    expect(store.resolve({ conflict: id, choice: "theirs", author: "person" })).toEqual({});
+    db.close(); store.close();
+    const reopened = NotesStore.open(path);
+    try {
+        expect(reopened.read(note.id)).toMatchObject({ headRev: 2, text: "first\nchanged\nlast" });
+        expect(reopened.conflicts(note.id, { state: "resolved" }).conflicts).toMatchObject([{ id, state: "theirs", at: null }]);
+    } finally {
+        reopened.close();
+    }
 });
 
 test("@core deletions restore IDs and delete head text", () => {
@@ -146,17 +167,54 @@ test("history pages at the cap", () => {
     db.close(); store.close();
 });
 
-test("migrates version one without losing conflict rows", () => {
+test("@core migrates versions zero and one and preserves existing rows", () => {
     const { store, note, db, path } = setup();
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+    const columns = db.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
+    expect(columns).toContain("at");
+    expect(columns).toContain("block_id");
     const id = insert(db, note.id, 1);
     db.exec("ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
     db.close(); store.close();
     const reopened = NotesStore.open(path);
-    const conflict = reopened.conflicts(note.id, { state: "open" }).conflicts[0]!;
-    expect(conflict.id).toBe(id);
-    expect(conflict.at).toBeNull();
-    expect(conflict.blockId).toBeNull();
-    reopened.close();
+    try {
+        expect(reopened.read(note.id)).toMatchObject({ headRev: 1, text: note.text });
+        expect(reopened.conflicts(note.id, { state: "open" }).conflicts).toMatchObject([
+            { id, at: null, blockId: null, kept: "kept", mine: "mine" },
+        ]);
+    } finally {
+        reopened.close();
+    }
+    const current = new Database(path);
+    try {
+        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+    } finally {
+        current.close();
+    }
+    const again = NotesStore.open(path);
+    try {
+        expect(again.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(1);
+    } finally {
+        again.close();
+    }
+});
+
+test("@core a failed migration rolls back its earlier schema step", () => {
+    const { store, note, db, path } = setup();
+    const id = insert(db, note.id, 1);
+    db.exec("ALTER TABLE conflicts DROP COLUMN at; PRAGMA user_version = 1");
+    db.close(); store.close();
+    expect(() => NotesStore.open(path)).toThrow("duplicate column name: block_id");
+    const current = new Database(path);
+    try {
+        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(1);
+        const columns = current.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
+        expect(columns).not.toContain("at");
+        expect(columns).toContain("block_id");
+        expect(current.query<{ id: number }, []>("SELECT id FROM conflicts").get()?.id).toBe(id);
+    } finally {
+        current.close();
+    }
 });
 
 test("@core resolved paging is capped and open conflicts all load", () => {

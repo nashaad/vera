@@ -70,6 +70,37 @@ test("@core history requests page revisions and restore without deleting old rev
     });
 });
 
+test("@core unanchored conflict requests refuse writing choices and allow theirs", async () => {
+    await withPage(async (post, root) => {
+        const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "Launch Monday" }));
+        const database = new Database(join(root, "notes.db"));
+        let conflict: number;
+        try {
+            const row = database.query<{ id: number }, [string]>(
+                `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
+                 VALUES (?, 1, 'Launch Monday', 'Launch Friday', 'Launch Tuesday', 'Launch Thursday',
+                         'person', 'open', 1, NULL, NULL) RETURNING id`,
+            ).get(created.id);
+            conflict = row!.id;
+        } finally {
+            database.close();
+        }
+        for (const choice of ["mine", "suggested", "edited"] as const) {
+            expect(await json<{ error: string }>(await post("resolve", { conflict, choice, text: "Launch Sunday" }), 409))
+                .toEqual({ error: "conflict_unanchored" });
+        }
+        const open = await json<{ conflicts: readonly { id: number; state: string }[] }>(await post("conflicts", { id: created.id, state: "open" }));
+        expect(open.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "open"]]);
+        expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id })))
+            .toMatchObject({ rev: 1, text: "Launch Monday" });
+        expect(await json<Record<string, never>>(await post("resolve", { conflict, choice: "theirs" }))).toEqual({});
+        const resolved = await json<{ conflicts: readonly { id: number; state: string }[] }>(await post("conflicts", { id: created.id, state: "resolved" }));
+        expect(resolved.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "theirs"]]);
+        expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id })))
+            .toMatchObject({ rev: 1, text: "Launch Monday" });
+    });
+});
+
 test("@core conflict requests preserve the current paragraph in a stale-choice refusal", async () => {
     await withPage(async (post, root) => {
         const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "Launch Monday ^launch" }));
