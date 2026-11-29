@@ -52,3 +52,49 @@ export interface CreateNoteInput {
     readonly author: string;
     readonly now?: number;
 }
+
+export interface SaveNoteInput {
+    readonly id: string;
+    readonly baseRev: number;
+    readonly text: string;
+    readonly author: string;
+    readonly now?: number;
+}
+
+export interface RestoreNoteInput {
+    readonly id: string;
+    readonly rev: number;
+    readonly author: string;
+    readonly now?: number;
+}
+
+export interface NoteTextChange {
+    readonly value: string;
+    readonly added?: boolean;
+    readonly removed?: boolean;
+    readonly count?: number;
+}
+
+export interface NoteConflict {
+    readonly id: number;
+    readonly doc: string;
+    readonly rev: number;
+    readonly kept: string;
+    readonly base: string;
+    readonly mine: string;
+    readonly suggested: string | null;
+    readonly author: string;
+    readonly state: "open" | "theirs" | "mine" | "suggested" | "edited";
+    readonly createdAt: number;
+}
+
+export interface SaveNoteResult {
+    readonly rev: number;
+    readonly merged: boolean;
+    readonly patch: readonly NoteTextChange[] | null;
+    readonly conflicts: readonly NoteConflict[];
+}
+
+export interface RestoreNoteResult {
+    readonly rev: number;
+}

@@ -1,0 +1,145 @@
+import { expect, test } from "bun:test";
+import { MAX_NOTE_BYTES, NotesStore } from "../../../extensions/notes/store.ts";
+import type { NoteTextChange } from "../../../extensions/notes/types.ts";
+
+function withMemory(run: (store: NotesStore) => void): void {
+    const store = NotesStore.open(":memory:");
+    try {
+        run(store);
+    } finally {
+        store.close();
+    }
+}
+
+function applyChanges(changes: readonly NoteTextChange[]): string {
+    return changes.filter((change) => !change.removed).map((change) => change.value).join("");
+}
+
+test("a clean save updates text and search, while a no-op makes no revision", () => {
+    withMemory((store) => {
+        const text = "船\tfirst\r\nsecond\nlast";
+        const note = store.create({ title: "Chart", text, author: "person", now: 1 });
+        expect(store.save({ id: note.id, baseRev: 1, text, author: "person", now: 2 }))
+            .toEqual({ rev: 1, merged: false, patch: null, conflicts: [] });
+        expect(store.read(note.id)?.updatedAt).toBe(1);
+        const changed = "船\tfirst\r\nchanged\nlast\n";
+        expect(store.save({ id: note.id, baseRev: 1, text: changed, author: "person", now: 3 }))
+            .toEqual({ rev: 2, merged: false, patch: null, conflicts: [] });
+        expect(store.read(note.id)).toMatchObject({ text: changed, headRev: 2, bytes: Buffer.byteLength(changed), updatedAt: 3 });
+        expect(store.search("changed").notes[0]?.id).toBe(note.id);
+        expect(store.history(note.id).revisions).toMatchObject([
+            { rev: 2, baseRev: 1, author: "person", kind: "save", createdAt: 3 },
+            { rev: 1, baseRev: 0, kind: "create" },
+        ]);
+        expect(store.revision(note.id, 1)).toBe(text);
+        expect(store.revision(note.id, 2)).toBe(changed);
+    });
+});
+
+test("a behind save merges independent changes and returns the change from its input", () => {
+    withMemory((store) => {
+        const base = "one\ntwo\nthree\nfour\n";
+        const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
+        const head = "one\nTWO\nthree\nfour\n";
+        const mine = "one\ntwo\nTHREE\nfour\n";
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
+        const result = store.save({ id: note.id, baseRev: 1, text: mine, author: "editor:b", now: 3 });
+        expect(result).toMatchObject({ rev: 3, merged: true, conflicts: [] });
+        expect(result.patch).not.toBeNull();
+        expect(applyChanges(result.patch!)).toBe("one\nTWO\nTHREE\nfour\n");
+        expect(store.read(note.id)?.text).toBe("one\nTWO\nTHREE\nfour\n");
+        expect(store.history(note.id).revisions[0]).toMatchObject({ rev: 3, baseRev: 1, author: "editor:b", kind: "merge" });
+        expect(store.revision(note.id, 2)).toBe(head);
+    });
+});
+
+test("an overlapping save persists a conflict even when no text changes", () => {
+    withMemory((store) => {
+        const base = "Launch on Friday";
+        const note = store.create({ title: "Launch", text: base, author: "person", now: 1 });
+        store.save({ id: note.id, baseRev: 1, text: "Launch on Monday", author: "editor:a", now: 2 });
+        const result = store.save({ id: note.id, baseRev: 1, text: "Launch on Friday with toast", author: "editor:b", now: 3 });
+        expect(result.rev).toBe(2);
+        expect(result.merged).toBe(true);
+        expect(applyChanges(result.patch!)).toBe("Launch on Monday");
+        expect(result.conflicts).toEqual([{
+            id: expect.any(Number), doc: note.id, rev: 2, kept: "Launch on Monday", base,
+            mine: "Launch on Friday with toast", suggested: "Launch on Monday with toast",
+            author: "editor:b", state: "open", createdAt: 3,
+        }]);
+        expect(store.read(note.id)).toMatchObject({ headRev: 2, text: "Launch on Monday", updatedAt: 2 });
+        expect(store.history(note.id).revisions).toHaveLength(2);
+    });
+});
+
+test("an invalid merged document is rejected without changing the note", () => {
+    withMemory((store) => {
+        const base = "one\ntwo\n";
+        const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
+        const head = "one ^id\ntwo\n";
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
+        let failure: unknown;
+        try {
+            store.save({ id: note.id, baseRev: 1, text: "one\ntwo ^id\n", author: "editor:b", now: 3 });
+        } catch (error) {
+            failure = error;
+        }
+        expect(failure).toMatchObject({
+            code: "invalid_merge",
+            failures: [{ kind: "duplicate_id", id: "id", count: 2, allowed: 1 }],
+        });
+        expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 2 });
+        expect(store.history(note.id).revisions).toHaveLength(2);
+        expect(store.save({ id: note.id, baseRev: 2, text: "one ^id\nchanged\n", author: "person", now: 4 }).rev).toBe(3);
+    });
+});
+
+test("restore writes a new revision without discarding the old revisions", () => {
+    withMemory((store) => {
+        const note = store.create({ title: "Chart", text: "first\r\n", author: "person", now: 1 });
+        store.save({ id: note.id, baseRev: 1, text: "second\n", author: "person", now: 2 });
+        store.save({ id: note.id, baseRev: 2, text: "third", author: "person", now: 3 });
+        expect(store.restore({ id: note.id, rev: 1, author: "person", now: 4 })).toEqual({ rev: 4 });
+        expect(store.read(note.id)).toMatchObject({ headRev: 4, text: "first\r\n", updatedAt: 4 });
+        expect([1, 2, 3, 4].map((rev) => store.revision(note.id, rev)))
+            .toEqual(["first\r\n", "second\n", "third", "first\r\n"]);
+        expect(store.history(note.id).revisions[0]).toMatchObject({ rev: 4, baseRev: 3, kind: "restore" });
+        expect(store.restore({ id: note.id, rev: 4, author: "person", now: 5 })).toEqual({ rev: 5 });
+        expect(store.revision(note.id, 4)).toBe("first\r\n");
+    });
+});
+
+test("invalid revisions, deleted notes and oversized saves are refused without writing", () => {
+    withMemory((store) => {
+        const note = store.create({ title: "Chart", text: "first", author: "person", now: 1 });
+        for (const baseRev of [0, -1, 1.5, 2]) {
+            expect(() => store.save({ id: note.id, baseRev, text: "changed", author: "person" })).toThrow("invalid base revision");
+        }
+        for (const rev of [0, -1, 1.5, 2]) {
+            expect(() => store.revision(note.id, rev)).toThrow("invalid note revision");
+            expect(() => store.restore({ id: note.id, rev, author: "person" })).toThrow("invalid note revision");
+        }
+        expect(() => store.save({ id: note.id, baseRev: 1, text: "é".repeat(MAX_NOTE_BYTES / 2 + 1), author: "person" }))
+            .toThrow("note text exceeds the 1 MiB limit");
+        expect(store.read(note.id)).toMatchObject({ headRev: 1, text: "first" });
+        expect(store.history(note.id).revisions).toHaveLength(1);
+        store.delete(note.id);
+        expect(() => store.save({ id: note.id, baseRev: 1, text: "changed", author: "person" })).toThrow("note not found");
+        expect(() => store.revision(note.id, 1)).toThrow("note not found");
+        expect(() => store.restore({ id: note.id, rev: 1, author: "person" })).toThrow("note not found");
+    });
+});
+
+test("a merge larger than 1 MiB is refused even when each input fits", () => {
+    withMemory((store) => {
+        const note = store.create({ title: "Chart", text: "a\n\nb", author: "person", now: 1 });
+        const head = `${"h".repeat(600_000)}\n\nb`;
+        const mine = `a\n\n${"m".repeat(600_000)}`;
+        store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
+        expect(() => store.save({ id: note.id, baseRev: 1, text: mine, author: "editor:b", now: 3 }))
+            .toThrow("note text exceeds the 1 MiB limit");
+        expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 2 });
+        expect(store.history(note.id).revisions).toHaveLength(2);
+        expect(store.revision(note.id, 1)).toBe("a\n\nb");
+    });
+});

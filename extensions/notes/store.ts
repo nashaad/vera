@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { newNoteId } from "./ids.ts";
+import { noteBytes } from "./limits.ts";
 import {
     FIND_DEFAULT_LIMIT,
     FIND_MAX_LIMIT,
@@ -12,7 +13,9 @@ import {
     readNote,
     searchNotes,
 } from "./queries.ts";
+import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
+import { requireNote, restoreNote, saveNote } from "./writes.ts";
 import type {
     CreateNoteInput,
     NoteDocument,
@@ -20,10 +23,14 @@ import type {
     NotePageOptions,
     NoteSearchHit,
     NoteSummary,
+    RestoreNoteInput,
+    RestoreNoteResult,
     RevisionPage,
+    SaveNoteInput,
+    SaveNoteResult,
 } from "./types.ts";
 
-export const MAX_NOTE_BYTES = 1024 * 1024;
+export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PURGE_BATCH_SIZE = 50;
 
@@ -74,6 +81,20 @@ export class NotesStore {
         return readNote(this.database, id, options.includeDeleted === true);
     }
 
+    save(input: SaveNoteInput): SaveNoteResult {
+        return saveNote(this.database, input);
+    }
+
+    revision(id: string, rev: number): string {
+        const readRevision = this.database.transaction(() =>
+            rebuildNoteRevision(this.database, requireNote(this.database, id), rev));
+        return readRevision.deferred();
+    }
+
+    restore(input: RestoreNoteInput): RestoreNoteResult {
+        return restoreNote(this.database, input);
+    }
+
     rename(id: string, title: string, now = Date.now()): NoteDocument | undefined {
         return this.database.query<NoteDocument, [string, number, string]>(
             `UPDATE documents SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
@@ -112,12 +133,4 @@ export class NotesStore {
     history(id: string, options: { readonly before?: number; readonly limit?: number } = {}): RevisionPage {
         return listHistory(this.database, id, options);
     }
-}
-
-export function noteBytes(text: string): number {
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > MAX_NOTE_BYTES) {
-        throw new Error(`note text exceeds the 1 MiB limit (${MAX_NOTE_BYTES} bytes)`);
-    }
-    return bytes;
 }
