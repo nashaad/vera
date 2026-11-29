@@ -1,0 +1,233 @@
+import { diffHunks, lines } from "./diff.ts";
+import type { IdLineSpan, IdProvenance, LiftedIds } from "./ids.ts";
+
+type MergeSource = "base" | "head" | "incoming";
+
+export interface MergeLine {
+    text: string;
+    source: MergeSource;
+    id?: string;
+}
+
+export interface MergeOrigin {
+    base?: number;
+    head?: number;
+    incoming?: number;
+}
+
+interface SideAlignment {
+    baseToSide: Map<number, readonly IdLineSpan[]>;
+    sideToBase: Map<number, readonly IdLineSpan[]>;
+}
+
+export function mergeLines(lifted: LiftedIds, source: MergeSource): MergeLine[] {
+    const result = lines(lifted.text).map((text): MergeLine => ({ text, source }));
+    for (const marker of lifted.ids) {
+        while (result.length <= marker.line) result.push({ text: "", source });
+        if (!marker.leftover || result[marker.line]!.id === undefined) result[marker.line]!.id = marker.id;
+    }
+    return result;
+}
+
+export function hasAmbiguousIdentity(base: readonly MergeLine[], side: readonly MergeLine[]): boolean {
+    const groups = new Map<string, MergeLine[]>();
+    const targetGroups = new Map<string, MergeLine[]>();
+    const sideIds = new Set<string>();
+    for (const line of base) {
+        if (!line.text.trim()) continue;
+        const group = groups.get(line.text) ?? [];
+        group.push(line);
+        groups.set(line.text, group);
+    }
+    for (const line of side) {
+        const group = targetGroups.get(line.text) ?? [];
+        group.push(line);
+        targetGroups.set(line.text, group);
+        if (line.id !== undefined) sideIds.add(line.id);
+    }
+    for (const [text, group] of groups) {
+        if (group.length < 2 || !group.some((line) => line.id !== undefined)) continue;
+        const target = targetGroups.get(text) ?? [];
+        if (target.length === 0) continue;
+        const originalIds = new Set(group.flatMap((line) => line.id === undefined ? [] : [line.id]));
+        const unanchoredSource = group.filter((line) => line.id === undefined || !sideIds.has(line.id)).length;
+        const unanchoredTarget = target.some((line) => line.id === undefined || !originalIds.has(line.id));
+        if (unanchoredSource > 1 && unanchoredTarget) return true;
+    }
+    return false;
+}
+
+export function lineComparator(sources: readonly MergeLine[][]): (left: MergeLine, right: MergeLine) => boolean {
+    const repeated = new Set<string>();
+    const ids = new Map<MergeSource, Set<string>>();
+    for (const source of sources) {
+        const seen = new Set<string>();
+        for (const line of source) {
+            if (seen.has(line.text)) repeated.add(line.text);
+            seen.add(line.text);
+            if (line.id !== undefined) {
+                const group = ids.get(line.source) ?? new Set<string>();
+                group.add(line.id);
+                ids.set(line.source, group);
+            }
+        }
+    }
+    return (left, right) => {
+        if (left.text !== right.text) return false;
+        if (!repeated.has(left.text) || left.id === undefined || right.id === undefined || left.id === right.id) return true;
+        return !(ids.get(right.source)?.has(left.id) || ids.get(left.source)?.has(right.id));
+    };
+}
+
+function align(base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean): SideAlignment {
+    const baseToSide = new Map<number, readonly IdLineSpan[]>();
+    const sideToBase = new Map<number, readonly IdLineSpan[]>();
+    let baseIndex = 0;
+    let sideIndex = 0;
+    for (const hunk of diffHunks(base, side, equal)) {
+        while (baseIndex < hunk.start) {
+            baseToSide.set(baseIndex, [{ start: sideIndex, end: sideIndex + 1 }]);
+            sideToBase.set(sideIndex, [{ start: baseIndex, end: baseIndex + 1 }]);
+            baseIndex++;
+            sideIndex++;
+        }
+        const removed = hunk.end - hunk.start;
+        const added = hunk.replacement.length;
+        if (removed > 0 && added > 0) {
+            const baseSpan = [{ start: baseIndex, end: baseIndex + removed }];
+            const sideSpan = [{ start: sideIndex, end: sideIndex + added }];
+            for (let index = 0; index < removed; index++) {
+                baseToSide.set(baseIndex + index, removed === added
+                    ? [{ start: sideIndex + index, end: sideIndex + index + 1 }]
+                    : sideSpan);
+            }
+            for (let index = 0; index < added; index++) {
+                sideToBase.set(sideIndex + index, removed === added
+                    ? [{ start: baseIndex + index, end: baseIndex + index + 1 }]
+                    : baseSpan);
+            }
+        }
+        baseIndex = hunk.end;
+        sideIndex += added;
+    }
+    while (baseIndex < base.length && sideIndex < side.length) {
+        baseToSide.set(baseIndex, [{ start: sideIndex, end: sideIndex + 1 }]);
+        sideToBase.set(sideIndex, [{ start: baseIndex, end: baseIndex + 1 }]);
+        baseIndex++;
+        sideIndex++;
+    }
+    return { baseToSide, sideToBase };
+}
+
+function combine(spans: readonly IdLineSpan[]): IdLineSpan[] {
+    if (spans.length === 0) return [];
+    const ordered = [...spans].sort((left, right) => left.start - right.start || left.end - right.end);
+    const result: IdLineSpan[] = [];
+    for (const span of ordered) {
+        const previous = result[result.length - 1];
+        if (previous && span.start <= previous.end) previous.end = Math.max(previous.end, span.end);
+        else result.push({ start: span.start, end: span.end });
+    }
+    return result;
+}
+
+function outputLookup(direct: ReadonlyMap<number, number>): (spans: readonly IdLineSpan[]) => IdLineSpan[] {
+    const cache = new Map<string, IdLineSpan[]>();
+    return (spans) => {
+        const key = spans.map((span) => `${span.start}:${span.end}`).join(",");
+        const cached = cache.get(key);
+        if (cached) return cached;
+        const found: IdLineSpan[] = [];
+        for (const span of spans) {
+            for (let line = span.start; line < span.end; line++) {
+                const output = direct.get(line);
+                if (output !== undefined) found.push({ start: output, end: output + 1 });
+            }
+        }
+        const result = combine(found);
+        cache.set(key, result);
+        return result;
+    };
+}
+
+export function mergeProvenance(
+    sources: { base: LiftedIds; head: LiftedIds; incoming: LiftedIds },
+    tokens: { base: MergeLine[]; head: MergeLine[]; incoming: MergeLine[] },
+    origins: readonly MergeOrigin[],
+    equal: (left: MergeLine, right: MergeLine) => boolean,
+): IdProvenance {
+    if (sources.base.ids.length === 0 && sources.head.ids.length === 0 && sources.incoming.ids.length === 0) {
+        return { base: new Map(), head: new Map(), incoming: new Map() };
+    }
+    const headAlignment = align(tokens.base, tokens.head, equal);
+    const incomingAlignment = align(tokens.base, tokens.incoming, equal);
+    const direct = {
+        base: new Map<number, number>(),
+        head: new Map<number, number>(),
+        incoming: new Map<number, number>(),
+    };
+    for (let output = 0; output < origins.length; output++) {
+        const origin = origins[output]!;
+        if (origin.base !== undefined) direct.base.set(origin.base, output);
+        if (origin.head !== undefined) direct.head.set(origin.head, output);
+        if (origin.incoming !== undefined) direct.incoming.set(origin.incoming, output);
+    }
+    const lookup = {
+        base: outputLookup(direct.base),
+        head: outputLookup(direct.head),
+        incoming: outputLookup(direct.incoming),
+    };
+    const unique = new Map<string, Array<{ source: keyof typeof direct; line: number }>>();
+    for (const source of ["base", "head", "incoming"] as const) {
+        const grouped = new Map<string, number[]>();
+        for (const marker of sources[source].ids) {
+            const group = grouped.get(marker.id) ?? [];
+            group.push(marker.line);
+            grouped.set(marker.id, group);
+        }
+        for (const [id, group] of grouped) {
+            if (group.length !== 1) continue;
+            const entries = unique.get(id) ?? [];
+            entries.push({ source, line: group[0]! });
+            unique.set(id, entries);
+        }
+    }
+    const baseOutputs = new Map<number, IdLineSpan[]>();
+    const outputsForBase = (line: number): IdLineSpan[] => {
+        const cached = baseOutputs.get(line);
+        if (cached) return cached;
+        const found = lookup.base([{ start: line, end: line + 1 }]);
+        const head = headAlignment.baseToSide.get(line);
+        const incoming = incomingAlignment.baseToSide.get(line);
+        const result = combine([
+            ...found,
+            ...(head ? lookup.head(head) : []),
+            ...(incoming ? lookup.incoming(incoming) : []),
+        ]);
+        baseOutputs.set(line, result);
+        return result;
+    };
+    const result: IdProvenance = { base: new Map(), head: new Map(), incoming: new Map() };
+    for (const source of ["base", "head", "incoming"] as const) {
+        const mapped = result[source] as Map<number, readonly IdLineSpan[]>;
+        for (const marker of sources[source].ids) {
+            if (mapped.has(marker.line)) continue;
+            let found = lookup[source]([{ start: marker.line, end: marker.line + 1 }]);
+            if (found.length === 0) {
+                const anchors = unique.get(marker.id) ?? [];
+                found = combine(anchors.flatMap((anchor) => lookup[anchor.source]([{ start: anchor.line, end: anchor.line + 1 }])));
+            }
+            if (found.length === 0) {
+                const baseSpans = source === "base" ? [{ start: marker.line, end: marker.line + 1 }]
+                    : (source === "head" ? headAlignment : incomingAlignment).sideToBase.get(marker.line) ?? [];
+                const derived: IdLineSpan[] = [];
+                for (const span of baseSpans) {
+                    for (let line = span.start; line < span.end; line++) derived.push(...outputsForBase(line));
+                }
+                found = combine(derived);
+            }
+            if (found.length) mapped.set(marker.line, found);
+        }
+    }
+    return result;
+}

@@ -23,8 +23,8 @@ export function words(text: string): string[] {
     return text.match(/\s+|[^\s]+/gu) ?? [];
 }
 
-export function diffHunks<T>(before: T[], after: T[]): DiffHunk<T>[] {
-    const changes = diffArrays(before, after);
+export function diffHunks<T>(before: T[], after: T[], comparator?: (left: T, right: T) => boolean): DiffHunk<T>[] {
+    const changes = comparator ? diffArrays(before, after, { comparator }) : diffArrays(before, after);
     const hunks: DiffHunk<T>[] = [];
     let position = 0;
     let pending: DiffHunk<T> | undefined;

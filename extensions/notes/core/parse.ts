@@ -28,6 +28,7 @@ interface ScannedLine {
     number: number;
     fence: boolean;
     inside: boolean;
+    setext?: { level: number; title?: string };
 }
 
 function scan(text: string): { lines: ScannedLine[]; balanced: boolean } {
@@ -53,11 +54,26 @@ function scan(text: string): { lines: ScannedLine[]; balanced: boolean } {
         lines.push({ text: line, start: offset, number: lines.length + 1, fence: delimiter, inside });
         offset += raw.length;
     }
+    for (let index = 1; index < lines.length; index++) {
+        const underline = lines[index]!;
+        const match = /^ {0,3}(=+|-+)[ \t]*$/.exec(underline.text);
+        if (!match || underline.inside || underline.fence) continue;
+        let first = index - 1;
+        const canBeTitle = (line: ScannedLine) => !line.inside && !line.fence && !line.setext
+            && line.text.trim() !== "" && !/^(?: {4}|\t| {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*][ \t]|\d+[.)][ \t]))/.test(line.text);
+        if (!canBeTitle(lines[first]!)) continue;
+        while (first > 0 && canBeTitle(lines[first - 1]!)) first--;
+        const level = match[1]![0] === "=" ? 1 : 2;
+        const title = lines.slice(first, index).map((line) => line.text.trim()).join("\n");
+        for (let part = first; part <= index; part++) lines[part]!.setext = { level };
+        lines[first]!.setext = { level, title };
+    }
     return { lines, balanced: fence === undefined };
 }
 
 function heading(line: ScannedLine): Heading | undefined {
     if (line.inside || line.fence) return undefined;
+    if (line.setext?.title !== undefined) return { level: line.setext.level, text: line.setext.title, start: line.start };
     const match = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line.text);
     if (!match) return undefined;
     return { level: match[1]!.length, text: match[2]!.replace(/[ \t]+#+[ \t]*$/, "").trim(), start: line.start };
@@ -129,7 +145,7 @@ function idOnLine(line: ScannedLine): string | undefined {
 function structural(line: ScannedLine): boolean {
     if (line.fence) return true;
     if (line.inside) return false;
-    return heading(line) !== undefined || /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/.test(line.text)
+    return line.setext !== undefined || heading(line) !== undefined || /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/.test(line.text)
         || /^ {0,3}>[ \t]*\[![^\]]+\]/.test(line.text)
         || /^[ \t]*\^[A-Za-z0-9-]+$/.test(line.text);
 }
