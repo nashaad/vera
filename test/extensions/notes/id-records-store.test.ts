@@ -74,6 +74,35 @@ test("@core block ID changes persist across file saves, retries and restores", (
     }
 });
 
+test("@core a stale unchanged save preserves the deleted ID and writes no revision", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-note-ids-stale-"));
+    const path = join(root, "notes.db");
+    let store = NotesStore.open(path);
+    const raw = new Database(path);
+    try {
+        const base = "Launch ^head\nOther changed\n";
+        const note = store.create({ title: "Launch", text: base, author: "person", now: 1 });
+        const deletion = store.save({ id: note.id, baseRev: 1, text: "Other changed\n", author: "editor:a", now: 2 });
+        expect(deletion).toMatchObject({ rev: 2, ids: { deletedIds: ["head"] } });
+        expect(blockRows(raw, note.id)).toEqual([{ id: "head", kind: "deleted", target: null, rev: 2 }]);
+        store.save({ id: note.id, baseRev: 2, text: "Other final\n", author: "editor:a", now: 3 });
+        const retry = store.save({ id: note.id, baseRev: 1, text: base, author: "editor:b", now: 4 });
+        expect(retry).toMatchObject({ rev: 3, merged: true, conflicts: [], ids: { deletedIds: ["head"] } });
+        expect(store.read(note.id)).toMatchObject({ headRev: 3, text: "Other final\n", updatedAt: 3 });
+        expect(store.history(note.id).revisions.map((revision) => revision.rev)).toEqual([3, 2, 1]);
+        expect(blockRows(raw, note.id)).toEqual([{ id: "head", kind: "deleted", target: null, rev: 2 }]);
+        store.close();
+        store = NotesStore.open(path);
+        expect(store.read(note.id)).toMatchObject({ headRev: 3, text: "Other final\n" });
+        expect(store.history(note.id).revisions.map((revision) => revision.rev)).toEqual([3, 2, 1]);
+        expect(blockRows(raw, note.id)).toEqual([{ id: "head", kind: "deleted", target: null, rev: 2 }]);
+    } finally {
+        raw.close();
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("a clean join records an alias and restore makes its old ID live again", () => {
     const root = mkdtempSync(join(tmpdir(), "vera-note-ids-join-"));
     const path = join(root, "notes.db");

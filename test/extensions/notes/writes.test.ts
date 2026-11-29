@@ -100,7 +100,7 @@ test("an overlapping save persists a conflict even when no text changes", () => 
     });
 });
 
-test("a merge keeps the head placement when both sides add the same ID", () => {
+test("@core a merge keeps the head placement and reports the stripped ID", () => {
     withMemory((store) => {
         const base = "one\ntwo\n";
         const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
@@ -108,7 +108,9 @@ test("a merge keeps the head placement when both sides add the same ID", () => {
         const incoming = "one\ntwo ^id\n";
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         const result = store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 3 });
-        expect(result).toMatchObject({ rev: 2, merged: true, conflicts: [] });
+        expect(result).toMatchObject({
+            rev: 2, merged: true, conflicts: [], ids: { strippedIds: ["id"] },
+        });
         expect(applyChanges(incoming, result.patch!)).toBe(head);
         expect(store.read(note.id)).toMatchObject({ headRev: 2, text: head, updatedAt: 2 });
         expect(store.history(note.id).revisions).toHaveLength(2);
