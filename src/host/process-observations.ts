@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { ExtensionRegistry } from "../extensions/registry.ts";
+import { formatProcessCleanupWarning } from "../process-cleanup-warning.ts";
 import type { Inbox, InboxEntry } from "../store/inbox.ts";
 import {
     normalizeObservationSettlement,
@@ -38,6 +39,7 @@ export class ProcessObservationCoordinator {
         private readonly inbox: Inbox,
         private readonly delivery: InboxDeliveryCoordinator,
         private readonly extensions: Pick<ExtensionRegistry, "formatProcessOutcome">,
+        private readonly cleanup: typeof cleanupObservedProcess = cleanupObservedProcess,
     ) {}
 
     start(executor: string, start: ManagedProcessObservationStart): void {
@@ -105,7 +107,7 @@ export class ProcessObservationCoordinator {
             await this.deliver(recorded);
             return;
         }
-        await cleanupObservedProcess(recorded);
+        const warning = await this.cleanup(recorded);
         const current = this.inbox.processObservations.get(start.processId);
         if (current === undefined) {
             if (!this.acceptsPreviousStart(executor, start)) throw new Error("Conflicting process observation interruption");
@@ -113,7 +115,7 @@ export class ProcessObservationCoordinator {
         }
         if (!this.acceptsPreviousStart(executor, start)) throw new Error("Conflicting process observation interruption");
         const interrupted = current.outcome === "running"
-            ? this.inbox.processObservations.interrupt(executor, current.ownerId, current.processId)
+            ? this.inbox.processObservations.interrupt(executor, current.ownerId, current.processId, warning)
             : current;
         await this.deliver(interrupted);
     }
@@ -127,8 +129,8 @@ export class ProcessObservationCoordinator {
             for (const running of page) {
                 after = running.processId;
                 try {
-                    await cleanupObservedProcess(running);
-                    const interrupted = this.inbox.processObservations.interrupt(executor, running.ownerId, running.processId);
+                    const warning = await this.cleanup(running);
+                    const interrupted = this.inbox.processObservations.interrupt(executor, running.ownerId, running.processId, warning);
                     if (await this.deliver(interrupted)) {
                         result.delivered += 1;
                         onDelivered?.(interrupted.ownerId);
@@ -157,9 +159,9 @@ export class ProcessObservationCoordinator {
                 }
                 if (alive) continue;
                 try {
-                    await cleanupObservedProcess(running);
+                    const warning = await this.cleanup(running);
                     const interrupted = this.inbox.processObservations.interrupt(
-                        running.executorId, running.ownerId, running.processId,
+                        running.executorId, running.ownerId, running.processId, warning,
                     );
                     if (await this.deliver(interrupted)) result.delivered += 1;
                     else result.deferred += 1;
@@ -212,13 +214,16 @@ export class ProcessObservationCoordinator {
             ...(observation.exitCode === undefined ? {} : { exitCode: observation.exitCode }),
             ...(observation.outputTail === undefined ? {} : { outputTail: observation.outputTail }),
             ...(observation.outputTruncated === undefined ? {} : { outputTruncated: observation.outputTruncated }),
+            ...(observation.cleanupWarning === undefined ? {} : { cleanupWarning: observation.cleanupWarning }),
         });
         if (text === undefined) return false;
+        const warning = formatProcessCleanupWarning(observation.cleanupWarning);
+        const suffix = warning.length > 0 && text !== warning && !text.endsWith(`\n${warning}`) ? `\n${warning}` : "";
         const stored = await this.delivery.appendOnceAdmitted(PRODUCER, observation.processId, {
             source: sourceFor(observation.processId),
             kind: kindFor(observation.outcome),
             address: observation.ownerId,
-            payload: JSON.stringify({ type: "host_notice", version: 1, text, proof }),
+            payload: JSON.stringify({ type: "host_notice", version: 1, text: text + suffix, proof }),
         });
         this.removeDelivered(observation, this.requireProof(stored.entry, observation.processId));
         return true;
@@ -271,7 +276,8 @@ function hash(value: unknown): string {
 }
 
 function identityFingerprint(executor: string, start: ManagedProcessObservationStart): string {
-    return hash([executor, start.ownerId, start.processId, start.extensionId, start.description, start.pid, start.startedAt]);
+    const identity = [executor, start.ownerId, start.processId, start.extensionId, start.description, start.pid, start.startedAt];
+    return hash(start.windowsCreatedAt === undefined ? identity : [...identity, start.windowsCreatedAt]);
 }
 
 function settlementFingerprint(
@@ -284,7 +290,7 @@ function settlementFingerprint(
 function proofFor(observation: ProcessObservation): ObservationProof {
     if (observation.outcome === "running") throw new Error("A running process cannot be delivered");
     const fingerprint = observation.outcome === "interrupted"
-        ? hash(["interrupted"])
+        ? hash(observation.cleanupWarning === undefined ? ["interrupted"] : ["interrupted", observation.cleanupWarning])
         : settlementFingerprint({ elapsedMs: observation.elapsedMs!, exitCode: observation.exitCode }, {
             outputTail: observation.outputTail!, outputTruncated: observation.outputTruncated!,
         });

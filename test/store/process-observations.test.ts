@@ -211,6 +211,38 @@ test("worker interruption is idempotent, isolated and never invents an exit code
     }
 });
 
+test("@core version 4 observations migrate and Windows identity and warning survive restart", () => {
+    const directory = scratch();
+    const path = join(directory, "inbox.db");
+    try {
+        const initial = Inbox.open(path);
+        initial.processObservations.register("crew-a/1", start);
+        initial.close();
+        const legacy = new Database(path);
+        legacy.exec("ALTER TABLE process_observations DROP COLUMN windows_created_at; ALTER TABLE process_observations DROP COLUMN cleanup_warning; PRAGMA user_version = 4");
+        legacy.close();
+        const migrated = Inbox.open(path);
+        expect(migrated.processObservations.get(start.processId)).toEqual({ ...start, executorId: "crew-a/1", outcome: "running", delivered: false });
+        const windows = { ...start, processId: "p-windows", windowsCreatedAt: "133234567890123456" };
+        migrated.processObservations.register("crew-a/1", windows);
+        expect(() => migrated.processObservations.register("crew-a/1", { ...windows, windowsCreatedAt: "133234567890123457" })).toThrow("identity");
+        expect(() => migrated.processObservations.interrupt("crew-a/1", start.ownerId, windows.processId, Array(1025).fill(1))).toThrow("warning");
+        migrated.processObservations.interrupt("crew-a/1", start.ownerId, windows.processId, [431, 432]);
+        const maximum = { ...start, processId: "p-maximum" };
+        migrated.processObservations.register("crew-a/1", maximum);
+        const pids = Array.from({ length: 1024 }, (_, index) => index + 1);
+        migrated.processObservations.interrupt("crew-a/1", start.ownerId, maximum.processId, pids);
+        migrated.close();
+        const reopened = Inbox.open(path);
+        expect(reopened.processObservations.get(maximum.processId)?.cleanupWarning).toEqual(pids);
+        expect(reopened.processObservations.get(windows.processId)).toMatchObject({ ...windows, cleanupWarning: [431, 432], outcome: "interrupted" });
+        expect(reopened.processObservations.running("crew-a/1", "", 10)).toHaveLength(1);
+        reopened.close();
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
 test("observation pages and retained output are bounded", () => {
     const directory = scratch();
     const path = join(directory, "inbox.db");

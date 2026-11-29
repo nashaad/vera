@@ -75,19 +75,21 @@ export function readWindowsProcessTable(
 
 export async function readWindowsProcessTableAsync(
     platform: NodeJS.Platform = process.platform,
-    run: (argv: string[]) => Promise<string> = (argv) => new Promise((resolve, reject) => {
+    run: ((argv: string[]) => Promise<string>) | undefined = undefined,
+    timeoutMs = 10_000,
+): Promise<WindowsProcessEntry[] | undefined> {
+    const runner = run ?? ((argv: string[]) => new Promise<string>((resolve, reject) => {
         const child = execFile(argv[0]!, argv.slice(1), {
             encoding: "utf8",
             maxBuffer: MAX_OUTPUT_LENGTH,
-            timeout: 10_000,
+            timeout: timeoutMs,
             windowsHide: true,
         }, (error, stdout) => error ? reject(error) : resolve(stdout));
         child.stdin?.end();
-    }),
-): Promise<WindowsProcessEntry[] | undefined> {
+    }));
     if (platform !== "win32") return undefined;
     try {
-        return parseWindowsProcessTable(await run([...WINDOWS_PROCESS_TABLE_ARGV]));
+        return parseWindowsProcessTable(await runner([...WINDOWS_PROCESS_TABLE_ARGV]));
     } catch {
         return undefined;
     }

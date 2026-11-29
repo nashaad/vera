@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { WINDOWS_PROCESS_TABLE_ARGV, parseWindowsProcessTable, type WindowsProcessEntry } from "../../../../src/windows-process-table.ts";
+import { traverseWindowsProcesses } from "../../../../src/windows-process-traversal.ts";
 
 export type { WindowsProcessEntry } from "../../../../src/windows-process-table.ts";
 export type WindowsProcessLister = () => Promise<readonly WindowsProcessEntry[] | undefined>;
@@ -38,25 +39,7 @@ export interface WindowsDescendantSnapshot {
 
 export async function snapshotWindowsDescendants(pid: number, list: WindowsProcessLister): Promise<WindowsDescendantSnapshot | undefined> {
     const records = await list();
-    const root = records?.find((record) => record.pid === pid);
-    if (records === undefined || root === undefined || root.createdAt === undefined) return undefined;
-    const children = new Map<number, WindowsProcessEntry[]>();
-    for (const record of records) {
-        const siblings = children.get(record.parentPid);
-        if (siblings === undefined) children.set(record.parentPid, [record]);
-        else siblings.push(record);
-    }
-    const seen = new Set([pid]);
-    const queue = [root];
-    const descendants: WindowsProcessEntry[] = [];
-    for (let index = 0; index < queue.length; index++) {
-        const parent = queue[index]!;
-        for (const record of children.get(parent.pid) ?? []) {
-            if (seen.has(record.pid) || record.createdAt === undefined || parent.createdAt === undefined || BigInt(record.createdAt) < BigInt(parent.createdAt)) continue;
-            seen.add(record.pid);
-            descendants.push(record);
-            queue.push(record);
-        }
-    }
-    return { root, descendants };
+    if (records === undefined) return undefined;
+    const result = traverseWindowsProcesses(pid, records);
+    return result === undefined ? undefined : { root: result.root, descendants: result.descendants };
 }

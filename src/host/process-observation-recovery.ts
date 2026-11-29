@@ -1,5 +1,6 @@
 import { processIdentityState, readProcessGroupSnapshot, signalVerifiedProcessGroup } from "../process-group.ts";
 import type { ProcessObservation } from "../store/process-observations.ts";
+import { cleanupWindowsObservation, type WindowsCleanupOptions } from "./windows-observation-cleanup.ts";
 
 /** Preserve live and unverified workers: losing a host connection is not executor loss. */
 export function observationExecutorAlive(executorId: string, localExecutorId: string): boolean {
@@ -12,8 +13,11 @@ export function observationExecutorAlive(executorId: string, localExecutorId: st
 }
 
 /** Stop only a group whose still-present leader matches this observation's recorded identity. */
-export async function cleanupObservedProcess(observation: ProcessObservation): Promise<void> {
-    if (process.platform === "win32") throw new Error(`Cannot verify process tree for ${observation.processId}`);
+export async function cleanupObservedProcess(
+    observation: ProcessObservation,
+    options: WindowsCleanupOptions & { readonly platform?: NodeJS.Platform } = {},
+): Promise<number[] | undefined> {
+    if ((options.platform ?? process.platform) === "win32") return cleanupWindowsObservation(observation, options);
     const identity = { pid: observation.pid, started_at: observation.startedAt };
     try { process.kill(-identity.pid, 0); }
     catch (error) {

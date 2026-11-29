@@ -73,6 +73,37 @@ test("@core bundled monitor launches the bound command and wakes only its owner"
     }
 }, 10_000);
 
+test("@core bundled monitor formats cleanup warnings once in the durable notice", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "vera-crow-monitor-warning-"));
+    const inbox = Inbox.open(join(workspace, "inbox.db"));
+    const delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
+    const extensions = await startExtensionRegistry({
+        extensions: [{ path: monitorPath, enabled: true, config: null }],
+        storageRoots: { profile: workspace, machine: workspace },
+    });
+    const observations = new ProcessObservationCoordinator(inbox, delivery, extensions);
+    const outcome = {
+        processId: "p-crow-warning", description: "Crow checks the hold", pid: 42,
+        startedAt: "2026-11-16T12:00:00.000Z", outcome: "interrupted" as const, cleanupWarning: [431, 432],
+    };
+    const warning = "PID 431: Vera no longer manages it and it may still be running.\nPID 432: Vera no longer manages it and it may still be running.";
+    try {
+        const formatted = await extensions.formatProcessOutcome("vera.monitor", outcome);
+        expect(formatted?.endsWith(`\n${warning}`)).toBe(true);
+        observations.start("crow-executor", { ...outcome, ownerId: "crow-owner", extensionId: "vera.monitor" });
+        inbox.processObservations.interrupt("crow-executor", "crow-owner", outcome.processId, outcome.cleanupWarning);
+        expect(await observations.replayPending()).toEqual({ delivered: 1, deferred: 0, failed: 0 });
+        const entry = inbox.readAfter(0, { limit: 1 })[0]!;
+        expect(inbox.isDurablyAdmitted(entry.seq)).toBe(true);
+        expect(JSON.parse(entry.payload).text).toBe(formatted);
+    } finally {
+        await extensions.close();
+        delivery.close();
+        inbox.close();
+        rmSync(workspace, { recursive: true, force: true });
+    }
+});
+
 test("@core disabled monitor has no tool or process outcome formatter", async () => {
     const registry = await startExtensionRegistry({
         extensions: [{ path: monitorPath, enabled: false, config: null }],

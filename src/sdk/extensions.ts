@@ -372,6 +372,7 @@ export interface VeraExtensionProcessOutcome {
     readonly exitCode?: number;
     readonly outputTail?: string;
     readonly outputTruncated?: boolean;
+    readonly cleanupWarning?: readonly number[];
 }
 
 export type VeraExtensionProcessOutcomeHandler = (

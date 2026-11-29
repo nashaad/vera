@@ -1,7 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { stopWindowsProcessTree, windowsProcessAlive } from "../src/windows-process.ts";
+import { stopWindowsProcess, stopWindowsProcessAsync, stopWindowsProcessTree, windowsProcessAlive } from "../src/windows-process.ts";
 
 describe("Windows process helpers", () => {
+    test("@core async per-PID taskkill uses injected argv and reports failures", async () => {
+        let command: string[] = [];
+        expect(await stopWindowsProcessAsync(123, "win32", async (argv) => { command = argv; return 0; })).toBeUndefined();
+        expect(command).toEqual(["taskkill", "/pid", "123", "/f"]);
+        expect(await stopWindowsProcessAsync(123, "win32", async () => 1)).toBe("taskkill exited with code 1");
+        expect(await stopWindowsProcessAsync(123, "win32", async () => { throw new Error("not found"); })).toBe("Could not run taskkill: not found");
+        await expect(stopWindowsProcessAsync(123, "darwin", async () => 0)).rejects.toThrow();
+        expect(stopWindowsProcess(123, "win32", (argv) => { expect(argv).toEqual(command); return 0; })).toBeUndefined();
+    });
+
     test("uses taskkill for a child tree", () => {
         let command: string[] = [];
         expect(stopWindowsProcessTree(123, "win32", (argv) => { command = argv; return 0; })).toBeUndefined();
