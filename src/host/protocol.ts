@@ -1,5 +1,7 @@
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
+import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
+import type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";
 import type { ModelOperation, ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
@@ -55,6 +57,7 @@ export type {
 } from "./storage-protocol.ts";
 
 export type { HostRequester } from "./requester.ts";
+export type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";
 
 // Bump this only when the base wire contract changes. Additive operations use
 // negotiated capabilities and keep the compatibility floor unchanged. Host
@@ -118,14 +121,6 @@ export interface CatalogRefreshResponse {
     readonly settings: ModelTurnSettings;
 }
 
-/** Runs a handler an extension registered on the host with `requests.handle`. */
-export interface ExtensionRequest {
-    readonly type: "extension_request";
-    readonly extensionId: string;
-    readonly name: string;
-    readonly payload: JsonValue;
-}
-
 export interface ExtensionRequestResponse {
     readonly type: "extension_response";
     readonly value: JsonValue;
@@ -134,6 +129,7 @@ export interface ExtensionRequestResponse {
 export interface ExtensionRequestFailedResponse {
     readonly type: "extension_request_failed";
     readonly message: string;
+    readonly code?: ExtensionRequestErrorCode;
 }
 
 export interface CatalogRefreshFailedResponse {
@@ -1119,6 +1115,7 @@ export type HostRequest =
     | ModelSettingsRequest
     | CatalogRefreshRequest
     | ExtensionRequest
+    | ExtensionCall
     | RefreshCatalogsRequest
     | ListAgentsRequest
     | ListExtensionCommandsRequest
@@ -1417,6 +1414,30 @@ export function parseHostRequest(source: string): HostRequest | undefined {
     ) {
         return {
             type: "extension_request",
+            extensionId: value.extensionId,
+            name: value.name,
+            payload: value.payload as JsonValue,
+        };
+    }
+    if (
+        value?.type === "extension_call"
+        && typeof value.callerExtensionId === "string"
+        && value.callerExtensionId.length > 0
+        && value.callerExtensionId.length <= 256
+        && typeof value.extensionId === "string"
+        && value.extensionId.length > 0
+        && value.extensionId.length <= 256
+        && typeof value.name === "string"
+        && value.name.length > 0
+        && value.name.length <= 256
+        && "payload" in value
+    ) {
+        return {
+            type: "extension_call",
+            ...(typeof value.credential === "string" && value.credential.length <= 256
+                ? { credential: value.credential }
+                : {}),
+            callerExtensionId: value.callerExtensionId,
             extensionId: value.extensionId,
             name: value.name,
             payload: value.payload as JsonValue,

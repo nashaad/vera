@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { loadExtensionManifest, realFileWithin } from "../extensions/manifest.ts";
 import { extensionStorage } from "../extensions/storage.ts";
-import { requestExtensionThroughHost } from "../host/extension-request-client.ts";
+import { callExtensionThroughHost, requestExtensionThroughHost } from "../host/extension-request-client.ts";
 import type {
     VeraAnnexPageApi,
     VeraAnnexPageModule,
@@ -33,6 +33,7 @@ interface LoadedPage {
 export interface ExtensionPageOptions {
     /** The host that spawned this annex. Without it, `page.host.request` rejects. */
     readonly hostSocketPath?: string;
+    readonly extensionCallCredential?: string;
     readonly log?: (message: string) => void;
 }
 
@@ -46,7 +47,7 @@ export async function extensionPageRoutes(
     });
     const pages = new Map<string, LoadedPage>();
     for (const directory of directories) {
-        for (const page of await loadPages(directory, options.hostSocketPath, log)) {
+        for (const page of await loadPages(directory, options.hostSocketPath, options.extensionCallCredential, log)) {
             pages.set(pageKey(page.summary.extensionId, page.summary.pageId), page);
         }
     }
@@ -102,6 +103,7 @@ export async function extensionPageRoutes(
 async function loadPages(
     directory: string,
     hostSocketPath: string | undefined,
+    extensionCallCredential: string | undefined,
     log: (message: string) => void,
 ): Promise<readonly LoadedPage[]> {
     let manifest;
@@ -147,6 +149,20 @@ async function loadPages(
                             throw new Error("This annex has no host to ask");
                         }
                         return requestExtensionThroughHost(hostSocketPath, extensionId, name, payload, signal);
+                    },
+                    async call(
+                        targetExtensionId: string,
+                        name: string,
+                        payload: JsonValue = null,
+                        signal: AbortSignal = AbortSignal.timeout(HOST_REQUEST_TIMEOUT_MS),
+                    ): Promise<JsonValue> {
+                        if (hostSocketPath === undefined) {
+                            throw new Error("This annex has no host to ask");
+                        }
+                        return callExtensionThroughHost(
+                            hostSocketPath, extensionCallCredential, extensionId,
+                            targetExtensionId, name, payload, signal,
+                        );
                     },
                 }),
             });
