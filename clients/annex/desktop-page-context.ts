@@ -12,9 +12,16 @@ export function setupDesktopPageContext(target: Window = window): {
     let provider: VeraAnnexContextProvider | undefined;
     let token: string | undefined;
     let generation = 0;
+    let draftAvailable = false;
+    const draftListeners = new Set<(available: boolean) => void>();
     const outstanding = new Map<string, string>();
     let disposed = false;
 
+    const setDraftAvailable = (available: boolean): void => {
+        if (draftAvailable === available) return;
+        draftAvailable = available;
+        for (const listener of draftListeners) listener(available);
+    };
     const post = (message: object): void => {
         target.parent.postMessage(message, "file://");
     };
@@ -31,7 +38,15 @@ export function setupDesktopPageContext(target: Window = window): {
                 generation++;
                 outstanding.clear();
             }
+            setDraftAvailable(message.draftAvailable === true);
             ready();
+            return;
+        }
+        if (message.kind === "disconnect" && token !== undefined && message.token === token) {
+            token = undefined;
+            generation++;
+            outstanding.clear();
+            setDraftAvailable(false);
             return;
         }
         if (message.kind !== "get" || token === undefined || message.token !== token || typeof message.id !== "string" || message.id.length === 0 || message.id.length > 128 || outstanding.has(message.id)) return;
@@ -81,6 +96,15 @@ export function setupDesktopPageContext(target: Window = window): {
                 }
                 ready();
             },
+            subscribeDraftAvailability(listener) {
+                if (disposed) {
+                    listener(false);
+                    return () => {};
+                }
+                draftListeners.add(listener);
+                listener(draftAvailable);
+                return () => { draftListeners.delete(listener); };
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");
@@ -93,6 +117,8 @@ export function setupDesktopPageContext(target: Window = window): {
             token = undefined;
             provider = undefined;
             outstanding.clear();
+            setDraftAvailable(false);
+            draftListeners.clear();
             target.removeEventListener("message", onMessage);
         },
     };

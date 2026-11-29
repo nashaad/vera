@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import { useRouter } from "../pages/router.tsx";
 import { requestPaneDraft, usePaneContextProvider, usePaneContextScope } from "../workbench/pane-context.tsx";
 
 const CHANNEL = "vera-pane-context-v1";
@@ -45,6 +46,8 @@ export function useAnnexPaneContext(
     round: number,
 ): AnnexPaneContext {
     const scope = usePaneContextScope();
+    const route = useRouter().route;
+    const draftAvailable = route.kind === "session" || route.kind === "home";
     const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
     const [ready, setReady] = useState(false);
     const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
@@ -79,17 +82,23 @@ export function useAnnexPaneContext(
             const result = await bridge.verifyAnnexFrame(name, path).catch(() => undefined);
             return valid() ? result : undefined;
         };
-        const begin = async (): Promise<void> => {
-            const current = ++serial;
+        const disconnect = (): void => {
+            if (token !== undefined) {
+                element.contentWindow?.postMessage({ channel: CHANNEL, kind: "disconnect", token }, origin);
+            }
             token = undefined;
             identity = undefined;
+        };
+        const begin = async (): Promise<void> => {
+            const current = ++serial;
+            disconnect();
             setReady(false);
             cancel("This page changed before its context was ready.");
             const verified = await verify();
             if (current !== serial || verified === undefined || !valid()) return;
             identity = verified;
             token = crypto.randomUUID();
-            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token }, origin);
+            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token, draftAvailable }, origin);
         };
         const receive = (event: MessageEvent): void => {
             if (!valid() || event.source !== element.contentWindow || event.origin !== origin) return;
@@ -177,12 +186,13 @@ export function useAnnexPaneContext(
         return () => {
             alive = false;
             serial += 1;
+            disconnect();
             cancel("This page is no longer visible.");
             request.current = undefined;
             loaded.current = () => {};
             window.removeEventListener("message", receive);
         };
-    }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view]);
+    }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view, draftAvailable]);
 
     return { name, loaded: () => loaded.current() };
 }

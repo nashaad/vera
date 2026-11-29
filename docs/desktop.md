@@ -281,6 +281,13 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
+When Notes is in the right pane and a conversation or New Chat is already open,
+the note header offers four draft chips. Each appends a note-specific request
+to the composer without sending it or attaching the note. Use Add to context
+separately to include selected editor text, or the whole open note when nothing
+is selected. If the selection or note is too large, nothing is attached and the
+page asks for a smaller selection.
+
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
