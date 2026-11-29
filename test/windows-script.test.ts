@@ -4,7 +4,7 @@ import { windowsScriptArgv, windowsScriptEnvironment, windowsScriptSpawnOptions 
 const env = { ProgramFiles: "C:\\Program Files", Path: "C:\\Tools", PATHEXT: ".EXE;.CMD", ComSpec: "C:\\Windows\\cmd.exe" };
 const bash = "C:\\Program Files\\Git\\bin\\bash.exe";
 const python = "C:\\Tools\\python.EXE";
-const options = { platform: "win32" as const, env, exists: (path: string) => [bash, python].includes(path), firstLine: () => "" };
+const options = { platform: "win32" as const, env, exists: (path: string) => [bash, python, "C:\\x.bat", "x.cmd"].includes(path), firstLine: () => "" };
 
 describe("Windows script launcher", () => {
     test("launches executables and command files", () => {
@@ -13,6 +13,26 @@ describe("Windows script launcher", () => {
             env.ComSpec, "/d", "/s", "/c", '""C:\\x.bat" "a b" "x&y""',
         ]);
         expect(() => windowsScriptArgv("x.cmd", ["%PATH%"], options)).toThrow("safely quote");
+    });
+
+    test("reports missing command files before launching them", () => {
+        for (const script of ["missing.cmd", "C:\\missing.bat"]) {
+            try {
+                windowsScriptArgv(script, [], { ...options, exists: () => false });
+                throw new Error("expected missing file");
+            } catch (error) {
+                expect((error as NodeJS.ErrnoException).code).toBe("ENOENT");
+                expect((error as Error).message).toContain(script);
+            }
+            expect(windowsScriptArgv(script, [], { platform: "darwin" })).toEqual([script]);
+            expect(windowsScriptArgv(script, [], { platform: "linux" })).toEqual([script]);
+        }
+        expect(windowsScriptArgv("server.cmd", [], {
+            ...options,
+            cwd: "C:\\work",
+            env: { ...env, Path: "" },
+            exists: (path) => path === "C:\\work\\server.cmd",
+        })[0]).toBe(env.ComSpec);
     });
 
     test("resolves bare PATH programs and marks command files for verbatim spawning", () => {

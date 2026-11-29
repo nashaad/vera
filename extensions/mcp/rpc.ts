@@ -52,9 +52,11 @@ export function stdioCommand(
     command: readonly string[],
     env: NodeJS.ProcessEnv,
     platform: NodeJS.Platform = process.platform,
+    cwd?: string,
+    exists?: (path: string) => boolean,
 ): readonly string[] {
     if (platform === "win32" && /\.(cmd|bat)$/i.test(command[0]!)) {
-        return windowsScriptArgv(command[0]!, command.slice(1), { platform, env });
+        return windowsScriptArgv(command[0]!, command.slice(1), { platform, env, cwd, exists });
     }
     return command;
 }
@@ -65,7 +67,7 @@ export function startStdioTransport(
     cwd: string | undefined,
 ): McpTransport {
     const options = stdioSpawnOptions(env, cwd);
-    const argv = stdioCommand(command, options.env);
+    const argv = stdioCommand(command, options.env, process.platform, cwd);
     const child: ChildProcess = spawn(argv[0]!, argv.slice(1), { ...options, ...windowsScriptSpawnOptions(argv) });
     const pending = new Map<number, PendingRequest>();
     let nextId = 1;

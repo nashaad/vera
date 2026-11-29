@@ -8,6 +8,7 @@ export interface WindowsScriptOptions {
     readonly exists?: (path: string) => boolean;
     readonly firstLine?: (path: string) => string;
     readonly execPath?: string;
+    readonly cwd?: string;
 }
 
 export function windowsScriptEnvironment(
@@ -75,11 +76,22 @@ export function windowsScriptArgv(script: string, args: readonly string[], optio
     const platform = options.platform ?? process.platform;
     if (platform !== "win32") return [script, ...args];
     const env = options.env ?? process.env;
-    const exists = options.exists ?? existsSync;
+    const checkExists = options.exists ?? existsSync;
+    const exists = (path: string): boolean => checkExists(
+        options.cwd !== undefined && !win32.isAbsolute(path) ? win32.resolve(options.cwd, path) : path,
+    );
     if (win32.dirname(script) === ".") script = findProgram(script, env, exists) ?? script;
     const extension = win32.extname(script).toLowerCase();
     if (extension === ".exe" || extension === ".com") return [script, ...args];
-    if (extension === ".cmd" || extension === ".bat") return cmdArgv(script, args, env);
+    if (extension === ".cmd" || extension === ".bat") {
+        if (!exists(script)) {
+            const error = new Error(`ENOENT: no such file or directory, spawn '${script}'`) as NodeJS.ErrnoException;
+            error.code = "ENOENT";
+            error.path = script;
+            throw error;
+        }
+        return cmdArgv(script, args, env);
+    }
     const bash = (): string => {
         const path = resolveWindowsBash(platform, env, exists);
         if (path === undefined) throw new Error(`Git for Windows is needed to run ${script}`);
