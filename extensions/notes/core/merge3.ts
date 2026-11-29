@@ -39,6 +39,10 @@ function append<T>(output: T[], values: readonly T[]): void {
     for (const value of values) output.push(value);
 }
 
+function sameValues<T>(left: readonly T[], right: readonly T[]): boolean {
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 function isInsert<T>(hunk: DiffHunk<T>): boolean {
     return hunk.start === hunk.end;
 }
@@ -80,6 +84,16 @@ function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
         const myHunk = myHunks[myIndex];
         const headHunk = headHunks[headIndex];
 
+        if (myHunk && headHunk && myHunk.start === headHunk.start && myHunk.end === headHunk.end
+            && sameValues(myHunk.replacement, headHunk.replacement)) {
+            append(result, base.slice(position, headHunk.start));
+            append(result, headHunk.replacement);
+            position = headHunk.end;
+            myIndex++;
+            headIndex++;
+            continue;
+        }
+
         if (myHunk && headHunk && overlaps(myHunk, headHunk)) {
             append(result, base.slice(position, Math.min(myHunk.start, headHunk.start)));
             if (isInsert(myHunk) && isInsert(headHunk)) {
@@ -114,12 +128,11 @@ function mergeTokens<T>(base: T[], mine: T[], head: T[]): TokenMerge<T> {
                 }
             }
             const kept = renderRange(base, start, end, headGroup);
+            const incoming = renderRange(base, start, end, mineGroup);
             append(result, kept);
-            conflicts.push({
-                kept,
-                base: base.slice(start, end),
-                mine: renderRange(base, start, end, mineGroup),
-            });
+            if (!sameValues(kept, incoming)) {
+                conflicts.push({ kept, base: base.slice(start, end), mine: incoming });
+            }
             position = end;
             continue;
         }
@@ -159,6 +172,7 @@ function wordSuggestion(base: string, mine: string, head: string): string | null
 }
 
 export function merge3(base: string, mine: string, head: string): MergeResult {
+    if (mine === head) return { ok: true, text: head, conflicts: [] };
     const merged = mergeTokens(lines(base), lines(mine), lines(head));
     const conflicts = merged.conflicts.map((conflict): MergeConflict => {
         const kept = conflict.kept.join("");

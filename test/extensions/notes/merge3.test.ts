@@ -42,6 +42,23 @@ describe("note diff and merge", () => {
         expect(sentence.ok && sentence.conflicts[0]?.suggested).toBe("The launch is Monday. Pending legal.");
     });
 
+    test("@core retries an identical save without duplicate inserts or conflicts", () => {
+        const base = "# T\n\nalpha\n\nbeta\n";
+        const inserted = "# T\n\nalpha\n\nnew line\n\nbeta\n";
+        expect(merge3(base, inserted, inserted)).toEqual({ ok: true, text: inserted, conflicts: [] });
+        const changed = base.replace("alpha", "alpha fixed");
+        expect(merge3(base, changed, changed)).toEqual({ ok: true, text: changed, conflicts: [] });
+    });
+
+    test("@core takes shared hunks once while merging other edits", () => {
+        const base = "alpha\nbeta\ngamma\ndelta\n";
+        const head = "alpha fixed\nnew line\nbeta\ngamma\ndelta\nhead\n";
+        const mine = "alpha fixed\nnew line\nbeta\nmine\ngamma\ndelta\n";
+        expect(merge3(base, mine, head)).toEqual({
+            ok: true, text: "alpha fixed\nnew line\nbeta\nmine\ngamma\ndelta\nhead\n", conflicts: [],
+        });
+    });
+
     test("@core keeps both same-point inserts in head-first order", () => {
         expect(merge3("one\ntwo\n", "one\nMINE\ntwo\n", "one\nHEAD\ntwo\n"))
             .toEqual({ ok: true, text: "one\nHEAD\nMINE\ntwo\n", conflicts: [] });
