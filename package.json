@@ -49,6 +49,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.38.6",
     "@openrouter/sdk": "^0.13.55",
     "@opentui/core": "^0.2.6",
     "@pierre/diffs": "1.6.4",
