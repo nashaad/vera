@@ -7,6 +7,7 @@ import { STREAM_BACKGROUND_FLUSH_MS, STREAM_FLUSH_MS } from "../state/frameBudge
 import type { NoticeLink, SessionWatch } from "./model.ts";
 import { getPermissionsCommand } from "./permissions.ts";
 import { createStreamBatcher } from "./streamBatch.ts";
+import { createWatchEnd } from "./watchEnd.ts";
 import { beginOlder, canLoadOlder, initialWatch, reduceWatch, watchClosed } from "./transcript.ts";
 import { historyPageRequest, parseSessionLine, type SessionMessage } from "./wire.ts";
 
@@ -34,6 +35,8 @@ export interface SessionWatchHandle {
     readonly loadOlder: () => void;
     // Writes one command line on the watch connection; dropped until it is connected.
     readonly send: (line: string) => void;
+    // True once the host has closed the watch attempt that is open now.
+    readonly ended: () => boolean;
     // Closes the watch and opens it again on the same session, as after the host moved it.
     readonly reattach: () => void;
     // Attaches again, which resumes a stopped session on the host without sending anything.
@@ -64,8 +67,10 @@ export function useSessionWatch(
     const noticeRef = useRef(onNoticeLink);
     noticeRef.current = onNoticeLink;
     const [attempt, setAttempt] = useState(0);
+    const [end] = useState(createWatchEnd);
     useEffect(() => {
         dispatch({ type: "reset", agentId });
+        end.begin();
         if (!connected) return undefined;
         // The page can report itself visible while its window is hidden, so the window's own state also counts.
         let windowShown = true;
@@ -84,6 +89,7 @@ export function useSessionWatch(
                     batcher.push(message);
                 }
             } else if (event.type === "session_closed" && event.pane === pane && event.agentId === agentId) {
+                end.close();
                 batcher.flush();
                 dispatch({ type: "closed", reason: event.reason });
             } else if (event.type === "window_shown") {
@@ -104,7 +110,7 @@ export function useSessionWatch(
             batcher.dispose();
             unwatchDesktopSession(bridge, pane);
         };
-    }, [bridge, agentId, connected, pane, attempt]);
+    }, [bridge, agentId, connected, pane, attempt, end]);
     // The approval mode and the model are not part of history, so both are asked for on every attach.
     const attached = watch.phase === "attached";
     useEffect(() => {
@@ -124,5 +130,6 @@ export function useSessionWatch(
     }, [bridge, ready, olderBefore, pane]);
     const send = useCallback((line: string) => bridge.sendSession(pane, line), [bridge, pane]);
     const reattach = useCallback(() => setAttempt((count) => count + 1), []);
-    return { watch, loadOlder, send, reattach, start: reattach };
+    const ended = useCallback(() => end.ended(), [end]);
+    return { watch, loadOlder, send, ended, reattach, start: reattach };
 }

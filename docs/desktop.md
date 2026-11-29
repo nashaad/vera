@@ -820,7 +820,9 @@ sidebar row moves from `Chats` to that folder's group on the next listing. The
 box keeps what you had typed. If the host refuses, a line above the box says
 why: a file in the picked folder has the same name as one of the chat's files
 (nothing is moved), Vera is still working in the conversation, the folder can't
-be used, the conversation no longer exists, or the move failed. The terminal has
+be used, the conversation no longer exists, or the move failed. When the host had
+already closed the session for the move, the window opens the same session
+again after a refusal, so the box is connected once more. The terminal has
 no command for this move.
 
 On New Chat the folder chip is a menu: the folders of your eight most recent

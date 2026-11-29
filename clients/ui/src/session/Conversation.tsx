@@ -59,7 +59,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     }, [run]);
     // Only the session the main area shows opens page tabs; a Chat tab's or a subagent's notices stay in their own view.
     const noticePage = useNoticePage();
-    const { watch, loadOlder, send, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, pane === "main" ? noticePage : undefined);
+    const { watch, loadOlder, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, pane === "main" ? noticePage : undefined);
     const agentStart = useStartAgent(bridge, agentId, watch.phase === "attached", send, pane);
     const helpRefused = agentStart.name === HELP_AGENT ? agentStart.refused : undefined;
     // The host ended this session's watch while it moved; open it again and read the row's new folder.
@@ -67,6 +67,10 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
         reattach();
         refreshSessions();
     }, [reattach, refreshSessions]);
+    // A refused move closes the watch first when the host had started moving the session; reopen it then, and only then.
+    const onMoveRefused = useCallback(() => {
+        if (closedByHost()) reattach();
+    }, [closedByHost, reattach]);
     const row = connection.sessionRows?.find((candidate) => candidate.id === agentId);
     const folder = row === undefined || row.workspace.length === 0 ? workspace : row.workspace;
     const chat = row?.chat ?? fallbackChat;
@@ -188,6 +192,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
                     folder={folder}
                     chat={chat}
                     onMoved={onMoved}
+                    onMoveRefused={onMoveRefused}
                     agentStart={agentStart}
                 />
             </div>

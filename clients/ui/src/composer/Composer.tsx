@@ -18,6 +18,8 @@ export interface SessionComposerProps {
     readonly chat: boolean;
     // Runs after the host moved the session to another folder.
     readonly onMoved: () => void;
+    // Runs after a move is refused; the caller reopens the watch if the host closed it.
+    readonly onMoveRefused: () => void;
     // What the session has answered about the agent it was opened for; a held first prompt waits on it.
     readonly agentStart: AgentStart;
 }

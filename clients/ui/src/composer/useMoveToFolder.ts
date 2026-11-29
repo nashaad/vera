@@ -14,8 +14,9 @@ export interface MoveToFolder {
 
 const FAILED: MoveSessionOutcome = { status: "rejected", reason: "failed" };
 
-// Picks a folder in the shell and moves one session there. `onMoved` runs once the host has moved it.
-export function useMoveToFolder(bridge: DesktopBridge, agentId: string, onMoved: () => void): MoveToFolder {
+// Picks a folder in the shell and moves one session there. `onMoved` runs once the host has moved it;
+// `onRefused` runs after a refusal, once its notice is set.
+export function useMoveToFolder(bridge: DesktopBridge, agentId: string, onMoved: () => void, onRefused: () => void): MoveToFolder {
     const [moving, setMoving] = useState(false);
     const [problem, setProblem] = useState<string | undefined>(undefined);
     const running = useRef(false);
@@ -36,8 +37,11 @@ export function useMoveToFolder(bridge: DesktopBridge, agentId: string, onMoved:
             if (!mounted.current) return;
             setMoving(false);
             if (outcome.status === "moved") onMoved();
-            else if (outcome.status === "rejected") setProblem(moveRefusalNotice(outcome.reason));
+            else if (outcome.status === "rejected") {
+                setProblem(moveRefusalNotice(outcome.reason));
+                onRefused();
+            }
         });
-    }, [bridge, agentId, onMoved]);
+    }, [bridge, agentId, onMoved, onRefused]);
     return { moving, problem, run };
 }

@@ -55,7 +55,7 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, agentStart }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart }: SessionComposerProps) {
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -93,7 +93,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const empty = promptText.trim().length === 0;
     const branch = useBranch(bridge, chat ? undefined : folder);
     const missing = useFolderMissing(bridge, folder, chat);
-    const move = useMoveToFolder(bridge, agentId, onMoved);
+    const move = useMoveToFolder(bridge, agentId, onMoved, onMoveRefused);
     const onRefused = useCallback((reason: string) => {
         setNotice(reason);
         setAutoSend(false);
