@@ -312,19 +312,19 @@ describe("note diff and merge", () => {
         });
     });
 
-    test("@core restores a removed standalone block ID with its spacing", () => {
+    test("@core keeps a one-sided block edit without its removed standalone ID", () => {
         for (const ending of ["\n", "\r\n"]) {
             const base = ["> quote", "", "^id", "", "After", ""].join(ending);
             const mine = ["> quote edit", "", "After", ""].join(ending);
             const head = base.replace("After", "Head");
-            const expected = ["> quote edit", "", "^id", "", "Head", ""].join(ending);
+            const expected = ["> quote edit", "", "Head", ""].join(ending);
             expect(merge3(base, mine, head)).toMatchObject({
-                ok: true, text: expected, conflicts: [], ids: { aliases: [], deletedIds: [] },
+                ok: true, text: expected, conflicts: [], ids: { aliases: [], deletedIds: ["id"] },
             });
         }
         const base = "> quote\n\n^id";
         expect(merge3(base, "> quote", base)).toMatchObject({
-            ok: true, text: base, conflicts: [], ids: { aliases: [], deletedIds: [] },
+            ok: true, text: "> quote", conflicts: [], ids: { aliases: [], deletedIds: ["id"] },
         });
     });
 

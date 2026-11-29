@@ -294,17 +294,26 @@ function standaloneInsertion(scanned: readonly ScannedLine[], ownerIndex: number
 }
 
 export function restoreIds(base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance): RestoredIds {
+    const { strippedIds: _, ...restored } = restoreIdsForMerge(base, head, incoming, merged, provenance);
+    return restored;
+}
+
+export function restoreIdsForMerge(
+    base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance,
+): RestoredIds & { strippedIds: string[] } {
     const original = liftIds(base);
+    const originalIds = new Set(original.ids.map((item) => item.id));
+    const strippedIds: string[] = [];
     const known = original.ids.map((item) => item.id);
     const sources = [liftIds(head, known), liftIds(incoming, known), original];
     const output = liftIds(merged, known);
     if (sources.every((source) => source.ids.length === 0) && output.ids.length === 0) {
-        return { text: merged, aliases: [], deletedIds: [], duplicates: [] };
+        return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds };
     }
     if (head === incoming && output.text === sources[0]!.text && new Set(sources[0]!.ids.map((item) => item.line)).size === sources[0]!.ids.length) {
         const counts = new Map<string, number>();
         for (const item of sources[0]!.ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id) };
+        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
     }
     if (!provenance && sources.some(hasRepeatedIdText)) throw new MissingIdProvenanceError();
     const target = lines(output.text);
@@ -371,7 +380,11 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
             if (targetLine === undefined) continue;
             if (carried && carriedLine === targetLine) consumedIncoming.add(carried);
             const existingLines = placedLines.get(item.id) ?? new Set<number>();
-            if (existingLines.has(targetLine) || existingLines.size >= (limits.get(item.id) ?? 1)) continue;
+            if (existingLines.has(targetLine)) continue;
+            if (existingLines.size >= (limits.get(item.id) ?? 1)) {
+                if (sourceIndex === 1 && !originalIds.has(item.id)) strippedIds.push(item.id);
+                continue;
+            }
             existingLines.add(targetLine);
             placedLines.set(item.id, existingLines);
             const previous = assignments.get(targetLine);
@@ -410,7 +423,7 @@ export function restoreIds(base: string, head: string, incoming: string, merged:
     const text = pieces.join("");
     const counts = new Map<string, number>();
     for (const item of liftIds(text).ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id) };
+    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
 }
 
 export interface TextRange {
