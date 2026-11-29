@@ -4,6 +4,7 @@ import { checkMergeReparse } from "./parse.ts";
 import type { ReparseFailure } from "./parse.ts";
 import { liftIds, MissingIdProvenanceError, normalizePastedIds, restoreIds } from "./ids.ts";
 import type { IdAlias } from "./ids.ts";
+import { resolveDivergentMoves } from "./moves.ts";
 import { hasAmbiguousIdentity, hasAmbiguousStandaloneEdit, lineComparator, mergeLines, mergeProvenance } from "./provenance.ts";
 import type { MergeLine, MergeOrigin } from "./provenance.ts";
 
@@ -56,6 +57,11 @@ interface TokenMerge<T> {
     origins: MergeOrigin[];
 }
 
+interface TokenHunks<T> {
+    mine: DiffHunk<T>[];
+    head: DiffHunk<T>[];
+}
+
 function append<T>(output: T[], values: readonly T[]): void {
     for (const value of values) output.push(value);
 }
@@ -106,9 +112,10 @@ function mergeTokens<T>(
     base: T[], mine: T[], head: T[], keepBothInserts = true,
     equal: (a: T, b: T) => boolean = (a, b) => a === b,
     equalInsert: (a: T, b: T) => boolean = equal,
+    prepared?: TokenHunks<T>,
 ): TokenMerge<T> {
-    const myHunks = diffHunks(base, mine, equal);
-    const headHunks = diffHunks(base, head, equal);
+    const myHunks = prepared?.mine ?? diffHunks(base, mine, equal);
+    const headHunks = prepared?.head ?? diffHunks(base, head, equal);
     const result: T[] = [];
     const origins: MergeOrigin[] = [];
     const conflicts: TokenConflict<T>[] = [];
@@ -242,6 +249,10 @@ function wordSuggestion(base: string, mine: string, head: string): string | null
 }
 
 export function merge3(base: string, mine: string, head: string): MergeResult {
+    return merge3Internal(base, mine, head, true);
+}
+
+function merge3Internal(base: string, mine: string, head: string, resolveMoves: boolean): MergeResult {
     if (mine === head) {
         return {
             ok: true,
@@ -278,11 +289,35 @@ export function merge3(base: string, mine: string, head: string): MergeResult {
     }
     const equalInsert = (left: MergeLine, right: MergeLine) => equal(left, right)
         && (left.id === undefined || right.id === undefined || left.id === right.id);
-    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert);
-    const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
     const baseLines = lines(base);
     const headLines = lines(head);
     const mineLines = lines(normalized.text);
+    const prepared = {
+        head: diffHunks(tokens.base, tokens.head, equal),
+        mine: diffHunks(tokens.base, tokens.incoming, equal),
+    };
+    if (resolveMoves) {
+        const moves = resolveDivergentMoves(
+            { rawLines: baseLines, lifted: liftedBase, tokens: tokens.base },
+            { rawLines: headLines, lifted: liftedHead, tokens: tokens.head },
+            { rawLines: mineLines, lifted: liftedMine, tokens: tokens.incoming },
+            prepared.head, prepared.mine,
+        );
+        if (moves.incoming !== null) {
+            const result = merge3Internal(base, moves.incoming, head, false);
+            if (!result.ok) return result;
+            const existing = new Map(result.conflicts.map((conflict, index) => [JSON.stringify([conflict.base, conflict.mine]), index]));
+            for (const conflict of moves.conflicts) {
+                const index = existing.get(JSON.stringify([conflict.base, conflict.mine]));
+                if (index === undefined) result.conflicts.push(conflict);
+                else result.conflicts[index] = conflict;
+            }
+            result.ids.strippedIds = [...new Set([...normalized.strippedIds, ...result.ids.strippedIds])];
+            return result;
+        }
+    }
+    const merged = mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, prepared);
+    const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
     const conflicts = merged.conflicts.map((conflict): MergeConflict => {
         const kept = headLines.slice(conflict.headStart, conflict.headStart + conflict.kept.length).join("");
         const original = baseLines.slice(conflict.start, conflict.start + conflict.base.length).join("");

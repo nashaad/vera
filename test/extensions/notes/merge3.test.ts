@@ -194,6 +194,109 @@ describe("note diff and merge", () => {
             ok: true, text: "Same ^b\n\nSame ^a\n", conflicts: [],
             ids: { aliases: [], deletedIds: [] },
         });
+        expect(merge3(base, "Same ^b\n\nSame ^a\n", head)).toMatchObject({
+            ok: true, text: "Same ^b\n\nHead\n\nSame ^a\n", conflicts: [],
+            ids: { aliases: [], deletedIds: [] },
+        });
+    });
+
+    test("@core keeps the head placement when both sides move the same paragraph", () => {
+        const base = "A ^a\n\nB ^b\n\nC ^c\n\nD ^d\n";
+        const head = "A ^a\n\nC ^c\n\nB ^b\n\nD ^d\n";
+        const mine = "A ^a\n\nC ^c\n\nD ^d\n\nB ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: head, conflicts: [], ids: { aliases: [], deletedIds: [] },
+        });
+    });
+
+    test("@core keeps head precedence across divergent single-paragraph moves", () => {
+        const ids = ["a", "b", "c", "d", "e"];
+        const render = (order: string[]) => order.map((id) => `${id.toUpperCase()} ^${id}\n`).join("\n");
+        const move = (id: string, position: number) => {
+            const order = ids.filter((value) => value !== id);
+            order.splice(position, 0, id);
+            return order;
+        };
+        for (const [original, id] of ids.entries()) {
+            for (let headPosition = 0; headPosition < ids.length; headPosition++) {
+                for (let minePosition = 0; minePosition < ids.length; minePosition++) {
+                    if (headPosition === original || minePosition === original || headPosition === minePosition) continue;
+                    const head = render(move(id, headPosition));
+                    const mine = render(move(id, minePosition));
+                    expect(merge3(render(ids), mine, head)).toMatchObject({
+                        ok: true, text: head, conflicts: [], ids: { aliases: [], deletedIds: [] },
+                    });
+                }
+            }
+        }
+    });
+
+    test("@core reports text differences at the head placement after divergent moves", () => {
+        const base = "A ^a\n\nB ^b\n\nC ^c\n\nD ^d\n";
+        const head = "A ^a\n\nC ^c\n\nB ^b\n\nD ^d\n";
+        const mine = "A ^a\n\nC ^c\n\nD ^d\n\nB from mine ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: head, ids: { aliases: [], deletedIds: [] },
+            conflicts: [{ kept: "B ^b", base: "B ^b", mine: "B from mine ^b", suggested: null }],
+        });
+    });
+
+    test("@core keeps equal moved edits without changing final line endings", () => {
+        for (const newline of ["\n", "\r\n"]) {
+            const render = (items: string[]) => items.join(newline + newline);
+            const base = render(["A ^a", "B ^b", "C ^c", "D ^d"]);
+            const head = render(["A ^a", "C ^c", "B new ^b", "D ^d"]);
+            const mine = render(["A ^a", "C ^c", "D ^d", "B new ^b"]);
+            expect(merge3(base, mine, head)).toMatchObject({ ok: true, text: head, conflicts: [] });
+        }
+        const mixedBase = "A ^a\r\n\r\nB ^b\n\nC ^c\n\nD ^d\n";
+        const mixedHead = "A ^a\r\n\r\nC ^c\n\nB ^b\n\nD ^d\n";
+        const mixedMine = "A ^a\r\n\r\nC ^c\n\nD ^d\n\nB ^b\n";
+        expect(merge3(mixedBase, mixedMine, mixedHead)).toMatchObject({
+            ok: true, text: mixedHead, conflicts: [],
+        });
+    });
+
+    test("@core keeps head placement for multiline and standalone blocks", () => {
+        const multiline = "B first\nB second ^b\n";
+        const base = `A ^a\n\n${multiline}\nC ^c\n\nD ^d\n`;
+        const head = `A ^a\n\nC ^c\n\n${multiline}\nD ^d\n`;
+        const mine = "A ^a\n\nC ^c\n\nD ^d\n\nB first\nB edited ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: head,
+            conflicts: [{
+                kept: "B first\nB second ^b", base: "B first\nB second ^b",
+                mine: "B first\nB edited ^b", suggested: null,
+            }],
+        });
+        const standalone = "> B\n\n^b\n";
+        const blockBase = `A ^a\n\n${standalone}\nC ^c\n\nD ^d\n`;
+        const blockHead = `A ^a\n\nC ^c\n\n${standalone}\nD ^d\n`;
+        const blockMine = `A ^a\n\nC ^c\n\nD ^d\n\n${standalone}`;
+        expect(merge3(blockBase, blockMine, blockHead)).toMatchObject({
+            ok: true, text: blockHead, conflicts: [], ids: { aliases: [], deletedIds: [] },
+        });
+        expect(merge3(blockBase.trimEnd(), blockMine.trimEnd(), blockHead.trimEnd())).toMatchObject({
+            ok: true, text: blockHead.trimEnd(), conflicts: [], ids: { aliases: [], deletedIds: [] },
+        });
+    });
+
+    test("@core preserves unrelated insertions while resolving a moved paragraph", () => {
+        const base = "A ^a\n\nB ^b\n\nC ^c\n\nD ^d\n";
+        const head = "A ^a\n\nC ^c\n\nB head ^b\n\nD ^d\n";
+        const mine = "A ^a\n\nC ^c\n\nD ^d\n\nExtra\n\nB mine ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: `${head}\nExtra\n`,
+            conflicts: [{ kept: "B head ^b", base: "B ^b", mine: "B mine ^b", suggested: null }],
+        });
+    });
+
+    test("@core accepts a swap made by only one side", () => {
+        const base = "A ^a\n\nB ^b\n";
+        const mine = "B ^b\n\nA ^a\n";
+        expect(merge3(base, mine, base)).toMatchObject({
+            ok: true, text: mine, conflicts: [], ids: { aliases: [], deletedIds: [] },
+        });
     });
 
     test("@core restores split IDs and aliases joined IDs through the merge", () => {
