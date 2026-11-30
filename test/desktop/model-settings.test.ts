@@ -152,6 +152,15 @@ describe("model settings", () => {
         expect(watched.modelRefused).toEqual({ requestId: "r2", reason: "unavailable" });
     });
 
+    test("a direct settings reply can clear the saved catalog", () => {
+        const full = parseSessionLine(JSON.stringify({ type: "model_settings", requestId: "r1", settings: wireSettings, pending: false }));
+        const empty = parseSessionLine(JSON.stringify({ type: "model_settings", requestId: "desktop-models-crow", settings: { ...wireSettings, availableModels: [], pooled: [] }, pending: false }));
+        if (full === undefined || empty === undefined) throw new Error("replies did not parse");
+        const watched = reduceWatch(reduceWatch(initialWatch("crow"), full), empty);
+        expect(watched.models?.settings.catalog).toEqual([]);
+        expect(watched.models?.settings.shortlist).toEqual([]);
+    });
+
     test("@core a reply with an empty catalog keeps the lists the watch already has", () => {
         const full = parseSessionLine(JSON.stringify({ type: "model_settings", requestId: "r1", settings: wireSettings, pending: false, seq: 4 }));
         const bare = { ...wireSettings, reasoningEffort: "low", availableModels: [], pooled: [{ provider: "deepseek", model: "flash", label: "flash", available: false, levels: [] }] };

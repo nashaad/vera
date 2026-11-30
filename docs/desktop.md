@@ -1112,6 +1112,9 @@ has the full name and the provider. It opens a menu:
   model the provider dropped stays, marked current.
 - When the session runs a model that is not a favorite, it shows first under
   `Running, not in favorites`.
+- `Refresh models` refreshes all enabled providers that support catalog refresh
+  in place. The menu reports catalogs that need a refresh or whose latest refresh
+  failed; a saved list remains available after a failure.
 - `All models…` opens the Models browser.
 
 Picking a model in a session switches it and makes it the default for new
@@ -1186,7 +1189,8 @@ window.
 Settings > Models lists the kept models first and the connected providers'
 other catalog models below. Search filters both groups. A switch keeps a model
 or removes it from the model picker; it does not change the running model.
-Refresh lists models again from connected providers that support it. When no
+Refresh lists models again from connected providers that support it; individual
+provider refresh controls remain here. When no
 provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
