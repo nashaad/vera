@@ -1,13 +1,5 @@
 /* views */
 
-:root {
-    --session-tag-red: var(--vera-danger);
-    --session-tag-yellow: var(--vera-warning);
-    --session-tag-green: var(--vera-success);
-    --session-tag-blue: var(--vera-link);
-    --session-tag-gray: var(--vera-text-muted);
-}
-
 .menu-color-swatch {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 2.5);

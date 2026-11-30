@@ -51,8 +51,8 @@ export function applyTheme(
         root.style.setProperty(`--session-glyph-${color}-secondary`, tones[1]!);
         root.style.setProperty(`--session-glyph-${color}-highlight`, tones[2]!);
     }
-    for (const color of ["orange", "purple", "pink"] as const) {
-        root.style.setProperty(`--session-tag-${color}`, sessionTagPalette.dots[scheme][color]);
+    for (const [color, value] of Object.entries(sessionTagPalette.dots[scheme])) {
+        root.style.setProperty(`--session-tag-${color}`, value);
     }
     root.setAttribute("data-theme", applied);
     root.setAttribute("data-color-scheme", colorScheme(applied));

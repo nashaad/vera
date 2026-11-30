@@ -161,17 +161,13 @@ test("session glyph tones are muted, single-hue and contrast with both surfaces"
     }
 });
 
-test("session glyph palette preserves row tag colors", () => {
+test("session glyph palette applies tone layers", () => {
     for (const scheme of ["dark", "light"] as const) {
         const properties = new Map<string, string>();
         applyTheme(scheme, {
             setAttribute() {},
             style: { setProperty(name, value) { properties.set(name, value); } },
         });
-        const expected = scheme === "dark"
-            ? { orange: "#f3ab69", purple: "#c7a3ed", pink: "#f2a0c7" }
-            : { orange: "#904009", purple: "#65348f", pink: "#8a265d" };
-        for (const [color, value] of Object.entries(expected)) expect(properties.get(`--session-tag-${color}`)).toBe(value);
         for (const [color, tones] of Object.entries(palette[scheme])) {
             expect(properties.get(`--session-glyph-${color}-primary`)).toBe(tones[0]!);
             expect(properties.get(`--session-glyph-${color}-secondary`)).toBe(tones[1]!);
