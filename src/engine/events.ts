@@ -666,9 +666,12 @@ export type EngineEvent =
     | ToolPresentationReadyEvent
     | TurnFinishedEvent;
 
-export type EngineEventSubscriber = (
+export type EngineEventSubscriber = ((
     event: EngineEvent,
-) => void;
+) => void) & {
+    turnEnded?: () => void;
+    currentModelRequest?: () => ModelRequestEvent | undefined;
+};
 
 export class EngineEventBus {
     private readonly subscribers = new Set<EngineEventSubscriber>();
@@ -685,6 +688,23 @@ export class EngineEventBus {
             } catch {
             }
         }
+    }
+
+    turnEnded(): void {
+        for (const subscriber of this.subscribers) {
+            try {
+                subscriber.turnEnded?.();
+            } catch {
+            }
+        }
+    }
+
+    currentModelRequest(): ModelRequestEvent | undefined {
+        for (const subscriber of this.subscribers) {
+            const request = subscriber.currentModelRequest?.();
+            if (request !== undefined) return request;
+        }
+        return undefined;
     }
 }
 
@@ -827,6 +847,8 @@ export function createJsonlEventLogger(
     let logPrepared = false;
     let pending: string[] = [];
     let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let currentRequest: ModelRequestEvent | undefined;
+    let requestTimestamp: string | undefined;
 
     const drain = (quiet: boolean): void => {
         if (scheduled !== undefined) {
@@ -851,6 +873,25 @@ export function createJsonlEventLogger(
     };
 
     const quietDrain = (): void => drain(true);
+    const finishRequest = (): void => {
+        const request = currentRequest;
+        const timestamp = requestTimestamp;
+        currentRequest = undefined;
+        requestTimestamp = undefined;
+        if (request === undefined || timestamp === undefined) return;
+        writeModelRequestSnapshot(options.path, {
+            timestamp,
+            sessionId: options.sessionId,
+            ...request,
+        });
+    };
+    const exitDrain = (): void => {
+        try {
+            finishRequest();
+        } catch {
+        }
+        quietDrain();
+    };
 
     const write = (event: EngineEvent): void => {
         const level = eventLogLevel(event.type);
@@ -860,13 +901,15 @@ export function createJsonlEventLogger(
             if (!logPrepared) {
                 prepareEventLog(options.path);
                 logPrepared = true;
-                drainOnExit(quietDrain);
+                drainOnExit(exitDrain);
             }
-            writeModelRequestSnapshot(options.path, {
-                timestamp,
-                sessionId: options.sessionId,
-                ...event,
-            });
+            currentRequest = event;
+            requestTimestamp = timestamp;
+        } else if (event.type === "turn_finished") {
+            try {
+                finishRequest();
+            } catch {
+            }
         }
 
         if (LEVEL_RANK[level] < threshold) {
@@ -876,7 +919,7 @@ export function createJsonlEventLogger(
         if (!logPrepared) {
             prepareEventLog(options.path);
             logPrepared = true;
-            drainOnExit(quietDrain);
+            drainOnExit(exitDrain);
         }
 
         pending.push(`${JSON.stringify({
@@ -904,9 +947,11 @@ export function createJsonlEventLogger(
 
     const logger: JsonlEventLogger = Object.assign(write, {
         flush: (): void => drain(false),
+        turnEnded: finishRequest,
+        currentModelRequest: (): ModelRequestEvent | undefined => currentRequest,
         close: (): void => {
-            liveLoggers.delete(quietDrain);
-            drain(true);
+            liveLoggers.delete(exitDrain);
+            exitDrain();
         },
     });
     return logger;

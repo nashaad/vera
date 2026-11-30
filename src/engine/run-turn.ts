@@ -2233,6 +2233,7 @@ export async function runTurn(
         turnThrew = true;
         throw error;
     } finally {
+        state.events.turnEnded();
         state.turnStartPending = false;
         // A denial srt's monitor dropped is read from the system log after the
         // turn, in the background: the query must not delay anything.

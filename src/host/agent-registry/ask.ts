@@ -108,9 +108,12 @@ export async function askSession(
     if (blocked !== undefined) {
         throw new SessionBlockedError(blocked);
     }
-    const saved = entry.eventLogPath === undefined
-        ? undefined
-        : await readModelRequestSnapshot(entry.eventLogPath, id);
+    const saved = (entry.worker === undefined
+        ? entry.events.currentModelRequest()
+        : await entry.worker.currentModelRequest(signal))
+        ?? (entry.eventLogPath === undefined
+            ? undefined
+            : await readModelRequestSnapshot(entry.eventLogPath, id));
     if (saved === undefined) {
         throw new Error(`Session ${id} has not sent a model request yet`);
     }

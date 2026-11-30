@@ -137,7 +137,9 @@ vera inspect ~/.vera/runtime/sessions/<session-id>.jsonl
 
 This prints the latest recorded provider-neutral request: system prompt,
 model-visible messages, and offered tools. It is not the provider's wire
-payload.
+payload. The request is saved when a turn ends. During a running turn this
+prints the previous turn's request; during a session's first turn there is
+none yet.
 
 > [!WARNING]
 > The export can contain project files, tool results, prompts, and private

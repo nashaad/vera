@@ -22,7 +22,8 @@ import { indexStoredSession } from "../../src/host/session-host/storage.ts";
 import { trashSessionArtifacts } from "../../src/host/session-trash.ts";
 import { chatFolderPath } from "../../src/store/chat-folder.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
-import { emptyUsage, type AssistantMessage } from "../../src/model/types.ts";
+import { ModelEventStream } from "../../src/model/stream.ts";
+import { emptyUsage, type AssistantMessage, type ModelAdapter } from "../../src/model/types.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
 interface MoveContext {
@@ -38,6 +39,8 @@ async function withMoves<T>(
     body: (context: MoveContext) => Promise<T>,
     options: {
         readonly delayMs?: number;
+        readonly adapter?: ModelAdapter;
+        readonly noExtensions?: boolean;
         readonly eventLogs?: boolean;
         readonly trash?: (path: string) => Promise<void>;
         readonly hostLog?: (entry: Record<string, unknown>) => void;
@@ -49,18 +52,18 @@ async function withMoves<T>(
     await mkdir(sessions);
     await mkdir(join(project, ".vera", "agents"), { recursive: true });
     await writeFile(join(project, ".vera", "agents", "builder.md"), "---\ndescription: Builds things.\n---\nBuild things.");
-    const extensions = await startExtensionRegistry({
+    const extensions = options.noExtensions === true ? undefined : await startExtensionRegistry({
         extensions: includedExtensionConfigs([]),
     });
     const logs = join(root, "logs");
     const eventLog = (id: string, cwd: string) => defaultEventLogPath(id, cwd, logs);
     const registry = new AgentRegistry({
         ...(options.hostLog === undefined ? {} : { hostLog: options.hostLog }),
-        createAdapter: () => new FauxAdapter([textResponse("done")], { delayMs: options.delayMs ?? 0 }),
+        createAdapter: () => options.adapter ?? new FauxAdapter([textResponse("done")], { delayMs: options.delayMs ?? 0 }),
         ...(options.eventLogs === true ? { eventLogPathForId: eventLog } : {}),
         model: "faux/test",
         approvalMode: "auto",
-        registeredAgents: extensions.agents(),
+        registeredAgents: extensions?.agents() ?? [],
         trashSessionArtifacts: (artifacts) => trashSessionArtifacts(artifacts, {
             moveToTrash: async ([bundle]) => {
                 await options.trash?.(bundle!);
@@ -77,7 +80,7 @@ async function withMoves<T>(
         });
     } finally {
         await registry.close();
-        await extensions.close();
+        await extensions?.close();
         await rm(root, { recursive: true, force: true });
     }
 }
@@ -217,6 +220,60 @@ test("a move is refused as busy while a prompt is queued or running and succeeds
         expect(await registry.moveSession("chat", { workspace: project }, context.sessions))
             .toEqual({ status: "moved", workspace: project });
     }, { delayMs: 150 });
+});
+
+test("a move waits for an in-flight turn to finalize its model request snapshot", async () => {
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const adapter: ModelAdapter = {
+        stream: () => {
+            const stream = new ModelEventStream();
+            stream.push({ type: "start" });
+            markStarted();
+            void released.then(() => stream.push({ type: "done", message: textResponse("done") }));
+            return stream;
+        },
+    };
+    try {
+        await withMoves(async (context) => {
+            const { registry, project, sessions, eventLog } = context;
+            const agent = await chatWithFiles(context);
+            const from = modelRequestSnapshotPath(eventLog("chat", agent.workspace));
+            const to = modelRequestSnapshotPath(eventLog("chat", project));
+            const attachment = agent.attach();
+            expect((await attachment.receive()).type).toBe("history");
+            attachment.send({ type: "prompt", content: "The crow finds a compass" });
+            await started;
+
+            try {
+                expect(await registry.moveSession("chat", { workspace: project }, sessions))
+                    .toEqual({ status: "busy" });
+                expect(await readFile(join(agent.workspace, "notes.txt"), "utf8")).toBe("kept\n");
+                expect(await readdir(project)).toEqual([".vera"]);
+                expect(await exists(from)).toBe(false);
+                expect(await exists(to)).toBe(false);
+                expect(registry.find("chat")).toBe(agent);
+            } finally {
+                release();
+            }
+
+            while ((await attachment.receive()).type !== "turn_finished") {}
+            const snapshot = await readFile(from, "utf8");
+            expect(snapshot).toContain("The crow finds a compass");
+            expect(await exists(`${from}.pending`)).toBe(false);
+
+            expect(await registry.moveSession("chat", { workspace: project }, sessions))
+                .toEqual({ status: "moved", workspace: project });
+            expect(await readFile(join(project, "notes.txt"), "utf8")).toBe("kept\n");
+            expect(await exists(from)).toBe(false);
+            expect(await readFile(to, "utf8")).toBe(snapshot);
+            expect(await exists(`${to}.pending`)).toBe(false);
+        }, { adapter, eventLogs: true, noExtensions: true });
+    } finally {
+        release();
+    }
 });
 
 test("a move is refused as busy while the same id is being moved or trashed", async () => {
