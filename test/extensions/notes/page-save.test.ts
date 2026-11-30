@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SaveLoop, type SaveBuffer, type SaveStatus } from "../../../extensions/notes/browser/save-loop.ts";
-import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
+import type { NoteConflict, NoteConflictUpdate, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 
 interface PendingSave {
     readonly rev: number;
@@ -79,6 +79,78 @@ async function settle(): Promise<void> {
 }
 
 describe("Notes page save loop", () => {
+    test("reports saved for a projected head without re-preparing updates for status", async () => {
+        const buffer = new Buffer("visible draft");
+        const statuses: SaveStatus[] = [];
+        let preparations = 0;
+        const loop = new SaveLoop({
+            rev: 1, text: "head", buffer,
+            prepareText: () => "head",
+            prepareUpdates: () => { preparations++; return []; },
+            save: async () => { throw new Error("unexpected save"); },
+            onStatus: status => statuses.push(status), onConflicts: () => {},
+        });
+        expect(await loop.saveNow()).toBe(true);
+        expect(statuses.at(-1)).toBe("saved");
+        expect(preparations).toBe(1);
+    });
+
+    test("saves update-only changes with snapshots and drains in-flight updates", async () => {
+        const buffer = new Buffer("crow");
+        const pending: NoteConflictUpdate[] = [{ id: 1, mine: "first", foldIds: [2] }];
+        const calls: Array<{ rev: number; updates: readonly NoteConflictUpdate[]; resolve: (result: SaveNoteResult) => void }> = [];
+        const saved: Array<readonly NoteConflictUpdate[]> = [];
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer,
+            prepareUpdates: () => pending,
+            onUpdatesSaved: updates => {
+                saved.push(updates);
+                for (const update of updates) {
+                    const index = pending.findIndex(item => item.id === update.id && item.mine === update.mine);
+                    if (index !== -1) pending.splice(index, 1);
+                }
+            },
+            save: (rev, _text, updates) => new Promise(resolve => calls.push({ rev, updates, resolve })),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        const saving = loop.saveNow();
+        (pending[0]!.foldIds as number[]).push(3);
+        pending[0] = { id: 1, mine: "second" };
+        loop.changed();
+        expect(calls[0]!.updates).toEqual([{ id: 1, mine: "first", foldIds: [2] }]);
+        calls[0]!.resolve(success(2));
+        await settle();
+        expect(calls[1]!.rev).toBe(2);
+        expect(calls[1]!.updates).toEqual([{ id: 1, mine: "second" }]);
+        calls[1]!.resolve(success(3));
+        expect(await saving).toBe(true);
+        expect(saved).toHaveLength(2);
+        expect(pending).toEqual([]);
+        loop.stop();
+    });
+
+    test("retains failed updates and applies conflicts before notifying", async () => {
+        const buffer = new Buffer("crow");
+        const updates: NoteConflictUpdate[] = [{ id: 1, mine: "mine" }];
+        const events: string[] = [];
+        const conflict: NoteConflict = { id: 2, doc: "note", rev: 2, kept: "head", base: "base", mine: "mine", suggested: null, author: "user", state: "open", createdAt: 1 };
+        let fail = true;
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer,
+            prepareUpdates: () => updates,
+            onUpdatesSaved: () => { events.push("updates"); updates.length = 0; },
+            save: async () => { if (fail) throw new Error("failed"); return success(2, null, [conflict]); },
+            applySaveResult: (_sent, _saved, _patch, conflicts) => { expect(conflicts).toEqual([conflict]); events.push("apply"); },
+            onStatus: () => {}, onConflicts: () => { events.push("conflicts"); },
+        });
+        expect(await loop.saveNow()).toBe(false);
+        expect(updates).toHaveLength(1);
+        expect(events).toEqual([]);
+        await settle();
+        fail = false;
+        expect(await loop.saveNow()).toBe(true);
+        expect(events).toEqual(["updates", "apply", "conflicts"]);
+    });
     test("@core calls the default timers with the global receiver", async () => {
         const clock = new Clock();
         const originalSetTimeout = globalThis.setTimeout;
@@ -219,6 +291,24 @@ describe("Notes page save loop", () => {
         expect(calls).toHaveLength(1);
         expect(await loop.saveNow()).toBe(false);
         expect(calls).toHaveLength(1);
+    });
+
+    test("@core stopping during conflict metadata loading does not update the closed editor", async () => {
+        const buffer = new Buffer("crow sails");
+        let release: (() => void) | undefined;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const loop = new SaveLoop({
+            rev: 1, text: "crow", buffer,
+            save: async () => success(2, [{ from: 0, to: 4, insert: "raven" }]),
+            onUpdatesSaved: async () => { await gate; },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        const saving = loop.saveNow();
+        await settle();
+        loop.stop();
+        release!();
+        expect(await saving).toBe(false);
+        expect(buffer.text).toBe("crow sails");
     });
 
     test("@core stopping during a save does not update the closed editor", async () => {

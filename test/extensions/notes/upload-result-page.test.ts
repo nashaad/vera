@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
+import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 
 test("upload finish reassembles a large host result", async () => {
@@ -32,6 +33,32 @@ test("upload finish reassembles a large host result", async () => {
         const response = await call("upload-finish", { uploadId, text: "" });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual(payload);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("upload routes preserve the open-conflict refusal", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-upload-refusal-"));
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    installImageRoutes({
+        storage: { profile: root },
+        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        host: { request: async (name: string) => {
+            if (name === "image-upload-abort") return {};
+            throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR);
+        } },
+    } as never);
+    try {
+        for (const [name, body] of [
+            ["upload-start", { name: "crow.md", sourcePath: "crow.md", textSize: 0, images: [] }],
+            ["upload-finish", { uploadId: "upload", text: "" }],
+        ] as const) {
+            const url = new URL(`http://localhost/${name}`);
+            const response = await routes.get(name)!(new Request(url.toString(), { method: "POST", body: JSON.stringify(body) }), url);
+            expect(response.status).toBe(400);
+            expect(await response.json()).toEqual({ error: "Resolve open conflicts before uploading into this note." });
+        }
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

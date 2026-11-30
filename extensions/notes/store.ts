@@ -27,6 +27,7 @@ import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
 import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
+import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import type {
     ConflictPage,
     ConflictPageOptions,
@@ -335,9 +336,17 @@ export class NotesStore {
         ).all(id);
     }
 
+    checkUpload(id: string, baseRev: number): void {
+        const head = this.head(id);
+        if (this.database.query<null, [string]>("SELECT 1 FROM conflicts WHERE doc = ? AND state = 'open' LIMIT 1").get(id)) {
+            throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR);
+        }
+        if (head !== baseRev) throw new Error("This note changed. Upload again.");
+    }
+
     saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = []): SaveNoteResult {
         const save = this.database.transaction(() => {
-            if (this.head(input.id) !== input.baseRev) throw new Error("This note changed. Upload again.");
+            this.checkUpload(input.id, input.baseRev);
             this.storeImageItems(input.id, items);
             if (sourcePath !== undefined) this.setSourcePath(input.id, sourcePath);
             const result = saveNote(this.database, input, true);

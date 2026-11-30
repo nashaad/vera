@@ -37,6 +37,7 @@ test("@core Markdown source is second and its default survives a page reload", a
         const name = new URL(String(input)).pathname.slice(1);
         if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow ^bird" });
+        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [
             { extensionId: "other.first", pageId: "edit", title: "First editor" },
             { ...SOURCE, title: "Markdown source" },

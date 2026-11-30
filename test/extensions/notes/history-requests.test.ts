@@ -95,7 +95,10 @@ test("@core unanchored conflict requests refuse writing choices and allow theirs
         expect(open.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "open"]]);
         expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id })))
             .toMatchObject({ rev: 1, text: "Launch Monday" });
+        expect(await json<{ error: string }>(await post("restore", { id: created.id, rev: 1 }), 500)).toEqual({ error: "Resolve open conflicts before restoring this note." });
         expect(await json<Record<string, never>>(await post("resolve", { conflict, choice: "theirs" }))).toEqual({});
+        expect(await json<{ error: string }>(await post("resolve", { conflict, choice: "theirs" }), 409)).toEqual({ error: "conflict_already_resolved" });
+        expect(await json<{ error: string }>(await post("resolve", { conflict: 999999, choice: "theirs" }), 404)).toEqual({ error: "conflict_not_found" });
         const resolved = await json<{ conflicts: readonly { id: number; state: string }[] }>(await post("conflicts", { id: created.id, state: "resolved" }));
         expect(resolved.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "theirs"]]);
         expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id })))

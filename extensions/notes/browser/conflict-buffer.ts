@@ -11,6 +11,8 @@ export interface LiveConflict {
     readonly mine: string;
     readonly kept: string;
     readonly blockId: string | null;
+    readonly foldIds?: readonly number[];
+    readonly mineInDocument?: boolean;
 }
 
 interface MappedRange {
@@ -51,7 +53,7 @@ export class ConflictBuffer {
         if (this.paused) return [];
         return this.conflicts.map((conflict) => ({
             ...conflict,
-            mine: text.slice(conflict.from, conflict.to),
+            mine: conflict.mineInDocument === false ? conflict.mine : text.slice(conflict.from, conflict.to),
         }));
     }
 
@@ -97,7 +99,7 @@ export class ConflictBuffer {
                     || (old.blockId !== null && current.blockId !== old.blockId)) throw new UntrackedConflictError();
                 fresh.splice(overlap, 1);
             }
-            if (local !== kept) conflicts.push({ ...old, ...range, mine: local, kept });
+            conflicts.push({ ...old, ...range, mine: old.mineInDocument === false ? old.mine : local, kept });
         }
         conflicts.push(...fresh);
         conflicts.sort((left, right) => left.from - right.from);
@@ -111,6 +113,13 @@ export class ConflictBuffer {
         this.conflicts = conflicts;
     }
 
+    acknowledge(id: number, folded: readonly number[]): void {
+        const done = new Set(folded);
+        this.conflicts = this.conflicts.map((conflict) => conflict.id === id
+            ? { ...conflict, foldIds: conflict.foldIds?.filter((value) => !done.has(value)) }
+            : conflict);
+    }
+
     map(changes: readonly NoteTextChange[], oldText: string): void {
         if (this.paused || this.conflicts.length === 0 || changes.length === 0) return;
         const ordered = [...this.conflicts].sort((left, right) => left.from - right.from);
@@ -118,12 +127,14 @@ export class ConflictBuffer {
             from: conflict.from,
             to: conflict.to,
             conflicts: [conflict],
+            edited: false,
         }));
         for (const change of changes) {
             const touching = groups.filter((group) => touches(group.from, group.to, change, oldText));
             if (touching.length === 0) continue;
             const first = touching[0]!;
             const last = touching[touching.length - 1]!;
+            first.edited = true;
             if (change.from < first.from || change.to > last.to) {
                 this.pause();
                 return;
@@ -134,6 +145,7 @@ export class ConflictBuffer {
                 first.from = Math.min(first.from, group.from);
                 first.to = Math.max(first.to, group.to);
                 first.conflicts.push(...group.conflicts);
+                first.edited = true;
                 groups.splice(groups.indexOf(group), 1);
             }
         }
@@ -149,6 +161,7 @@ export class ConflictBuffer {
             if (currentFrom < previousTo || (currentFrom === previousTo && (currentFrom === currentTo || previousFrom === previousTo))) {
                 previous.to = Math.max(previous.to, current.to);
                 previous.conflicts.push(...current.conflicts);
+                previous.edited = true;
                 groups.splice(index, 1);
             } else {
                 index++;
@@ -172,9 +185,14 @@ export class ConflictBuffer {
                 id: group.conflicts[0]!.id,
                 from,
                 to,
-                mine: "",
+                mine: group.conflicts[0]!.mine,
                 kept,
                 blockId: group.conflicts.length === 1 ? group.conflicts[0]!.blockId : null,
+                mineInDocument: group.edited ? true : group.conflicts[0]!.mineInDocument,
+                foldIds: group.conflicts.flatMap((conflict, index) => [
+                    ...(index === 0 ? [] : [conflict.id]),
+                    ...(conflict.foldIds ?? []),
+                ]),
             });
         }
         this.conflicts = next;

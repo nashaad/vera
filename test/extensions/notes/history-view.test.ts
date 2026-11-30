@@ -79,6 +79,25 @@ test("history pages and restores the selected revision", async () => {
     view.destroy();
 });
 
+test("history shows a restore refusal when conflicts opened elsewhere", async () => {
+    setup();
+    const { HistoryView } = await import(historyPath);
+    const api = {
+        history: async () => ({ revisions: [{ doc: "n", rev: 1, baseRev: 0, author: "person", kind: "save", createdAt: 0 }], next_before: null }),
+        revision: async () => ({ text: "first" }),
+    } as unknown as NotesApi;
+    const view = new HistoryView(api, "n", async () => { throw new Error("Resolve open conflicts before restoring this note."); });
+    view.open();
+    await tick();
+    const root = element(view.element);
+    const restore = button(root, "Restore as new revision");
+    restore.click();
+    await tick();
+    expect(root.textContent).toContain("Resolve open conflicts before restoring this note.");
+    expect(restore.disabled).toBe(false);
+    view.destroy();
+});
+
 test("history keeps a 200-row window and returns to the latest page", async () => {
     setup();
     const { HistoryView } = await import(historyPath);

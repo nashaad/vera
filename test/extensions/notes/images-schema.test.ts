@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { migrateNotes } from "../../../extensions/notes/schema.ts";
+import { migrateNotes, NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 
 describe("notes image links migration", () => {
@@ -32,7 +32,7 @@ describe("notes image links migration", () => {
             }
             const raw = new Database(path);
             try {
-                expect(raw.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+                expect(raw.query("PRAGMA user_version").get()).toEqual({ user_version: NOTES_SCHEMA_VERSION });
             } finally {
                 raw.close();
             }
@@ -55,7 +55,7 @@ describe("notes image links migration", () => {
             const migrated = new Database(path);
             migrated.exec("PRAGMA foreign_keys = ON");
             migrateNotes(migrated);
-            expect(migrated.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+            expect(migrated.query("PRAGMA user_version").get()).toEqual({ user_version: NOTES_SCHEMA_VERSION });
             const columns = migrated.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
             expect(columns).toContain("at");
             expect(columns).toContain("block_id");

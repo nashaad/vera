@@ -62,9 +62,6 @@ export function installStyle(): void {
         .notes-editor-content .cm-editor { min-height: 360px; font-family: var(--vera-font-ui); font-size: var(--vera-font-size-body); background: transparent; }
         .notes-editor-content .cm-editor.cm-focused { outline: none; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
-        .notes-notice { margin: 12px 18px 0; padding: 10px 12px; border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-sm); }
-        .notes-notice p { margin: 0 0 6px; }
-        .notes-conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
         .notes-conflict-label { font-weight: 600; }
         .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
         .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
@@ -77,7 +74,6 @@ export function installStyle(): void {
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }
         @media (max-width: 620px) {
-            .notes-conflict { grid-template-columns: minmax(0, 1fr); gap: 0; }
             .notes-page { padding: 16px; }
             .notes-layout { grid-template-columns: minmax(0, 1fr); }
             .notes-list { max-height: 220px; overflow-y: auto; }
