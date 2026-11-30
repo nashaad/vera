@@ -95,7 +95,7 @@ describe("conflict boxes", () => {
         });
         const rows = Array.from(view.dom.querySelectorAll(".notes-conflict-text"));
         expect(rows.map(row => row.textContent)).toEqual(["(deleted)", "(deleted)", "(deleted)", "(deleted)"]);
-        expect(button("Use suggested").disabled).toBe(false);
+        expect(button("Use suggested").disabled).toBe(true);
     });
 
     test("disables unavailable suggestions and busy actions", () => {
@@ -117,9 +117,30 @@ describe("conflict boxes", () => {
         show({ refusal: { code: "paragraph_changed", currentText: "new <crow>" } });
         expect(view.dom.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
         expect(view.dom.textContent).toContain("new <crow>");
+        expect(view.dom.textContent).toContain("This paragraph has changed since the conflict was recorded. Copy what you need from your draft, then choose Keep theirs.");
         expect(view.dom.querySelector("crow")).toBeNull();
+        expect(button("Keep theirs").disabled).toBe(false);
+        for (const label of ["Use mine", "Use suggested", "Edit"]) expect(button(label).disabled).toBe(true);
+        const draft = view.dom.querySelector<HTMLElement>('[aria-label="Conflict draft"]')!;
+        expect(draft.textContent).toBe("blue crow");
+        expect(draft.getAttribute("aria-readonly")).toBe("true");
+        const input = new Event("beforeinput", { cancelable: true });
+        draft.dispatchEvent(input);
+        expect(input.defaultPrevented).toBe(true);
         show({ refusal: { code: "conflict_unanchored" } });
         expect(button("Edit").disabled).toBe(true);
+    });
+
+    test("a refused edited draft stays copyable with Keep theirs available", () => {
+        show({ editDraft: "unfinished pirate", refusal: { code: "paragraph_changed", currentText: "raven" } });
+        const textarea = view.dom.querySelector<HTMLTextAreaElement>("textarea")!;
+        expect(textarea.value).toBe("unfinished pirate");
+        expect(textarea.readOnly).toBe(true);
+        expect(button("Apply").disabled).toBe(true);
+        expect(button("Keep theirs").disabled).toBe(false);
+        expect(button("Keep theirs").parentElement?.hidden).toBe(false);
+        button("Apply").click();
+        expect(calls).toEqual([]);
     });
 
     test("maps box positions across document changes", () => {

@@ -327,6 +327,28 @@ test("loaded conflict paragraph edits save without overwriting its draft", async
     });
 });
 
+test("@core a refused conflict becomes available after the stored paragraph is restored", async () => {
+    await withPages(async ({ store, id, a, b, reopen }) => {
+        await makeConflict(a, b, reopen);
+        reopen(b);
+        replace(b, "raven", "captain raven");
+        expect(await b.note.flush()).toBe(true);
+        await choose(b, "Use mine");
+        for (const label of ["Use mine", "Use suggested", "Edit"]) {
+            const button = Array.from(b.note.element.querySelectorAll<HTMLButtonElement>(".notes-conflict-box button"))
+                .find(item => item.textContent === label)!;
+            expect(button.disabled).toBe(true);
+        }
+        const head = store.read(id)!;
+        store.save({ id, baseRev: head.headRev, text: head.text.replace("captain raven", "raven"), author: "person" });
+        await b.clock.tick();
+        await settle();
+        expect(b.note.element.querySelector(".notes-conflict-refusal")).toBeNull();
+        await choose(b, "Use mine");
+        expect(store.read(id)!.text).toBe("pirate\n");
+    });
+});
+
 for (const choice of ["Keep theirs", "Use mine"] as const) {
     test(`other page follows ${choice} on polling and reload`, async () => {
         await withPages(async ({ store, id, a, b, reopen }) => {

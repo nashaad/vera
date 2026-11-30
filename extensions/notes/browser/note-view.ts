@@ -13,7 +13,7 @@ import { type NoteContent, NotesApi, NotesApiError, NotesOfflineError, NotesRequ
 import { saveErrorMessage } from "./save-error.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
-import { draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
+import { canResolveConflict, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { showContextMenu } from "./context-menu.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
@@ -318,6 +318,7 @@ export class NoteView {
             onSaved: (_base, rev) => {
                 this.conflictEpoch++;
                 this.updateRevision(rev);
+                void this.refreshRefusals();
             },
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
@@ -846,6 +847,7 @@ export class NoteView {
         }
         if (applied) {
             this.updateRevision(this.saver.snapshot().rev);
+            void this.refreshRefusals();
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
             this.imageVersion++;
@@ -976,6 +978,7 @@ export class NoteView {
                 this.updateRevision(current.rev);
                 this.links.refreshEmbeds();
                 this.links.refreshBacklinks();
+                void this.refreshRefusals();
                 return true;
             }
             throw new Error("The note changed while refreshing.");
@@ -1158,6 +1161,31 @@ export class NoteView {
             }
             before = page.next_before;
         }
+    }
+
+    private async refreshRefusals(): Promise<void> {
+        const ids = [...this.refusals].filter(([, refusal]) => refusal?.code === "paragraph_changed").map(([id]) => id);
+        if (ids.length === 0) return;
+        const snapshot = this.saver.snapshot();
+        const epoch = this.conflictEpoch;
+        const revisions = new Map<number, string>([[snapshot.rev, snapshot.text]]);
+        let changed = false;
+        for (const id of ids) {
+            const conflict = this.rows.get(id)?.conflict;
+            if (conflict === undefined) continue;
+            let original = revisions.get(conflict.rev);
+            if (original === undefined) {
+                try { original = (await this.api.revision(this.id, conflict.rev)).text; }
+                catch { continue; }
+                revisions.set(conflict.rev, original);
+            }
+            if (this.stopped || this.conflictEpoch !== epoch || this.saver.snapshot().rev !== snapshot.rev) return;
+            if (canResolveConflict(conflict, original, snapshot.text)) {
+                this.refusals.delete(id);
+                changed = true;
+            }
+        }
+        if (changed) this.renderConflicts();
     }
 
     private async refreshConflictMetadata(valid: () => boolean = () => !this.stopped): Promise<boolean> {

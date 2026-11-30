@@ -421,7 +421,11 @@ suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. A suggesti
 is available only when Vera can merge the texts. Keep theirs closes the conflict
 without making a revision; the other choices make a revision only if they change
 the text. If the paragraph changes again, those other choices are refused and the
-box shows its current text; Keep theirs still closes the conflict.
+box shows its current text. The refused choices are disabled, and the box says
+`This paragraph has changed since the conflict was recorded. Copy what you need from your draft, then choose Keep theirs.`
+You can select and copy the draft with the mouse or keyboard. Keep theirs still
+closes the conflict. If the paragraph changes back, the choices become available
+again.
 
 A live conflict's draft stays visible while you edit it, and saves keep the stored
 paragraph unchanged until you choose. An open conflict and its saved draft return

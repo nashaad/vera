@@ -36,6 +36,7 @@ class BoxWidget extends WidgetType {
     toDOM(): HTMLElement {
         const { conflict, busy, refusal } = this.box;
         const unanchored = conflict.at == null || refusal?.code === "conflict_unanchored";
+        const unavailable = unanchored || refusal?.code === "paragraph_changed";
         const box = document.createElement("div");
         box.className = "notes-conflict-box";
         box.contentEditable = "false";
@@ -52,6 +53,16 @@ class BoxWidget extends WidgetType {
             name.textContent = label;
             const value = document.createElement("span");
             value.className = "notes-conflict-text";
+            if (label === "mine" && unavailable) {
+                value.contentEditable = "true";
+                value.setAttribute("role", "textbox");
+                value.setAttribute("aria-label", "Conflict draft");
+                value.setAttribute("aria-readonly", "true");
+                value.setAttribute("aria-multiline", "true");
+                for (const event of ["beforeinput", "paste", "drop"]) {
+                    value.addEventListener(event, item => item.preventDefault());
+                }
+            }
             if (text.length === 0) value.textContent = "(deleted)";
             else if (base === undefined) value.textContent = text;
             else for (const part of diffWords(base, text)) {
@@ -75,7 +86,7 @@ class BoxWidget extends WidgetType {
         } else if (refusal?.code === "paragraph_changed") {
             const message = document.createElement("p");
             message.className = "notes-conflict-refusal";
-            message.textContent = "This paragraph has changed since the conflict was recorded.";
+            message.textContent = "This paragraph has changed since the conflict was recorded. Copy what you need from your draft, then choose Keep theirs.";
             box.append(message);
             if (refusal.currentText !== undefined) row("current", refusal.currentText);
         }
@@ -99,15 +110,16 @@ class BoxWidget extends WidgetType {
             this.onChoose(conflict.id, choice, text);
         };
         button("Keep theirs", false, () => choose("theirs"));
-        button("Use mine", unanchored, () => choose("mine"));
-        button("Use suggested", unanchored || conflict.suggested === null, () => choose("suggested"));
+        button("Use mine", unavailable, () => choose("mine"));
+        button("Use suggested", unavailable || conflict.suggested === null, () => choose("suggested"));
         const edit = (value: string, focus: boolean): void => {
-            actions.hidden = true;
+            actions.hidden = !unavailable;
             const editor = document.createElement("div");
             editor.className = "notes-conflict-editor";
             const textarea = document.createElement("textarea");
             textarea.setAttribute("aria-label", "Edit conflict resolution");
             textarea.value = value;
+            textarea.readOnly = unavailable || pending;
             textarea.addEventListener("input", () => this.onEdit(conflict.id, textarea.value));
             const controls = document.createElement("div");
             controls.className = "notes-conflict-actions";
@@ -115,7 +127,8 @@ class BoxWidget extends WidgetType {
             apply.type = "button";
             apply.className = "notes-button";
             apply.textContent = "Apply";
-            apply.addEventListener("click", () => { if (!pending) choose("edited", textarea.value); });
+            apply.disabled = unavailable || pending;
+            apply.addEventListener("click", () => { if (!pending && !apply.disabled) choose("edited", textarea.value); });
             const cancel = document.createElement("button");
             cancel.type = "button";
             cancel.className = "notes-button";
@@ -128,7 +141,7 @@ class BoxWidget extends WidgetType {
             box.append(editor);
             if (focus) textarea.focus();
         };
-        button("Edit", unanchored, () => { this.onEdit(conflict.id, conflict.mine); edit(conflict.mine, true); });
+        button("Edit", unavailable, () => { this.onEdit(conflict.id, conflict.mine); edit(conflict.mine, true); });
         if (this.box.editDraft !== undefined) edit(this.box.editDraft, false);
         const wrapper = document.createElement("div");
         wrapper.className = "notes-conflict-wrapper";
