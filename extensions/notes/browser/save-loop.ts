@@ -67,6 +67,7 @@ export class SaveLoop {
     private sequence = 0;
     private active: ActiveSave | undefined;
     private unanswered: ActiveSave | undefined;
+    private retryPredecessor: RetryPredecessor | undefined;
     private retryTimer: ReturnType<typeof setTimeout> | undefined;
     private retryDelay = 1_000;
     private offline = false;
@@ -93,14 +94,14 @@ export class SaveLoop {
         this.options.onStatus("waiting");
         this.timer = this.setTimer(() => {
             this.timer = undefined;
-            if (this.running === undefined) void this.saveNow();
+            if (this.running === undefined) void this.save(false);
         }, SAVE_DELAY_MS);
         if (this.deadline === undefined) {
             this.deadline = this.setTimer(() => {
                 this.deadline = undefined;
                 if (this.timer !== undefined) this.clearTimer(this.timer);
                 this.timer = undefined;
-                if (!this.stopped) void this.saveNow();
+                if (!this.stopped) void this.save(false);
             }, SAVE_MAX_DELAY_MS);
         }
     }
@@ -150,7 +151,7 @@ export class SaveLoop {
         this.options.buffer.beginSave();
         this.active = operation;
         this.options.onStatus("saving");
-        const running = this.saveLeaving(operation, leaving);
+        const running = this.saveLeaving(operation, leaving, this.retryPredecessor);
         this.running = running;
         void running.then(saved => {
             if (this.running !== running) return;
@@ -289,7 +290,7 @@ export class SaveLoop {
         this.retryDelay = Math.min(this.retryDelay * 2, 30_000);
         this.retryTimer = this.setTimer(() => {
             this.retryTimer = undefined;
-            void this.saveNow();
+            void this.save(false);
         }, delay);
     }
 
@@ -342,7 +343,6 @@ export class SaveLoop {
     }
 
     private async drain(): Promise<boolean> {
-        let retryPredecessor: RetryPredecessor | undefined;
         while (!this.stopped && !this.suspended) {
             if (this.showBlocked()) return false;
             const previous = this.unanswered;
@@ -367,15 +367,17 @@ export class SaveLoop {
                     this.retryDelay = 1_000;
                     this.clearRetry();
                 }
-                const accepted = await this.acceptSave(operation, result, retryPredecessor);
+                const accepted = await this.acceptSave(operation, result, this.retryPredecessor);
                 if (accepted === false) return false;
                 if (accepted === "retry") {
                     this.unanswered = operation;
-                    retryPredecessor = { operation, head: applyPatch(operation.text, result.patch ?? []) };
-                    this.drainRequested = true;
-                    continue;
+                    this.retryPredecessor = { operation, head: applyPatch(operation.text, result.patch ?? []) };
+                    if (this.drainRequested) continue;
+                    this.clearDeadline();
+                    this.changed();
+                    return false;
                 }
-                retryPredecessor = undefined;
+                this.retryPredecessor = undefined;
             } catch (error) {
                 return this.saveFailed(operation, error);
             } finally {
@@ -385,7 +387,12 @@ export class SaveLoop {
             if (!this.drainRequested) {
                 if (this.showBlocked()) return false;
                 const dirty = this.preparedText() !== this.savedText || (this.options.prepareUpdates?.().length ?? 0) > 0;
+                this.clearDeadline();
                 if (dirty) this.changed();
+                else {
+                    if (this.timer !== undefined) this.clearTimer(this.timer);
+                    this.timer = undefined;
+                }
                 if (this.showUnsaved()) return false;
                 if (!dirty) this.options.onStatus("saved");
                 return true;
@@ -419,6 +426,7 @@ export class SaveLoop {
                 return this.saveLeaving(next, this.leavingRequest(next, operation), predecessor);
             }
             saved = accepted;
+            if (saved) this.retryPredecessor = undefined;
         } catch (error) {
             return this.saveFailed(operation, error);
         } finally {

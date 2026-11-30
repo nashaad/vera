@@ -359,6 +359,98 @@ describe("Notes page save loop", () => {
         expect(statuses.at(-1)?.status).toBe("saved");
     });
 
+    for (const latency of [5, 400]) {
+        test(`continuous typing bounds background saves with ${latency} ms replies`, async () => {
+            const clock = new Clock();
+            const buffer = new Buffer("crow");
+            const statuses: SaveStatus[] = [];
+            const texts: string[] = [];
+            const loop = new SaveLoop({
+                rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+                save: async (_rev, text) => new Promise(resolve => {
+                    texts.push(text);
+                    clock.set(() => resolve(success(texts.length + 1)), latency);
+                }),
+                onStatus: status => { statuses.push(status); }, onConflicts: () => {},
+            });
+            for (let index = 0; index < 3000; index++) {
+                buffer.text += "x";
+                loop.changed();
+                for (let step = 0; step < 4; step++) { clock.tick(5); await settle(); }
+            }
+            for (let step = 0; step < 300; step++) { clock.tick(5); await settle(); }
+            expect(texts.length).toBeGreaterThanOrEqual(12);
+            expect(texts.length).toBeLessThanOrEqual(13);
+            expect(texts.at(-1)).toBe(buffer.text);
+            expect(statuses.filter(status => status === "saved").length).toBeLessThanOrEqual(13);
+            expect(statuses.at(-1)).toBe("saved");
+            loop.stop();
+        });
+    }
+
+    test("a rejected background save defers its retry and keeps its predecessor", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const updates: NoteConflictUpdate[] = [{ id: 7, mine: "pirate" }];
+        const calls: Array<{ seq: number; inFlight?: number }> = [];
+        const merges: Array<{ base?: string; head?: string }> = [];
+        let first = true;
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            prepareUpdates: () => updates,
+            onUpdatesSaved: () => { updates.length = 0; if (first) { first = false; return true; } },
+            save: async (_rev, _text, _updates, editor) => { calls.push({ seq: editor.seq }); return success(2); },
+            saveLeaving: async (_rev, leaving, _updates, editor) => { calls.push({ seq: editor.seq, inFlight: leaving.inFlight?.seq }); return success(3); },
+            applySaveResult: (_sent, _saved, _patch, _conflicts, _rejected, base, head) => { merges.push({ base, head }); },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "crow sails";
+        loop.changed();
+        clock.tick(800);
+        await settle();
+        expect(calls).toEqual([{ seq: 1 }]);
+        buffer.text += " north";
+        loop.changed();
+        clock.tick(800);
+        await settle();
+        expect(calls).toEqual([{ seq: 1 }, { seq: 2, inFlight: 1 }]);
+        expect(merges).toEqual([{ base: "crow sails", head: "crow sails" }]);
+        expect(loop.snapshot().text).toBe("crow sails north");
+        loop.stop();
+    });
+
+    for (const action of ["flush", "leave"] as const) {
+        test(`${action} preserves a rejected background save as predecessor`, async () => {
+            const clock = new Clock();
+            const buffer = new Buffer("crow");
+            const updates: NoteConflictUpdate[] = [{ id: 7, mine: "pirate" }];
+            const calls: Array<{ seq: number; inFlight?: number }> = [];
+            const merges: Array<{ base?: string; head?: string }> = [];
+            let first = true;
+            const loop = new SaveLoop({
+                rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+                prepareUpdates: () => updates,
+                onUpdatesSaved: () => { updates.length = 0; if (first) { first = false; return true; } },
+                save: async (_rev, _text, _updates, editor) => { calls.push({ seq: editor.seq }); return success(2); },
+                saveLeaving: async (_rev, leaving, _updates, editor) => { calls.push({ seq: editor.seq, inFlight: leaving.inFlight?.seq }); return success(3); },
+                applySaveResult: (_sent, _saved, _patch, _conflicts, _rejected, base, head) => { merges.push({ base, head }); },
+                onStatus: () => {}, onConflicts: () => {},
+            });
+            buffer.text = "crow sails";
+            loop.changed();
+            clock.tick(800);
+            await settle();
+            buffer.text += " north";
+            loop.changed();
+            if (action === "flush") expect(await loop.saveNow()).toBe(true);
+            else { loop.leave(); await loop.waitForPending(); }
+            expect(calls).toEqual([{ seq: 1 }, { seq: 2, inFlight: 1 }]);
+            expect(merges).toEqual([{ base: "crow sails", head: "crow sails" }]);
+            expect(loop.snapshot().text).toBe("crow sails north");
+            loop.stop();
+        });
+    }
+
     test("@core continuous typing starts a save at least every five seconds", async () => {
         const buffer = new Buffer("crow");
         const { clock, calls, loop } = setup(buffer);
@@ -436,6 +528,9 @@ describe("Notes page save loop", () => {
         expect(maximumActive).toBe(1);
         retries[0]!.resolve(success(2));
         await settle();
+        expect(loop.snapshot()).toEqual({ rev: 2, text: "crow sails" });
+        clock.tick(800);
+        await settle();
         expect(loop.snapshot()).toEqual({ rev: 3, text: "crow sails north" });
         expect(buffer.text).toBe("crow sails north");
         loop.stop();
@@ -477,6 +572,9 @@ describe("Notes page save loop", () => {
                 expect(statuses.at(-1)).toEqual({ status: "error", message: OFFLINE_MESSAGE });
                 clock.tick(1_000);
                 await settle();
+                await settle();
+                expect(store.read(note.id)!.text).toBe("crow sails");
+                clock.tick(800);
                 await settle();
                 expect({ text: store.read(note.id)!.text, status: statuses.at(-1) }).toEqual({ text: "crow sails north", status: { status: "saved", message: undefined } });
                 expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(0);
@@ -520,6 +618,9 @@ describe("Notes page save loop", () => {
         expect(retries).toHaveLength(1);
         expect(retries[0]!.change).toEqual({ from: 4, to: 4, insert: " sails" });
         expect(retries[0]!.inFlight?.change).toEqual({ from: 4, to: 4, insert: " sails" });
+        expect(loop.snapshot().text).toBe("crow sails");
+        clock.tick(800);
+        await settle();
         expect(loop.snapshot().text).toBe("crow");
         expect(buffer.text).toBe("crow");
         loop.stop();
@@ -555,12 +656,15 @@ describe("Notes page save loop", () => {
         expect(retries).toHaveLength(1);
         expect(retries[0]!.change).toEqual({ from: 4, to: 4, insert: " sails" });
         expect(retries[0]!.inFlight?.change).toEqual({ from: 4, to: 4, insert: " sails" });
+        expect(loop.snapshot().text).toBe("crow sails");
+        clock.tick(800);
+        await settle();
         expect(loop.snapshot().text).toBe("crow");
         expect(buffer.text).toBe("crow");
         loop.stop();
     });
 
-    test("@core the five-second deadline drains typing behind an in-flight save", async () => {
+    test("@core the five-second deadline restarts after an in-flight save", async () => {
         const buffer = new Buffer("crow");
         const { clock, calls, loop } = setup(buffer);
         buffer.text += " sails";
@@ -575,6 +679,8 @@ describe("Notes page save loop", () => {
         expect(calls).toHaveLength(1);
         calls[0]!.resolve(success(2));
         await settle();
+        expect(calls).toHaveLength(1);
+        clock.tick(800);
         expect(calls).toHaveLength(2);
         expect(calls[1]!.text).toBe(`crow sails${"x".repeat(13)}`);
         calls[1]!.resolve(success(3));
