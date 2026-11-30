@@ -10,7 +10,7 @@ export const previewTheme = EditorView.baseTheme({
     ".cm-note-italic": { fontStyle: "italic" },
     ".cm-note-strike": { textDecoration: "line-through" },
     ".cm-note-link": { color: "var(--notes-link, #4189bd)", textDecoration: "underline" },
-    ".cm-note-inline-code, .cm-note-code-block, .cm-note-table": { fontFamily: "monospace", backgroundColor: "var(--notes-code-background, rgba(128,128,128,.12))" },
+    ".cm-note-inline-code, .cm-note-code-block": { fontFamily: "monospace", backgroundColor: "var(--notes-code-background, rgba(128,128,128,.12))" },
     ".cm-note-quote, .cm-note-callout": { borderLeft: "3px solid var(--notes-border, #888)", paddingLeft: "0.75em" },
     ".cm-note-callout": { borderLeftColor: "var(--notes-callout-color, var(--notes-callout-note, #4189bd))", backgroundColor: "color-mix(in srgb, var(--notes-callout-color, var(--notes-callout-note, #4189bd)) 10%, transparent)" },
     ".cm-note-callout-note": { "--notes-callout-color": "var(--notes-callout-note, #4189bd)" },

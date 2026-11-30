@@ -5,7 +5,7 @@ export const tableTheme = EditorView.baseTheme({
     ".cm-note-table-scroll": { overflowX: "auto", maxWidth: "100%" },
     ".cm-note-table-grid table": { borderCollapse: "collapse", minWidth: "100%" },
     ".cm-note-table-grid th, .cm-note-table-grid td": {
-        border: "1px solid var(--notes-border, #999)", padding: "0.35em 0.55em", minWidth: "5em", verticalAlign: "top",
+        border: "1px solid var(--notes-border, #999)", padding: "0.35em 0.55em", minWidth: "5em", verticalAlign: "top", textAlign: "left",
     },
     ".cm-note-table-grid th": { backgroundColor: "var(--notes-table-header-background, rgba(128,128,128,.12))", fontWeight: "600" },
     ".cm-note-table-toolbar": { display: "flex", flexWrap: "wrap", gap: "0.25em", paddingBottom: "0.3em" },
