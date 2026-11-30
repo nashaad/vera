@@ -36,7 +36,7 @@
     "models:verify": "bun run scripts/verify-model-catalog.ts",
     "smoke:codex": "bun run scripts/codex-smoke.ts",
     "test": "bun test",
-    "test:core": "bun test --bail --test-name-pattern @core && bun test --bail test/locked",
+    "test:core": "bun test --bail --test-name-pattern @core && (cd packages/arc && bun test --bail --test-name-pattern @core) && bun test --bail test/locked",
     "test:desktop": "bun run scripts/test-desktop.ts",
     "test:journeys": "bun run scripts/test-release-journeys.ts",
     "test:soak": "bun test ./dev/soak/memory-soak.test.ts",
@@ -46,6 +46,7 @@
     "@types/bun": "latest",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
+    "happy-dom": "^21.0.4",
     "typescript": "^5"
   },
   "dependencies": {
