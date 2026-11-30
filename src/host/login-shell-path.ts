@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { userInfo } from "node:os";
 import { basename } from "node:path";
 
+import { configuredHostEnvironmentNames, isSeededHostEnvironmentName, isSeededHostEnvironmentValue, seededHostEnvironmentAwkCondition } from "./host-environment.ts";
+
 export const LOGIN_SHELL_OUTPUT_LIMIT = 64 * 1024;
 export const LOGIN_SHELL_TIMEOUT_MS = 3000;
 
@@ -22,7 +24,7 @@ export interface LoginShellMarkers {
     end: string;
 }
 
-export function parseLoginShellOutput(output: string, markers: LoginShellMarkers): { PATH: string; LANG?: string } | undefined {
+export function parseLoginShellOutput(output: string, markers: LoginShellMarkers, configured: ReadonlySet<string> = configuredHostEnvironmentNames()): NodeJS.ProcessEnv | undefined {
     if (Buffer.byteLength(output) > LOGIN_SHELL_OUTPUT_LIMIT) return undefined;
     const start = output.indexOf(markers.start);
     if (start < 0) return undefined;
@@ -31,11 +33,19 @@ export function parseLoginShellOutput(output: string, markers: LoginShellMarkers
     const end = output.indexOf(markers.end, separator + markers.separator.length);
     if (end < 0) return undefined;
     const path = output.slice(start + markers.start.length, separator);
-    const lang = output.slice(separator + markers.separator.length, end);
     if (!path || /[\r\n\0]/.test(path) || !path.split(":").some((part) => part.startsWith("/"))) return undefined;
-    if (/[\r\n\0]/.test(lang)) return undefined;
-    const result: { PATH: string; LANG?: string } = { PATH: path };
-    if (lang) result.LANG = lang;
+    const result: NodeJS.ProcessEnv = { PATH: path };
+    const fields = output.slice(separator + markers.separator.length, end);
+    if (fields && !fields.endsWith("\0")) return result;
+    const parts = fields ? fields.slice(0, -1).split("\0") : [];
+    if (parts.length % 2 !== 0) return result;
+    for (let i = 0; i < parts.length; i += 2) {
+        const name = parts[i]!;
+        const value = parts[i + 1]!;
+        if (name !== "PATH" && isSeededHostEnvironmentName(name, configured) && isSeededHostEnvironmentValue(value)) {
+            Object.defineProperty(result, name, { value, enumerable: true, configurable: true, writable: true });
+        }
+    }
     return result;
 }
 
@@ -77,7 +87,7 @@ const runShell: ShellRunner = ({ shell, command, env, signal, outputLimit }) => 
     if (signal.aborted) abort();
 });
 
-export async function loginShellEnvironment(source: NodeJS.ProcessEnv, options: { signal?: AbortSignal; runShell?: ShellRunner; platform?: NodeJS.Platform; log?: (message: string) => void; shell?: string } = {}): Promise<NodeJS.ProcessEnv> {
+export async function loginShellEnvironment(source: NodeJS.ProcessEnv, options: { home?: string; signal?: AbortSignal; runShell?: ShellRunner; platform?: NodeJS.Platform; log?: (message: string) => void; shell?: string } = {}): Promise<NodeJS.ProcessEnv> {
     const fallback = () => {
         try { options.log?.("Login shell environment unavailable; using inherited environment."); } catch {}
         return { ...source };
@@ -95,7 +105,10 @@ export async function loginShellEnvironment(source: NodeJS.ProcessEnv, options: 
         const token = randomBytes(16).toString("hex");
         const markers = { start: `__vera_${token}_start__`, separator: `__vera_${token}_separator__`, end: `__vera_${token}_end__` };
         const pathExpression = basename(shell) === "fish" ? "(string join ':' -- $PATH)" : '"$PATH"';
-        const command = `printf '%s%s%s%s%s' '${markers.start}' ${pathExpression} '${markers.separator}' "$LANG" '${markers.end}'`;
+        const configured = configuredHostEnvironmentNames(options.home);
+        const condition = seededHostEnvironmentAwkCondition(configured);
+        const awk = `BEGIN { for (name in ENVIRON) if (${condition} && ENVIRON[name] ~ /^[^\\n]+$/) printf "%s%c%s%c", name, 0, ENVIRON[name], 0 }`;
+        const command = `printf '%s%s%s' '${markers.start}' ${pathExpression} '${markers.separator}'; /usr/bin/awk '${awk}'; printf '%s' '${markers.end}'`;
         options.signal?.addEventListener("abort", abort, { once: true });
         timer = setTimeout(abort, LOGIN_SHELL_TIMEOUT_MS);
         if (options.signal?.aborted) controller.abort();
@@ -103,10 +116,14 @@ export async function loginShellEnvironment(source: NodeJS.ProcessEnv, options: 
         const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
         const output = await Promise.race([(options.runShell ?? runShell)({ shell, command, env: { ...source }, signal: controller.signal, outputLimit: LOGIN_SHELL_OUTPUT_LIMIT }), aborted]);
         if (controller.signal.aborted) return fallback();
-        const parsed = parseLoginShellOutput(output, markers);
+        const parsed = parseLoginShellOutput(output, markers, configured);
         if (!parsed) return fallback();
         const result: NodeJS.ProcessEnv = { ...source, PATH: parsed.PATH };
-        if (!source.LANG && parsed.LANG !== undefined) result.LANG = parsed.LANG;
+        for (const [name, value] of Object.entries(parsed)) {
+            if (name !== "PATH" && (!Object.hasOwn(source, name) || !source[name]) && value !== undefined) {
+                Object.defineProperty(result, name, { value, enumerable: true, configurable: true, writable: true });
+            }
+        }
         return result;
     } catch {
         return fallback();

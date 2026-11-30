@@ -22,6 +22,7 @@ export function createDesktopBootSource(
         if (result === undefined) {
             const log = createHostLogger({ path: defaultHostLogPath(home) });
             result = probe(source, {
+                home,
                 log: (message) => { log({ type: "login_shell_environment_fallback", level: "warn", message }); },
             });
         }
