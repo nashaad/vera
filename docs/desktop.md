@@ -283,7 +283,9 @@ and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
 and six different words; repeated words count once. If it exceeds either limit,
 the list shows the limit and keeps the search text so you can shorten it.
-Use Next page or First page to browse the results.
+Use Next page or First page to browse the results. When a focused paging
+button loads a page, focus stays on an available paging button; if loading
+fails, it stays on the button you pressed.
 Choose New note in the page header to create a note, then edit its title and text.
 Notes and Markdown source follow the desktop theme and Appearance settings.
 The list and open note scroll separately. Tab to a note in the list, then use Up,
@@ -449,13 +451,15 @@ conflicts before opening History or restoring a revision.
 Markdown source shows: "This note has conflicts. The stored text was kept. Open
 it in the Vera editor to resolve them."
 
-The revision beside the Note and History tabs shows the saved revision. Choose
-History to see the note's revisions, newest first, and select a revision to see
-its changes. Each row shows the revision, author and kind, with the relative
-time underneath. Load more lists earlier revisions. The list holds up to 200
-rows; loading more then drops the newest page, and Back to latest returns to the
-first page. Restore makes the selected revision the current text as a new
-revision, so the later history stays available.
+The revision beside the Note and History tabs shows the saved revision. With a
+tab focused, Left and Right switch tabs, Home selects Note and End selects
+History. Choose History to see the note's revisions, newest first, and select a
+revision to see its changes. Selecting a row keeps the list in place. If the
+first change is out of view, the diff scrolls to it with some preceding context. Each row shows the revision, author and
+kind, with the relative time underneath. Load more lists earlier revisions. The
+list holds up to 200 rows; loading more then drops the newest page, and Back to
+latest returns to the first page. Restore makes the selected revision the current
+text as a new revision, so the later history stays available.
 
 If a save or live update cannot reach Vera, Notes says `Offline. Changes are
 kept here and saved when Vera is back.` and retries automatically while the
@@ -503,7 +507,8 @@ note receives a remote revision, its embeds and current backlinks page refresh.
 A resolved embed also refreshes when its
 target receives a revision. Reopen the note to refresh backlinks after changes
 only to another note, or to recheck an unresolved embed or a target rename. A
-missing link stays unresolved, and a missing embed shows a placeholder. If a
+missing link stays unresolved, and a missing embed shows a placeholder. When a
+followed link cannot be resolved, Notes shows its notice by the note header. If a
 linked paragraph was deleted locally, the link shows the revision where it was
 deleted and offers Restore. An imported deleted ID shows as deleted without a
 revision or Restore. Renaming a note does not change links in other notes. If
