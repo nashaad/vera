@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
+import { NotesRefusal } from "./store/refusal.ts";
 import { updateConflicts, validateConflictUpdates } from "./conflict-updates.ts";
 import { syncImageLinks } from "./image-links.ts";
 import { merge3 } from "./core/merge3.ts";
@@ -20,20 +21,20 @@ import type {
     SaveNoteResult,
 } from "./types.ts";
 
-export class InvalidBaseRevisionError extends Error {
+export class InvalidBaseRevisionError extends NotesRefusal {
     readonly code = "invalid_base_revision";
 
     constructor() {
-        super("invalid base revision");
+        super("invalid base revision", 409);
         this.name = "InvalidBaseRevisionError";
     }
 }
 
-export class NoteNotFoundError extends Error {
+export class NoteNotFoundError extends NotesRefusal {
     readonly code = "note_not_found";
 
     constructor() {
-        super("note not found");
+        super("note not found", 404);
         this.name = "NoteNotFoundError";
     }
 }
@@ -93,7 +94,7 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
     const restore = database.transaction(() => {
         const note = requireNote(database, input.id);
         if (database.query("SELECT 1 FROM conflicts WHERE doc = ? AND state = 'open' LIMIT 1").get(note.id)) {
-            throw new Error("Resolve open conflicts before restoring this note.");
+            throw new NotesRefusal("Resolve open conflicts before restoring this note.", 409);
         }
         const text = rebuildNoteRevision(database, note, input.rev);
         const rev = writeRevision(
@@ -132,7 +133,7 @@ export function writeRevision(
     now: number,
 ): number {
     const rev = note.headRev + 1;
-    if (!Number.isSafeInteger(rev)) throw new Error("note revision limit reached");
+    if (!Number.isSafeInteger(rev)) throw new NotesRefusal("note revision limit reached", 409);
     const reversePatch = createReversePatch(note.text, text);
     const snapshot = rev % SNAPSHOT_INTERVAL === 0 ? text : null;
     database.query<null, [string, number, number, number, string]>(

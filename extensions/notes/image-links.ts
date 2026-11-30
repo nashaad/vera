@@ -1,4 +1,5 @@
 import type { Database, Statement } from "bun:sqlite";
+import { NotesRefusal } from "./store/refusal.ts";
 import { MAX_NOTE_IMAGE_BYTES, MAX_NOTE_LINKED_PATHS } from "./limits.ts";
 import { resolveImagePath } from "./image-path.ts";
 import { imageReferences } from "./image-references.ts";
@@ -48,17 +49,17 @@ function validateLinks(database: Database, doc: string): void {
     let bytes = 0;
     let count = 0;
     for (const link of links) {
-        if (++count > MAX_NOTE_LINKED_PATHS) throw new Error("note exceeds the 1,000 image link limit");
+        if (++count > MAX_NOTE_LINKED_PATHS) throw new NotesRefusal("note exceeds the 1,000 image link limit", 413);
         const path = resolveImagePath(source, link.path);
         const prior = paths.get(path);
         if (prior !== undefined) {
-            if (prior !== link.item) throw new Error("conflicting image paths");
+            if (prior !== link.item) throw new NotesRefusal("conflicting image paths", 409);
         } else {
-            if (!portablePaths.add(path)) throw new Error("duplicate upload path");
+            if (!portablePaths.add(path)) throw new NotesRefusal("duplicate upload path", 400);
             paths.set(path, link.item);
         }
         bytes += link.size;
-        if (bytes > MAX_NOTE_IMAGE_BYTES) throw new Error("note images exceed the 120 MiB limit");
+        if (bytes > MAX_NOTE_IMAGE_BYTES) throw new NotesRefusal("note images exceed the 120 MiB limit", 413);
     }
 }
 
@@ -77,7 +78,7 @@ function bumpIfChanged(database: Database, doc: string, previous: Map<string, st
     const result = (statements.bumpVersion ??= database.prepare<null, [string, number]>(
         "UPDATE documents SET image_version = image_version + 1 WHERE id = ? AND image_version < ?",
     )).run(doc, Number.MAX_SAFE_INTEGER);
-    if (result.changes !== 1) throw new Error("note image version limit reached");
+    if (result.changes !== 1) throw new NotesRefusal("note image version limit reached", 409);
 }
 
 function updateItemRetention(database: Database, doc: string, now: number): void {
@@ -91,7 +92,7 @@ function updateItemRetention(database: Database, doc: string, now: number): void
 export function replaceImageLinks(database: Database, doc: string, links: readonly ImageLink[], now: number): void {
     const previous = activeLinks(database, doc);
     const next = new Set(links.map(link => link.path));
-    if (next.size !== links.length) throw new Error("duplicate image path");
+    if (next.size !== links.length) throw new NotesRefusal("duplicate image path", 400);
     const statements = imageStatements(database);
     (statements.unlinkPaths ??= database.prepare<null, [number, string]>("UPDATE links SET unlinked_at = ? WHERE doc = ? AND unlinked_at IS NULL")).run(now, doc);
     const upsert = statements.upsertPath ??= database.prepare<null, [string, string, string]>(

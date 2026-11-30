@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { randomBytes } from "node:crypto";
 import { MAX_IMAGE_PATH_BYTES, MAX_NOTE_BYTES, MAX_NOTE_LINKED_PATHS } from "./limits.ts";
 
@@ -24,11 +25,11 @@ export class ExportSnapshots {
     private readonly snapshots = new Map<string, Snapshot>();
 
     start(doc: string, rev: number, text: string, links: readonly ExportLink[]): { token: string; textSize: number } {
-        if (this.snapshots.size >= MAX_SNAPSHOTS) throw new Error("too many note exports");
+        if (this.snapshots.size >= MAX_SNAPSHOTS) throw new NotesRefusal("too many note exports", 413);
         const bytes = Buffer.from(text, "utf8");
-        if (bytes.length > MAX_NOTE_BYTES) throw new Error("invalid note text size");
+        if (bytes.length > MAX_NOTE_BYTES) throw new NotesRefusal("invalid note text size", 413);
         if (links.length > MAX_NOTE_LINKED_PATHS || links.some((link) => Buffer.byteLength(link.path) > MAX_IMAGE_PATH_BYTES)) {
-            throw new Error("invalid note export links");
+            throw new NotesRefusal("invalid note export links", 413);
         }
         const token = randomBytes(32).toString("hex");
         const timer = setTimeout(() => this.close(token), SNAPSHOT_TTL_MS);
@@ -40,7 +41,7 @@ export class ExportSnapshots {
     chunk(token: string, doc: string, rev: number, offset: number): { data: string; next: number | null } {
         const bytes = this.get(token, doc, rev).bytes;
         if (!Number.isSafeInteger(offset) || offset < 0 || offset > bytes.length
-            || (offset < bytes.length && (bytes[offset]! & 0xc0) === 0x80)) throw new Error("invalid offset");
+            || (offset < bytes.length && (bytes[offset]! & 0xc0) === 0x80)) throw new NotesRefusal("invalid offset", 400);
         let end = Math.min(offset + CHUNK_BYTES, bytes.length);
         while (end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
         return { data: bytes.subarray(offset, end).toString("base64"), next: end === bytes.length ? null : end };
@@ -49,14 +50,15 @@ export class ExportSnapshots {
     links(token: string, doc: string, rev: number, after: string): { items: readonly ExportLink[]; next?: string } {
         const links = this.get(token, doc, rev).links;
         const index = after === "" ? 0 : links.findIndex((link) => link.path === after) + 1;
-        if (after !== "" && index === 0) throw new Error("invalid export cursor");
+        if (after !== "" && index === 0) throw new NotesRefusal("invalid export cursor", 400);
         const items = links.slice(index, index + 100);
         return { items, ...(index + items.length < links.length ? { next: items[items.length - 1]!.path } : {}) };
     }
 
     private get(token: string, doc: string, rev: number): Snapshot {
         const snapshot = this.snapshots.get(token);
-        if (snapshot === undefined || snapshot.doc !== doc || snapshot.rev !== rev) throw new Error("invalid note export");
+        if (snapshot === undefined) throw new NotesRefusal("invalid note export", 404);
+        if (snapshot.doc !== doc || snapshot.rev !== rev) throw new NotesRefusal("invalid note export", 409);
         return snapshot;
     }
 

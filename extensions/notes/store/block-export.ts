@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { NotesRefusal } from "./refusal.ts";
 import { LINK_INDEX_EXPORT_MESSAGE, blockMetadataBodyStart, insertBlockMetadata, type BlockMetadata } from "../block-frontmatter.ts";
 import { liftIds } from "../core/ids.ts";
 import { MAX_NOTE_BYTES } from "../limits.ts";
@@ -17,7 +18,7 @@ export function checkBlockExport(database: Database, doc: string): boolean {
     const indexed = !!state && !state.failed && (state.phase === "prune" || state.phase === "done");
     if (!indexed && database.query<{ found: number }, [string]>(
         "SELECT 1 AS found FROM block_ids WHERE doc = ? AND kind = 'deleted' LIMIT 1",
-    ).get(doc)) throw new Error(LINK_INDEX_EXPORT_MESSAGE);
+    ).get(doc)) throw new NotesRefusal(LINK_INDEX_EXPORT_MESSAGE, 409);
     return indexed;
 }
 
@@ -46,7 +47,7 @@ export function exportBlockText(database: Database, doc: string, text: string): 
             metadataBytes += Buffer.byteLength(JSON.stringify(row.rev === null ? row.id : `${row.id} rev ${row.rev}`)) + 1;
             metadata.deleted.push({ id: row.id, rev: row.rev });
         }
-        if (metadataBytes > MAX_NOTE_BYTES) throw new Error("invalid note text size");
+        if (metadataBytes > MAX_NOTE_BYTES) throw new NotesRefusal("invalid note text size", 413);
     }
     const aliases = new Map<string, string>();
     if (indexed) {
@@ -117,11 +118,11 @@ export function exportBlockText(database: Database, doc: string, text: string): 
         const unchanged = body.slice(offset, start);
         remainingBytes -= Buffer.byteLength(unchanged) + link.blockId.length;
         outputBytes += kept.length - link.blockId.length;
-        if (outputBytes - remainingBytes > MAX_NOTE_BYTES) throw new Error("invalid note text size");
+        if (outputBytes - remainingBytes > MAX_NOTE_BYTES) throw new NotesRefusal("invalid note text size", 413);
         parts.push(unchanged, kept);
         offset = start + link.blockId.length;
     });
-    if (outputBytes > MAX_NOTE_BYTES) throw new Error("invalid note text size");
+    if (outputBytes > MAX_NOTE_BYTES) throw new NotesRefusal("invalid note text size", 413);
     const rewritten = parts.length ? text.slice(0, bodyStart) + parts.join("") + body.slice(offset) : text;
     return insertBlockMetadata(rewritten, metadata satisfies BlockMetadata);
 }
