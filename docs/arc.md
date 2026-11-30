@@ -77,7 +77,8 @@ starts at the first page. Rename and confirmation controls appear beneath their
 epic; Cancel returns focus to the control that opened them. After an archive,
 if Show archived is off, focus moves to the next epic, or the previous epic if
 there is no next one, or New epic if none remain. With Show archived on, focus
-returns to the archived row. After an unarchive, focus moves to the epic's first
+returns to the archived row if it remains on the current page, otherwise to
+New epic. After an unarchive, focus moves to the epic's first
 control. Personal has no project rename, complete or archive controls. Task
 board cards show the title above their metadata. Task list rows and board cards
 outside a status group show the status as text beside
