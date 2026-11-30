@@ -577,6 +577,19 @@ export function activatePage(page) {
   can do, such as `vera.sessions.send`.
 - `page.host.call(extensionId, name, payload?, signal?)` calls a registered
   handler in your own or another extension. See [Call another extension](#call-another-extension).
+- `page.editors.list({ offset, limit })` lists enabled pages that declare
+  themselves editors for your extension. It returns `{ pages, nextOffset }`;
+  each page has `extensionId`, `pageId`, and `title`. The offset starts at zero,
+  the limit defaults to 50 and cannot exceed 100, and `nextOffset` is `null`
+  after the last batch. Pages that failed to load are not listed.
+
+To offer an editor to another extension, add `editor_for` to a contributed
+page. Its value is the other extension's ID, whether or not that extension is
+currently installed:
+
+```json
+{ "id": "editor", "label": "Crow editor", "server": "server.ts", "browser": "page.ts", "editor_for": "acme.hoard" }
+```
 
 The `browser` module runs in the page and exports `mount(root, context)`. It
 cannot import other files. `context.api` is the prefix for your routes:

@@ -1,3 +1,5 @@
+import { isExtensionId } from "./extension-id.ts";
+
 export const CONTRIBUTION_KINDS = ["watches", "sidecars", "skills", "pages"] as const;
 
 export type ContributionKind = typeof CONTRIBUTION_KINDS[number];
@@ -41,6 +43,7 @@ export interface PageContribution {
     readonly server: string;
     readonly browser: string;
     readonly pane?: true;
+    readonly editor_for?: string;
 }
 
 export interface ExtensionContributions {
@@ -135,7 +138,7 @@ function parsePageContributions(
                 "a page contribution must be an object",
             );
         }
-        const { id, label, server, browser, pane } = entry;
+        const { id, label, server, browser, pane, editor_for: editorFor } = entry;
         if (typeof id !== "string" || !PAGE_ID_PATTERN.test(id)) {
             throw new ExtensionContributionError(
                 extensionId,
@@ -164,12 +167,19 @@ function parsePageContributions(
                 `page "${id}" pane must be true or false`,
             );
         }
+        if (editorFor !== undefined && (typeof editorFor !== "string" || !isExtensionId(editorFor))) {
+            throw new ExtensionContributionError(
+                extensionId,
+                `page "${id}" editor_for must be an extension id`,
+            );
+        }
         pages.push(Object.freeze({
             id,
             label: label.trim(),
             server: pageModulePath(server, id, "server", extensionId),
             browser: pageModulePath(browser, id, "browser", extensionId),
             ...(pane === true ? { pane: true as const } : {}),
+            ...(editorFor === undefined ? {} : { editor_for: editorFor }),
         }));
     }
     return Object.freeze(pages);
