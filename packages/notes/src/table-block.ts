@@ -1,15 +1,24 @@
 import { syntaxTree } from "@codemirror/language";
-import { Prec, type EditorState, type Range } from "@codemirror/state";
+import { Prec, type EditorState, type Range, type RangeSet } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
+import { type BlockCandidate } from "./block-candidates";
 import { parseTable } from "./table-parse";
 import { tableSource } from "./table-state";
 import { focusTable, TableWidget } from "./table-widget";
 
-export function tableBlocks(state: EditorState, keepSource?: (from: number, to: number) => boolean): Range<Decoration>[] {
+export function tableBlocks(state: EditorState, candidates: RangeSet<BlockCandidate>, keepSource?: (from: number, to: number) => boolean): Range<Decoration>[] {
     const ranges: Range<Decoration>[] = [];
     const source = state.field(tableSource, false);
-    for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
-        if (node.name !== "Table") continue;
+    const tree = syntaxTree(state);
+    const seen = new Set<number>();
+    for (const cursor = candidates.iter(); cursor.value; cursor.next()) {
+        if (cursor.value.tableOffset < 0) continue;
+        const position = cursor.from + cursor.value.tableOffset;
+        if (position > tree.length) continue;
+        let node = tree.resolve(position, 1);
+        while (node.name !== "Table" && node.parent) node = node.parent;
+        if (node.name !== "Table" || !node.parent || node.parent.parent || seen.has(node.from)) continue;
+        seen.add(node.from);
         const from = state.doc.lineAt(node.from).from;
         const to = state.doc.lineAt(node.to).to;
         const table = parseTable(state.doc.sliceString(from, to), from);
