@@ -25,6 +25,7 @@ import { historyUserPrompts, historyWindowFirstUserText } from "../../shared/his
 import { cancelExtensionReveal, failExtensionReveal } from "./extension-reveal.ts";
 import { renderedExtensionNotice } from "../extension-notice.ts";
 import { applyExtensionConfigNotice } from "./extensions-ops.ts";
+import { holdLateSubagentViewport, resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
     const generation = rt.clientGeneration;
@@ -237,6 +238,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                         update.type === "ui_request_closed"
                         && rt.pendingUiRequest === undefined
                         && rt.followTranscriptAfterUiRequest
+                        && rt.state.lateSubagentUpdates === undefined
                     ) {
                         clearTranscriptAnchorPadding(rt);
                         rt.transcript.scrollTo(rt.transcript.scrollHeight);
@@ -362,6 +364,12 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                 rt.reconnectHistoryPending = false;
                 rt.state = { ...rt.state, entries: [] };
             }
+            if ((update.type === "user_prompt"
+                || (update.type === "prompt_queue" && update.queue.prompts.length > 0))
+                && rt.state.lateSubagentUpdates !== undefined) {
+                resumeLateSubagentFollow(rt);
+            }
+            holdLateSubagentViewport(rt, update);
             rt.state = applyAgentUpdate(rt.state, update);
             if (isSettingsRetryTrigger(rt, update)) {
                 retryMissingAgentSettings(rt, source, rt.state);
