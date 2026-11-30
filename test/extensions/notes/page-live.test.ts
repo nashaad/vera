@@ -922,6 +922,39 @@ test("@core a remote edit does not amplify saves during a typing burst", async (
     }, undefined, async result => { await Bun.sleep(180); return result; });
 }, 10000);
 
+test("@core remote marks stay on the remote line while later typing remains unsaved", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPage("crow sails\n\ntreasure map\n", async ({ store, id, note, editor, clock, saveResults }) => {
+            editor.dispatch({ changes: { from: 10, insert: " north" } });
+            store.save({ id, baseRev: 1, text: "crow sails\n\ngolden map\n", author: "agent:deck" });
+            await clock.tick();
+            expect(saveResults()).toHaveLength(1);
+            editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " aboard" } });
+            release();
+            await settle();
+            expect(store.read(id)!.text).toBe("crow sails north\n\ngolden map\n");
+            expect(editor.state.doc.toString()).toBe("crow sails north aboard\n\ngolden map\n");
+            expect(saveResults()).toHaveLength(1);
+            const labels = note.element.querySelectorAll(".notes-remote-label");
+            const marked = note.element.querySelectorAll(".notes-remote-line");
+            const lines = Array.from(note.element.querySelectorAll(".cm-line"));
+            const localLine = lines.find(line => line.textContent?.includes("crow sails north aboard"));
+            const remoteLine = lines.find(line => line.textContent?.includes("golden map"));
+            expect(labels).toHaveLength(1);
+            expect(marked).toHaveLength(1);
+            expect(remoteLine).toBe(marked[0]);
+            expect(remoteLine?.contains(labels[0]!)).toBe(true);
+            expect(localLine).toBeDefined();
+            expect(localLine?.classList.contains("notes-remote-line")).toBe(false);
+            expect(localLine?.querySelector(".notes-remote-label")).toBeNull();
+        }, undefined, async result => { await gate; return result; });
+    } finally {
+        release();
+    }
+});
+
 test("@core a conflict and later typing survive an in-flight poll save", async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
