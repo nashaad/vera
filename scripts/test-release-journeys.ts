@@ -117,7 +117,10 @@ async function main(): Promise<void> {
                 server ??= serve(feedDir, ["--port", "0"]);
                 const feed = `http://127.0.0.1:${server.port}`;
                 const selectedVersion = id === "j9" ? desktop.versions[1] : version;
-                ctx = await createJourney({ feed, version: selectedVersion, versions: desktop.versions, builds: desktop.builds, reportDir, id, recordStep: (step: { name: string; status: string; start: number; reason?: string }) => record(`${id} ${step.name}`, step.status, step.start, step.reason) });
+                ctx = await createJourney({ feed, version: selectedVersion, versions: desktop.versions, builds: desktop.builds, reportDir, id, recordStep: (step: { name: string; status: string; start: number; reason?: string }) => {
+                    if (interrupted && step.status === "fail") { step.status = "skipped"; step.reason = "Interrupted"; }
+                    record(`${id} ${step.name}`, step.status, step.start, step.reason);
+                } });
                 await ctx.install();
                 if (interrupted) throw new Error("Interrupted");
                 if (!packageChecked) {

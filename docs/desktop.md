@@ -2219,6 +2219,18 @@ and its first error line. A name argument filters the scripts, for example
 homes are created under a scratch folder that the runner sets as `TMPDIR`, and
 the runner stops any host a script left behind.
 
+`bun run test:journeys` runs on macOS, installs a release from a local feed into
+a throwaway home, runs the installed Vera.app hidden, and walks ten release
+journeys. `--feed <dir>` uses an existing feed without building the desktop from
+this checkout; `--only <j1,j2,...>` selects journeys, `--version <version>` picks
+the release except for J9, which chooses two compatible versions, and
+`--report <absolute-dir>` selects a new or empty report folder.
+Without `--feed` it builds a two-version feed; without `--report` it creates a
+report folder under the system temp directory. It prints the report path and each
+step's result and time, and exits 0 on success or skips, 1 on failure, or 130 on
+interrupt. Forced host termination in J8 and the real launcher stop and
+AppleScript quit in J10 run only in CI.
+
 `bun run typecheck` also checks the shared UI and `test/desktop`;
 `typecheck:desktop` checks the Electron layer.
 
