@@ -11,7 +11,7 @@ import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from 
 import { type NoteContent, NotesApi, NotesApiError, NotesRequestError } from "./api.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
-import { conflictAnchor, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
+import { draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
 import { createDraftChips } from "./draft-chips.ts";
@@ -161,24 +161,25 @@ export class NoteView {
             note.text,
             () => {
                 this.saver.changed();
-                this.renderConflicts();
+                if (this.rows.size > 0) this.renderConflicts();
             },
-            (changes, oldText) => {
-                this.mapUntracked(changes, oldText.length);
-                if (this.applyingRemote) return;
-                const wasPaused = this.conflicts.isPaused();
-                this.conflicts.map(changes, oldText);
-                if (!wasPaused && this.conflicts.isPaused()) {
-                    this.saver.changed();
-                    this.renderConflicts();
-                }
-            },
+            undefined,
             [remoteMarks, this.conflictBoxes.extension, Prec.high(this.editability.of(editable(true))), EditorView.updateListener.of(update => {
                 if (remoteMarksChanged(update.startState, update.state)) {
                     queueMicrotask(() => { if (!this.stopped) refreshImageSources(update.view); });
                 }
             })],
             {
+                onSourceTransaction: (changes, oldText) => {
+                    if (this.rows.size > 0) this.mapUntracked(changes, oldText.length);
+                    if (this.applyingRemote) return;
+                    const wasPaused = this.conflicts.isPaused();
+                    this.conflicts.map(changes, oldText);
+                    if (!wasPaused && this.conflicts.isPaused()) {
+                        this.saver.changed();
+                        this.renderConflicts();
+                    }
+                },
                 imageResolver: resolve,
                 resolveImageEmbed,
                 resolveEmbed: target => resolveImageEmbed(target)?.element ?? this.links.embed(target),
@@ -300,7 +301,7 @@ export class NoteView {
             },
         });
         this.installLoadedConflicts(options.initialConflicts ?? [], note.text);
-        this.renderConflicts();
+        if (this.rows.size > 0) this.renderConflicts();
         this.poller.start();
         this.element.addEventListener("keydown", (event) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -955,7 +956,7 @@ export class NoteView {
         queueMicrotask(() => {
             this.renderQueued = false;
             if (this.stopped) return;
-            const text = this.buffer.getText();
+            const text = this.buffer.sourceText();
             const tracked = this.conflicts.list(text);
             const hidden = new Set(tracked.flatMap(item => item.foldIds ?? []));
             const boxes: ConflictBox[] = [];
@@ -967,9 +968,12 @@ export class NoteView {
                 const to = place?.to ?? from;
                 const mine = live === undefined ? row.conflict.mine
                     : live.mineInDocument === false ? live.mine : draftText(live.mine);
+                let end = to;
+                if (end > from && text.slice(end - 1, end) === "\n") end--;
+                if (end > from && text.slice(end - 1, end) === "\r") end--;
                 boxes.push({
                     conflict: { ...row.conflict, mine },
-                    anchor: conflictAnchor(text, from, to),
+                    anchor: this.buffer.documentOffset(end),
                     busy: this.choosing,
                     refusal: this.refusals.get(id),
                 });
