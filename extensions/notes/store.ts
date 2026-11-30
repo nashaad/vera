@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { listConflicts, resolveConflict } from "./conflicts.ts";
 import { newNoteId } from "./ids.ts";
 import { noteBytes } from "./limits.ts";
 import {
@@ -17,6 +18,10 @@ import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
 import { requireNote, restoreNote, saveNote } from "./writes.ts";
 import type {
+    ConflictPage,
+    ConflictPageOptions,
+    ResolveConflictInput,
+    ResolveConflictResult,
     CreateNoteInput,
     NoteDocument,
     NotePage,
@@ -30,6 +35,7 @@ import type {
     SaveNoteResult,
 } from "./types.ts";
 
+export { ConflictChangedError, ConflictUnanchoredError, ConflictNotFoundError, ConflictAlreadyResolvedError } from "./conflicts.ts";
 export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -129,6 +135,14 @@ export class NotesStore {
 
     find(query: string, options: NotePageOptions = {}): NotePage<NoteSearchHit> {
         return searchNotes(this.database, query, options, FIND_DEFAULT_LIMIT, FIND_MAX_LIMIT);
+    }
+
+    conflicts(id: string, options: ConflictPageOptions): ConflictPage {
+        return listConflicts(this.database, id, options);
+    }
+
+    resolve(input: ResolveConflictInput): ResolveConflictResult {
+        return resolveConflict(this.database, input);
     }
 
     history(id: string, options: { readonly before?: number; readonly limit?: number } = {}): RevisionPage {

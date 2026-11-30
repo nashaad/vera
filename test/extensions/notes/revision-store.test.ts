@@ -125,7 +125,7 @@ test("@core concurrent file saves merge and every revision rebuilds after reopen
         const newer = new Database(path);
         try {
             newer.exec("PRAGMA user_version = 99");
-            expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 1");
+            expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 2");
             expect(newer.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(99);
         } finally {
             newer.close();

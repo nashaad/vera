@@ -164,7 +164,7 @@ describe("Notes page save loop", () => {
         buffer.text = "crow sails";
         const saving = loop.saveNow();
         const conflict: NoteConflict = {
-            id: 1, doc: "note_1", rev: 2, kept: "head text", base: "base", mine: "mine",
+            id: 1, doc: "note_1", rev: 2, at: 1, blockId: "paragraph", kept: "head text", base: "base", mine: "mine",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
         calls[0]!.resolve({

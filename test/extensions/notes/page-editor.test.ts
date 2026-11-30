@@ -44,10 +44,10 @@ describe("Notes page editor saves", () => {
     test("@core Cmd+S saves immediately and shows returned conflict text", async () => {
         const calls: Array<{ rev: number; text: string }> = [];
         const conflict: NoteConflict = {
-            id: 1, doc: "note_1", rev: 2, kept: "Monday", base: "Friday", mine: "Friday with toast",
+            id: 1, doc: "note_1", rev: 2, at: 0, blockId: "paragraph", kept: "Monday", base: "Friday", mine: "Friday with toast",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
-        const nextConflict: NoteConflict = { ...conflict, id: 2, mine: "Port\nside", kept: "" };
+        const nextConflict: NoteConflict = { ...conflict, id: 2, at: 1, blockId: null, mine: "Port\nside", kept: "" };
         const api = {
             save: async (_id: string, rev: number, text: string) => {
                 calls.push({ rev, text });
