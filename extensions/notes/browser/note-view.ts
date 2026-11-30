@@ -266,7 +266,7 @@ export class NoteView {
                 },
             },
         );
-        this.buffer.view.contentDOM.setAttribute("aria-label", "Note body");
+        this.buffer.view.contentDOM.setAttribute("aria-label", "Note text");
         let pendingLinkClick: PendingLinkClick | null = null;
         this.buffer.view.contentDOM.addEventListener("mousedown", (event) => {
             pendingLinkClick = null;

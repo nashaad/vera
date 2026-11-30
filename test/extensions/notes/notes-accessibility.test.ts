@@ -8,7 +8,7 @@ import { FakeDesktop } from "./page-desktop-fake.ts";
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-test("the note body has a name distinct from its title", () => {
+test("the note text has a name distinct from its title", () => {
     const restore = installDOM();
     const note = new NoteView({} as NotesApi, "n", { title: "Crow", text: "Sails", rev: 1 }, () => {}, new FakeDesktop());
     document.body.append(note.element);
@@ -16,7 +16,7 @@ test("the note body has a name distinct from its title", () => {
         const title = note.element.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
         const content = note.element.querySelector<HTMLElement>('.cm-content')!;
         expect(title.value).toBe("Crow");
-        expect(content.getAttribute("aria-label")).toBe("Note body");
+        expect(content.getAttribute("aria-label")).toBe("Note text");
         expect(EditorView.findFromDOM(content)!.state.doc.toString()).toBe("Sails");
     } finally { note.destroy(); restore(); }
 });
@@ -94,7 +94,7 @@ test("focus returns to Note when saving before History fails", async () => {
     } finally { note.destroy(); restore(); }
 });
 
-test("the source contenteditable has a note body name", async () => {
+test("the source contenteditable has a Markdown source name", async () => {
     const restore = installDOM();
     const previous = globalThis.fetch;
     globalThis.fetch = (async () => Response.json({ title: "Crow", text: "Sails", rev: 1 })) as unknown as typeof fetch;
@@ -105,7 +105,7 @@ test("the source contenteditable has a note body name", async () => {
         close = mount(root, { api: "/api/" });
         await tick();
         const content = root.querySelector<HTMLElement>('.cm-content')!;
-        expect(content.getAttribute("aria-label")).toBe("Note body");
+        expect(content.getAttribute("aria-label")).toBe("Markdown source");
         expect(EditorView.findFromDOM(content)!.state.doc.toString()).toBe("Sails");
         expect(root.querySelector('.notes-source-title')?.textContent).toBe("Crow");
     } finally { close?.(); globalThis.fetch = previous; restore(); }
