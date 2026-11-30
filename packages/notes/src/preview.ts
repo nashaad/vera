@@ -1,6 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
-import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
+import { EditorState, StateEffect, StateField, type Extension, type Range, type RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { blockCandidates, updateBlockCandidates, type BlockCandidate } from "./block-candidates";
 import { previewTheme } from "./theme";
 import { calloutHeader, wikiDisplays } from "./inline-markup";
 import { imageSize, SizedImage } from "./image-size";
@@ -156,18 +157,26 @@ class Block extends WidgetType {
     override ignoreEvent(): boolean { return true; }
 }
 
-function blockDecorations(state: EditorState, options: PreviewOptions): DecorationSet {
-    const ranges: Range<Decoration>[] = tableBlocks(state, options.keepSource);
+function blockDecorations(state: EditorState, options: PreviewOptions, candidates: RangeSet<BlockCandidate>): DecorationSet {
+    const ranges: Range<Decoration>[] = tableBlocks(state, candidates, options.keepSource);
     const doc = state.doc;
-    if (options.widgets) syntaxTree(state).iterate({
-        enter(node) {
-            if (node.name !== "FencedCode") return;
+    if (options.widgets) {
+        const tree = syntaxTree(state);
+        const seen = new Set<number>();
+        for (const cursor = candidates.iter(); cursor.value; cursor.next()) {
+            if (cursor.value.fenceOffset < 0) continue;
+            const position = cursor.from + cursor.value.fenceOffset;
+            if (position > tree.length) continue;
+            let node = tree.resolve(position, 1);
+            while (node.name !== "FencedCode" && node.parent) node = node.parent;
+            if (node.name !== "FencedCode" || seen.has(node.from)) continue;
+            seen.add(node.from);
             const first = doc.lineAt(node.from);
             const last = doc.lineAt(node.to);
             const match = first.text.match(/^\s*(`{3,}|~{3,})\s*([^\s`~]*)/);
             const language = match?.[2] ?? "";
-            const renderer = options.widgets?.[language];
-            if (!renderer || active(state, first.from, last.to)) return;
+            const renderer = options.widgets[language];
+            if (!renderer || active(state, first.from, last.to)) continue;
             const from = first.from;
             const to = last.to;
             const source = state.sliceDoc(from, to);
@@ -184,12 +193,12 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
                 return element;
             });
             ranges.push(Decoration.replace({ widget, block: true }).range(from, to));
-            return false;
-        },
-    });
+        }
+    }
     if (options.resolveEmbed || options.resolveImageEmbed) {
-        for (let number = 1; number <= doc.lines; number++) {
-            const line = doc.line(number);
+        for (const cursor = candidates.iter(); cursor.value; cursor.next()) {
+            if (!cursor.value.embed) continue;
+            const line = doc.lineAt(cursor.from);
             const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
             if (!match?.[1]) continue;
             let node = syntaxTree(state).resolveInner(line.from, 1);
@@ -215,7 +224,7 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
     return Decoration.set(ranges, true);
 }
 
-function inlineDecorations(view: EditorView, options: PreviewOptions): DecorationSet {
+function inlineDecorations(view: EditorView, options: PreviewOptions, candidates: RangeSet<BlockCandidate>): DecorationSet {
     const state = view.state;
     const doc = state.doc;
     const ranges: Range<Decoration>[] = [];
@@ -226,16 +235,22 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
     const reference = (name: string): string | undefined => {
         if (references === undefined) {
             references = new Map();
-            syntaxTree(state).iterate({
-                enter(node) {
-                    if (node.name !== "LinkReference") return;
-                    const label = node.node.getChild("LinkLabel");
-                    const url = node.node.getChild("URL");
-                    if (label === null || url === null) return;
-                    const key = imageReferenceLabel(doc.sliceString(label.from + 1, label.to - 1));
-                    if (!references!.has(key)) references!.set(key, imageDestination(doc.sliceString(url.from, url.to)));
-                },
-            });
+            const tree = syntaxTree(state);
+            const seen = new Set<number>();
+            for (const cursor = candidates.iter(); cursor.value; cursor.next()) {
+                if (cursor.value.referenceOffset < 0) continue;
+                const position = cursor.from + cursor.value.referenceOffset;
+                if (position > tree.length) continue;
+                let node = tree.resolve(position, 1);
+                while (node.name !== "LinkReference" && node.parent) node = node.parent;
+                if (node.name !== "LinkReference" || seen.has(node.from)) continue;
+                seen.add(node.from);
+                const label = node.getChild("LinkLabel");
+                const url = node.getChild("URL");
+                if (label === null || url === null) continue;
+                const key = imageReferenceLabel(doc.sliceString(label.from + 1, label.to - 1));
+                if (!references.has(key)) references.set(key, imageDestination(doc.sliceString(url.from, url.to)));
+            }
         }
         return references.get(imageReferenceLabel(name));
     };
@@ -407,24 +422,28 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
 }
 
 export function livePreview(options: PreviewOptions = {}): Extension {
+    const candidates = StateField.define<RangeSet<BlockCandidate>>({
+        create: state => blockCandidates(state.doc),
+        update: updateBlockCandidates,
+    });
     const blocks = StateField.define<DecorationSet>({
-        create: state => blockDecorations(state, options),
+        create: state => blockDecorations(state, options, state.field(candidates)),
         update(value, transaction) {
             return transaction.docChanged || transaction.selection || transaction.startState.readOnly !== transaction.state.readOnly || transaction.effects.some(effect => effect.is(refreshImages))
                 || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
-                ? blockDecorations(transaction.state, options)
+                ? blockDecorations(transaction.state, options, transaction.state.field(candidates))
                 : value;
         },
         provide: field => EditorView.decorations.from(field),
     });
     const inline = ViewPlugin.fromClass(class {
         decorations: DecorationSet;
-        constructor(view: EditorView) { this.decorations = inlineDecorations(view, options); }
+        constructor(view: EditorView) { this.decorations = inlineDecorations(view, options, view.state.field(candidates)); }
         update(update: ViewUpdate): void {
             if (update.docChanged || update.selectionSet || update.viewportChanged || update.startState.readOnly !== update.state.readOnly || update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshImages))) || syntaxTree(update.startState) !== syntaxTree(update.state)) {
-                this.decorations = inlineDecorations(update.view, options);
+                this.decorations = inlineDecorations(update.view, options, update.state.field(candidates));
             }
         }
     }, { decorations: value => value.decorations });
-    return [tableSource, tableUpdates, blocks, inline, tableNavigation, tableTheme, previewTheme];
+    return [tableSource, tableUpdates, candidates, blocks, inline, tableNavigation, tableTheme, previewTheme];
 }

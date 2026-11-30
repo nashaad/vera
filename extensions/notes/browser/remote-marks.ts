@@ -66,7 +66,7 @@ const field = StateField.define<MarkState>({
     create: () => ({ marks: [], decorations: Decoration.none }),
     update(value, transaction) {
         let marks = value.marks;
-        if (transaction.docChanged) {
+        if (transaction.docChanged && marks.length > 0) {
             const touched = new Set<number>();
             if (!transaction.annotation(remoteChange)) {
                 transaction.changes.iterChangedRanges((from, to) => {

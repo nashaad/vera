@@ -1,8 +1,8 @@
-import { ChangeSet } from "@codemirror/state";
 import { noteChanges } from "../changes.ts";
 import { lines } from "../core/diff.ts";
 import { merge3, type MergeConflict, type MergeSuccess } from "../core/merge3.ts";
 import type { NoteTextChange } from "../types.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
 
 export interface LiveConflict {
     readonly id: number;
@@ -13,6 +13,11 @@ export interface LiveConflict {
     readonly blockId: string | null;
     readonly foldIds?: readonly number[];
     readonly mineInDocument?: boolean;
+}
+
+export interface ConflictText {
+    readonly length: number;
+    slice(from: number, to: number): string;
 }
 
 interface MappedRange {
@@ -49,7 +54,7 @@ export class ConflictBuffer {
         this.paused = true;
     }
 
-    list(text: string): readonly LiveConflict[] {
+    list(text: string | ConflictText): readonly LiveConflict[] {
         if (this.paused) return [];
         return this.conflicts.map((conflict) => ({
             ...conflict,
@@ -120,7 +125,7 @@ export class ConflictBuffer {
             : conflict);
     }
 
-    map(changes: readonly NoteTextChange[], oldText: string): void {
+    map(changes: readonly NoteTextChange[], oldText: string | ConflictText): void {
         if (this.paused || this.conflicts.length === 0 || changes.length === 0) return;
         const ordered = [...this.conflicts].sort((left, right) => left.from - right.from);
         const groups = ordered.map((conflict) => ({
@@ -150,7 +155,7 @@ export class ConflictBuffer {
             }
         }
         groups.sort((left, right) => left.from - right.from);
-        const mapped = ChangeSet.of(changes, oldText.length);
+        const mapped = sourceChangeSet(changes, oldText.length);
         for (let index = 1; index < groups.length;) {
             const previous = groups[index - 1]!;
             const current = groups[index]!;
@@ -273,7 +278,7 @@ function documentEnding(text: string): string {
 }
 
 function mapRanges(ranges: readonly MappedRange[], changes: readonly NoteTextChange[], text: string): MappedRange[] {
-    const mapped = ChangeSet.of(changes, text.length);
+    const mapped = sourceChangeSet(changes, text.length);
     return ranges.map((range) => {
         for (const change of changes) {
             if ((change.from < range.from && change.to > range.from)
@@ -292,7 +297,7 @@ function rangesOverlap(left: MappedRange, right: MappedRange): boolean {
     return left.from < right.to && right.from < left.to;
 }
 
-function touches(from: number, to: number, change: NoteTextChange, oldText: string): boolean {
+function touches(from: number, to: number, change: NoteTextChange, oldText: string | ConflictText): boolean {
     if (change.from === change.to) {
         return change.from >= from && (change.from < to || (change.from === to && endAssociation(from, to, oldText) === 1));
     }
@@ -301,8 +306,8 @@ function touches(from: number, to: number, change: NoteTextChange, oldText: stri
     return change.to === from && oldText.slice(change.from, change.to).includes("\n");
 }
 
-function endAssociation(from: number, to: number, text: string): -1 | 1 {
-    return from === to || text[to - 1] !== "\n" ? 1 : -1;
+function endAssociation(from: number, to: number, text: string | ConflictText): -1 | 1 {
+    return from === to || text.slice(to - 1, to) !== "\n" ? 1 : -1;
 }
 
 function stripEnding(text: string): string {
