@@ -261,6 +261,67 @@ for (const label of ["Keep theirs", "Use mine", "Use suggested", "Edit"] as cons
     });
 }
 
+for (const chosen of ["first", "second"] as const) {
+    test(`@core resolving the ${chosen} conflict elsewhere preserves its neighbour`, async () => {
+        const base = "first crow\n\nsecond crow\n\nmap\n";
+        await withPage(base, async ({ store, id, note, editor, clock }) => {
+            editor.dispatch({ changes: [
+                { from: base.indexOf("crow"), to: base.indexOf("crow") + 4, insert: "pirate" },
+                { from: base.lastIndexOf("crow"), to: base.lastIndexOf("crow") + 4, insert: "pirate" },
+            ] });
+            store.save({ id, baseRev: 1, text: base.replaceAll("crow", "raven"), author: "agent:deck" });
+            await clock.tick();
+            expect(await note.flush()).toBe(true);
+            const rows = store.conflicts(id, { state: "open" }).conflicts;
+            expect(rows).toHaveLength(2);
+            const selected = rows.find(row => row.mine.includes(`${chosen} pirate`))!;
+            store.resolve({ conflict: selected.id, choice: "theirs", author: "agent:deck" });
+            await clock.tick();
+            await settle();
+            const other = chosen === "first" ? "second" : "first";
+            expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
+            expect(note.element.textContent).toContain(`${other} pirate`);
+            expect(editor.state.doc.toString()).toContain(`${chosen} raven`);
+            expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("paused");
+            const map = editor.state.doc.toString().indexOf("map");
+            editor.dispatch({ changes: { from: map, to: map + 3, insert: "chart" } });
+            expect(await note.flush()).toBe(true);
+            expect(store.conflicts(id, { state: "open" }).conflicts[0]!.mine).toContain(`${other} pirate`);
+            expect(store.read(id)!.text).toContain("chart");
+        });
+    });
+}
+
+test("@core resolving an adjacent conflict elsewhere keeps the other draft live", async () => {
+    const first = "first mine\n";
+    const second = "second mine\n";
+    await withPage(first + second, async ({ id, note, editor }) => {
+        const internals = note as unknown as {
+            conflicts: ConflictBuffer;
+            rows: Map<number, { conflict: import("../../../extensions/notes/types.ts").NoteConflict; placement: { from: number; to: number; touched: boolean } }>;
+            savedDrafts: Map<number, string>;
+            removeResolvedConflict(id: number): boolean | null;
+        };
+        const conflict = (row: number, mine: string, kept: string) => ({
+            id: row, doc: id, rev: 1, at: row - 1, base: mine, mine, kept,
+            suggested: null, author: "person", state: "open" as const, createdAt: 1,
+        });
+        internals.conflicts.replace([
+            { id: 1, from: 0, to: first.length, mine: first, kept: "first head\n", blockId: null },
+            { id: 2, from: first.length, to: first.length + second.length, mine: second, kept: "second head\n", blockId: null },
+        ]);
+        internals.rows.set(1, { conflict: conflict(1, "first mine", "first head"), placement: { from: 0, to: first.length, touched: false } });
+        internals.rows.set(2, { conflict: conflict(2, "second mine", "second head"), placement: { from: first.length, to: first.length + second.length, touched: false } });
+        internals.savedDrafts.set(1, "first mine");
+        internals.savedDrafts.set(2, "second mine");
+        expect(internals.removeResolvedConflict(1)).toBe(false);
+        expect(editor.state.doc.toString()).toBe("first head\nsecond mine\n");
+        expect(internals.conflicts.isPaused()).toBe(false);
+        expect(internals.conflicts.list(editor.state.doc.toString()).map(row => row.id)).toEqual([2]);
+        expect(internals.conflicts.project(editor.state.doc.toString())).toBe("first head\nsecond head\n");
+    });
+});
+
 test("@core undo after a conflict choice undoes typing without reopening the conflict", async () => {
     await withPage("crow\n\nmap\n", async ({ store, id, reopen }) => {
         store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
@@ -824,6 +885,68 @@ test("upload refusal appears through the existing page error path", async () => 
             .toBe("Upload failed: Resolve open conflicts before uploading into this note.");
         expect(editor.state.doc.toString()).toBe("crow\n");
     }, undefined, { upload: async () => { throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR); } });
+});
+
+test("@core a saved conflict recovers from a boundary mapping pause", async () => {
+    const base = "before\n\nold\n\nafter\n";
+    await withPage(base, async ({ store, id, note, editor, clock }) => {
+        const start = base.indexOf("old");
+        editor.dispatch({ changes: { from: start, to: start + 3, insert: "mine" } });
+        store.save({ id, baseRev: 1, text: base.replace("old", "theirs"), author: "agent:deck" });
+        await clock.tick();
+        expect(await note.flush()).toBe(true);
+        const text = editor.state.doc.toString();
+        const end = text.indexOf("after");
+        editor.dispatch({ changes: { from: 0, to: end, insert: text.slice(0, end) } });
+        await settle();
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        expect(editor.state.doc.toString()).toBe(base.replace("old", "theirs"));
+        expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("mine");
+        const after = editor.state.doc.toString().indexOf("after");
+        editor.dispatch({ changes: { from: after + 5, insert: " sails" } });
+        expect(await note.flush()).toBe(true);
+        expect(store.read(id)!.text).toContain("after sails");
+        expect(store.conflicts(id, { state: "open" }).conflicts[0]!.mine).toBe("mine");
+    });
+});
+
+test("@core a stored page recovers from an untracked error on resume", async () => {
+    await withPage("crow\n", async ({ store, id, note, editor }) => {
+        note.leave();
+        store.save({ id, baseRev: 1, text: "raven\n", author: "agent:deck" });
+        const conflicts = (note as unknown as { conflicts: ConflictBuffer }).conflicts;
+        const project = conflicts.project.bind(conflicts);
+        let fail = true;
+        conflicts.project = (...args) => {
+            if (fail) { fail = false; throw new UntrackedConflictError(); }
+            return project(...args);
+        };
+        note.resume();
+        await settle();
+        expect(editor.state.doc.toString()).toBe("raven\n");
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        editor.dispatch({ changes: { from: 5, insert: " sails" } });
+        expect(await note.flush()).toBe(true);
+        expect(store.read(id)!.text).toBe("raven sails\n");
+    });
+});
+
+test("@core a stored page recovers from a failed resume mapping", async () => {
+    await withPage("crow\n", async ({ store, id, note, editor }) => {
+        note.leave();
+        store.save({ id, baseRev: 1, text: "raven\n", author: "agent:deck" });
+        const conflicts = (note as unknown as { conflicts: ConflictBuffer }).conflicts;
+        const prepare = conflicts.prepare.bind(conflicts);
+        let fail = true;
+        conflicts.prepare = (...args) => {
+            if (fail) { fail = false; throw new UntrackedConflictError(); }
+            return prepare(...args);
+        };
+        note.resume();
+        await settle();
+        expect(editor.state.doc.toString()).toBe("raven\n");
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+    });
 });
 
 test("@core a stored page recovers from a failed poll mapping without pausing", async () => {

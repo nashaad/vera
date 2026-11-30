@@ -207,7 +207,7 @@ export class NoteView {
             this.editor,
             note.text,
             () => {
-                this.saver.changed();
+                if (!this.recovering) this.saver.changed();
                 if (this.rows.size > 0) this.renderConflicts();
             },
             undefined,
@@ -228,8 +228,12 @@ export class NoteView {
                     const wasPaused = this.conflicts.isPaused();
                     this.conflicts.map(changes, oldText);
                     if (!wasPaused && this.conflicts.isPaused()) {
-                        this.saver.changed();
-                        this.renderConflicts();
+                        const request = { expected: this.saver.snapshot().text, newIds: [] };
+                        if (this.recoveryIsDurable(request)) void this.recoverStored(request);
+                        else {
+                            this.saver.changed();
+                            this.renderConflicts();
+                        }
                     }
                 },
                 imageResolver: resolve,
@@ -419,7 +423,14 @@ export class NoteView {
         this.suspended = false;
         this.saver.resume();
         const base = this.saver.snapshot();
-        if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) this.saver.changed();
+        try {
+            if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) this.saver.changed();
+        } catch (error) {
+            if (!(error instanceof UntrackedConflictError)) throw error;
+            void this.recoverStored({ expected: base.text, newIds: [] });
+            this.poller.visibilityChanged();
+            return;
+        }
         this.poller.visibilityChanged();
         void (async () => {
             let held = base;
@@ -448,7 +459,9 @@ export class NoteView {
                 return;
             }
         })().catch(error => {
-            if (!this.stopped && !this.saver.isOffline()) {
+            if (error instanceof UntrackedConflictError) {
+                void this.recoverStored({ expected: this.saver.snapshot().text, newIds: [] });
+            } else if (!this.stopped && !this.saver.isOffline()) {
                 this.liveError = true;
                 this.showOperationError("Live update failed", error);
             }
@@ -1135,17 +1148,29 @@ export class NoteView {
         }
         const newer = editedDraft || (conflict !== undefined && conflict.mineInDocument !== false
             && draftText(conflict.mine) !== saved);
-        const changes = this.conflicts.resolve(id, newer ? "mine" : "theirs", text);
+        let replacement: string | undefined;
+        if (editedDraft && conflict !== undefined && draft !== undefined) {
+            const replaced = text.slice(conflict.from, conflict.to);
+            const ending = replaced.endsWith("\r\n") ? "\r\n" : replaced.endsWith("\n") ? "\n" : "";
+            replacement = draft.endsWith("\n") ? draft : draft + ending;
+        } else if (!newer && conflict !== undefined && conflict.mineInDocument !== false
+            && text.slice(conflict.from, conflict.to) !== conflict.kept) {
+            replacement = conflict.kept;
+        }
+        const change = replacement === undefined
+            ? (this.conflicts.resolve(id, "mine", text), undefined)
+            : this.conflicts.resolveWithText(id, replacement, text);
         this.rows.delete(id);
         this.knownConflictIds.delete(id);
         this.savedDrafts.delete(id);
         this.editDrafts.delete(id);
         this.refusals.delete(id);
-        if (editedDraft && conflict !== undefined && draft !== undefined) {
-            const replaced = text.slice(conflict.from, conflict.to);
-            const ending = replaced.endsWith("\r\n") ? "\r\n" : replaced.endsWith("\n") ? "\n" : "";
-            this.buffer.applyRemote([{ from: conflict.from, to: conflict.to, insert: draft.endsWith("\n") ? draft : draft + ending }]);
-        } else if (changes.length > 0) this.buffer.applyRemote(changes);
+        if (change !== undefined) {
+            this.applyingChoice = true;
+            this.applyingRemote = true;
+            try { this.buffer.applyRemote([change]); }
+            finally { this.applyingRemote = false; this.applyingChoice = false; }
+        }
         if (newer) this.saver.changed();
         return newer;
     }
@@ -1394,6 +1419,7 @@ export class NoteView {
         this.choosing = true;
         this.buffer.view.dispatch({ effects: this.editability.reconfigure(editable(false)) });
         this.renderConflicts();
+        let resolved = false;
         try {
             const saved = await this.saver.saveNow();
             const unfolded = this.conflicts.list(this.buffer.getText())
@@ -1410,6 +1436,7 @@ export class NoteView {
                 this.conflicts.validateResolution(id, this.buffer.getText());
             }
             await this.api.resolve(id, choice, text);
+            resolved = true;
             if (this.stopped) return;
             const current = await this.api.read(this.id);
             if (this.stopped) return;
@@ -1454,14 +1481,21 @@ export class NoteView {
                         await this.refreshConflictMetadata();
                         this.showMessage("This conflict was already resolved.");
                     } catch (readError) {
-                        if (readError instanceof UntrackedConflictError) this.pauseLiveUpdates();
-                        const message = readError instanceof Error && readError.message ? readError.message : "Please try again.";
-                        this.showMessage(`This conflict was already resolved. Could not refresh the note: ${message}`, true);
+                        if (readError instanceof UntrackedConflictError) {
+                            if (await this.recoverStored({ expected: this.saver.snapshot().text, newIds: [], excludeId: id })) {
+                                this.showMessage("This conflict was already resolved.");
+                            }
+                        } else {
+                            const message = readError instanceof Error && readError.message ? readError.message : "Please try again.";
+                            this.showMessage(`This conflict was already resolved. Could not refresh the note: ${message}`, true);
+                        }
                     }
                 }
                 this.observedConflictVersion = undefined;
             } else if (error instanceof NotesApiError && (error.code === "paragraph_changed" || error.code === "conflict_unanchored")) {
                 this.refusals.set(id, { code: error.code, currentText: error.currentText });
+            } else if (error instanceof UntrackedConflictError) {
+                await this.recoverStored({ expected: this.saver.snapshot().text, newIds: [], ...(resolved ? { excludeId: id } : {}) });
             } else {
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
                 this.showStatus("error", message);
