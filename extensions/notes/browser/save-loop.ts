@@ -35,6 +35,7 @@ export class SaveLoop {
     private savedText: string;
     private timer: ReturnType<typeof setTimeout> | undefined;
     private running: Promise<boolean> | undefined;
+    private drainRequested = false;
     private readonly setTimer: NonNullable<SaveLoopOptions["setTimer"]>;
     private readonly clearTimer: NonNullable<SaveLoopOptions["clearTimer"]>;
     private stopped = false;
@@ -60,16 +61,28 @@ export class SaveLoop {
         this.options.onStatus("waiting");
         this.timer = this.setTimer(() => {
             this.timer = undefined;
-            void this.saveNow();
+            if (this.running === undefined) void this.saveNow();
         }, SAVE_DELAY_MS);
     }
 
     saveNow(): Promise<boolean> {
+        return this.save(true);
+    }
+
+    saveForPoll(): Promise<boolean> {
+        return this.save(false);
+    }
+
+    private save(drain: boolean): Promise<boolean> {
         if (this.stopped) return Promise.resolve(false);
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         if (this.showBlocked()) return Promise.resolve(false);
-        if (this.running !== undefined) return this.running;
+        if (this.running !== undefined) {
+            if (drain) this.drainRequested = true;
+            return this.running;
+        }
+        this.drainRequested = drain;
         const running = this.drain();
         this.running = running;
         void running.then(() => {
@@ -233,6 +246,14 @@ export class SaveLoop {
                 return false;
             } finally {
                 this.options.buffer.endSave();
+            }
+            if (!this.drainRequested) {
+                if (this.showBlocked()) return false;
+                const dirty = this.preparedText() !== this.savedText || (this.options.prepareUpdates?.().length ?? 0) > 0;
+                if (dirty) this.changed();
+                if (this.showUnsaved()) return false;
+                if (!dirty) this.options.onStatus("saved");
+                return true;
             }
         }
         if (this.stopped || this.showUnsaved()) return false;

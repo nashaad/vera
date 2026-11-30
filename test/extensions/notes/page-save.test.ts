@@ -231,6 +231,63 @@ describe("Notes page save loop", () => {
         expect(await first).toBe(true);
     });
 
+    test("@core a poll save starts the debounce after an in-flight edit settles", async () => {
+        const buffer = new Buffer("crow");
+        const { clock, calls, statuses, loop } = setup(buffer);
+        buffer.text = "crow sails";
+        loop.changed();
+        const saving = loop.saveForPoll();
+        expect(calls).toHaveLength(1);
+        buffer.text = "crow sails north";
+        loop.changed();
+        clock.tick(800);
+        expect(calls).toHaveLength(1);
+        calls[0]!.resolve(success(2));
+        expect(await saving).toBe(true);
+        expect(calls).toHaveLength(1);
+        expect(statuses.at(-1)?.status).toBe("waiting");
+        clock.tick(799);
+        expect(calls).toHaveLength(1);
+        clock.tick(1);
+        expect(calls.map(({ rev, text }) => ({ rev, text }))).toEqual([
+            { rev: 1, text: "crow sails" },
+            { rev: 2, text: "crow sails north" },
+        ]);
+        calls[1]!.resolve(success(3));
+        await settle();
+        expect(statuses.at(-1)?.status).toBe("saved");
+    });
+
+    test("@core an explicit flush promotes an in-flight poll save to a drain", async () => {
+        const buffer = new Buffer("crow");
+        const { calls, loop } = setup(buffer);
+        buffer.text = "crow sails";
+        const poll = loop.saveForPoll();
+        buffer.text = "crow sails north";
+        loop.changed();
+        const flush = loop.saveNow();
+        buffer.text = "crow sails north aboard";
+        loop.changed();
+        calls[0]!.resolve(success(2));
+        await settle();
+        expect(calls.map(({ rev, text }) => ({ rev, text }))).toEqual([
+            { rev: 1, text: "crow sails" },
+            { rev: 2, text: "crow sails north aboard" },
+        ]);
+        buffer.text = "crow sails north aboard again";
+        loop.changed();
+        calls[1]!.resolve(success(3));
+        await settle();
+        expect(calls.map(({ rev, text }) => ({ rev, text }))).toEqual([
+            { rev: 1, text: "crow sails" },
+            { rev: 2, text: "crow sails north aboard" },
+            { rev: 3, text: "crow sails north aboard again" },
+        ]);
+        calls[2]!.resolve(success(4));
+        expect(await poll).toBe(true);
+        expect(await flush).toBe(true);
+    });
+
     test("@core applies a returned patch and reports conflicts with kept text", async () => {
         const buffer = new Buffer("crow");
         const { calls, notices, loop } = setup(buffer);
