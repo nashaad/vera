@@ -38,6 +38,13 @@ changes with `/diff` and stop the active turn with Ctrl+C. Messages you submit
 during a turn are queued, and can join the turn after its next tool step. See
 [Queue messages](queued-messages.md) for the controls that send them.
 
+Stopping a turn ends a running `grep` or `list` call. A filesystem scan may
+continue in the background if the operating system has not finished it. A
+`grep` search that reaches its 60-second limit returns any collected results as
+partial and asks for a narrower path; if it collected nothing, it reports an
+error. When a search encounters errors, it keeps any matches and reports a
+bounded summary of the errors.
+
 Each conversation has a scratch folder for Vera's own working notes at
 `runtime/scratch/<session-id>` in its Vera home. A synchronous subagent shares
 its parent's folder. The folder is removed when its session is deleted, or when

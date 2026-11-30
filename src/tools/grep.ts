@@ -1,5 +1,6 @@
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
+import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
@@ -8,6 +9,10 @@ const MAX_TOTAL_BYTES = 256 * 1024;
 const MAX_SCANNED_LINES = 20_000;
 const MAX_RESULTS_CAP = 1000;
 const MAX_CONTEXT_LINES = 50;
+const SEARCH_TIMEOUT_MS = 60_000;
+const MAX_ERROR_LINES = 5;
+const MAX_ERROR_DETAIL_LINES = 40;
+const MAX_ERROR_BYTES = 8 * 1024;
 const OUTPUT_MODES = ["files_with_matches", "content", "count"] as const;
 type OutputMode = (typeof OUTPUT_MODES)[number];
 
@@ -58,10 +63,19 @@ export const grepTool: RegisteredTool = {
             additionalProperties: false,
         },
     },
-    async execute(input, context): Promise<ToolOutput> {
+    async execute(input, context, signal): Promise<ToolOutput> {
+        signal.throwIfAborted();
+        const startedAt = performance.now();
         const pattern = requiredString(input, "pattern");
         const requestedPath = workspacePath(input, "path");
-        const targetPath = await resolveReadPath(context.workspace, requestedPath);
+        const resolved = await waitForReadPath(
+            resolveReadPath(context.workspace, requestedPath), signal, SEARCH_TIMEOUT_MS,
+        );
+        if (resolved.kind === "aborted") {
+            return { kind: "output", output: "(no output)\nSearch stopped; results are partial.", isError: true };
+        }
+        if (resolved.kind === "timeout") return searchTimeout();
+        const targetPath = resolved.path;
         const outputMode = parseOutputMode(input.output_mode);
         const maxResults = parseMaxResults(input.max_results);
         const offset = parseCount(
@@ -103,7 +117,10 @@ export const grepTool: RegisteredTool = {
         }
         args.push("--", pattern, targetPath);
 
-        return runRipgrep(args, maxResults, offset);
+        signal.throwIfAborted();
+        const remaining = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
+        if (remaining <= 0) return searchTimeout();
+        return runRipgrep(args, maxResults, offset, signal, remaining);
     },
 };
 
@@ -136,11 +153,16 @@ function pushContextArgs(
     }
 }
 
-async function runRipgrep(
+type StopReason = "aborted" | "timeout" | "scan_limit";
+
+export async function runRipgrep(
     args: string[],
     maxResults: number,
     offset: number,
+    signal: AbortSignal,
+    timeoutMs = SEARCH_TIMEOUT_MS,
 ): Promise<ToolOutput> {
+    signal.throwIfAborted();
     if (Bun.which("rg", { PATH: process.env.PATH ?? "" }) === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
@@ -150,27 +172,92 @@ async function runRipgrep(
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
-    const [collected, stderr, exitCode] = await Promise.all([
-        collectLines(subprocess.stdout, maxResults + offset, () => {
-            subprocess.kill();
-        }),
-        new Response(subprocess.stderr).text(),
+    let stopReason: StopReason | undefined;
+    let interrupt!: (reason: StopReason) => void;
+    const interrupted = new Promise<StopReason>((resolve) => {
+        interrupt = (reason) => {
+            if (stopReason === undefined) {
+                stopReason = reason;
+                resolve(reason);
+            }
+        };
+    });
+    const output = new SearchLines(maxResults + offset, () => interrupt("scan_limit"));
+    const errors = new ErrorLines();
+    const stdout = subprocess.stdout.getReader();
+    const stderr = subprocess.stderr.getReader();
+    const onAbort = (): void => interrupt("aborted");
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    const timer = setTimeout(() => interrupt("timeout"), timeoutMs);
+    const finished = Promise.all([
+        drainLines(stdout, output, () => stopReason !== undefined),
+        drainLines(stderr, errors, () => stopReason !== undefined),
         subprocess.exited,
-    ]);
+    ]).then(([, , exitCode]) => ({ kind: "finished" as const, exitCode }));
 
-    if (exitCode > 1 && !collected.stopped) {
+    try {
+        const outcome = await Promise.race([
+            finished,
+            interrupted.then((reason) => ({ kind: "stopped" as const, reason })),
+        ]);
+        if (outcome.kind === "stopped") {
+            cancelReader(stdout);
+            cancelReader(stderr);
+            terminateRipgrep(subprocess);
+            errors.finish();
+            const collected = output.snapshot(true);
+            const result = collected.total === 0
+                ? ""
+                : formatResults(collected, maxResults, offset, outcome.reason);
+            const diagnostic = formatErrors(errors, true);
+            if (outcome.reason === "aborted") {
+                return {
+                    kind: "output",
+                    output: [result || "(no output)", diagnostic, "Search stopped; results are partial."]
+                        .filter(Boolean).join("\n"),
+                    isError: true,
+                };
+            }
+            if (outcome.reason === "timeout") {
+                return searchTimeout(result, diagnostic);
+            }
+            return {
+                kind: "output",
+                output: [formatResults(collected, maxResults, offset), diagnostic]
+                    .filter(Boolean).join("\n"),
+                isError: false,
+            };
+        }
+
+        output.finish();
+        errors.finish();
+        const collected = output.snapshot(false);
+        if (outcome.exitCode > 1 && collected.total === 0) {
+            return {
+                kind: "output",
+                output: errors.details() || `rg exited with code ${outcome.exitCode}`,
+                isError: true,
+            };
+        }
+        const diagnostic = outcome.exitCode > 1 && errors.total === 0
+            ? `Search failed (rg exited with code ${outcome.exitCode} without error details); results may be partial.`
+            : formatErrors(errors, false);
         return {
             kind: "output",
-            output: stderr.trim() || `rg exited with code ${exitCode}`,
-            isError: true,
+            output: [formatResults(collected, maxResults, offset), diagnostic]
+                .filter(Boolean).join("\n"),
+            isError: false,
         };
+    } catch (error) {
+        cancelReader(stdout);
+        cancelReader(stderr);
+        terminateRipgrep(subprocess);
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
     }
-
-    return {
-        kind: "output",
-        output: formatResults(collected, maxResults, offset),
-        isError: false,
-    };
 }
 
 interface CollectedLines {
@@ -180,67 +267,224 @@ interface CollectedLines {
     readonly longLines: number;
 }
 
-async function collectLines(
-    stream: ReadableStream<Uint8Array>,
-    wanted: number,
-    stop: () => void,
-): Promise<CollectedLines> {
-    const lines: string[] = [];
-    let pending = "";
-    let total = 0;
-    let retainedBytes = 0;
-    let longLines = 0;
-    let stopped = false;
-    const decoder = new TextDecoder("utf-8");
-    const reader = stream.getReader();
+class LineBuffer {
+    private pending = "";
+    private long = false;
+    private hasText = false;
+    private halted = false;
+    private readonly decoder = new TextDecoder("utf-8");
 
-    const take = (line: string): boolean => {
-        if (line.length === 0) {
-            return true;
-        }
-        total += 1;
-        if (lines.length < wanted && retainedBytes < MAX_TOTAL_BYTES) {
-            const bounded = Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES
-                ? `${truncateBytes(line, MAX_LINE_BYTES)} [vera] line truncated`
-                : line;
-            longLines += bounded === line ? 0 : 1;
-            lines.push(bounded);
-            retainedBytes += Buffer.byteLength(bounded, "utf8") + 1;
-        }
-        return total < MAX_SCANNED_LINES;
-    };
+    constructor(private readonly take: (line: string, long: boolean) => boolean | void) {}
 
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-                break;
-            }
-            pending += decoder.decode(value, { stream: true });
-            const parts = pending.split("\n");
-            pending = parts.pop() ?? "";
-            let room = true;
-            for (const part of parts) {
-                room = take(part);
-                if (!room) {
-                    break;
-                }
-            }
-            if (!room) {
-                stopped = true;
-                stop();
-                break;
-            }
-        }
-        if (!stopped && pending.length > 0) {
-            take(pending);
-        }
-    } finally {
-        reader.cancel().catch(() => undefined);
-        reader.releaseLock();
+    push(bytes: Uint8Array): void {
+        this.append(this.decoder.decode(bytes, { stream: true }));
     }
 
-    return { lines, total, stopped, longLines };
+    finish(): void {
+        if (this.halted) return;
+        this.append(this.decoder.decode());
+        if (this.hasText && !this.halted) this.emit();
+    }
+
+    private append(text: string): void {
+        let start = 0;
+        while (start < text.length && !this.halted) {
+            const newline = text.indexOf("\n", start);
+            const end = newline === -1 ? text.length : newline;
+            const room = MAX_LINE_BYTES - this.pending.length;
+            if (end > start) {
+                this.hasText = true;
+                this.pending += text.slice(start, Math.min(end, start + room));
+                if (end - start > room) this.long = true;
+            }
+            if (newline === -1) break;
+            if (this.hasText) this.emit();
+            start = newline + 1;
+        }
+    }
+
+    private emit(): void {
+        const long = this.long || Buffer.byteLength(this.pending, "utf8") > MAX_LINE_BYTES;
+        this.halted = this.take(long ? truncateBytes(this.pending, MAX_LINE_BYTES) : this.pending, long) === false;
+        this.pending = "";
+        this.long = false;
+        this.hasText = false;
+    }
+}
+
+class SearchLines {
+    private readonly lines: string[] = [];
+    private retainedBytes = 0;
+    private total = 0;
+    private longLines = 0;
+    private readonly buffer = new LineBuffer((line, long) => {
+        this.total += 1;
+        if (this.lines.length < this.wanted && this.retainedBytes < MAX_TOTAL_BYTES) {
+            const bounded = long ? `${line} [vera] line truncated` : line;
+            this.lines.push(bounded);
+            this.retainedBytes += Buffer.byteLength(bounded, "utf8") + 1;
+            if (long) this.longLines += 1;
+        }
+        if (this.total >= MAX_SCANNED_LINES) {
+            this.stop();
+            return false;
+        }
+        return true;
+    });
+
+    constructor(private readonly wanted: number, private readonly stop: () => void) {}
+    push(bytes: Uint8Array): void { this.buffer.push(bytes); }
+    finish(): void { this.buffer.finish(); }
+    snapshot(stopped: boolean): CollectedLines {
+        return { lines: this.lines, total: this.total, stopped, longLines: this.longLines };
+    }
+}
+
+class ErrorLines {
+    private readonly lines: string[] = [];
+    private readonly full = new ErrorDetails();
+    private retainedBytes = 0;
+    total = 0;
+    private readonly buffer = new LineBuffer((line, long) => {
+        this.total += 1;
+        if (this.lines.length < MAX_ERROR_LINES && this.retainedBytes < MAX_ERROR_BYTES) {
+            const remaining = MAX_ERROR_BYTES - this.retainedBytes;
+            const bounded = truncateBytes(line, remaining);
+            this.lines.push(long || bounded !== line ? `${bounded} [truncated]` : bounded);
+            this.retainedBytes += Buffer.byteLength(bounded, "utf8") + 1;
+        }
+    });
+
+    push(bytes: Uint8Array): void {
+        this.buffer.push(bytes);
+        this.full.push(bytes);
+    }
+
+    finish(): void {
+        this.buffer.finish();
+        this.full.finish();
+    }
+
+    details(): string { return this.full.text(); }
+
+    summary(): string {
+        const omitted = this.total - this.lines.length;
+        return [this.lines.join("\n").trim(), omittedLines(omitted)]
+            .filter(Boolean).join("\n");
+    }
+}
+
+class ErrorDetails {
+    private readonly decoder = new TextDecoder("utf-8");
+    private retained = "";
+    private retainedBytes = 0;
+    private completedLines = 0;
+    private hasPartialLine = false;
+    private byteTruncated = false;
+
+    push(bytes: Uint8Array): void {
+        this.append(this.decoder.decode(bytes, { stream: true }));
+    }
+
+    finish(): void {
+        this.append(this.decoder.decode());
+    }
+
+    text(): string {
+        const totalLines = this.completedLines + (this.hasPartialLine ? 1 : 0);
+        const omitted = omittedLines(Math.max(0, totalLines - MAX_ERROR_DETAIL_LINES));
+        const retained = this.retained.trim();
+        let note = [omitted, this.byteTruncated ? "(error text truncated at 8 KiB)" : ""]
+            .filter(Boolean).join("\n");
+        if (note.length === 0) return retained;
+        if (!this.byteTruncated && Buffer.byteLength(retained, "utf8") + Buffer.byteLength(note, "utf8") + 1 > MAX_ERROR_BYTES) {
+            note = [omitted, "(error text truncated at 8 KiB)"].filter(Boolean).join("\n");
+        }
+        const limit = MAX_ERROR_BYTES - Buffer.byteLength(note, "utf8") - 1;
+        const bounded = Buffer.byteLength(retained, "utf8") > limit
+            ? truncateBytes(retained, limit).trimEnd()
+            : retained;
+        return [bounded, note].filter(Boolean).join("\n");
+    }
+
+    private append(text: string): void {
+        let start = 0;
+        while (start < text.length) {
+            const newline = text.indexOf("\n", start);
+            if (newline === -1) {
+                const part = text.slice(start);
+                this.retain(part);
+                if (part.length > 0) this.hasPartialLine = true;
+                return;
+            }
+            this.retain(text.slice(start, newline + 1));
+            this.completedLines += 1;
+            this.hasPartialLine = false;
+            start = newline + 1;
+        }
+    }
+
+    private retain(text: string): void {
+        if (this.completedLines >= MAX_ERROR_DETAIL_LINES || this.byteTruncated) return;
+        const remaining = MAX_ERROR_BYTES - this.retainedBytes;
+        const size = Buffer.byteLength(text, "utf8");
+        const bounded = size > remaining ? truncateBytes(text, remaining) : text;
+        this.retained += bounded;
+        this.retainedBytes += Buffer.byteLength(bounded, "utf8");
+        if (size > remaining) this.byteTruncated = true;
+    }
+}
+
+function omittedLines(count: number): string {
+    if (count === 0) return "";
+    return `(${count} additional error line${count === 1 ? "" : "s"} omitted)`;
+}
+
+interface ByteReader {
+    read(): Promise<{ done: boolean; value?: Uint8Array }>;
+    cancel(): Promise<void>;
+    releaseLock(): void;
+}
+
+async function drainLines(
+    reader: ByteReader,
+    lines: SearchLines | ErrorLines,
+    stopped: () => boolean,
+): Promise<void> {
+    try {
+        while (!stopped()) {
+            const { done, value } = await reader.read();
+            if (done || value === undefined || stopped()) break;
+            lines.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+function cancelReader(reader: ByteReader): void {
+    void reader.cancel().catch(() => undefined);
+}
+
+function terminateRipgrep(subprocess: NonNullable<ReturnType<typeof spawnRipgrep>>): void {
+    try { subprocess.kill("SIGKILL"); } catch {}
+    subprocess.unref();
+}
+
+function searchTimeout(result = "", diagnostic = ""): ToolOutput {
+    return {
+        kind: "output",
+        output: [result, diagnostic, "Search stopped at the 60 second limit; results are partial. Narrow the path and try again."]
+            .filter(Boolean).join("\n"),
+        isError: result.length === 0,
+    };
+}
+
+function formatErrors(errors: ErrorLines, partial: boolean): string {
+    if (errors.total === 0) return "";
+    const count = `${partial ? "At least " : ""}${errors.total} search error line`
+        + `${errors.total === 1 ? "" : "s"}`;
+    return `${count} (results may be partial):\n${errors.summary()}`;
 }
 
 function truncateBytes(line: string, limit: number): string {
@@ -264,6 +508,7 @@ function formatResults(
     collected: CollectedLines,
     maxResults: number,
     offset: number,
+    stopReason?: StopReason,
 ): string {
     const lines = collected.lines;
     const total = collected.stopped
@@ -285,8 +530,11 @@ function formatResults(
     if (offset === 0 && end >= collected.total && !collected.stopped) {
         return `${shown.join("\n")}${note}`;
     }
+    const pagingHint = stopReason === "aborted" || stopReason === "timeout"
+        ? ""
+        : `; pass offset=${end} for more`;
     return `${shown.join("\n")}\n(showing ${offset + 1}-${end} of `
-        + `${total}; pass offset=${end} for more)${note}`;
+        + `${total}${pagingHint})${note}`;
 }
 
 function parseOutputMode(value: unknown): OutputMode {
