@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symli
 import { dirname, join } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
+import { pruneWorkspaceDevelopmentDependencies } from "./dependencies.ts";
 import { packedAnnexRoot } from "./layout.ts";
 import { writeSelfContainedWrappers } from "./wrappers.ts";
 
@@ -50,6 +51,7 @@ export async function assembleRunnableRelease(
         );
     }
     copyInto(modules, join(releaseRoot, "node_modules"));
+    pruneWorkspaceDevelopmentDependencies(sourceRoot, releaseRoot);
     const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
     const parserSource = readFileSync(parserWorker, "utf8");
     if (!parserSource.includes('"web-tree-sitter"') || !parserSource.includes('"web-tree-sitter/tree-sitter.wasm"')) {
@@ -89,5 +91,5 @@ function copyInto(from: string, to: string): void {
         stderr: "pipe",
     });
     if (copied.exitCode === 0) return;
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
