@@ -63,10 +63,15 @@ export class EditorPicker {
             button.addEventListener("click", () => { this.setOpen(false); this.select(editor); });
             this.menu.append(button);
         };
-        add("Vera editor", null);
-        for (const page of this.pages) {
+        const addPage = (page: EditorPage): void => {
             const duplicate = page.title === "Vera editor" || this.pages.some(other => other !== page && other.title === page.title);
             add(duplicate ? `${page.title} · ${page.extensionId}${this.pages.some(other => other !== page && other.title === page.title && other.extensionId === page.extensionId) ? ` / ${page.pageId}` : ""}` : page.title, { extensionId: page.extensionId, pageId: page.pageId });
+        };
+        add("Vera editor", null);
+        const source = this.pages.find(page => page.extensionId === "vera.notes-source" && page.pageId === "source");
+        if (source !== undefined) addPage(source);
+        for (const page of this.pages) {
+            if (page !== source) addPage(page);
         }
         const makeDefault = document.createElement("button");
         makeDefault.type = "button";

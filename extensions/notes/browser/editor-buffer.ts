@@ -2,9 +2,13 @@ import { ChangeSet, Compartment, EditorState, type Extension, type Transaction }
 import { EditorView } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "../../../packages/notes/src/index.ts";
-import { liftIds } from "../core/ids.ts";
+import { liftIds } from "../../../src/sdk/notes-core.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
+
+interface EditorBufferOptions extends PreviewOptions {
+    source?: boolean;
+}
 
 export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
@@ -17,11 +21,11 @@ export class EditorBuffer implements SaveBuffer {
         onChange: () => void,
         onTransaction?: (changes: readonly NoteTextChange[], oldText: string) => void,
         extensions: readonly Extension[] = [],
-        preview: PreviewOptions = {},
+        options: EditorBufferOptions = {},
     ) {
         this.view = mountEditor(parent, {
             text,
-            ...preview,
+            ...options,
             extensions: [
                 this.editability.of([]),
                 ...extensions,
