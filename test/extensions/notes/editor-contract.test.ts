@@ -36,6 +36,7 @@ async function withNotes(run: (store: NotesStore, request: (name: string, payloa
                 : { kind: "host-extension" as const };
             return handler(payload, { caller, origin, signal: AbortSignal.timeout(30_000) });
         };
+        await request("list", {});
         run(store, request);
     } finally {
         store?.close();

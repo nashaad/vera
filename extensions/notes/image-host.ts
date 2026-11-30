@@ -47,8 +47,9 @@ export class ImageHost {
     constructor(private readonly store: NotesStore, private readonly profile: string, results?: ImageResults) {
         this.results = results ?? new ImageResults(profile);
         this.staging = new UploadStaging(profile);
-        try { this.staging.cleanStale(); } catch (error) { console.error("Notes staging cleanup failed:", error); }
     }
+
+    cleanupStaging(): void { this.staging.cleanStale(); }
 
     start(value: unknown): unknown {
         const manifest = parseUploadManifest(object(value).manifest);
