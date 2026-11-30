@@ -25,7 +25,8 @@ export interface SaveLoopOptions {
     readonly onUpdatesSettled?: (rejected: readonly number[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
     readonly unsavedReason?: () => string | undefined;
-    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string) => void;
+    readonly captureSave?: (sent: string) => unknown;
+    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string, context?: unknown) => void;
     readonly recoverSaveResult?: (error: unknown, sent: string, conflicts: readonly NoteConflict[]) => Promise<boolean>;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
@@ -45,6 +46,7 @@ interface ActiveSave {
     readonly text: string;
     readonly updates: readonly NoteConflictUpdate[];
     readonly leaving: boolean;
+    readonly context: unknown;
 }
 
 interface RetryPredecessor {
@@ -140,6 +142,7 @@ export class SaveLoop {
         const sequence = ++this.sequence;
         const operation: ActiveSave = {
             sequence, baseRev: this.rev, baseText: this.savedText, text, updates, leaving: true,
+            context: this.options.captureSave?.(text),
         };
         const leaving = this.leavingRequest(operation, previous);
         if (this.running !== undefined && previous === undefined) {
@@ -358,6 +361,7 @@ export class SaveLoop {
             if (text === this.savedText && updates.length === 0 && previous === undefined) break;
             const operation: ActiveSave = {
                 sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText, text, updates, leaving: false,
+                context: this.options.captureSave?.(text),
             };
             this.active = operation;
             this.options.buffer.beginSave();
@@ -423,9 +427,11 @@ export class SaveLoop {
             const accepted = await this.acceptSave(operation, result, retryPredecessor);
             if (accepted === "retry") {
                 this.finishOperation(operation);
+                const text = this.preparedText();
                 const next: ActiveSave = {
                     sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText,
-                    text: this.preparedText(), updates: snapshotUpdates(this.options.prepareUpdates?.() ?? []), leaving: true,
+                    text, updates: snapshotUpdates(this.options.prepareUpdates?.() ?? []), leaving: true,
+                    context: this.options.captureSave?.(text),
                 };
                 this.options.buffer.beginSave();
                 this.active = next;
@@ -486,7 +492,7 @@ export class SaveLoop {
         }
         try {
             if (this.options.applySaveResult !== undefined) {
-                this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected, retryPredecessor?.operation.text, retryPredecessor?.head);
+                this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected, retryPredecessor?.operation.text, retryPredecessor?.head, operation.context);
             } else if (result.patch !== null) {
                 this.options.buffer.applyPatch(result.patch);
             }
