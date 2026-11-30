@@ -328,8 +328,9 @@ edit it, use the table controls to change rows, columns and alignment, or choose
 Edit source to edit the Markdown. A table being written as Markdown stays in
 source while you work on it. Typing on the blank line below a pipe-led grid
 starts a paragraph; begin with `|` to add a row. Tab and Shift+Tab move between
-cells, Escape leaves the grid, and Alt+F10 focuses the table toolbar. When a
-table ends the note, Cmd+Down, Ctrl+End, clicking below it or Down from the last
+cells. Tab in the last cell adds a row and moves to its first cell. Escape leaves
+the grid, and Alt+F10 focuses the table toolbar. When a table ends the note,
+Cmd+Down, Ctrl+End, clicking below it or Down from the last
 row lets you type after it. With focus in the note text, Cmd+A selects the whole
 note; in a cell it selects the cell's text. Replacing the whole note and undoing
 restores an eligible final table as a grid. When editing a cell, type
