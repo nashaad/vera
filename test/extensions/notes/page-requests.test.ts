@@ -29,7 +29,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
             "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
-            "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk",
+            "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
@@ -134,7 +134,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const missing = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(missing, new URL(missing.url));
             expect(response.status).toBe(500);
-            expect(await response.json()).toEqual({ error: "note not found" });
+            expect(await response.json()).toEqual({ error: name === "read" ? "Notes request failed." : "note not found" });
         }
         const request = new Request("http://localhost/read");
         expect((await routes.get("read")!(request, new URL(request.url))).status).toBe(405);

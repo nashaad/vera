@@ -34,11 +34,11 @@ describe("note image links", () => {
             expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "text\n", author: "user" }, first).rev).toBe(1);
             const second = [{ path: "a.png", item: "img_second" }];
             const secondItem = { id: "img_second", hash: "b".repeat(64), mime: "image/png", size: 43 };
-            expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "text\n", author: "user" }, second, undefined, [secondItem]).rev).toBe(2);
+            expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "text\n", author: "user" }, second, undefined, [secondItem]).rev).toBe(1);
             expect(store.revision(note.id, 1)).toBe("text\n");
             expect(store.imageLinks(note.id)).toEqual(second);
-            expect(() => store.saveWithImages({ id: note.id, baseRev: 2, text: "changed", author: "user" }, [second[0]!, second[0]!])).toThrow();
-            expect(store.read(note.id)?.headRev).toBe(2);
+            expect(() => store.saveWithImages({ id: note.id, baseRev: 1, text: "changed", author: "user" }, [second[0]!, second[0]!])).toThrow();
+            expect(store.read(note.id)?.headRev).toBe(1);
             expect(store.read(note.id)?.text).toBe("text\n");
             expect(store.imageLinks(note.id)).toEqual(second);
         } finally {

@@ -3,9 +3,12 @@ import { join } from "node:path";
 import { imageFile, newImageId } from "./image-files.ts";
 import { safeItemId } from "./image-validation.ts";
 import { UploadStaging, stagedBytes } from "./upload-staging.ts";
+import { parseUploadManifest, type UploadManifest } from "./upload-manifest.ts";
 import { resolveImagePath } from "./image-path.ts";
 import { NotesStore } from "./store.ts";
 import { ImageResults } from "./image-results.ts";
+import { ExportSnapshots, type ExportLink } from "./export-snapshots.ts";
+import { MAX_IMAGE_PATH_BYTES, MAX_NOTE_LINKED_PATHS } from "./limits.ts";
 import type { ImageItem } from "./store.ts";
 
 function object(value: unknown): Record<string, unknown> {
@@ -21,9 +24,23 @@ function revision(value: unknown): number {
     return value as number;
 }
 
+function fallbackName(title: string): string {
+    const safe = title.toWellFormed().replace(/[\\/\x00-\x1f\x7f]/g, "_");
+    let name = "";
+    let bytes = 0;
+    for (const character of safe) {
+        const size = Buffer.byteLength(character);
+        if (bytes + size > MAX_IMAGE_PATH_BYTES - 3) break;
+        name += character;
+        bytes += size;
+    }
+    return `${name || "note"}.md`;
+}
+
 export class ImageHost {
     private readonly results: ImageResults;
     private readonly staging: UploadStaging;
+    private readonly exports = new ExportSnapshots();
     private readonly queues = new Map<string, { tail: Promise<void>; size: number }>();
 
     constructor(private readonly store: NotesStore, private readonly profile: string, results?: ImageResults) {
@@ -32,7 +49,17 @@ export class ImageHost {
         try { this.staging.cleanStale(); } catch (error) { console.error("Notes staging cleanup failed:", error); }
     }
 
-    start(value: unknown): unknown { return { uploadId: this.staging.start(object(value).manifest) }; }
+    start(value: unknown): unknown {
+        const manifest = parseUploadManifest(object(value).manifest);
+        this.checkUploadHead(manifest);
+        return { uploadId: this.staging.start(manifest) };
+    }
+
+    private checkUploadHead(manifest: UploadManifest): void {
+        if (manifest.doc !== undefined && this.store.head(manifest.doc) !== manifest.baseRev) {
+            throw new Error("This note changed. Upload again.");
+        }
+    }
     async image(value: unknown): Promise<unknown> {
         const input = object(value);
         await this.staging.image(string(input.uploadId), input.path, input.data);
@@ -72,7 +99,7 @@ export class ImageHost {
 
     result(value: unknown): unknown { return this.results.read(value); }
     cleanupResults(): void { this.results.cleanup(); }
-    dispose(): void { this.staging.dispose(); this.results.dispose(); }
+    dispose(): void { this.exports.dispose(); this.staging.dispose(); this.results.dispose(); }
 
     private async uploadLocked(upload: Parameters<Parameters<UploadStaging["finish"]>[1]>[0], text: string): Promise<unknown> {
         const manifest = upload.manifest;
@@ -82,33 +109,34 @@ export class ImageHost {
         const hashes = new Map<string, ImageItem>();
         const normalizedHashes = new Map<string, string>();
         try {
-            upload.checkCancelled();
-            for (const image of manifest.images) {
-                const file = upload.files.get(image.path);
-                if (file === undefined) throw new Error("missing staged image");
-                const bytes = stagedBytes(file);
-                const mime = file.mime;
-                const hash = file.hash;
-                const normalized = resolveImagePath(manifest.sourcePath, image.path);
-                const previousHash = normalizedHashes.get(normalized);
-                if (previousHash !== undefined && previousHash !== hash) throw new Error("conflicting image paths");
-                normalizedHashes.set(normalized, hash);
-                let item = hashes.get(hash) ?? (manifest.doc === undefined ? undefined : this.store.imageItemByHash(manifest.doc, hash));
-                if (item === undefined) {
-                    mkdirSync(join(this.profile, "images"), { recursive: true, mode: 0o700 });
-                    const id = newImageId();
-                    const dest = imageFile(this.profile, id);
-                    const fd = openSync(dest, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-                    moved.push(dest);
-                    try { writeFileSync(fd, bytes); } finally { closeSync(fd); }
-                    item = { id, hash, mime, size: bytes.length };
-                    items.push(item);
-                }
-                hashes.set(hash, item);
-                links.push({ path: image.path, item: item.id });
-            }
-            upload.commit();
             return this.store.transaction(() => {
+                upload.checkCancelled();
+                this.checkUploadHead(manifest);
+                for (const image of manifest.images) {
+                    const file = upload.files.get(image.path);
+                    if (file === undefined) throw new Error("missing staged image");
+                    const bytes = stagedBytes(file);
+                    const mime = file.mime;
+                    const hash = file.hash;
+                    const normalized = resolveImagePath(manifest.sourcePath, image.path);
+                    const previousHash = normalizedHashes.get(normalized);
+                    if (previousHash !== undefined && previousHash !== hash) throw new Error("conflicting image paths");
+                    normalizedHashes.set(normalized, hash);
+                    let item = hashes.get(hash) ?? (manifest.doc === undefined ? undefined : this.store.imageItemByHash(manifest.doc, hash));
+                    if (item === undefined) {
+                        mkdirSync(join(this.profile, "images"), { recursive: true, mode: 0o700 });
+                        const id = newImageId();
+                        const dest = imageFile(this.profile, id);
+                        const fd = openSync(dest, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+                        moved.push(dest);
+                        try { writeFileSync(fd, bytes); } finally { closeSync(fd); }
+                        item = { id, hash, mime, size: bytes.length };
+                        items.push(item);
+                    }
+                    hashes.set(hash, item);
+                    links.push({ path: image.path, item: item.id });
+                }
+                upload.commit();
                 if (manifest.doc === undefined) {
                     const note = this.store.createWithImages({ title: manifest.name.replace(/\.md$/i, ""), text, author: "user" }, links, manifest.sourcePath, items);
                     return this.results.pack({ note: { id: note.id } });
@@ -131,10 +159,24 @@ export class ImageHost {
 
     meta(value: unknown): unknown {
         const doc = string(object(value).doc);
-        const note = this.store.read(doc);
-        if (note === undefined) throw new Error("note not found");
-        const name = this.store.sourcePath(doc) ?? `${note.title.replace(/[\\/\x00-\x1f\x7f]/g, "_") || "note"}.md`;
-        return { name, title: note.title, rev: note.headRev, textSize: note.bytes };
+        return this.store.transaction(() => {
+            const note = this.store.read(doc);
+            if (note === undefined) throw new Error("note not found");
+            const name = this.store.sourcePath(doc) ?? fallbackName(note.title);
+            const links: ExportLink[] = [];
+            let after = "";
+            while (true) {
+                const page = this.store.exportLinks(doc, note.headRev, after);
+                const items = page.slice(0, 100);
+                if (links.length + items.length > MAX_NOTE_LINKED_PATHS || items.some((item) => Buffer.byteLength(item.path) > MAX_IMAGE_PATH_BYTES)) {
+                    throw new Error("invalid note export links");
+                }
+                links.push(...items);
+                if (page.length <= 100) break;
+                after = items[items.length - 1]!.path;
+            }
+            return { name, title: note.title, rev: note.headRev, ...this.exports.start(doc, note.headRev, note.text, links) };
+        });
     }
 
     links(value: unknown): unknown {
@@ -142,8 +184,12 @@ export class ImageHost {
         const doc = string(input.doc);
         const rev = revision(input.rev);
         const after = input.after === undefined ? "" : string(input.after);
-        const items = this.store.exportLinks(doc, rev, after);
-        return { items: items.slice(0, 100), ...(items.length > 100 ? { next: items[99]!.path } : {}) };
+        const token = string(input.token);
+        if (this.store.head(doc) !== rev) {
+            this.exports.close(token);
+            throw new Error("note revision changed");
+        }
+        return this.exports.links(token, doc, rev, after);
     }
 
     chunk(value: unknown): unknown {
@@ -151,15 +197,17 @@ export class ImageHost {
         const doc = string(input.doc);
         const rev = revision(input.rev);
         if (!Number.isSafeInteger(input.offset) || (input.offset as number) < 0) throw new Error("invalid offset");
-        const note = this.store.read(doc);
-        if (note === undefined) throw new Error("note not found");
-        if (note.headRev !== rev) throw new Error("note revision changed");
-        const bytes = Buffer.from(note.text, "utf8");
-        const offset = input.offset as number;
-        if (offset > bytes.length || (offset < bytes.length && (bytes[offset]! & 0xc0) === 0x80)) throw new Error("invalid offset");
-        let end = Math.min(offset + 65536, bytes.length);
-        while (end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
-        return { data: bytes.subarray(offset, end).toString("base64"), next: end === bytes.length ? null : end };
+        const token = string(input.token);
+        if (this.store.head(doc) !== rev) {
+            this.exports.close(token);
+            throw new Error("note revision changed");
+        }
+        return this.exports.chunk(token, doc, rev, input.offset as number);
+    }
+
+    closeExport(value: unknown): unknown {
+        this.exports.close(string(object(value).token));
+        return { ok: true };
     }
 
     cleanupOrphans(): void {

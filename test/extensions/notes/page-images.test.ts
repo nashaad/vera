@@ -113,11 +113,11 @@ test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async
                 { path: "./red.png", name: "red.png", data: green },
                 { path: "../images/blue%20sky.png", name: "blue sky.png", data: blue },
             ]), { doc: id, baseRev: 1 });
-            expect(changed.result?.rev).toBe(2);
-            expect(counts()).toEqual({ items: 3, links: 2, revisions: 2 });
-            const reverted = await api.upload(source, { doc: id, baseRev: 2 });
-            expect(reverted.result?.rev).toBe(3);
-            expect(counts()).toEqual({ items: 3, links: 2, revisions: 3 });
+            expect(changed.result?.rev).toBe(1);
+            expect(counts()).toEqual({ items: 3, links: 2, revisions: 1 });
+            const reverted = await api.upload(source, { doc: id, baseRev: 1 });
+            expect(reverted.result?.rev).toBe(1);
+            expect(counts()).toEqual({ items: 3, links: 2, revisions: 1 });
 
             const before = readdirSync(join(root, "images")).sort();
             const invalid = files("![bad](bad.png)", [{ path: "bad.png", name: "bad.png", data: new TextEncoder().encode("not an image") }]);
@@ -127,7 +127,7 @@ test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async
             await expect(api.upload(oversized)).rejects.toThrow("10 MiB");
             const tooMuchText = files("a".repeat(1024 * 1024 + 1), []);
             await expect(api.upload(tooMuchText)).rejects.toThrow("1 MiB");
-            expect(counts()).toEqual({ items: 3, links: 2, revisions: 3 });
+            expect(counts()).toEqual({ items: 3, links: 2, revisions: 1 });
         } finally {
             database.close();
         }
@@ -151,3 +151,37 @@ test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async
         rmSync(root, { recursive: true, force: true });
     }
 }, 30_000);
+
+test("export keeps its starting images across an image-only upload", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-export-snapshot-"));
+    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) } } as never);
+    activatePage({ storage: { profile: root, machine: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) } } as never);
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+        const url = new URL(request.url);
+        return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });
+    } });
+    try {
+        const api = new NotesApi(server.url.href);
+        const red = await png("red");
+        const blue = await png("blue");
+        const source = (data: Uint8Array) => files("![map](red.png)", [{ path: "red.png", name: "red.png", data }]);
+        const created = await api.upload(source(red));
+        const request = new Request(api.exportUrl(created.note.id));
+        const response = await routes.get("export")!(request, new URL(request.url));
+        const changed = await api.upload(source(blue), { doc: created.note.id, baseRev: 1 });
+        expect(changed.result?.rev).toBe(1);
+        const oldEntries = contents(new Uint8Array(await response.arrayBuffer()));
+        expect(oldEntries.get("notes/red.png")).toEqual(red);
+        const current = await fetch(api.exportUrl(created.note.id));
+        expect(contents(new Uint8Array(await current.arrayBuffer())).get("notes/red.png")).toEqual(blue);
+    } finally {
+        server.stop(true);
+        if (dispose) await dispose();
+        rmSync(root, { recursive: true, force: true });
+    }
+});

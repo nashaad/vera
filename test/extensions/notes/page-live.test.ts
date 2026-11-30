@@ -45,7 +45,7 @@ async function withPage(text: string, run: (page: {
         const db = store;
         const created = db.create({ title: "Chart", text, author: "person" });
         const api = {
-            head: async (id: string) => ({ rev: db.head(id) }),
+            head: async (id: string) => db.headState(id),
             changes: async (id: string, from: number) => {
                 const result = db.changes(id, from);
                 return delayChanges ? delayChanges(result) : result;
@@ -191,8 +191,8 @@ test("@core a hidden Notes pane stops polling until it is shown", async () => {
                 height: geometryVisible ? 600 : 0,
             }) as DOMRect;
             let heads = 0;
-            const head = store.head.bind(store);
-            store.head = (noteId) => { heads++; return head(noteId); };
+            const head = store.headState.bind(store);
+            store.headState = (noteId) => { heads++; return head(noteId); };
             observer!.show(true);
             geometryVisible = false;
             store.save({ id, baseRev: 1, text: "raven\n", author: "agent:deck" });
@@ -231,7 +231,8 @@ test("live polling refreshes image links when only the image changes", async () 
             "chart.md",
             [item],
         );
-        expect(result.rev).toBe(2);
+        expect(result.rev).toBe(1);
+        expect(store.headState(id)).toEqual({ rev: 1, image_version: 1 });
         await clock.tick();
         expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
         expect(store.read(id)?.text).toBe(text);

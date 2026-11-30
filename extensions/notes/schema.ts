@@ -81,12 +81,14 @@ export function migrateNotes(database: Database): void {
         }
         if (version < 3) database.exec(`
             ALTER TABLE documents ADD COLUMN source_path TEXT;
+            ALTER TABLE documents ADD COLUMN image_version INTEGER NOT NULL DEFAULT 0;
             CREATE TABLE image_items (
                 id TEXT PRIMARY KEY,
                 doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                 hash TEXT NOT NULL,
                 mime TEXT NOT NULL,
                 size INTEGER NOT NULL,
+                unlinked_at INTEGER,
                 UNIQUE (doc, hash),
                 UNIQUE (doc, id)
             );
@@ -94,10 +96,13 @@ export function migrateNotes(database: Database): void {
                 doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                 path TEXT NOT NULL,
                 item TEXT NOT NULL,
+                unlinked_at INTEGER,
                 PRIMARY KEY (doc, path),
                 FOREIGN KEY (doc, item) REFERENCES image_items(doc, id) ON DELETE CASCADE
             );
             CREATE INDEX links_item ON links (item);
+            CREATE INDEX image_items_unlinked ON image_items (unlinked_at, id) WHERE unlinked_at IS NOT NULL;
+            CREATE INDEX links_unlinked ON links (unlinked_at, doc, path) WHERE unlinked_at IS NOT NULL;
         `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });

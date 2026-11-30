@@ -1,3 +1,5 @@
+import { PortableFilePaths } from "./portable-paths.ts";
+
 export interface ZipEntry {
     readonly path: string;
     readonly size: number;
@@ -52,7 +54,7 @@ export function zipStream(entries: AsyncIterable<ZipEntry>): ReadableStream<Uint
         let offset = 0;
         let metadataSize = 0;
         const central: Uint8Array[] = [];
-        const names = new Set<string>();
+        const names = new PortableFilePaths();
         const emit = (bytes: Uint8Array): Uint8Array => {
             if (offset + bytes.length > MAX_OUTPUT) throw new Error('ZIP output limit exceeded');
             offset += bytes.length;
@@ -65,7 +67,10 @@ export function zipStream(entries: AsyncIterable<ZipEntry>): ReadableStream<Uint
                 if (next.done) { iteratorDone = true; break; }
                 const entry = next.value;
                 const name = nameBytes(entry.path);
-                if (names.has(entry.path)) throw new Error('Duplicate ZIP entry path');
+                if (!names.add(entry.path)) {
+                    await entry.body.cancel('Duplicate ZIP entry path').catch(() => {});
+                    throw new Error('Duplicate ZIP entry path');
+                }
                 if (central.length >= 65535) throw new Error('ZIP entry count limit exceeded');
                 if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_OUTPUT) {
                     throw new Error('Invalid ZIP entry size');
@@ -75,7 +80,6 @@ export function zipStream(entries: AsyncIterable<ZipEntry>): ReadableStream<Uint
                 if (offset + 30 + name.length + entry.size + 16 + metadataSize + 22 > MAX_OUTPUT) {
                     throw new Error('ZIP output limit exceeded');
                 }
-                names.add(entry.path);
                 const localOffset = offset;
                 const [local, lv] = header(30 + name.length, 0x04034b50);
                 lv.setUint16(4, 20, true);

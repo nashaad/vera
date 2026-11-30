@@ -80,7 +80,7 @@ export class NotesApi {
         }
     }
 
-    head(id: string): Promise<{ rev: number }> {
+    head(id: string): Promise<{ rev: number; image_version: number }> {
         return this.request("head", { id });
     }
 

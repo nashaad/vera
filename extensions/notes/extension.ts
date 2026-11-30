@@ -21,6 +21,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("export-meta", (payload) => images.meta(payload) as JsonValue);
     vera.requests.handle("export-links", (payload) => images.links(payload) as JsonValue);
     vera.requests.handle("export-chunk", (payload) => images.chunk(payload) as JsonValue);
+    vera.requests.handle("export-close", (payload) => images.closeExport(payload) as JsonValue);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const purge = (): void => {
@@ -61,7 +62,7 @@ export function activate(vera: VeraExtensionApi): void {
         if (note === undefined) throw new NoteNotFoundError();
         return { rev: note.headRev, title: note.title, text: note.text };
     });
-    vera.requests.handle("head", (payload) => ({ rev: store.head(stringField(record(payload), "id")) }));
+    vera.requests.handle("head", (payload) => store.headState(stringField(record(payload), "id")));
     vera.requests.handle("changes", (payload) => {
         const input = record(payload);
         if (typeof input.from !== "number") throw new Error("invalid base revision");

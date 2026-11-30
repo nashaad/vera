@@ -49,6 +49,20 @@ describe('zipStream', () => {
         await expect(collect(entries(entry('a', new Uint8Array()), entry('a', new Uint8Array())))).rejects.toThrow('Duplicate');
     });
 
+    test('rejects portable file collisions in either order', async () => {
+        for (const [a, b] of [['A.png', 'a.png'], ['é.png', 'e\u0301.png'], ['a.png', 'a.png/b.png'], ['a.png/b.png', 'a.png']] as const) {
+            await expect(collect(entries(entry(a, new Uint8Array()), entry(b, new Uint8Array())))).rejects.toThrow('Duplicate');
+        }
+        await expect(collect(entries(entry('dir/a.png', new Uint8Array()), entry('dir/b.png', new Uint8Array())))).resolves.toBeInstanceOf(Uint8Array);
+    });
+
+    test('cancels the rejected colliding entry body', async () => {
+        let cancelled = false;
+        const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
+        await expect(collect(entries(entry('A.png', new Uint8Array()), { path: 'a.png', size: 0, body }))).rejects.toThrow('Duplicate');
+        expect(cancelled).toBe(true);
+    });
+
     test('rejects mismatched and excessive sizes', async () => {
         await expect(collect(entries(entry('a', Uint8Array.of(1), 0)))).rejects.toThrow('size mismatch');
         await expect(collect(entries(entry('a', Uint8Array.of(1), 2)))).rejects.toThrow('size mismatch');

@@ -39,6 +39,7 @@ export class NoteView {
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
+    private observedImageVersion = 0;
     private busy = false;
     private readonly editor: HTMLElement;
     private readonly noteTab: HTMLButtonElement;
@@ -393,6 +394,11 @@ export class NoteView {
         const base = this.saver.snapshot();
         const head = await this.api.head(this.id);
         if (!this.canApply(base.rev)) return;
+        if (head.image_version !== this.observedImageVersion) {
+            this.observedImageVersion = head.image_version;
+            this.imageVersion++;
+            refreshImageSources(this.buffer.view);
+        }
         if (head.rev <= base.rev) {
             this.clearLiveError();
             return;

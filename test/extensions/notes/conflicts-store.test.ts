@@ -174,7 +174,7 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
     expect(columns).toContain("at");
     expect(columns).toContain("block_id");
     const id = insert(db, note.id, 1);
-    db.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
+    db.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
     db.close(); store.close();
     const reopened = NotesStore.open(path);
     try {

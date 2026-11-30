@@ -7,16 +7,48 @@ import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { resolveImagePath, sourcePathValid } from "./image-path.ts";
 import { MAX_NOTE_BYTES } from "./limits.ts";
 import { MAX_IMAGE_BYTES } from "./image-validation.ts";
+import { PortableFilePaths } from "./portable-paths.ts";
 import { zipStream, type ZipEntry } from "./zip-stream.ts";
 
 const JSON_LIMIT = MAX_NOTE_BYTES * 6 + 256 * 1024;
 const ITEM_ID = /^img_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+class ValidationError extends Error {}
+
+const HOST_VALIDATION_ERRORS: Readonly<Record<string, string>> = {
+    "This note changed. Upload again.": "This note changed. Upload again.",
+    "image path contains a Markdown directory": "Image path contains a Markdown directory.",
+    "invalid Markdown filename": "Invalid Markdown filename.",
+    "invalid Markdown source path": "Invalid Markdown source path.",
+    "note text exceeds 1 MiB or has an invalid size": "Note text exceeds 1 MiB or has an invalid size.",
+    "invalid note identifier": "Invalid note identifier.",
+    "invalid base revision": "Invalid base revision.",
+    "invalid image manifest": "Invalid image manifest.",
+    "invalid upload manifest": "Invalid upload manifest.",
+    "invalid image path": "Invalid image path.",
+    "image path escapes folder": "Image path escapes the folder.",
+    "invalid image filename": "Invalid image filename.",
+    "image manifest exceeds 1 MiB": "Image manifest exceeds 1 MiB.",
+    "image exceeds 10 MiB or has an invalid size": "Image exceeds 10 MiB or has an invalid size.",
+    "image path and filename types differ": "Image path and filename types differ.",
+    "duplicate upload path": "duplicate upload path",
+    "unsupported image extension": "Unsupported image extension.",
+    "note exceeds the 1,000 image link limit": "The note exceeds the 1,000 image link limit.",
+    "file path exceeds the 1,024 byte limit": "File path exceeds the 1,024 byte limit.",
+    "note exceeds the 500 image item limit": "The note exceeds the 500 image item limit.",
+    "note images exceed the 120 MiB limit": "The note's images exceed the 120 MiB limit.",
+    "invalid image content": "The image content is invalid.",
+    "image content does not match its extension": "The image content does not match its extension.",
+    "upload exceeds the 200 image limit": "An upload can include at most 200 images.",
+    "upload images exceed the 128 MiB limit": "Upload images exceed the 128 MiB limit.",
+};
 
 interface ExportMeta {
     readonly name: string;
     readonly title: string;
     readonly rev: number;
     readonly textSize: number;
+    readonly token: string;
 }
 
 interface ExportImage {
@@ -55,7 +87,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         const input = object(await readJson(request));
         const uploadId = stringField(input, "uploadId");
         try {
-            if (typeof input.text !== "string") throw new Error("Invalid text.");
+            if (typeof input.text !== "string") throw new ValidationError("Invalid text.");
             const result = await host(page, "image-upload-finish", { uploadId, text: input.text }, request.signal);
             return await uploadResult(page, result, request.signal);
         } catch (error) {
@@ -71,14 +103,18 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         const input = object(await readJson(request));
         const doc = stringField(input, "id");
         const meta = await exportMeta(page, doc, request.signal);
-        const data = new Uint8Array(meta.textSize);
-        let offset = 0;
-        for await (const chunk of noteText(page, doc, meta.rev, meta.textSize, request.signal)) {
-            data.set(chunk, offset);
-            offset += chunk.length;
+        try {
+            const data = new Uint8Array(meta.textSize);
+            let offset = 0;
+            for await (const chunk of noteText(page, doc, meta, request.signal)) {
+                data.set(chunk, offset);
+                offset += chunk.length;
+            }
+            if (offset !== meta.textSize) throw new ValidationError("Note text could not be read completely.");
+            return { rev: meta.rev, title: meta.title, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data) };
+        } finally {
+            await closeExport(page, meta.token);
         }
-        if (offset !== meta.textSize) throw new Error("Note text could not be read completely.");
-        return { rev: meta.rev, title: meta.title, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data) };
     }, 500));
     page.route("image", async (request, url) => {
         if (request.method !== "GET") return errorResponse("use GET", 405);
@@ -105,7 +141,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         try {
             const doc = requiredQuery(url, "doc");
             const meta = await exportMeta(page, doc, request.signal);
-            return new Response(zipStream(exportEntries(page, doc, meta, request.signal)), {
+            return new Response(abortOnError(zipStream(exportEntries(page, doc, meta, request.signal)), () => closeExport(page, meta.token)), {
                 headers: { "content-type": "application/zip", "cache-control": "no-store", "x-content-type-options": "nosniff" },
             });
         } catch (error) {
@@ -115,49 +151,82 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
 }
 
 async function* exportEntries(page: VeraAnnexPageApi, doc: string, meta: ExportMeta, signal: AbortSignal): AsyncGenerator<ZipEntry> {
-    yield { path: meta.name, size: meta.textSize, body: Readable.toWeb(Readable.from(noteText(page, doc, meta.rev, meta.textSize, signal))) as ReadableStream<Uint8Array> };
-    const seen = new Map<string, string>();
-    let after: string | undefined;
-    do {
-        const result = object(await host(page, "export-links", { doc, rev: meta.rev, ...(after === undefined ? {} : { after }) }, signal)) as unknown as ExportPage;
-        if (!Array.isArray(result.items) || result.items.length > 100) throw new Error("Invalid image listing.");
-        for (const value of result.items) {
-            const item = imageRecord(value);
-            const entry = resolveImagePath(meta.name, item.path);
-            const previous = seen.get(entry);
-            if (previous !== undefined) {
-                if (previous !== item.id) throw new Error("Two images use the same export path.");
-                continue;
+    try {
+        yield { path: meta.name, size: meta.textSize, body: Readable.toWeb(Readable.from(noteText(page, doc, meta, signal))) as ReadableStream<Uint8Array> };
+        const seen = new Map<string, string>();
+        const portable = new PortableFilePaths();
+        portable.add(meta.name);
+        let after: string | undefined;
+        do {
+            const result = object(await host(page, "export-links", { doc, rev: meta.rev, token: meta.token, ...(after === undefined ? {} : { after }) }, signal)) as unknown as ExportPage;
+            if (!Array.isArray(result.items) || result.items.length > 100) throw new ValidationError("Invalid image listing.");
+            for (const value of result.items) {
+                const item = imageRecord(value);
+                const entry = resolveImagePath(meta.name, item.path);
+                const previous = seen.get(entry);
+                if (previous !== undefined) {
+                    if (previous !== item.id) throw new ValidationError("Two images use the same export path.");
+                    continue;
+                }
+                if (!portable.add(entry)) throw new ValidationError("Two files use conflicting export paths.");
+                seen.set(entry, item.id);
+                yield { path: entry, size: item.size, body: await imageStream(page.storage.profile, item) };
             }
-            if (entry === meta.name) throw new Error("An image uses the Markdown export path.");
-            seen.set(entry, item.id);
-            yield { path: entry, size: item.size, body: await imageStream(page.storage.profile, item) };
-        }
-        const next = result.next;
-        if (next !== undefined && next !== null && (typeof next !== "string" || !next || next === after)) throw new Error("Invalid image page cursor.");
-        after = next ?? undefined;
-    } while (after !== undefined);
+            const next = result.next;
+            if (next !== undefined && next !== null && (typeof next !== "string" || !next || next === after)) throw new ValidationError("Invalid image page cursor.");
+            after = next ?? undefined;
+        } while (after !== undefined);
+    } finally {
+        await closeExport(page, meta.token);
+    }
 }
 
-async function* noteText(page: VeraAnnexPageApi, doc: string, rev: number, size: number, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+async function* noteText(page: VeraAnnexPageApi, doc: string, meta: ExportMeta, signal: AbortSignal): AsyncGenerator<Uint8Array> {
     let offset = 0;
-    while (offset < size) {
-        const result = object(await host(page, "export-chunk", { doc, rev, offset }, signal)) as unknown as TextChunk;
-        if (typeof result.data !== "string" || result.data.length > 90_000) throw new Error("Invalid note text chunk.");
+    while (offset < meta.textSize) {
+        const result = object(await host(page, "export-chunk", { doc, rev: meta.rev, token: meta.token, offset }, signal)) as unknown as TextChunk;
+        if (typeof result.data !== "string" || result.data.length > 90_000) throw new ValidationError("Invalid note text chunk.");
         const bytes = Buffer.from(result.data, "base64");
-        if (bytes.length === 0 || bytes.length > 64 * 1024 || offset + bytes.length > size) throw new Error("Invalid note text chunk size.");
+        if (bytes.length === 0 || bytes.length > 64 * 1024 || offset + bytes.length > meta.textSize) throw new ValidationError("Invalid note text chunk size.");
         offset += bytes.length;
-        if (result.next !== (offset === size ? null : offset)) throw new Error("Invalid note text cursor.");
+        if (result.next !== (offset === meta.textSize ? null : offset)) throw new ValidationError("Invalid note text cursor.");
         yield bytes;
     }
+}
+
+async function closeExport(page: VeraAnnexPageApi, token: string): Promise<void> {
+    await host(page, "export-close", { token }, AbortSignal.timeout(5_000)).catch(() => {});
+}
+
+function abortOnError(body: ReadableStream<Uint8Array>, close: () => Promise<void>): ReadableStream<Uint8Array> {
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const chunk = await reader.read();
+                if (chunk.done) {
+                    controller.close();
+                    await close();
+                } else controller.enqueue(chunk.value);
+            } catch {
+                controller.error(new Error("Notes export failed."));
+                await close();
+            }
+        },
+        async cancel(reason) {
+            try { await reader.cancel(reason); } finally { await close(); }
+        },
+    }, { highWaterMark: 0 });
 }
 
 async function exportMeta(page: VeraAnnexPageApi, doc: string, signal: AbortSignal): Promise<ExportMeta> {
     const value = object(await host(page, "export-meta", { doc }, signal));
     if (typeof value.name !== "string" || !sourcePathValid(value.name) || typeof value.title !== "string"
         || !Number.isSafeInteger(value.rev) || (value.rev as number) < 1
-        || !Number.isSafeInteger(value.textSize) || (value.textSize as number) < 0 || (value.textSize as number) > MAX_NOTE_BYTES) {
-        throw new Error("Invalid note export information.");
+        || !Number.isSafeInteger(value.textSize) || (value.textSize as number) < 0 || (value.textSize as number) > MAX_NOTE_BYTES
+        || typeof value.token !== "string" || !/^[0-9a-f]{64}$/.test(value.token)) {
+        if (typeof value.token === "string" && /^[0-9a-f]{64}$/.test(value.token)) await closeExport(page, value.token);
+        throw new ValidationError("Invalid note export information.");
     }
     return value as unknown as ExportMeta;
 }
@@ -166,8 +235,8 @@ function imageRecord(value: unknown): ExportImage {
     const item = object(value);
     if (typeof item.id !== "string" || !ITEM_ID.test(item.id) || typeof item.path !== "string"
         || typeof item.mime !== "string" || !/^image\/(?:png|jpeg|gif|webp|svg\+xml)$/.test(item.mime)
-        || !Number.isSafeInteger(item.size) || (item.size as number) < 0 || (item.size as number) > 10 * 1024 * 1024) {
-        throw new Error("Invalid image item.");
+        || !Number.isSafeInteger(item.size) || (item.size as number) < 0 || (item.size as number) > MAX_IMAGE_BYTES) {
+        throw new ValidationError("Invalid image item.");
     }
     return item as unknown as ExportImage;
 }
@@ -176,7 +245,7 @@ async function imageStream(profile: string, item: ExportImage): Promise<Readable
     const file = await open(join(profile, "images", item.id), constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
         const stat = await file.stat();
-        if (!stat.isFile() || stat.size !== item.size) throw new Error("Image file is missing or has changed.");
+        if (!stat.isFile() || stat.size !== item.size) throw new ValidationError("Image file is missing or has changed.");
         return Readable.toWeb(file.createReadStream({ autoClose: true })) as ReadableStream<Uint8Array>;
     } catch (error) {
         await file.close();
@@ -190,26 +259,33 @@ async function uploadResult(page: VeraAnnexPageApi, value: unknown, signal: Abor
     const { resultToken, resultBytes } = result;
     if (typeof resultToken !== "string" || !/^[0-9a-f]{64}$/.test(resultToken)
         || !Number.isSafeInteger(resultBytes) || (resultBytes as number) < 900000 || (resultBytes as number) > 12 * 1024 * 1024) {
-        throw new Error("Invalid upload result.");
+        throw new ValidationError("Invalid upload result.");
     }
     const size = resultBytes as number;
     const data = Buffer.alloc(size);
     let offset = 0;
     while (offset < size) {
         const chunk = object(await host(page, "image-upload-result", { token: resultToken, offset }, signal));
-        if (typeof chunk.data !== "string" || chunk.data.length > 87384 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(chunk.data)) throw new Error("Invalid upload result chunk.");
+        if (typeof chunk.data !== "string" || chunk.data.length > 87384 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(chunk.data)) throw new ValidationError("Invalid upload result chunk.");
         const bytes = Buffer.from(chunk.data, "base64");
         const expected = Math.min(65536, size - offset);
-        if (bytes.length !== expected || bytes.toString("base64") !== chunk.data) throw new Error("Invalid upload result chunk size.");
+        if (bytes.length !== expected || bytes.toString("base64") !== chunk.data) throw new ValidationError("Invalid upload result chunk size.");
         bytes.copy(data, offset);
         offset += bytes.length;
-        if (chunk.next !== (offset === size ? null : offset)) throw new Error("Invalid upload result cursor.");
+        if (chunk.next !== (offset === size ? null : offset)) throw new ValidationError("Invalid upload result cursor.");
     }
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)) as unknown;
 }
 
 async function host(page: VeraAnnexPageApi, name: string, value: unknown, signal: AbortSignal): Promise<JsonValue> {
-    return page.host.request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    try {
+        return await page.host.request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    } catch (error) {
+        if (error instanceof Error && Object.hasOwn(HOST_VALIDATION_ERRORS, error.message)) {
+            throw new ValidationError(HOST_VALIDATION_ERRORS[error.message]);
+        }
+        throw error;
+    }
 }
 
 async function post(request: Request, action: () => Promise<unknown>, errorStatus = 400): Promise<Response> {
@@ -222,7 +298,7 @@ async function post(request: Request, action: () => Promise<unknown>, errorStatu
 }
 
 async function readBody(request: Request, limit: number): Promise<Buffer> {
-    if (request.body === null) throw new Error("Missing request body.");
+    if (request.body === null) throw new ValidationError("Missing request body.");
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -231,7 +307,7 @@ async function readBody(request: Request, limit: number): Promise<Buffer> {
             const result = await reader.read();
             if (result.done) break;
             size += result.value.length;
-            if (size > limit) throw new Error("Notes request is too large.");
+            if (size > limit) throw new ValidationError("Notes request is too large.");
             chunks.push(result.value);
         }
     } catch (error) {
@@ -248,24 +324,24 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 function object(value: unknown): Record<string, unknown> {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid Notes request.");
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new ValidationError("Invalid Notes request.");
     return value as Record<string, unknown>;
 }
 
 function stringField(value: Record<string, unknown>, field: string): string {
     const result = value[field];
-    if (typeof result !== "string" || !result) throw new Error(`Invalid ${field}.`);
+    if (typeof result !== "string" || !result) throw new ValidationError(`Invalid ${field}.`);
     return result;
 }
 
 function requiredQuery(url: URL, name: string): string {
     const value = url.searchParams.get(name);
-    if (value === null || !value) throw new Error(`Missing ${name}.`);
+    if (value === null || !value) throw new ValidationError(`Missing ${name}.`);
     return value;
 }
 
 function message(error: unknown): string {
-    return error instanceof Error && error.message ? error.message : "Notes request failed.";
+    return error instanceof ValidationError ? error.message : "Notes request failed.";
 }
 
 function errorResponse(error: string, status: number): Response {

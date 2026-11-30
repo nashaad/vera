@@ -16,7 +16,7 @@ describe("notes image links migration", () => {
             const note = store.create({ title: "Crow", text: "Ahoy", author: "person" });
             store.close();
             const old = new Database(path);
-            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; PRAGMA user_version = 2");
+            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; PRAGMA user_version = 2");
             old.query(`INSERT INTO conflicts (doc, rev, kept, base, mine, author, state, created_at, at, block_id)
                        VALUES (?, 1, 'kept', 'base', 'mine', 'person', 'open', 1, 4, 'block')`).run(note.id);
             old.close();
@@ -25,6 +25,7 @@ describe("notes image links migration", () => {
                 expect(migrated.read(note.id)?.text).toBe("Ahoy");
                 expect(migrated.conflicts(note.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 4, blockId: "block" });
                 expect(migrated.sourcePath(note.id)).toBeNull();
+                expect(migrated.imageVersion(note.id)).toBe(0);
                 expect(migrated.imageLinks(note.id)).toEqual([]);
             } finally {
                 migrated.close();
@@ -49,7 +50,7 @@ describe("notes image links migration", () => {
             const other = store.create({ title: "Ship", text: "Sail", author: "person" });
             store.close();
             const old = new Database(path);
-            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
+            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
             old.close();
             const migrated = new Database(path);
             migrated.exec("PRAGMA foreign_keys = ON");

@@ -100,7 +100,7 @@ test("search keeps the right note ids after VACUUM and VACUUM INTO", () => {
             secondId = second.id;
             thirdId = third.id;
             store.delete(removed.id, 4);
-            expect(store.purgeDeleted(DELETED_RETENTION_MS + 4)).toBe(1);
+            expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 4).count).toBe(1);
         } finally {
             store.close();
         }
@@ -153,7 +153,7 @@ test("search keeps the right note ids after VACUUM and VACUUM INTO", () => {
             expect(reopened.search("cedar").notes).toEqual([]);
             expect(reopened.search("sailor amber").notes.map((note) => note.id)).toEqual([secondId]);
             reopened.delete(thirdId!, 7);
-            expect(reopened.purgeDeleted(DELETED_RETENTION_MS + 7)).toBe(1);
+            expect(reopened.purgeDeletedImages(DELETED_RETENTION_MS + 7).count).toBe(1);
             expect(reopened.search("mariner").notes).toEqual([]);
             expect(reopened.search("quartz").notes).toEqual([]);
             expect(reopened.search("amber").notes.map((note) => note.id)).toEqual([secondId]);
@@ -177,9 +177,9 @@ test("purge is bounded and cascades revisions, conflicts, block ids and search e
             raw.query(`INSERT INTO conflicts (doc, rev, kept, base, mine, author, state, created_at)
                        VALUES (?, 1, 'kept', 'base', 'mine', 'person', 'open', 1)`).run(ids[0]!);
             raw.query("INSERT INTO block_ids (doc, id, kind, target) VALUES (?, 'old', 'alias', 'new')").run(ids[0]!);
-            expect(store.purgeDeleted(DELETED_RETENTION_MS + 2)).toBe(PURGE_BATCH_SIZE);
-            expect(store.purgeDeleted(DELETED_RETENTION_MS + 2)).toBe(1);
-            expect(store.purgeDeleted(DELETED_RETENTION_MS + 2)).toBe(0);
+            expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 2).count).toBe(PURGE_BATCH_SIZE);
+            expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 2).count).toBe(1);
+            expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 2).count).toBe(0);
             for (const table of ["documents", "revisions", "conflicts", "block_ids"]) {
                 expect(raw.query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count).toBe(0);
             }

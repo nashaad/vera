@@ -16,6 +16,8 @@ test("@core a partial result write failure rolls back the note and removes files
         writeFileSync(fd, json.slice(0, 4096));
         throw new Error("result write failed");
     });
+    const pack = results.pack.bind(results);
+    results.pack = (value) => pack({ value, padding: "z".repeat(1_000_000) });
     const host = new ImageHost(store, root, results);
     try {
         const bytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: "red" } }).png().toBuffer();
@@ -24,7 +26,7 @@ test("@core a partial result write failure rolls back the note and removes files
         store.save({ id: note.id, baseRev: 1, text: current, author: "user" });
         const manifest = {
             name: "crow.md", sourcePath: "crow.md", textSize: 1,
-            doc: note.id, baseRev: 1,
+            doc: note.id, baseRev: 2,
             images: [{ path: "a.png", name: "a.png", size: bytes.length }],
         };
         const { uploadId } = host.start({ manifest }) as { uploadId: string };

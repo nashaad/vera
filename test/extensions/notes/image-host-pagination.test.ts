@@ -35,11 +35,21 @@ test("export links are paged in path order", () => {
         const links = Array.from({ length: 205 }, (_, n) => ({ path: `image-${String(n).padStart(3, "0")}.png`, item: item.id }));
         const note = store.createWithImages({ title: "Crow", text: "", author: "user" }, links, undefined, [item]);
         const host = new ImageHost(store, root);
-        const first = host.links({ doc: note.id, rev: 1 }) as { items: unknown[]; next: string };
-        const second = host.links({ doc: note.id, rev: 1, after: first.next }) as { items: unknown[]; next: string };
-        const third = host.links({ doc: note.id, rev: 1, after: second.next }) as { items: unknown[]; next?: string };
+        const { token } = host.meta({ doc: note.id }) as { token: string };
+        const first = host.links({ doc: note.id, rev: 1, token }) as { items: unknown[]; next: string };
+        const replacement = { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAW", hash: "b".repeat(64), mime: "image/png", size: 1 };
+        const updated = links.map((link, index) => index >= 100 ? { ...link, item: replacement.id } : link);
+        expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "", author: "user" }, updated, undefined, [replacement]).rev).toBe(1);
+        const second = host.links({ doc: note.id, rev: 1, token, after: first.next }) as { items: { id: string }[]; next: string };
+        const third = host.links({ doc: note.id, rev: 1, token, after: second.next }) as { items: unknown[]; next?: string };
         expect([first.items.length, second.items.length, third.items.length]).toEqual([100, 100, 5]);
+        expect(second.items.every((entry) => entry.id === item.id)).toBe(true);
+        const newer = host.meta({ doc: note.id }) as { token: string };
+        const current = host.links({ doc: note.id, rev: 1, token: newer.token, after: first.next }) as { items: { id: string }[] };
+        expect(current.items.every((entry) => entry.id === replacement.id)).toBe(true);
         expect(third.next).toBeUndefined();
         expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(1000000);
+        expect(() => host.links({ doc: note.id, rev: 1, token: "wrong" })).toThrow("invalid note export");
+        host.dispose();
     } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });

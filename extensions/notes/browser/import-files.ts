@@ -1,7 +1,8 @@
-import { GFM, parser } from "@lezer/markdown";
+import { imageReferences } from "../image-references.ts";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_PATH_BYTES, MAX_NOTE_BYTES, MAX_UPLOAD_IMAGES, MAX_UPLOAD_IMAGE_BYTES } from "../limits.ts";
+import { PortableFilePaths } from "../portable-paths.ts";
 
-const TEXT_LIMIT = 1024 * 1024;
-const IMAGE_LIMIT = 10 * 1024 * 1024;
+export { imageReferences } from "../image-references.ts";
 const IMAGE_NAME = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 
 export interface ImportImage {
@@ -23,7 +24,7 @@ export function markdownFiles(files: readonly File[]): readonly File[] {
 
 export async function prepareImport(markdown: File, files: readonly File[], folder: boolean): Promise<ImportFiles> {
     if (!/\.md$/i.test(markdown.name)) throw new Error("Choose a Markdown file ending in .md.");
-    if (markdown.size > TEXT_LIMIT) throw new Error("The Markdown file exceeds the 1 MiB text limit.");
+    if (markdown.size > MAX_NOTE_BYTES) throw new Error("The Markdown file exceeds the 1 MiB text limit.");
     let text: string;
     try {
         text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await markdown.arrayBuffer());
@@ -32,6 +33,8 @@ export async function prepareImport(markdown: File, files: readonly File[], fold
     }
     const selectedPath = folder ? relativePath(markdown) : markdown.name;
     if (!selectedPath) throw new Error("The folder picker did not provide relative paths.");
+    const sourcePath = folder ? selectedPath.split("/").slice(1).join("/") : markdown.name;
+    if (new TextEncoder().encode(sourcePath).length > MAX_IMAGE_PATH_BYTES) throw new Error("A file path exceeds 1,024 UTF-8 bytes.");
     const directory = selectedPath.split("/").slice(0, -1);
     const wanted = new Map<string, string[]>();
     for (const path of imageReferences(text)) {
@@ -44,72 +47,35 @@ export async function prepareImport(markdown: File, files: readonly File[], fold
         wanted.set(target, paths);
     }
     const images: ImportImage[] = [];
+    const portablePaths = new PortableFilePaths();
+    portablePaths.add(selectedPath);
+    const selected = new Set<string>();
+    let imageBytes = 0;
     for (const file of files) {
-        const paths = wanted.get(folder ? relativePath(file) : file.name);
+        const filePath = folder ? relativePath(file) : file.name;
+        const paths = wanted.get(filePath);
         if (paths === undefined) continue;
-        if (file.size > IMAGE_LIMIT) throw new Error(`Image ${file.name} exceeds the 10 MiB image limit.`);
-        for (const path of paths) images.push({ path, file });
-        wanted.delete(folder ? relativePath(file) : file.name);
+        if (selected.has(filePath) || !portablePaths.add(filePath)) throw new Error("duplicate upload path");
+        selected.add(filePath);
+        if (file.size > MAX_IMAGE_BYTES) throw new Error(`Image ${file.name} exceeds the 10 MiB image limit.`);
+        const exportPath = folder ? filePath.split("/").slice(1).join("/") : filePath;
+        if (new TextEncoder().encode(exportPath).length > MAX_IMAGE_PATH_BYTES) throw new Error("A file path exceeds 1,024 UTF-8 bytes.");
+        if (exportPath.split("/").slice(0, -1).some(part => part.normalize("NFC").toLowerCase().endsWith(".md"))) {
+            throw new Error("An image path contains a Markdown directory.");
+        }
+        for (const path of paths) {
+            if (new TextEncoder().encode(path).length > MAX_IMAGE_PATH_BYTES) throw new Error("A file path exceeds 1,024 UTF-8 bytes.");
+            images.push({ path, file });
+            imageBytes += file.size;
+            if (images.length > MAX_UPLOAD_IMAGES) throw new Error("An upload can include at most 200 images.");
+            if (imageBytes > MAX_UPLOAD_IMAGE_BYTES) throw new Error("Upload images exceed the 128 MiB limit.");
+        }
     }
-    const sourcePath = folder ? selectedPath.split("/").slice(1).join("/") : markdown.name;
     return { name: markdown.name, sourcePath, text, textSize: markdown.size, images };
 }
 
 export function relativePath(file: File): string {
     return (file as File & { readonly webkitRelativePath?: string }).webkitRelativePath ?? "";
-}
-
-export function imageReferences(text: string): readonly string[] {
-    const tree = parser.configure(GFM).parse(text);
-    const definitions = new Map<string, string>();
-    const refs: string[] = [];
-    const label = (value: string): string => unescapeMarkdown(value).trim().replace(/\s+/g, " ").toLowerCase();
-    tree.iterate({
-        enter(node) {
-            if (node.name !== "LinkReference") return;
-            const name = node.node.getChild("LinkLabel");
-            const url = node.node.getChild("URL");
-            if (name === null || url === null) return;
-            const key = label(text.slice(name.from + 1, name.to - 1));
-            if (!definitions.has(key)) definitions.set(key, destination(text.slice(url.from, url.to)));
-        },
-    });
-    tree.iterate({
-        enter(node) {
-            if (node.name !== "Image") return;
-            const source = text.slice(node.from, node.to);
-            const wiki = /^!\[\[([^\]\r\n]+)\]\]$/.exec(source);
-            if (wiki?.[1]) {
-                const path = wiki[1].split("|")[0]?.trim();
-                if (path) refs.push(path);
-                return false;
-            }
-            const url = node.node.getChild("URL");
-            if (url !== null) {
-                refs.push(destination(text.slice(url.from, url.to)));
-                return false;
-            }
-            const marks = node.node.getChildren("LinkMark");
-            const close = marks.find(mark => text.slice(mark.from, mark.to) === "]");
-            if (close === undefined) return false;
-            const reference = node.node.getChild("LinkLabel");
-            const explicit = reference === null ? "" : text.slice(reference.from + 1, reference.to - 1);
-            const name = explicit || text.slice(node.from + 2, close.from);
-            const target = definitions.get(label(name));
-            if (target !== undefined) refs.push(target);
-            return false;
-        },
-    });
-    return [...new Set(refs)];
-}
-
-function destination(value: string): string {
-    const inner = value.startsWith("<") && value.endsWith(">") ? value.slice(1, -1) : value;
-    return unescapeMarkdown(inner);
-}
-
-function unescapeMarkdown(value: string): string {
-    return value.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1");
 }
 
 function relativeFile(path: string): string | undefined {

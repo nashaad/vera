@@ -1,6 +1,7 @@
 import { extname } from "node:path";
+import { MAX_IMAGE_PATH_BYTES } from "./limits.ts";
 
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export { MAX_IMAGE_BYTES } from "./limits.ts";
 
 const IMAGE_TYPES: Record<string, { readonly format: string; readonly mime: string }> = {
     ".png": { format: "png", mime: "image/png" },
@@ -12,7 +13,7 @@ const IMAGE_TYPES: Record<string, { readonly format: string; readonly mime: stri
 };
 
 export function safeImagePath(path: string): boolean {
-    if (path.length === 0 || Buffer.byteLength(path) > 4096 || /[\x00-\x1f\x7f\\]/.test(path)) return false;
+    if (path.length === 0 || Buffer.byteLength(path) > MAX_IMAGE_PATH_BYTES || /[\x00-\x1f\x7f\\]/.test(path)) return false;
     if (path.startsWith("/") || /^[a-z]:/i.test(path)) return false;
     const parts = path.split("/");
     if (parts[0] === ".") parts.shift();
