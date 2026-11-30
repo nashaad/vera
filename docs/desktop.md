@@ -300,6 +300,11 @@ separately to include selected editor text, or the whole open note when nothing
 is selected. If the selection or note is too large, nothing is attached and the
 page asks for a smaller selection.
 
+In the Vera editor, top-level GFM tables appear as grids. Select a cell to
+edit it, use the table controls to change rows, columns and alignment, or choose
+Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
+leaves the grid, and Alt+F10 focuses the table toolbar.
+
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.

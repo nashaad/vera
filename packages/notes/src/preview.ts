@@ -2,6 +2,10 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { previewTheme } from "./theme";
+import { tableBlocks, tableNavigation } from "./table-block";
+import { tableSource } from "./table-state";
+import { tableTheme } from "./table-theme";
+import { tableUpdates } from "./table-widget";
 
 export interface FenceWidgetContext {
     language: string;
@@ -17,6 +21,7 @@ export interface PreviewOptions {
     widgets?: Readonly<Record<string, FenceWidget>>;
     resolveEmbed?: EmbedResolver;
     imageResolver?: ImageResolver;
+    keepSource?: (from: number, to: number) => boolean;
 }
 
 const refreshImages = StateEffect.define<void>();
@@ -146,8 +151,7 @@ class Block extends WidgetType {
 }
 
 function blockDecorations(state: EditorState, options: PreviewOptions): DecorationSet {
-    if (!options.widgets && !options.resolveEmbed) return Decoration.none;
-    const ranges: Range<Decoration>[] = [];
+    const ranges: Range<Decoration>[] = tableBlocks(state, options.keepSource);
     const doc = state.doc;
     if (options.widgets) syntaxTree(state).iterate({
         enter(node) {
@@ -358,5 +362,5 @@ export function livePreview(options: PreviewOptions = {}): Extension {
             }
         }
     }, { decorations: value => value.decorations });
-    return [blocks, inline, previewTheme];
+    return [tableSource, tableUpdates, blocks, inline, tableNavigation, tableTheme, previewTheme];
 }

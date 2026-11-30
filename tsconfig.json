@@ -52,6 +52,8 @@
     "test/extensions/notes/remote-marks.test.ts",
     "test/extensions/notes/page-context.test.ts",
     "test/extensions/notes/page-links.test.ts",
+    "test/extensions/notes/page-table.test.ts",
+    "test/extensions/notes/page-table-marks.test.ts",
     "test/extensions/notes/page-open-with.test.ts",
     "test/extensions/notes/source-open-with.test.ts",
     "test/extensions/notes/source-conflict-integration.test.ts",

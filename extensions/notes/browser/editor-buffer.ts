@@ -1,4 +1,4 @@
-import { ChangeSet, Compartment, EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState, Prec, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "../../../packages/notes/src/index.ts";
@@ -27,7 +27,7 @@ export class EditorBuffer implements SaveBuffer {
             text,
             ...options,
             extensions: [
-                this.editability.of([]),
+                Prec.high(this.editability.of([])),
                 ...extensions,
                 EditorState.transactionFilter.of((transaction) => {
                     if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
@@ -63,7 +63,7 @@ export class EditorBuffer implements SaveBuffer {
     }
 
     setReadOnly(readOnly: boolean): void {
-        this.view.dispatch({ effects: this.editability.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });
+        this.view.dispatch({ effects: this.editability.reconfigure(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []) });
     }
 
     getSelection(): string | undefined {
