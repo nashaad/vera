@@ -29,7 +29,8 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { duplicatedTitle, InvalidBaseRevisionError, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { applyTextChange, textFingerprint } from "./save-change.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import type {
@@ -48,6 +49,7 @@ import type {
     RestoreNoteResult,
     RevisionPage,
     SaveNoteInput,
+    NoteSaveChangeInput,
     SaveNoteResult,
 } from "./types.ts";
 
@@ -56,6 +58,11 @@ export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = IMAGE_RETENTION_MS;
 export const PURGE_BATCH_SIZE = 50;
+
+export class SupersededSaveError extends NotesRefusal {
+    readonly code = "superseded";
+    constructor() { super("superseded", 409); }
+}
 
 export class ParagraphChangedError extends Error {
     readonly code = "paragraph_changed";
@@ -89,6 +96,7 @@ interface ImageWriteStatements {
 export class NotesStore {
     private indexTimer: ReturnType<typeof setTimeout> | undefined;
     private imageWriteStatements: ImageWriteStatements = {};
+    private readonly editors = new Map<string, { seq: number; rev: number; used: number }>();
 
     private constructor(private readonly database: Database) {
         let firstBatch = true;
@@ -212,8 +220,46 @@ export class NotesStore {
         return readLiveChanges(this.database, id, from);
     }
 
-    save(input: SaveNoteInput): SaveNoteResult {
-        return saveNote(this.database, input);
+    save(input: SaveNoteInput | NoteSaveChangeInput): SaveNoteResult {
+        const now = Date.now();
+        for (const [id, entry] of this.editors) {
+            if (now - entry.used >= 120_000) this.editors.delete(id);
+        }
+        const editor = input.editor;
+        const previous = editor === undefined ? undefined : this.editors.get(editor.id);
+        if (previous && editor && editor.seq <= previous.seq) throw new SupersededSaveError();
+        let result: SaveNoteResult;
+        if ("change" in input) {
+            const note = requireNote(this.database, input.id);
+            if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
+                throw new InvalidBaseRevisionError();
+            }
+            const base = input.baseRev === note.headRev ? note.text : rebuildNoteRevision(this.database, note, input.baseRev);
+            const fingerprint = textFingerprint(base);
+            if (fingerprint.length !== input.base.length || fingerprint.hash !== input.base.hash) {
+                throw new NotesRefusal("base text mismatch", 409);
+            }
+            let text: string;
+            let mergeBase = base;
+            try {
+                text = applyTextChange(base, input.change);
+                if (input.inFlight) {
+                    const inFlightText = applyTextChange(base, input.inFlight.change);
+                    if (previous && input.inFlight.seq <= previous.seq) mergeBase = inFlightText;
+                }
+            } catch {
+                throw new NotesRefusal("invalid text change", 400);
+            }
+            result = saveNote(this.database, { ...input, text }, false, mergeBase);
+        } else {
+            result = saveNote(this.database, input);
+        }
+        if (editor) {
+            this.editors.delete(editor.id);
+            this.editors.set(editor.id, { seq: editor.seq, rev: result.rev, used: now });
+            if (this.editors.size > 256) this.editors.delete(this.editors.keys().next().value!);
+        }
+        return result;
     }
 
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {

@@ -84,7 +84,25 @@ export function openNotes(profile: string): NotesRuntime {
         if (typeof input.base_rev !== "number") throw new NotesRefusal("invalid base revision", 400);
         const conflictUpdates = input.conflict_updates === undefined ? undefined : parseConflictUpdates(input.conflict_updates);
         const author = saveAuthor(context);
-        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author, conflictUpdates }) as unknown as JsonValue;
+        const editor = input.editor === undefined ? undefined : parseEditor(input.editor);
+        const common = { id: stringField(input, "id"), baseRev: input.base_rev, author, conflictUpdates, editor };
+        if ((input.text === undefined) === (input.change === undefined)) throw new NotesRefusal("expected text or change", 400);
+        if (input.text !== undefined) {
+            if (input.base !== undefined || input.in_flight !== undefined) throw new NotesRefusal("invalid save fields", 400);
+            return store.save({ ...common, text: stringField(input, "text") }) as unknown as JsonValue;
+        }
+        const base = record(input.base);
+        if (!Number.isSafeInteger(base.length) || (base.length as number) < 0 || typeof base.hash !== "string" || !/^[0-9a-f]{8}$/.test(base.hash)) {
+            throw new NotesRefusal("invalid base fingerprint", 400);
+        }
+        let inFlight: { seq: number; change: ReturnType<typeof parseTextChange> } | undefined;
+        if (input.in_flight !== undefined) {
+            const flight = record(input.in_flight);
+            const seq = positiveInteger(flight, "seq");
+            if (!editor || seq >= editor.seq) throw new NotesRefusal("invalid in_flight", 400);
+            inFlight = { seq, change: parseTextChange(flight.change) };
+        }
+        return store.save({ ...common, change: parseTextChange(input.change), base: { length: base.length as number, hash: base.hash }, inFlight }) as unknown as JsonValue;
     });
     register("create", (payload, context) => {
         const input = record(payload);
@@ -254,6 +272,21 @@ function handleRefusal(error: unknown, context: VeraExtensionRequestContext | un
         return pageRefusal(error);
     }
     throw error;
+}
+
+function parseEditor(value: unknown): { id: string; seq: number } {
+    const input = record(value);
+    const id = stringField(input, "id");
+    if (id.length === 0 || id.length > 256) throw new NotesRefusal("invalid editor id", 400);
+    return { id, seq: positiveInteger(input, "seq") };
+}
+
+function parseTextChange(value: unknown): { from: number; to: number; insert: string } {
+    const input = record(value);
+    if (!Number.isSafeInteger(input.from) || !Number.isSafeInteger(input.to) || (input.from as number) < 0 || (input.to as number) < (input.from as number)) {
+        throw new NotesRefusal("invalid text change", 400);
+    }
+    return { from: input.from as number, to: input.to as number, insert: stringField(input, "insert") };
 }
 
 function parseConflictUpdates(value: unknown) {

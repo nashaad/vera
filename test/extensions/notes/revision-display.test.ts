@@ -72,7 +72,7 @@ test("a failed save keeps the saved revision and existing failure text", async (
         const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
         editor.dispatch({ changes: { from: 4, insert: " sails" } });
         expect(await note.flush()).toBe(false);
-        expect(display(note)).toEqual({ rev: "rev 4", status: "Save failed: Try again later Press Cmd+S to retry." });
+        expect(display(note)).toEqual({ rev: "rev 4", status: "Save failed: Try again later. Press Ctrl+S to retry." });
     } finally {
         note.destroy();
         restoreDOM();

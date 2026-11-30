@@ -1,6 +1,8 @@
 import { markdownFiles, prepareImport, relativePath, type ImportFiles } from "./import-files.ts";
 import { AccessibleMenu } from "./menu.ts";
 
+export const NO_MARKDOWN_MESSAGE = "Choose a .md file to upload.";
+
 export interface UploadPickerOptions {
     readonly menuLabel: string;
     readonly icon?: "more" | "upload";
@@ -10,6 +12,7 @@ export interface UploadPickerOptions {
     readonly upload: (files: ImportFiles) => Promise<void>;
     readonly onCancel?: () => void;
     readonly onError: (error: unknown) => void;
+    readonly onPickStart?: () => void;
 }
 
 export interface UploadPicker {
@@ -30,8 +33,9 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
     folder.multiple = true;
     folder.setAttribute("webkitdirectory", "");
     folder.hidden = true;
-    const pickFiles = button(options.filesLabel, () => files.click());
-    const pickFolder = button(options.folderLabel, () => folder.click());
+    const pick = (input: HTMLInputElement) => { options.onPickStart?.(); input.click(); };
+    const pickFiles = button(options.filesLabel, () => pick(files));
+    const pickFolder = button(options.folderLabel, () => pick(folder));
     pickFiles.setAttribute("role", "menuitem");
     pickFolder.setAttribute("role", "menuitem");
     const menu = new AccessibleMenu(options.menuLabel, { icon: options.icon });
@@ -65,7 +69,7 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
         }
         const markdown = markdownFiles(selected);
         if (markdown.length === 0) {
-            options.onError(new Error("Choose a .md file to upload."));
+            options.onError(new Error(NO_MARKDOWN_MESSAGE));
             input.value = "";
             return;
         }

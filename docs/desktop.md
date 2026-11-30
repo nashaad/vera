@@ -278,9 +278,10 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-Search notes by title or text, and use Next page or First page to browse the
-results. Choose New note in the page header to create a note, then edit its title
-and text. Notes and Markdown source follow the desktop theme and Appearance settings.
+Search notes by title or text; each search term matches the start of a word,
+and every term must match. Use Next page or First page to browse the results.
+Choose New note in the page header to create a note, then edit its title and text.
+Notes and Markdown source follow the desktop theme and Appearance settings.
 The list and open note scroll separately. Tab to a note in the list, then use Up,
 Down, Home and End to move between notes and Enter or Space to open one. While a
 note is opening, New note and the open title are unavailable.
@@ -323,27 +324,35 @@ leaves the grid, and Alt+F10 focuses the table toolbar. When editing a cell, typ
 containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
 `[[Crow\\\|Map]]` respectively.
 
-Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
-Linux) to save without waiting. The title saves when you finish editing it.
+Text saves 800 ms after you stop typing. While online and still typing, a save
+starts at least every five seconds unless an earlier save is waiting for an
+answer. A save with no answer is retried after ten seconds. Press Cmd+S
+(Ctrl+S on Windows and Linux) to save without waiting. The title saves when you
+finish editing it.
 After choosing an editor, changing the default or uploading, Notes restores the
 cursor to the title if you started there, the note remains open, Notes still has
-focus and you have not moved focus elsewhere.
-Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
-If the list cannot load because the connection is unavailable, check the connection
-and try again. If a selected note is no longer available, choose another note or
-create one. The current editor stays open.
+focus and you have not moved focus elsewhere. Leaving the page sends unsaved text and the changed title. On
+desktop quit, open extension pages have up to 500 ms to finish their requests.
+A request may not finish if Vera is unavailable, or if the leaving change is
+too large for the browser's keepalive limit. Notes are stored locally in the
+Vera home. A note can hold up to 1 MiB of text. If the list cannot load because
+the connection is unavailable, check the connection and try again. If a
+selected note is no longer available, choose another note or create one. The
+current editor stays open.
 
 The Vera editor, Markdown source and read-only embeds color code in closed fences
 for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
 SQL, Go, Rust and diff. Put the language name or its usual abbreviation after
 the opening fence. Unknown languages and unclosed fences stay plain. Coloring
-does not change the saved Markdown.
+does not change the saved Markdown. Typing HTML tags in a paragraph or fenced
+code does not add closing tags.
 
 In the Notes page header, choose Upload > Files to select a Markdown `.md` file
-and its images, or Upload > Folder to select a folder. If the selection contains
-multiple Markdown files, choose which one to upload. A new note is created from
-that file. To update an open note instead, use More > Upload files into this note
-or More > Upload folder into this note in its header.
+and its images, or Upload > Folder to select a folder. If no Markdown file is
+selected, Notes says so; a new file or folder pick clears that message. If the
+selection contains multiple Markdown files, choose which one to upload. A new
+note is created from that file. To update an open note instead, use More > Upload
+files into this note or More > Upload folder into this note in its header.
 Resolve open conflicts before uploading into an existing note. If conflicts are
 open, the upload is refused before writing and the page says `Resolve open
 conflicts before uploading into this note.` Other text can still be saved. If
@@ -422,10 +431,15 @@ rows; loading more then drops the newest page, and Back to latest returns to the
 first page. Restore makes the selected revision the current text as a new
 revision, so the later history stays available.
 
-If saving fails, the page shows an error and keeps the typed text; press Cmd+S
-(or Ctrl+S) to retry. If Notes cannot safely merge concurrent edits or track a
-conflict, saving and live updates pause. Copy your draft before reopening the
-note.
+If a save or live update cannot reach Vera, Notes says `Offline. Changes are
+kept here and saved when Vera is back.` and retries automatically while the
+editor stays open. The draft remains in the open editor, not on disk, until a
+save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
+over the 1 MiB limit. Shorten it to save.` If another save fails, the page shows
+its reason and keeps the typed text; press Cmd+S (Ctrl+S on Windows and Linux) to
+retry. If Notes cannot safely
+merge concurrent edits or track a conflict, saving and live updates pause. Copy
+your draft before reopening the note.
 
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing
