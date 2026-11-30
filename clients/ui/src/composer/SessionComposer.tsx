@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { fileReferences } from "../../../../src/attachments/file-limits.ts";
 import { appendDiffComments } from "../../../shared/diff-comment.ts";
 
-import { effortCommand, switchModelCommand } from "../models/commands.ts";
+import { newChatModelCommand } from "../models/commands.ts";
 import { ModelPills } from "../models/ModelPills.tsx";
 import { useSessionModels } from "../models/useSessionModels.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
@@ -211,9 +211,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         }
         const requestId = freshRequestId("model");
         modelGate.current = { requestId, prompt: pending };
-        send(model.switched
-            ? switchModelCommand(requestId, model.provider, model.model, model.effort)
-            : effortCommand(requestId, model.effort ?? null));
+        send(newChatModelCommand(requestId, model));
     }, [send, startPending]);
 
     // A prompt typed on New Chat goes out once, when the new session's watch attaches.

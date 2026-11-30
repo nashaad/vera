@@ -12,7 +12,7 @@ import {
     onShortlist,
     shortModelName,
 } from "../../clients/ui/src/models/catalog.ts";
-import { effortCommand, getModelSettingsCommand, switchModelCommand } from "../../clients/ui/src/models/commands.ts";
+import { effortCommand, getModelSettingsCommand, newChatModelCommand, switchModelCommand } from "../../clients/ui/src/models/commands.ts";
 import { parseModelSettings } from "../../clients/ui/src/models/settings.ts";
 import { initialWatch, reduceWatch } from "../../clients/ui/src/session/transcript.ts";
 import { parseSessionLine } from "../../clients/ui/src/session/wire.ts";
@@ -137,6 +137,21 @@ describe("model settings", () => {
         });
         expect(JSON.parse(switchModelCommand("r3", undefined, "big", null)).patch).toEqual({ model: "big", reasoningEffort: null });
         expect(JSON.parse(effortCommand("r4", "low")).patch).toEqual({ reasoningEffort: "low" });
+    });
+
+    test("@core New Chat model and effort picks update only the session", () => {
+        expect(JSON.parse(newChatModelCommand("model", { provider: "glm", model: "big", switched: true }))).toEqual({
+            type: "update_session_model_settings", requestId: "model", patch: { provider: "glm", model: "big" },
+        });
+        expect(JSON.parse(newChatModelCommand("model-effort", { model: "big", effort: "high", switched: true }))).toEqual({
+            type: "update_session_model_settings", requestId: "model-effort", patch: { model: "big", reasoningEffort: "high" },
+        });
+        expect(JSON.parse(newChatModelCommand("effort", { model: "big", effort: null, switched: false }))).toEqual({
+            type: "update_session_model_settings", requestId: "effort", patch: { reasoningEffort: null },
+        });
+        expect(JSON.parse(newChatModelCommand("level", { model: "big", effort: "low", switched: false }))).toEqual({
+            type: "update_session_model_settings", requestId: "level", patch: { reasoningEffort: "low" },
+        });
     });
 
     test("@core a model_settings reply and a refusal reach the watch", () => {
