@@ -60,6 +60,7 @@ export interface TuiModelSwitcherState {
     readonly current?: string;
     readonly recents: readonly string[];
     readonly notice?: string;
+    readonly catalogNotice?: string;
     /** The favorite change the notice is waiting on, cleared when it lands. */
     readonly pending?: TuiModelSwitcherPending;
     /** Which section the keys belong to. The browse row is a stop inside the list. */
@@ -99,6 +100,7 @@ export interface TuiModelSwitcherTransition {
     readonly favorite?: TuiModelSwitcherRow;
     readonly providers?: true;
     readonly browse?: true;
+    readonly refreshCatalogs?: true;
     readonly handled: boolean;
 }
 
@@ -332,8 +334,10 @@ export function handleTuiModelSwitcherKey(
     if (key.ctrl === true && key.name === "k") {
         return { browse: true, handled: true };
     }
+    const binding = tuiBindingId("switch_model_picker", key);
+    if (binding === "journey_refresh") return { state, refreshCatalogs: true, handled: true };
     // Ctrl+G means the same here as on the Browse page: change what the list holds.
-    if (tuiBindingId("switch_model_picker", key) === "journey_scope") {
+    if (binding === "journey_scope") {
         return { state: toggleTuiModelSwitcherScope(state), handled: true };
     }
     if (key.ctrl === true && key.name === "u") return moved(state, -PAGE_ROWS);
@@ -737,16 +741,24 @@ export function createTuiModelSwitcherView(
             box.add(browse);
             nodes.push(browse);
 
-            if (state.notice !== undefined) {
-                const notice = new TextRenderable(renderer, {
-                    content: `${DIALOG_GUTTER}${state.notice}`,
-                    fg: TUI_MUTED,
-                    width: "100%",
-                    height: 1,
-                });
-                box.add(notice);
-                nodes.push(notice);
-            }
+            const notice = new TextRenderable(renderer, {
+                content: `${DIALOG_GUTTER}${state.notice === undefined ? "Ctrl+R refresh" : `${state.notice} · Ctrl+R refresh`}`,
+                fg: TUI_MUTED,
+                width: "100%",
+                height: 1,
+                flexShrink: 0,
+            });
+            box.add(notice);
+            nodes.push(notice);
+            const catalogNotice = new TextRenderable(renderer, {
+                content: `${DIALOG_GUTTER}${state.catalogNotice ?? ""}`,
+                fg: TUI_MUTED,
+                width: "100%",
+                height: 1,
+                flexShrink: 0,
+            });
+            box.add(catalogNotice);
+            nodes.push(catalogNotice);
             const footer = dialogFooterNode(renderer, footerText(state));
             box.add(footer);
             nodes.push(footer);
@@ -960,7 +972,7 @@ function switcherCardHeight(renderer: RenderContext): number {
 }
 
 /** The card's own chrome: the shared dialog's, plus the caption and the band. */
-const SWITCHER_CHROME = DIALOG_CHROME_HEIGHT + 6;
+const SWITCHER_CHROME = DIALOG_CHROME_HEIGHT + 8;
 
 function switcherMaxRows(renderer: RenderContext): number {
     return listWindowRows(

@@ -42,7 +42,8 @@ provider. Click the header's scope chip or press Ctrl+G or Shift+Ctrl+G to
 switch scopes. Search follows the selected scope and keeps its query when you
 switch. The current model and recent models are included only when they are
 favorites. With no favorites, typing searches every connected model. Ctrl+F
-adds or removes the highlighted favorite.
+adds or removes the highlighted favorite. Ctrl+R refreshes all enabled
+refreshable catalogs without closing the picker.
 A favorite its provider no longer offers is left out of Favorites; a running
 one stays, marked unavailable. It remains listed in All connected and in Edit
 favorites, where you can remove it.
@@ -223,6 +224,10 @@ Choosing a level saves it as the default for new conversations, except `max`.
 level they had before. Vera says which of the two happened when you choose.
 
 ## Refresh or recover a connection
+
+Switch model reports when a catalog needs a refresh or its latest refresh
+failed. A failed refresh keeps the saved list when one is available. Press
+Ctrl+R in Switch model to refresh all enabled catalogs that support refresh.
 
 Choose **Refresh model catalog** from Manage models (the row under the list on
 the browse page) to reload connected catalogs. For a ChatGPT subscription, Vera
@@ -406,7 +411,7 @@ any picker control moves into Search.
 | Enter on a model | Select it for the conversation. | Add or remove the favorite. |
 | Ctrl+F | Add or remove the favorite. | |
 | Ctrl+S | | Add or remove the favorite. |
-| Ctrl+R | | Rename the highlighted model. |
+| Ctrl+R | Refresh enabled refreshable catalogs. | Rename the highlighted model. |
 | Ctrl+Y | | Verify the highlighted model. |
 | Ctrl+K | | Open actions for the highlighted model. |
 | Ctrl+G | Switch between Favorites and All connected, including during a search. | Move to the next scope: Favorites, Recommended, All connected. |

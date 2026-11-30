@@ -104,6 +104,26 @@ test("providers that can infer an effort keep the optimistic list", () => {
         .toEqual(EVERY_EFFORT);
 });
 
+test("unknown catalog levels preserve provider inference without overriding known empty levels", () => {
+    const options = {
+        ...cacheDir({
+            ollama: [
+                { id: "unknown", label: "unknown", levels_known: false, levels: [] },
+                { id: "known-empty", label: "known-empty", levels: [] },
+                { id: "declared", label: "declared", levels_known: false, levels: [{ id: "high", label: "High" }] },
+            ],
+            "crow-local": [
+                { id: "unknown", label: "unknown", levels_known: false, levels: [] },
+            ],
+        }),
+        overlay: { schema_version: 1 as const, generated_at: "2026-11-29", models: [] },
+    };
+    expect(availableReasoningEfforts("ollama", "unknown", options)).toEqual(EVERY_EFFORT);
+    expect(availableReasoningEfforts("ollama", "known-empty", options)).toEqual([]);
+    expect(availableReasoningEfforts("ollama", "declared", options)).toEqual(["high"]);
+    expect(availableReasoningEfforts("crow-local", "unknown", options)).toEqual([]);
+});
+
 test("a custom endpoint does not advertise a six-rung dial from silence", () => {
     const empty = cacheDir();
     expect(availableReasoningEfforts("unsloth-local", "unsloth/Qwen3.6", empty))
