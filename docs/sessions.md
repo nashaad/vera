@@ -26,7 +26,8 @@ for moving between active tasks.
 `/close` leaves a saved conversation's file on screen for reading. That view has
 no worker attached for this client. Use its resume overlay when you want to
 continue working. Closing an unsaved, unused conversation returns to Home
-instead. Home means no conversation is open.
+instead. Home means no conversation is open. If starting a conversation from
+Home fails, the message you typed stays in the composer for you to retry.
 
 ## Read the transcript
 
