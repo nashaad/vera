@@ -701,23 +701,42 @@ revisions. It also returns either `patch`, an array of UTF-16 text changes
 relative to `from`, or `text` with the full current note when a patch is not
 available. `head` and `changes` fail if the note does not exist.
 
-`save` takes `{ id, base_rev, text }`, with the revision from the last read or
-save and the complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
-The store merges an older base with the current text. `patch` is `null` when
-no change to the submitted text is needed; otherwise its ordered
-`{ from, to, insert }` changes use UTF-16 offsets in that submitted text.
-Apply the patch and keep the returned revision as the next base. If the person
-edited while the save was running, map the patch over those edits before
-applying it.
+`save` takes `{ id, base_rev, text, conflict_updates? }`, with the revision from
+the last read or save and the complete editor text. It returns
+`{ rev, merged, patch, conflicts, ids, rejected_conflict_updates }`. The store
+merges an older base with the current text. `patch` is `null` when no change to
+the submitted text is needed; otherwise its ordered `{ from, to, insert }`
+changes use UTF-16 offsets in that submitted text. Apply the patch and keep the
+returned revision as the next base. If the person edited while the save was
+running, map the patch over those edits before applying it.
 
 `conflicts` lists the kept, base and submitted text for overlapping changes,
-with an optional suggested resolution. The stored side is kept for the
-conflicting part. `ids` lists aliases, deleted IDs, stripped pasted IDs and
-existing duplicates. A save that changes no stored text keeps the current
-revision. A different extension's save and conflicts are attributed to
-`editor:<extension id>`, using the host-verified caller, not a payload field.
-The Notes page's saves are attributed to the person. The store refuses note
-text over 1 MiB; calls also have the extension request and transport limits.
+with an optional suggested resolution. Each conflict includes its author,
+`keptAuthor` for the head revision's author when known, `at` for its anchor in
+the conflict revision, and `blockId` when the paragraph has an ID. The stored
+side is kept for the conflicting part. `ids` lists aliases, deleted IDs,
+stripped pasted IDs and existing duplicates.
+
+An editor that maintains an open conflict draft submits the kept text in
+`text` and can send its changed draft in `conflict_updates`, an array of
+`{ id, mine, fold_ids?, defer_mine? }`. `fold_ids` joins other open conflicts
+into that primary conflict. A save accepts at most 50 distinct primary and
+folded IDs and 1 MiB of draft text in total. For a join that needs several
+saves, set `defer_mine: true` on intermediate batches with `fold_ids`. The
+store combines the previously saved drafts for those members. Send the joined
+draft as `mine` on the final batch without `defer_mine`. If the combined
+intermediate draft exceeds 1 MiB, the update is rejected.
+
+If a conflict is no longer open or its anchor has changed, the store skips
+that update without refusing the text save and returns its primary ID in
+`rejected_conflict_updates`. Discard rejected drafts and refresh the note. The
+array is empty when no updates are rejected.
+
+A save that changes no stored text keeps the current revision. A different
+extension's save and conflicts are attributed to `editor:<extension id>`, using
+the host-verified caller, not a payload field. The Notes page's saves are
+attributed to the person. The store refuses note text over 1 MiB; calls also
+have the extension request and transport limits.
 
 An editor must preserve bytes the person did not edit, including whitespace
 and Markdown syntax. It must keep existing `^id` markers, though it can hide

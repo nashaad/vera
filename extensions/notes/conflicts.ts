@@ -33,7 +33,7 @@ export class ConflictAlreadyResolvedError extends Error {
     constructor() { super("conflict already resolved"); this.name = "ConflictAlreadyResolvedError"; }
 }
 
-const columns = "id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, state, created_at AS createdAt";
+const columns = "id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, kept_author AS keptAuthor, state, created_at AS createdAt";
 
 export function listConflicts(database: Database, id: string, options: ConflictPageOptions): ConflictPage {
     if (options.state !== "open" && options.state !== "resolved") throw new Error("invalid conflict state");
@@ -57,6 +57,7 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         if (!conflict) throw new ConflictNotFoundError();
         if (conflict.state !== "open") throw new ConflictAlreadyResolvedError();
         if (!["theirs", "mine", "suggested", "edited"].includes(input.choice)) throw new Error("invalid conflict choice");
+        const note = requireNote(database, conflict.doc);
         if (input.choice === "theirs") {
             database.query("UPDATE conflicts SET state = 'theirs' WHERE id = ? OR folded_into = ?").run(conflict.id, conflict.id);
             return {};
@@ -65,7 +66,6 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         if (at == null) throw new ConflictUnanchoredError();
         if (input.choice === "edited" && input.text === undefined) throw new Error("edited conflict requires text");
         if (input.choice === "suggested" && conflict.suggested === null) throw new Error("conflict has no suggestion");
-        const note = requireNote(database, conflict.doc);
         const mapped = locateConflict(conflict, rebuildNoteRevision(database, note, conflict.rev), note.text);
         if (mapped === undefined) throw new ConflictChangedError("");
         const kept = lines(conflict.kept);
@@ -87,8 +87,8 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         raw.splice(mapped.index, kept.length, ...incoming);
         if (raw.length > 0 && !note.text.endsWith("\n") && raw[raw.length - 1]!.endsWith("\r")) raw[raw.length - 1] = raw[raw.length - 1]!.slice(0, -1);
         const text = raw.join("\n");
-        const rev = writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", input.now ?? Date.now());
-        recordRestoredNoteIds(database, note.id, rev, note.text, text);
+        const rev = text === note.text ? note.headRev : writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", input.now ?? Date.now());
+        if (text !== note.text) recordRestoredNoteIds(database, note.id, rev, note.text, text);
         database.query("UPDATE conflicts SET state = ? WHERE id = ? OR folded_into = ?").run(input.choice, conflict.id, conflict.id);
         return { rev };
     });

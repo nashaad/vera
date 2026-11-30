@@ -93,13 +93,15 @@ export function migrateNotes(database: Database): void {
                 created_at INTEGER NOT NULL,
                 at INTEGER,
                 block_id TEXT,
-                folded_into INTEGER
+                folded_into INTEGER,
+                kept_author TEXT
             );
             INSERT INTO conflicts_v3 (id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
                 SELECT id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id FROM conflicts;
             DROP TABLE conflicts;
             ALTER TABLE conflicts_v3 RENAME TO conflicts;
             CREATE INDEX conflicts_doc_state ON conflicts (doc, state, id);
+            CREATE INDEX conflicts_folded_into ON conflicts (folded_into);
         `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });

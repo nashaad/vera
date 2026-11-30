@@ -42,7 +42,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         expect(await post("read", { id })).toEqual({ rev: 1, title: "Chart", text: "one\n\ntwo\n" });
         const first = await post("save", { id, base_rev: 1, text: "ONE\n\ntwo\n" });
         expect(first).toEqual({
-            rev: 2, merged: false, patch: null, conflicts: [],
+            rev: 2, merged: false, patch: null, conflicts: [], rejected_conflict_updates: [],
             ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
         });
         const merged = await post("save", { id, base_rev: 1, text: "one\n\nTWO\n" });

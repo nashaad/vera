@@ -68,7 +68,7 @@ export class NotesApi {
     save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[]): Promise<SaveNoteResult> {
         return this.request("save", {
             id, base_rev: baseRev, text,
-            conflict_updates: updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds })),
+            conflict_updates: updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds, defer_mine: update.deferMine })),
         });
     }
 
@@ -152,7 +152,7 @@ export class NotesApi {
         if (!response.ok) {
             const error = result !== null && typeof result === "object" && "error" in result ? result.error : undefined;
             const message = typeof error === "string" && error ? error : `Notes request failed (${response.status}).`;
-            if (response.status === 409) {
+            if (response.status === 409 || response.status === 404) {
                 const currentText = result !== null && typeof result === "object" && "current_text" in result
                     && typeof result.current_text === "string" ? result.current_text : undefined;
                 throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);

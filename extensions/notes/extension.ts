@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { validateConflictUpdates } from "./conflict-updates.ts";
 import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";
-import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 
@@ -62,9 +62,9 @@ export function activate(vera: VeraExtensionApi): void {
         const author = saveAuthor(context);
         return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author, conflictUpdates }) as unknown as JsonValue;
     });
-    vera.requests.handle("create", (payload) => {
+    vera.requests.handle("create", (payload, context) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) }) as unknown as JsonValue;
     });
     vera.requests.handle("rename", (payload) => {
         const input = record(payload);
@@ -87,9 +87,9 @@ export function activate(vera: VeraExtensionApi): void {
         const input = record(payload);
         return { text: store.revision(stringField(input, "id"), positiveInteger(input, "rev")) };
     });
-    vera.requests.handle("restore", (payload) => {
+    vera.requests.handle("restore", (payload, context) => {
         const input = record(payload);
-        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: "person" });
+        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: saveAuthor(context) });
         return { rev: result.rev };
     });
     vera.requests.handle("conflicts", (payload) => {
@@ -103,7 +103,7 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
     });
-    vera.requests.handle("resolve", (payload): JsonValue => {
+    vera.requests.handle("resolve", (payload, context): JsonValue => {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
@@ -111,10 +111,13 @@ export function activate(vera: VeraExtensionApi): void {
         }
         const text = choice === "edited" ? stringField(input, "text") : undefined;
         try {
-            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: "person" });
+            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: saveAuthor(context) });
         } catch (error) {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };
+            }
+            if (error instanceof ConflictAlreadyResolvedError || error instanceof ConflictNotFoundError) {
+                return { error: error.code };
             }
             if (error instanceof ConflictUnanchoredError) {
                 return { error: error.code };
@@ -129,7 +132,7 @@ function parseConflictUpdates(value: unknown) {
     if (!Array.isArray(value)) throw new Error("invalid conflict_updates");
     return validateConflictUpdates(value.map((item) => {
         const entry = record(item);
-        return { id: entry.id, mine: entry.mine, foldIds: entry.fold_ids };
+        return { id: entry.id, mine: entry.mine, foldIds: entry.fold_ids, deferMine: entry.defer_mine };
     }));
 }
 

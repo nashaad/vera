@@ -216,11 +216,12 @@ test("@core version two migration preserves conflict rows and rolls back on fail
         failed.exec("DROP TABLE conflicts_v3");
         failed.close();
         const migrated = NotesStore.open(path);
-        expect(migrated.conflicts(note.id, { state: "open" }).conflicts).toMatchObject([{ id: 7, at: 0, blockId: "crow", kept: "kept" }]);
+        expect(migrated.conflicts(note.id, { state: "open" }).conflicts).toMatchObject([{ id: 7, at: 0, blockId: "crow", kept: "kept", keptAuthor: null }]);
         migrated.close();
         const check = new Database(path);
         expect(check.query<{ folded_into: number | null }, []>("SELECT folded_into FROM conflicts WHERE id = 7").get()!.folded_into).toBeNull();
         expect(check.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'conflicts_doc_state'").get()!.name).toBe("conflicts_doc_state");
+        expect(check.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'conflicts_folded_into'").get()?.name).toBe("conflicts_folded_into");
         check.close();
     });
 });

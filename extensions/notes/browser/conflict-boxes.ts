@@ -28,7 +28,7 @@ class BoxWidget extends WidgetType {
         box.contentEditable = "false";
         const header = document.createElement("div");
         header.className = "notes-conflict-header";
-        header.textContent = "Conflict with " + conflict.author;
+        header.textContent = conflict.keptAuthor == null ? "Conflict" : "Conflict with " + conflict.keptAuthor;
         box.append(header);
 
         const row = (label: string, text: string, base?: string): void => {

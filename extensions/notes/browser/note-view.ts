@@ -124,12 +124,10 @@ export class NoteView {
             save: (rev, text, updates) => this.api.save(this.id, rev, text, updates),
             prepareText: () => this.conflicts.project(this.buffer.getText()),
             prepareUpdates: () => this.pendingConflictUpdates(),
-            onUpdatesSaved: (updates) => this.acknowledgeUpdates(updates),
-            blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE
-                : this.conflicts.list(this.buffer.getText()).some(conflict => (conflict.foldIds?.length ?? 0) >= 50)
-                    ? "Too many conflicts were joined. Undo the join and resolve them in smaller groups."
-                    : undefined,
-            applySaveResult: (sent, saved, patch, rows) => this.applySaveResult(sent, saved, patch, rows),
+            onUpdatesSaved: (updates, rejected) => this.acknowledgeUpdates(updates, rejected),
+            onUpdatesSettled: () => this.refreshConflictMetadata(),
+            blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
+            applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
         });
@@ -427,22 +425,43 @@ export class NoteView {
 
     private pendingConflictUpdates(): readonly NoteConflictUpdate[] {
         const updates: NoteConflictUpdate[] = [];
+        const encoder = new TextEncoder();
         let count = 0;
+        let bytes = 0;
         for (const conflict of this.conflicts.list(this.buffer.getText())) {
             const mine = conflict.mineInDocument === false ? conflict.mine : draftText(conflict.mine);
             const foldIds = conflict.foldIds ?? [];
-            if (mine === this.savedDrafts.get(conflict.id) && foldIds.length === 0) continue;
-            if (count + foldIds.length + 1 > 50) break;
-            updates.push({ id: conflict.id, mine, foldIds });
-            count += foldIds.length + 1;
+            const changed = mine !== this.savedDrafts.get(conflict.id);
+            if (!changed && foldIds.length === 0) continue;
+            const available = 50 - count;
+            if (available === 0 || (available === 1 && foldIds.length > 0)) break;
+            const batch = foldIds.slice(0, available - 1);
+            const deferMine = batch.length < foldIds.length;
+            const size = deferMine ? 0 : encoder.encode(mine).byteLength;
+            if (bytes + size > 1024 * 1024 && updates.length > 0) break;
+            updates.push({ id: conflict.id, mine: deferMine ? "" : mine, foldIds: batch, deferMine: deferMine || undefined });
+            count += batch.length + 1;
+            bytes += size;
         }
         return updates;
     }
 
-    private async acknowledgeUpdates(updates: readonly NoteConflictUpdate[]): Promise<void> {
-        if (updates.length === 0) return;
+    private acknowledgeUpdates(updates: readonly NoteConflictUpdate[], rejected: readonly number[]): void {
+        const rejectedIds = new Set(rejected);
         for (const update of updates) {
-            this.savedDrafts.set(update.id, update.mine);
+            if (rejectedIds.has(update.id)) {
+                const text = this.buffer.getText();
+                const conflict = this.conflicts.list(text).find(item => item.id === update.id);
+                const changes = this.conflicts.resolve(update.id, "theirs", text);
+                this.buffer.applyRemote(changes);
+                for (const id of [update.id, ...(conflict?.foldIds ?? [])]) {
+                    this.rows.delete(id);
+                    this.savedDrafts.delete(id);
+                    this.refusals.delete(id);
+                }
+                continue;
+            }
+            if (!update.deferMine) this.savedDrafts.set(update.id, update.mine);
             this.conflicts.acknowledge(update.id, update.foldIds ?? []);
             for (const id of update.foldIds ?? []) {
                 this.rows.delete(id);
@@ -450,18 +469,47 @@ export class NoteView {
                 this.refusals.delete(id);
             }
         }
-        await this.refreshConflictMetadata();
     }
 
     private async refreshConflictMetadata(): Promise<void> {
         try {
             const page = await this.api.conflicts(this.id);
             if (this.stopped) return;
+            const revisions = new Map<number, string | undefined>([[this.saver.snapshot().rev, this.saver.snapshot().text]]);
+            const missing: Array<{ conflict: NoteConflict; original: string | undefined }> = [];
             for (const conflict of page.conflicts) {
                 const previous = this.rows.get(conflict.id);
-                if (previous === undefined) continue;
-                this.rows.set(conflict.id, { conflict, placement: previous.placement });
+                if (previous !== undefined) {
+                    this.rows.set(conflict.id, { conflict, placement: previous.placement });
+                    continue;
+                }
+                if (!revisions.has(conflict.rev)) {
+                    try {
+                        revisions.set(conflict.rev, (await this.api.revision(this.id, conflict.rev)).text);
+                    } catch {
+                        revisions.set(conflict.rev, undefined);
+                    }
+                    if (this.stopped) return;
+                }
+                missing.push({ conflict, original: revisions.get(conflict.rev) });
             }
+            const text = this.buffer.getText();
+            const tracked = [...this.conflicts.list(text)];
+            for (const { conflict, original } of missing) {
+                const placement = original === undefined ? undefined : placeConflict(conflict, original, text);
+                const row = original === undefined ? { ...conflict, at: null } : conflict;
+                this.rows.set(conflict.id, { conflict: row, placement });
+                this.savedDrafts.set(conflict.id, conflict.mine);
+                if (placement === undefined || placement.touched) continue;
+                if (tracked.some(item => item.from < placement.to && item.to > placement.from)) continue;
+                tracked.push({
+                    id: conflict.id, from: placement.from, to: placement.to,
+                    kept: text.slice(placement.from, placement.to), mine: conflict.mine,
+                    blockId: conflict.blockId ?? null, mineInDocument: false,
+                });
+            }
+            tracked.sort((left, right) => left.from - right.from);
+            this.conflicts.replace(tracked);
             this.renderConflicts();
         } catch (error) {
             if (!this.stopped) {
@@ -471,9 +519,9 @@ export class NoteView {
         }
     }
 
-    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[]): void {
+    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[]): void {
         const before = this.conflicts.list(this.buffer.getText());
-        if (rows.length === 0 && before.length === 0) {
+        if (rows.length === 0 && before.length === 0 && rejected.length === 0) {
             if (patch !== null) this.buffer.applyPatch(patch);
             return;
         }

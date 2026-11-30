@@ -11,8 +11,10 @@ export function validateConflictUpdates(value: unknown): readonly NoteConflictUp
     const result: NoteConflictUpdate[] = [];
     for (const item of value) {
         if (item === null || typeof item !== "object" || Array.isArray(item)) throw new Error("invalid conflict_updates");
-        const { id, mine, foldIds } = item as Record<string, unknown>;
-        if (typeof mine !== "string" || (foldIds !== undefined && !Array.isArray(foldIds))) throw new Error("invalid conflict_updates");
+        const { id, mine, foldIds, deferMine } = item as Record<string, unknown>;
+        if (typeof mine !== "string" || (foldIds !== undefined && !Array.isArray(foldIds)) ||
+            (deferMine !== undefined && typeof deferMine !== "boolean") ||
+            (deferMine === true && (!Array.isArray(foldIds) || foldIds.length === 0))) throw new Error("invalid conflict_updates");
         for (const candidate of [id, ...(foldIds ?? [])]) {
             if (typeof candidate !== "number" || !Number.isSafeInteger(candidate) || candidate <= 0 || ids.has(candidate)) throw new Error("invalid conflict_updates");
             ids.add(candidate);
@@ -20,51 +22,84 @@ export function validateConflictUpdates(value: unknown): readonly NoteConflictUp
         }
         bytes += Buffer.byteLength(mine, "utf8");
         if (bytes > 1024 * 1024) throw new Error("conflict_updates too large");
-        result.push({ id: id as number, mine, foldIds: foldIds as number[] | undefined });
+        result.push({ id: id as number, mine, foldIds: foldIds as number[] | undefined, deferMine: deferMine as boolean | undefined });
     }
     return result;
 }
 
-export function updateConflicts(database: Database, note: NoteDocument, text: string, rev: number, updates: readonly NoteConflictUpdate[]): void {
+export function updateConflicts(database: Database, note: NoteDocument, text: string, rev: number, updates: readonly NoteConflictUpdate[]): number[] {
     const read = database.query<NoteConflict, [number, string]>(
-        `SELECT id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, state, created_at AS createdAt
+        `SELECT id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, kept_author AS keptAuthor, state, created_at AS createdAt
          FROM conflicts WHERE id = ? AND doc = ? AND state = 'open' AND folded_into IS NULL`,
     );
     const current = conflictLines(text);
+    const rejected: number[] = [];
     for (const update of updates) {
-        const members = [update.id, ...(update.foldIds ?? [])].map((id) => {
+        const members: { row: NoteConflict; location: NonNullable<ReturnType<typeof locateConflict>> }[] = [];
+        for (const id of [update.id, ...(update.foldIds ?? [])]) {
             const row = read.get(id, note.id);
-            if (!row) throw new Error("open conflict not found for note");
+            if (!row) break;
             const original = rebuildNoteRevision(database, note, row.rev);
             const head = locateConflict(row, original, note.text);
             const location = locateConflict(row, original, text);
             if (!head || !location || head.touched || location.touched ||
                 (head.count > 0 && head.currentText !== conflictLines(row.kept).join("\n")) ||
-                (location.count > 0 && location.currentText !== conflictLines(row.kept).join("\n"))) throw new Error("conflict anchor changed or unanchored");
-            return { row, location };
-        });
+                (location.count > 0 && location.currentText !== conflictLines(row.kept).join("\n"))) break;
+            members.push({ row, location });
+        }
+        if (members.length !== 1 + (update.foldIds?.length ?? 0)) {
+            rejected.push(update.id);
+            continue;
+        }
         const primary = members[0]!;
         members.sort((a, b) => a.location.index - b.location.index);
+        let overlapping = false;
         for (let i = 1; i < members.length; i++) {
             const previous = members[i - 1]!.location;
             const next = members[i]!.location;
-            if (next.index < previous.index + previous.count || next.index === previous.index) throw new Error("invalid conflict fold order");
+            if (next.index < previous.index + previous.count || next.index === previous.index) overlapping = true;
+        }
+        if (overlapping) {
+            rejected.push(update.id);
+            continue;
         }
         const start = members[0]!.location.index;
         const last = members[members.length - 1]!.location;
         const end = last.index + last.count;
         const kept = current.slice(start, end).join("\n");
         const baseParts: string[] = [];
+        const draftParts: string[] = [];
+        let draftBytes = 0;
+        const appendDraft = (lines: readonly string[]): boolean => {
+            for (const line of lines) {
+                draftBytes += Buffer.byteLength(line, "utf8") + (draftParts.length > 0 ? 1 : 0);
+                if (draftBytes > 1024 * 1024) return false;
+                draftParts.push(line);
+            }
+            return true;
+        };
         let cursor = start;
+        let tooLarge = false;
         for (const member of members) {
-            baseParts.push(...current.slice(cursor, member.location.index), ...conflictLines(member.row.base));
+            const between = current.slice(cursor, member.location.index);
+            for (const line of between) baseParts.push(line);
+            for (const line of conflictLines(member.row.base)) baseParts.push(line);
+            if (update.deferMine && (!appendDraft(between) || !appendDraft(conflictLines(member.row.mine)))) {
+                tooLarge = true;
+                break;
+            }
             cursor = member.location.index + member.location.count;
         }
-        baseParts.push(...current.slice(cursor, end));
+        if (tooLarge || (update.deferMine && !appendDraft(current.slice(cursor, end)))) {
+            rejected.push(update.id);
+            continue;
+        }
+        for (const line of current.slice(cursor, end)) baseParts.push(line);
         const base = baseParts.join("\n");
+        const mine = update.deferMine ? draftParts.join("\n") : update.mine;
         let suggested: string | null = null;
         try {
-            const result = merge3(base, update.mine, kept);
+            const result = merge3(base, mine, kept);
             if (result.ok) {
                 if (result.conflicts.length === 0) suggested = result.text;
                 else if (result.conflicts.length === 1 && result.conflicts[0]!.suggested !== null) {
@@ -76,11 +111,12 @@ export function updateConflicts(database: Database, note: NoteDocument, text: st
             }
         } catch { suggested = null; }
         database.query("UPDATE conflicts SET rev = ?, at = ?, kept = ?, base = ?, mine = ?, suggested = ?, block_id = ? WHERE id = ?")
-            .run(rev, start, kept, base, update.mine, suggested, members.length > 1 ? null : primary.row.blockId ?? null, update.id);
+            .run(rev, start, kept, base, mine, suggested, members.length > 1 ? null : primary.row.blockId ?? null, update.id);
         for (const member of members) {
             if (member.row.id === update.id) continue;
             database.query("UPDATE conflicts SET folded_into = ? WHERE folded_into = ?").run(update.id, member.row.id);
             database.query("UPDATE conflicts SET state = 'folded', folded_into = ? WHERE id = ?").run(update.id, member.row.id);
         }
     }
+    return rejected;
 }

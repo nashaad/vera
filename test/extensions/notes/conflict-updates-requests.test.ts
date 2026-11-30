@@ -47,6 +47,26 @@ async function json<T = unknown>(response: Response, status = 200): Promise<T> {
     return await response.json() as T;
 }
 
+test("@core save request accepts deferred fold batches", async () => {
+    await withPage(async (post, root) => {
+        const created = await json<{ id: string }>(await post("create", { title: "Crow", text: "one\nbetween\ntwo" }));
+        const db = new Database(join(root, "notes.db"));
+        try {
+            const add = (at: number, kept: string, mine: string) => Number(db.query(`INSERT INTO conflicts
+                (doc, rev, at, kept, base, mine, author, state, created_at) VALUES (?, 1, ?, ?, 'base', ?, 'person', 'open', 1)`)
+                .run(created.id, at, kept, mine).lastInsertRowid);
+            const first = add(0, "one", "first draft");
+            const second = add(2, "two", "second draft");
+            await json(await post("save", { id: created.id, base_rev: 1, text: "one\nbetween\ntwo", conflict_updates: [
+                { id: first, mine: "", fold_ids: [second], defer_mine: true },
+            ] }));
+            expect(await json(await post("conflicts", { id: created.id, state: "open" }))).toMatchObject({
+                conflicts: [{ id: first, mine: "first draft\nbetween\nsecond draft" }],
+            });
+        } finally { db.close(); }
+    });
+});
+
 test("@core save request accepts snake case folds and rejects malformed updates atomically", async () => {
     await withPage(async (post, root) => {
         const created = await json<{ id: string }>(await post("create", { title: "Crow", text: "one\nbetween\ntwo" }));

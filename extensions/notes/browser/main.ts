@@ -197,14 +197,19 @@ class NotesPage {
         const note = await this.api.read(id);
         const page = await this.api.conflicts(id);
         const conflicts: LoadedConflict[] = [];
-        let cachedRev = note.rev;
-        let cachedText = note.text;
+        const revisions = new Map<number, string | undefined>([[note.rev, note.text]]);
         for (const conflict of page.conflicts) {
-            if (conflict.rev !== cachedRev) {
-                cachedText = conflict.rev === note.rev ? note.text : (await this.api.revision(id, conflict.rev)).text;
-                cachedRev = conflict.rev;
+            if (!revisions.has(conflict.rev)) {
+                try {
+                    revisions.set(conflict.rev, (await this.api.revision(id, conflict.rev)).text);
+                } catch {
+                    revisions.set(conflict.rev, undefined);
+                }
             }
-            conflicts.push({ conflict, placement: placeConflict(conflict, cachedText, note.text) });
+            const original = revisions.get(conflict.rev);
+            conflicts.push(original === undefined
+                ? { conflict: { ...conflict, at: null }, placement: undefined }
+                : { conflict, placement: placeConflict(conflict, original, note.text) });
         }
         if (this.stopped) return;
         this.active?.destroy();

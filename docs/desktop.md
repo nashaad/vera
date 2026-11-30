@@ -306,19 +306,21 @@ Changed paragraphs have a margin mark naming the author and revision; editing a
 marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
 
 If another change overlaps your draft, Vera keeps the stored text and shows a
-conflict box at the paragraph. The box compares the original text, your draft and
-any suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. A
-suggestion is available only when Vera can merge the texts. Keep theirs closes the
-conflict without making a revision; the other choices make a new revision. If the
+conflict box at the paragraph. The box names the author of the kept text, when
+known, and compares the original text, your draft and any suggested merge. Choose
+Keep theirs, Use mine, Use suggested or Edit. A suggestion is available only when
+Vera can merge the texts. Keep theirs closes the conflict without making a
+revision; the other choices make a revision only if they change the text. If the
 paragraph changes again, those other choices are refused and the box shows its
 current text; Keep theirs still closes the conflict.
 
 A live conflict's draft stays visible while you edit it, and saves keep the stored
 paragraph unchanged until you choose. An open conflict and its saved draft return
 when you reopen the note. Joining conflicted paragraphs makes one conflict whose
-choice applies to the whole joined region. Joining more than 50 conflicts pauses
-saving; undo the join and resolve them in smaller groups. Resolve the note's
-conflicts before opening History.
+choice applies to the whole joined region. If a conflict was resolved or changed
+elsewhere, the page drops the stale draft and refreshes its conflicts without
+blocking the rest of the text from saving. Resolve the note's conflicts before
+opening History or restoring a revision.
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200

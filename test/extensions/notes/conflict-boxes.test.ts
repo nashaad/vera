@@ -53,6 +53,15 @@ describe("conflict boxes", () => {
         expect(view.dom.querySelector(".notes-remote-label")).not.toBeNull();
     });
 
+    test("uses the kept revision author and leaves unknown authors unlabelled", () => {
+        show({ conflict: { ...conflict, author: "person", keptAuthor: "agent:deck" } });
+        expect(view.dom.querySelector(".notes-conflict-header")?.textContent).toBe("Conflict with agent:deck");
+        show({ conflict: { ...conflict, author: "agent:deck", keptAuthor: "person" } });
+        expect(view.dom.querySelector(".notes-conflict-header")?.textContent).toBe("Conflict with person");
+        show({ conflict: { ...conflict, keptAuthor: null } });
+        expect(view.dom.querySelector(".notes-conflict-header")?.textContent).toBe("Conflict");
+    });
+
     test("chooses once and prevents duplicate actions", () => {
         show();
         button("Use mine").click();

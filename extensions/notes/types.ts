@@ -59,6 +59,7 @@ export interface NoteConflictUpdate {
     readonly id: number;
     readonly mine: string;
     readonly foldIds?: readonly number[];
+    readonly deferMine?: boolean;
 }
 
 export interface SaveNoteInput {
@@ -122,6 +123,7 @@ export interface NoteConflict {
     readonly mine: string;
     readonly suggested: string | null;
     readonly author: string;
+    readonly keptAuthor?: string | null;
     readonly state: "open" | "theirs" | "mine" | "suggested" | "edited";
     readonly createdAt: number;
 }
@@ -152,6 +154,7 @@ export type ResolveConflictResult = { readonly rev: number } | Record<string, ne
 export interface SaveNoteResult {
     readonly rev: number;
     readonly merged: boolean;
+    readonly rejected_conflict_updates?: readonly number[];
     readonly patch: readonly NoteTextChange[] | null;
     readonly conflicts: readonly NoteConflict[];
     readonly ids: MergeIdChanges;

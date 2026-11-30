@@ -18,9 +18,10 @@ export interface SaveLoopOptions {
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
     readonly prepareText?: () => string;
     readonly prepareUpdates?: () => readonly NoteConflictUpdate[];
-    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[]) => void | Promise<void>;
+    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => void | Promise<void>;
+    readonly onUpdatesSettled?: (rejected: readonly number[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
-    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[]) => void;
+    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[]) => void;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
@@ -119,7 +120,8 @@ export class SaveLoop {
                 const result = await this.options.save(baseRev, text, updates);
                 if (this.stopped) return false;
                 const savedText = applyPatch(text, result.patch ?? []);
-                await this.options.onUpdatesSaved?.(updates);
+                const rejected = result.rejected_conflict_updates ?? [];
+                await this.options.onUpdatesSaved?.(updates, rejected);
                 if (this.stopped) return false;
                 if (this.showBlocked()) {
                     this.rev = result.rev;
@@ -127,13 +129,15 @@ export class SaveLoop {
                     return false;
                 }
                 if (this.options.applySaveResult !== undefined) {
-                    this.options.applySaveResult(text, savedText, result.patch, result.conflicts);
+                    this.options.applySaveResult(text, savedText, result.patch, result.conflicts, rejected);
                 } else if (result.patch !== null) {
                     this.options.buffer.applyPatch(result.patch);
                 }
                 this.rev = result.rev;
                 this.savedText = savedText;
                 this.options.onSaved?.(baseRev, result.rev);
+                if (updates.length > 0 || rejected.length > 0) await this.options.onUpdatesSettled?.(rejected);
+                if (this.stopped) return false;
                 if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
             } catch (error) {
                 if (this.stopped || this.showBlocked()) return false;

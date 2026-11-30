@@ -47,6 +47,7 @@
     "test/extensions/notes/conflict-boxes.test.ts",
     "test/extensions/notes/page-editor.test.ts",
     "test/extensions/notes/page-live.test.ts",
+    "test/extensions/notes/page-revision-cache.test.ts",
     "test/extensions/notes/live-history-integration.test.ts",
     "test/extensions/notes/remote-marks.test.ts",
     "test/extensions/notes/page-context.test.ts",
