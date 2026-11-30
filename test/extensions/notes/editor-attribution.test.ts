@@ -1,0 +1,99 @@
+import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { activate } from "../../../extensions/notes/extension.ts";
+import { includedExtensions } from "../../../src/extensions/included.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
+import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
+
+test("@core Notes attributes editor saves to the verified caller", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-editor-author-"));
+    const editor = join(root, "editor");
+    mkdirSync(editor);
+    writeFileSync(join(editor, "vera.extension.json"), JSON.stringify({
+        id: "acme.editor", version: "1", sdk: "1", entrypoint: "extension.ts",
+        capabilities: ["requests.handle", "requests.call"],
+    }));
+    writeFileSync(join(editor, "extension.ts"), `
+        export function activate(vera) {
+            vera.requests.handle("save-note", payload => vera.requests.call("vera.notes", "save", payload));
+            vera.requests.handle("read-note", payload => vera.requests.call("vera.notes", "read", payload));
+        }
+    `);
+    const notes = includedExtensions().find((entry) => entry.id === "vera.notes")!;
+    const registry = await startExtensionRegistry({
+        extensions: [
+            { path: notes.path, enabled: true, config: {} },
+            { path: editor, enabled: true, config: {} },
+        ],
+        storageRoots: { profile: root, machine: join(root, "machine") },
+        requestCallsAvailable: true,
+    });
+    try {
+        const signal = AbortSignal.timeout(10_000);
+        const created = await registry.handlePageRequest("vera.notes", "notes", "create", { title: "Crow", text: "one" }, signal) as { id: string };
+        await expect(registry.handleRequest("vera.notes", "save", {
+            id: created.id, base_rev: 1, text: "forged", origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
+        }, signal)).rejects.toThrow("Notes save requires an identified origin");
+        expect(() => registry.handlePageRequest("vera.notes", "other", "save", { id: created.id, base_rev: 1, text: "forged" }, signal))
+            .toThrow("has no running page");
+        await registry.handlePageRequest("vera.notes", "notes", "save", { id: created.id, base_rev: 1, text: "two" }, signal);
+        await registry.handleRequest("acme.editor", "save-note", {
+            id: created.id, base_rev: 2, text: "three", caller: "acme.fake", author: "person",
+        }, signal);
+        await registry.callAnnexRequest("acme.editor", "vera.notes", "save", {
+            id: created.id, base_rev: 3, text: "four", caller: "acme.fake", author: "person",
+        }, signal);
+        expect(await registry.handleRequest("acme.editor", "read-note", { id: created.id }, signal))
+            .toEqual({ rev: 4, title: "Crow", text: "four" });
+        const database = new Database(join(root, "extension-data", "vera.notes", "notes.db"), { readonly: true });
+        try {
+            const authors = database.query<{ author: string }, [string]>(
+                "SELECT author FROM revisions WHERE doc = ? ORDER BY rev",
+            ).all(created.id);
+            expect(authors.map(({ author }) => author)).toEqual(["person", "person", "editor:acme.editor", "editor:acme.editor"]);
+        } finally {
+            database.close();
+        }
+    } finally {
+        await registry.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("Notes refuses an absent, unknown, or incomplete save origin", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-origin-"));
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    try {
+        activate({
+            storage: { profile: root, machine: root },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        } as never);
+        const signal = AbortSignal.timeout(10_000);
+        const page = { signal, origin: { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" } };
+        const note = await handlers.get("create")!({ title: "Chart", text: "first" }, page) as { id: string };
+        const save = handlers.get("save")!;
+        const payload = { id: note.id, base_rev: 1, text: "second" };
+        for (const context of [
+            undefined,
+            { signal },
+            { signal, origin: { kind: "host" }, caller: "acme.editor" },
+            { signal, origin: { kind: "unknown" }, caller: "acme.editor" },
+            { signal, origin: { kind: "host-extension" } },
+            { signal, origin: { kind: "annex-page-server" }, caller: "../invalid" },
+            { signal, origin: { kind: "extension-page", extensionId: "other.editor", pageId: "notes" } },
+            { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "other" } },
+        ]) {
+            expect(() => save(payload, context as never)).toThrow("Notes save requires an identified origin");
+        }
+        expect(await handlers.get("read")!({ id: note.id }, page)).toEqual({ rev: 1, title: "Chart", text: "first" });
+    } finally {
+        if (dispose !== undefined) await dispose();
+        rmSync(root, { recursive: true, force: true });
+    }
+});

@@ -9,6 +9,7 @@ import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 function withStore(run: (store: NotesStore) => void): void {
     const root = mkdtempSync(join(tmpdir(), "notes-live-"));
@@ -18,14 +19,14 @@ function withStore(run: (store: NotesStore) => void): void {
 
 test("head and changes routes forward to the real store", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-live-routes-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void) | undefined;
     try {
         activate({ storage: { profile: root }, onDispose: (fn: () => void) => { dispose = fn; },
-            requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue) => handlers.set(name, handler) } } as never);
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
         activatePage({ route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) } } as never);
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) } } as never);
         const post = async (name: string, payload: JsonValue) => {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));

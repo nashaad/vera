@@ -1,6 +1,7 @@
 import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteCursor, NoteSummary } from "../types.ts";
-import { NotesApi } from "./api.ts";
+import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
+import { EditorPicker, sameEditor } from "./editor-picker.ts";
 import { NoteView } from "./note-view.ts";
 import { installStyle } from "./styles.ts";
 
@@ -30,6 +31,10 @@ class NotesPage {
     private searchTimer: ReturnType<typeof setTimeout> | undefined;
     private switching = false;
     private stopped = false;
+    private picker: EditorPicker | undefined;
+    private pages: readonly EditorPage[] = [];
+    private selected: EditorIdentity | null = null;
+    private readonly editorError: HTMLElement;
 
     constructor(
         private readonly root: HTMLElement,
@@ -64,6 +69,10 @@ class NotesPage {
         this.error.className = "notes-error";
         this.error.setAttribute("role", "alert");
         this.error.hidden = true;
+        this.editorError = document.createElement("p");
+        this.editorError.className = "notes-error";
+        this.editorError.setAttribute("role", "alert");
+        this.editorError.hidden = true;
         const layout = document.createElement("div");
         layout.className = "notes-layout";
         const sidebar = document.createElement("aside");
@@ -80,7 +89,7 @@ class NotesPage {
         empty.textContent = "Select a note or create one.";
         this.editor.append(empty);
         layout.append(sidebar, this.editor);
-        page.append(header, tools, this.error, layout);
+        page.append(header, tools, this.error, this.editorError, layout);
         this.root.replaceChildren(page);
     }
 
@@ -159,6 +168,7 @@ class NotesPage {
             if (!this.stopped) this.showError(error);
         } finally {
             this.switching = false;
+            this.updatePicker();
         }
     }
 
@@ -178,6 +188,7 @@ class NotesPage {
             if (!this.stopped) this.showError(error);
         } finally {
             this.switching = false;
+            this.updatePicker();
         }
     }
 
@@ -187,12 +198,89 @@ class NotesPage {
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
         const active = this.active;
+        this.selected = null;
+        this.pages = [];
+        this.picker = new EditorPicker(editor => void this.selectEditor(editor), () => void this.makeDefault());
+        active.addEditorPicker(this.picker.element);
+        this.updatePicker();
         this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);
         this.editor = this.active.element;
         this.showError();
         this.renderList();
         if (focusTitle) this.active.focusTitle();
+        await this.loadEditors(active);
+    }
+
+    private async loadEditors(active: NoteView): Promise<void> {
+        this.showEditorError();
+        const preference = this.api.editorDefault().catch(() => null);
+        try {
+            const pages = await this.api.editors();
+            if (this.stopped || this.active !== active) return;
+            this.pages = pages;
+            this.updatePicker();
+            const saved = await preference;
+            if (this.stopped || this.active !== active) return;
+            if (saved !== null) {
+                if (!pages.some(page => sameEditor(page, saved))) {
+                    this.showEditorError(new Error(`Default editor ${saved.extensionId} / ${saved.pageId} is unavailable. Using Vera editor.`));
+                } else {
+                    await this.openEditor(saved, active);
+                }
+            }
+        } catch (error) {
+            if (!this.stopped && this.active === active) this.showEditorError(error);
+        }
+    }
+
+    private async selectEditor(editor: EditorIdentity | null): Promise<void> {
+        if (this.switching || this.stopped || this.active === undefined) return;
+        this.switching = true;
+        this.updatePicker();
+        try {
+            this.showEditorError();
+            if (editor === null) this.selected = null;
+            else await this.openEditor(editor, this.active);
+        } catch (error) {
+            if (!this.stopped) this.showEditorError(error);
+        } finally {
+            this.switching = false;
+            this.updatePicker();
+        }
+    }
+
+    private async openEditor(editor: EditorIdentity, active: NoteView): Promise<void> {
+        if (!await active.flush() || this.stopped || this.active !== active) return;
+        const opened = await this.desktop.openPage({ extensionId: editor.extensionId, pageId: editor.pageId, query: { note: active.id } });
+        if (this.stopped || this.active !== active) return;
+        if (!opened) throw new Error("Could not open the editor. Your note remains in Notes.");
+        this.selected = editor;
+        this.updatePicker();
+    }
+
+    private async makeDefault(): Promise<void> {
+        if (this.switching || this.stopped || this.active === undefined) return;
+        this.switching = true;
+        this.updatePicker();
+        try {
+            this.showEditorError();
+            await this.api.setEditorDefault(this.selected);
+        } catch (error) {
+            if (!this.stopped) this.showEditorError(error);
+        } finally {
+            this.switching = false;
+            this.updatePicker();
+        }
+    }
+
+    private updatePicker(): void {
+        this.picker?.update(this.pages, this.selected, this.switching);
+    }
+
+    private showEditorError(error?: unknown): void {
+        this.editorError.hidden = error === undefined;
+        if (error !== undefined) this.editorError.textContent = `Notes: ${error instanceof Error && error.message ? error.message : "Please try again."}`;
     }
 
     private showError(error?: unknown): void {

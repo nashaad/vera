@@ -13,7 +13,7 @@ import { annexLink, splitAddresses } from "../../clients/ui/src/pagepane/links.t
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
 import { openAnnexAddress } from "../../clients/ui/src/browser/annex-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openAnnexPath, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openAnnexPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import type { AnnexPage, AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
@@ -138,6 +138,58 @@ test("@core opening a page path shows it in a new tab of the page's pane, then r
     expect(openPageTab(host, NEST, `${NEST.path}?id=1`)).toBe("shown");
     expect(tabsOf(host, NEST_KIND)).toHaveLength(2);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first!.id);
+});
+
+test("page requests reuse the same dedicated or generic page across queries, even at capacity", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
+        const [tab] = tabsOf(host, kind);
+        expect(tab).toBeDefined();
+        for (let index = 0; index < MAX_TABS + 2; index++) {
+            expect(openListedPage(host, page, `${page.path}?note=${index}`)).toBe(true);
+            expect(tabsOf(host, kind)).toHaveLength(1);
+            expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=${index}`);
+        }
+        while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+        expect(openListedPage(host, page, `${page.path}?note=full`)).toBe(true);
+        expect(tabsOf(host, kind)).toHaveLength(1);
+        expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=full`);
+        const other = page === NEST ? PLAIN : NEST;
+        expect(openListedPage(host, other, `${other.path}?note=other`)).toBe(false);
+        expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=full`);
+    }
+});
+
+test("a page request never navigates its caller's tab", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        const firstPath = `${page.path}?note=first`;
+        openAnnexPath(host, page, firstPath);
+        const caller = tabsOf(host, kind)[0]!;
+        expect(openListedPage(host, page, firstPath, caller.id)).toBe(true);
+        expect(openListedPage(host, page, `${page.path}?note=second`, caller.id)).toBe(true);
+        const target = tabsOf(host, kind).find((tab) => tab.id !== caller.id)!;
+        expect(target).toBeDefined();
+        while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+        expect(openListedPage(host, page, `${page.path}?note=third`, caller.id)).toBe(true);
+        expect(pageTabs.get(caller.id)).toBe(firstPath);
+        expect(pageTabs.get(target.id)).toBe(`${page.path}?note=third`);
+    }
+});
+
+test("a full pane refuses a request whose only matching page tab is its caller", () => {
+    const host = harness();
+    const firstPath = `${PLAIN.path}?note=first`;
+    openAnnexPath(host, PLAIN, firstPath);
+    const caller = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
+    while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    expect(openListedPage(host, PLAIN, `${PLAIN.path}?note=second`, caller.id)).toBe(false);
+    expect(pageTabs.get(caller.id)).toBe(firstPath);
 });
 
 test("at its tab limit a page opens on the pane's last tab instead of adding one", () => {

@@ -9,6 +9,11 @@
         "live-history-integration.test.ts",
         "remote-marks.test.ts",
         "page-context.test.ts",
+        "page-open-with.test.ts",
+        "editor-page-url.test.ts",
+        "editor-conformance.test.ts",
+        "editor-conformance-adapter.ts",
+        "editor-conformance-suite.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []

@@ -180,6 +180,10 @@ export class NoteView {
         return saved && named && this.conflicts.list(this.buffer.getText()).length === 0;
     }
 
+    addEditorPicker(element: HTMLElement): void {
+        this.element.querySelector(".notes-editor-head")?.append(element);
+    }
+
     focusTitle(): void {
         this.title.focus();
         this.title.select();

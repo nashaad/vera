@@ -8,27 +8,28 @@ import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 test("notes page routes forward to host handlers backed by SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     try {
         activate({
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-            requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
         ].sort());
-        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle"].sort());
+        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle", "editors", "editor-default"].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));

@@ -168,6 +168,13 @@ export type ExtensionRequestHandler = (
 
 export interface AnnexExtensionCalls {
     readonly credential: string;
+    readonly handlePageRequest: (
+        extensionId: string,
+        pageId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+    ) => Promise<JsonValue>;
     readonly handle: (
         callerExtensionId: string,
         extensionId: string,
@@ -211,6 +218,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "annex_url":
         case "extension_load_failures":
         case "extension_call":
+        case "extension_page_request":
         case "storage_measure":
         case "storage_cleanup_preview":
         case "storage_cleanup":
@@ -1823,7 +1831,7 @@ function receiveConnection(
             ).then(() => socket.end(), () => socket.destroy());
             return;
         }
-        if (request?.type === "extension_call") {
+        if (request?.type === "extension_call" || request?.type === "extension_page_request") {
             clearDeadline();
             finished = true;
             if (!validAnnexCredential(annexExtensionCalls?.credential, request.credential)) {
@@ -1840,13 +1848,21 @@ function receiveConnection(
             const extensionCall = request;
             void (async () => {
                 try {
-                    const value = await annexExtensionCalls!.handle(
-                        extensionCall.callerExtensionId,
-                        extensionCall.extensionId,
-                        extensionCall.name,
-                        extensionCall.payload,
-                        controller.signal,
-                    );
+                    const value = extensionCall.type === "extension_call"
+                        ? await annexExtensionCalls!.handle(
+                            extensionCall.callerExtensionId,
+                            extensionCall.extensionId,
+                            extensionCall.name,
+                            extensionCall.payload,
+                            controller.signal,
+                        )
+                        : await annexExtensionCalls!.handlePageRequest(
+                            extensionCall.extensionId,
+                            extensionCall.pageId,
+                            extensionCall.name,
+                            extensionCall.payload,
+                            controller.signal,
+                        );
                     await send({ type: "extension_response", value });
                 } catch (error) {
                     await send({

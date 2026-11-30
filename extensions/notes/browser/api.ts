@@ -16,6 +16,24 @@ export interface NoteContent {
     readonly text: string;
 }
 
+export interface EditorIdentity {
+    readonly extensionId: string;
+    readonly pageId: string;
+}
+
+export interface EditorPage extends EditorIdentity {
+    readonly title: string;
+}
+
+function identity(value: unknown): EditorIdentity | null {
+    if (value === null) return null;
+    if (typeof value !== "object" || value === null || !("extensionId" in value) || !("pageId" in value)
+        || typeof value.extensionId !== "string" || !value.extensionId || typeof value.pageId !== "string" || !value.pageId) {
+        throw new Error("Invalid editor identity.");
+    }
+    return { extensionId: value.extensionId, pageId: value.pageId };
+}
+
 export class NotesApi {
     constructor(private readonly prefix: string) {}
 
@@ -37,6 +55,48 @@ export class NotesApi {
 
     save(id: string, baseRev: number, text: string): Promise<SaveNoteResult> {
         return this.request("save", { id, base_rev: baseRev, text });
+    }
+
+    async editors(): Promise<readonly EditorPage[]> {
+        const pages: EditorPage[] = [];
+        let offset = 0;
+        while (pages.length < 200) {
+            const response = await fetch(`${this.prefix}editors?offset=${offset}&limit=100`);
+            if (!response.ok) throw new Error("Could not list editors.");
+            const value: unknown = await response.json();
+            if (typeof value !== "object" || value === null || !("pages" in value) || !Array.isArray(value.pages)
+                || value.pages.length > 100 || !("nextOffset" in value)) throw new Error("Invalid editor list.");
+            for (const item of value.pages) {
+                const id = identity(item);
+                if (id === null || typeof item.title !== "string" || !item.title) throw new Error("Invalid editor list.");
+                if (pages.length >= 200) throw new Error("Too many editors.");
+                pages.push({ ...id, title: item.title });
+            }
+            if (value.nextOffset === null) return pages;
+            if (!Number.isSafeInteger(value.nextOffset) || (value.nextOffset as number) <= offset
+                || value.nextOffset !== offset + value.pages.length || pages.length >= 200) throw new Error("Invalid or oversized editor list.");
+            offset = value.nextOffset as number;
+        }
+        throw new Error("Too many editors.");
+    }
+
+    async editorDefault(): Promise<EditorIdentity | null> {
+        const response = await fetch(`${this.prefix}editor-default`);
+        if (!response.ok) throw new Error("Could not read the default editor.");
+        const value: unknown = await response.json();
+        if (typeof value !== "object" || value === null || !("editor" in value)) throw new Error("Invalid default editor.");
+        return identity(value.editor);
+    }
+
+    async setEditorDefault(editor: EditorIdentity | null): Promise<void> {
+        const response = await fetch(`${this.prefix}editor-default`, {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(editor),
+        });
+        if (!response.ok) throw new Error("Could not save the default editor.");
+        const value: unknown = await response.json();
+        if (typeof value !== "object" || value === null || !("editor" in value)) throw new Error("Invalid default editor.");
+        const saved = identity(value.editor);
+        if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
     head(id: string): Promise<{ rev: number }> {

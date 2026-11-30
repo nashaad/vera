@@ -281,6 +281,15 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
+In a note's header, Open with lists the Vera editor and available editor
+extensions. Choose an extension to open the note in a right-pane tab while
+Notes stays open. Opening another note in the same editor reuses that tab.
+Choose Make this the default to use the selected editor when opening notes. If
+the default editor is missing or disabled, Notes notifies you and uses the Vera
+editor without removing your preference. An unreadable preference is treated as
+no default and does not hide the editor list. Before opening an external editor,
+Notes saves the current draft; if saving fails, it keeps the draft instead.
+
 When Notes is in the right pane and a conversation or New Chat is already open,
 the note header offers four draft chips. Each appends a note-specific request
 to the composer without sending it or attaching the note. Use Add to context
@@ -315,10 +324,13 @@ If saving fails, the page shows an error and keeps the typed text; press Cmd+S
 conflict, saving and live updates pause. Copy your draft before reopening the
 note.
 
-The live-update requests need a host restart when upgrading from a host that does
+The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing
 unsaved drafts and margin marks. Save and resolve conflicts before restarting.
 After reconnecting, Notes returns to its list, where you can reopen the saved note.
+After a desktop restart, reopen the note and its external editor. Generic page
+tabs are not restored, and an editor page with its own pane returns to its list.
+The saved default remains.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

@@ -16,6 +16,7 @@ import {
     parseExtensionContributions,
     type ExtensionContributions,
 } from "./contributions.ts";
+import { isExtensionId } from "./extension-id.ts";
 
 export const EXTENSION_MANIFEST_FILENAME = "vera.extension.json";
 export const VERA_EXTENSION_SDK_VERSION = "1";
@@ -231,10 +232,6 @@ function parseCapabilities(value: unknown): readonly string[] | undefined {
         return undefined;
     }
     return capabilities;
-}
-
-function isExtensionId(value: string): boolean {
-    return /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(value);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

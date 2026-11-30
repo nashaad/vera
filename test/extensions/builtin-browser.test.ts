@@ -7,8 +7,7 @@ import { parseBrowserRequest } from "../../extensions/builtin-browser/arguments.
 import { EVAL_DESCRIPTION } from "../../extensions/builtin-browser/eval.ts";
 import { activate } from "../../extensions/builtin-browser/extension.ts";
 import { startExtensionRegistry } from "../../src/extensions/registry.ts";
-import type { VeraExtensionApi, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
-import type { JsonValue } from "../../src/sdk/hooks.ts";
+import type { VeraExtensionApi, VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
 
 describe("built-in browser requests", () => {
     test("@core registers the browser and eval tools", () => {
@@ -109,16 +108,16 @@ describe("built-in browser requests", () => {
         const root = mkdtempSync(join(tmpdir(), "vera-browser-read-"));
         const controller = new AbortController();
         try {
-            const handlers = new Map<string, (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>>();
+            const handlers = new Map<string, VeraExtensionRequestHandler>();
             let tool: VeraExtensionToolSpec | undefined;
             const api = {
                 storage: { profile: root },
-                requests: { handle: (name: string, handler: typeof handlers extends Map<string, infer H> ? H : never) => { handlers.set(name, handler); return () => {}; } },
+                requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
                 tools: { register: (spec: VeraExtensionToolSpec) => { if (spec.name === "builtin_browser") tool = spec; } },
             } as unknown as VeraExtensionApi;
             activate(api);
             expect(tool!.inputSchema).toMatchObject({ properties: { offset: { type: "integer", minimum: 0, maximum: 10_000_000 } } });
-            const context = { signal: controller.signal };
+            const context: Parameters<VeraExtensionRequestHandler>[1] = { signal: controller.signal, origin: { kind: "host" } };
             await handlers.get("settings")!({ enabled: true }, context);
             interface ReadOptions {
                 readonly url?: string;
@@ -217,11 +216,11 @@ describe("built-in browser requests", () => {
     test("the switch is off by default, persists, and calls need a window", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-browser-store-"));
         try {
-            const handlers = new Map<string, (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>>();
+            const handlers = new Map<string, VeraExtensionRequestHandler>();
             const tools = new Map<string, VeraExtensionToolSpec>();
             const api = {
                 storage: { profile: root },
-                requests: { handle: (name: string, handler: typeof handlers extends Map<string, infer H> ? H : never) => { handlers.set(name, handler); return () => {}; } },
+                requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
                 tools: { register: (spec: VeraExtensionToolSpec) => { tools.set(spec.name, spec); } },
             } as unknown as VeraExtensionApi;
             activate(api);
@@ -230,43 +229,44 @@ describe("built-in browser requests", () => {
             expect(tool!.description).toContain("It cannot control Vera's own pages such as Usage.");
             expect(tool!.description).toContain("If a tool named browser is also available, ask the user once which browser to use before the first call, and keep the answer for this conversation.");
             const signal = new AbortController().signal;
+            const context: Parameters<VeraExtensionRequestHandler>[1] = { signal, origin: { kind: "host" } };
             const settings = handlers.get("settings")!;
-            expect(await settings({}, { signal })).toEqual({ enabled: false, offBehavior: "ask" });
-            await settings({ offBehavior: "refuse" }, { signal });
+            expect(await settings({}, context)).toEqual({ enabled: false, offBehavior: "ask" });
+            await settings({ offBehavior: "refuse" }, context);
             const disabled = await tool!.run({ input: { action: "read" }, workspace: root, signal });
             expect(disabled).toMatchObject({ isError: true, presentation: { kind: "tool_notice", action: "open_browser" } });
-            expect(await settings({ enabled: true }, { signal })).toEqual({ enabled: true, offBehavior: "refuse" });
+            expect(await settings({ enabled: true }, context)).toEqual({ enabled: true, offBehavior: "refuse" });
             expect(JSON.parse(readFileSync(join(root, "settings.json"), "utf8"))).toEqual({ enabled: true, offBehavior: "refuse" });
             expect(statSync(join(root, "settings.json")).mode & 0o777).toBe(0o600);
             activate(api);
             tool = tools.get("builtin_browser")!;
-            expect(await handlers.get("settings")!({}, { signal })).toEqual({ enabled: true, offBehavior: "refuse" });
+            expect(await handlers.get("settings")!({}, context)).toEqual({ enabled: true, offBehavior: "refuse" });
             const absent = await tool!.run({ input: { action: "read" }, workspace: root, signal });
             expect(absent.output).toContain("desktop window");
             expect(absent.isError).toBe(true);
-            const polling = handlers.get("poll")!({}, { signal });
+            const polling = handlers.get("poll")!({}, context);
             const running = tool!.run({ input: { action: "read" }, workspace: root, signal });
             const job = await polling as { id: string; request: { action: string } };
             expect(job.request.action).toBe("read");
             expect(await handlers.get("reply")!({
                 id: job.id, url: "https://example.org/", title: "Crow", html: "<p>A crow</p>", htmlTruncated: false, controls: [], humanCheck: false,
-            }, { signal })).toBe(true);
+            }, context)).toBe(true);
             const read = await running;
             expect(read.output).toContain("URL: https://example.org/");
             expect(read.output).toContain("Title: Crow");
             expect(read.output).toContain("A crow");
             expect(read.output).toContain("Controls:");
             const queued = tool!.run({ input: { action: "read" }, workspace: root, signal });
-            await handlers.get("settings")!({ enabled: false }, { signal });
+            await handlers.get("settings")!({ enabled: false }, context);
             expect(await queued).toEqual(disabled);
-            await handlers.get("settings")!({ enabled: true }, { signal });
+            await handlers.get("settings")!({ enabled: true }, context);
             const dispatched = tool!.run({ input: { action: "read" }, workspace: root, signal });
-            const queuedJob = await handlers.get("poll")!({}, { signal }) as { id: string };
-            await handlers.get("reply")!({ id: queuedJob.id, error: disabled.output, errorCode: "browser_tools_off" }, { signal });
+            const queuedJob = await handlers.get("poll")!({}, context) as { id: string };
+            await handlers.get("reply")!({ id: queuedJob.id, error: disabled.output, errorCode: "browser_tools_off" }, context);
             expect(await dispatched).toEqual(disabled);
-            await handlers.get("settings")!({ enabled: false }, { signal });
-            await handlers.get("settings")!({ enabled: true }, { signal });
-            const waiting = handlers.get("poll")!({}, { signal });
+            await handlers.get("settings")!({ enabled: false }, context);
+            await handlers.get("settings")!({ enabled: true }, context);
+            const waiting = handlers.get("poll")!({}, context);
             const pending = new AbortController();
             const calls = Array.from({ length: 8 }, () => tool!.run({ input: { action: "read" }, workspace: root, signal: pending.signal }));
             await waiting;
@@ -281,50 +281,51 @@ describe("built-in browser requests", () => {
     test("@core the eval tool shares the switch, window check and queue", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-browser-eval-"));
         try {
-            const handlers = new Map<string, (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>>();
+            const handlers = new Map<string, VeraExtensionRequestHandler>();
             const tools = new Map<string, VeraExtensionToolSpec>();
             const api = {
                 storage: { profile: root },
-                requests: { handle: (name: string, handler: typeof handlers extends Map<string, infer H> ? H : never) => { handlers.set(name, handler); return () => {}; } },
+                requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
                 tools: { register: (spec: VeraExtensionToolSpec) => { tools.set(spec.name, spec); } },
             } as unknown as VeraExtensionApi;
             activate(api);
             const browser = tools.get("builtin_browser")!;
             const evaluate = tools.get("builtin_browser_eval")!;
             const signal = new AbortController().signal;
+            const context: Parameters<VeraExtensionRequestHandler>[1] = { signal, origin: { kind: "host" } };
             const settings = handlers.get("settings")!;
 
-            await settings({ offBehavior: "refuse" }, { signal });
+            await settings({ offBehavior: "refuse" }, context);
             expect(await evaluate.run({ input: { script: "return 1" }, workspace: root, signal })).toMatchObject({ isError: true, presentation: { kind: "tool_notice", action: "open_browser" } });
-            await settings({ enabled: true }, { signal });
+            await settings({ enabled: true }, context);
             expect(await browser.run({ input: { action: "eval", script: "return 1" }, workspace: root, signal })).toEqual({ output: "Invalid browser request.", isError: true });
             const absent = await evaluate.run({ input: { script: "return 1" }, workspace: root, signal });
             expect(absent.output).toContain("desktop window");
             expect(absent.isError).toBe(true);
 
-            const polling = handlers.get("poll")!({}, { signal });
+            const polling = handlers.get("poll")!({}, context);
             const running = evaluate.run({ input: { script: "return document.title" }, workspace: root, signal });
             const job = await polling as { id: string; request: { action: string; script?: string; timeout_ms?: number } };
             expect(job.request).toEqual({ action: "eval", script: "return document.title", timeout_ms: 10_000 });
-            await handlers.get("reply")!({ id: job.id, output: "\"A crow\"", total: 8 }, { signal });
+            await handlers.get("reply")!({ id: job.id, output: "\"A crow\"", total: 8 }, context);
             expect(await running).toEqual({ output: "\"A crow\"" });
 
-            const thrownPoll = handlers.get("poll")!({}, { signal });
+            const thrownPoll = handlers.get("poll")!({}, context);
             const thrown = evaluate.run({ input: { script: "throw new Error('boom')", timeout_ms: 500 }, workspace: root, signal });
             const thrownJob = await thrownPoll as { id: string };
-            await handlers.get("reply")!({ id: thrownJob.id, error: "The script threw: boom" }, { signal });
+            await handlers.get("reply")!({ id: thrownJob.id, error: "The script threw: boom" }, context);
             expect(await thrown).toEqual({ output: "The script threw: boom", isError: true });
 
-            const cutPoll = handlers.get("poll")!({}, { signal });
+            const cutPoll = handlers.get("poll")!({}, context);
             const cut = evaluate.run({ input: { script: "return [1, 2]" }, workspace: root, signal });
             const cutJob = await cutPoll as { id: string };
-            await handlers.get("reply")!({ id: cutJob.id, output: "x".repeat(30_000), total: 45_000 }, { signal });
+            await handlers.get("reply")!({ id: cutJob.id, output: "x".repeat(30_000), total: 45_000 }, context);
             expect(await cut).toEqual({ output: `${"x".repeat(30_000)}\n\nShowing the first 30,000 characters of 45,000.` });
 
-            const notJsonPoll = handlers.get("poll")!({}, { signal });
+            const notJsonPoll = handlers.get("poll")!({}, context);
             const notJson = evaluate.run({ input: { script: "return () => 1" }, workspace: root, signal });
             const notJsonJob = await notJsonPoll as { id: string };
-            await handlers.get("reply")!({ id: notJsonJob.id, error: "The script returned a value that is not JSON." }, { signal });
+            await handlers.get("reply")!({ id: notJsonJob.id, error: "The script returned a value that is not JSON." }, context);
             expect(await notJson).toEqual({ output: "The script returned a value that is not JSON.", isError: true });
         } finally { rmSync(root, { recursive: true, force: true }); }
     });
