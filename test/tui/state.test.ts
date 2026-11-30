@@ -4981,6 +4981,42 @@ test("an older page prepends without dropping the loaded window", () => {
     expect(historyWindowFirstUserText(state.historyWindow!)).toBe("first");
 });
 
+test("earlier history pages do not duplicate the final worked divider", () => {
+    let state = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [{ kind: "assistant", id: "m-2", text: "done", turnTiming: { durationMs: 301_000, finishedAt: 9_000 } }],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-2", headId: "m-2", tailId: "m-2" },
+        seq: 1,
+    });
+    state = applyHistoryPage(state, {
+        before: "m-2",
+        entries: [historyRow("m-1")],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-1", headId: "m-2", tailId: "m-1" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
+    state = applyHistoryPage(state, {
+        before: "m-1",
+        entries: [historyRow("m-0")],
+        page: { pageVersion: 1, hasMore: false, headId: "m-2", tailId: "m-0" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
+});
+
+test("earlier history keeps a reopened short turn divider", () => {
+    let state = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [{ kind: "assistant", id: "m-1", text: "done", turnTiming: { durationMs: 1_000, finishedAt: 9_000 } }],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-1", headId: "m-1", tailId: "m-1" },
+        seq: 1,
+    });
+    state = applyHistoryPage(state, {
+        before: "m-1",
+        entries: [historyRow("m-0")],
+        page: { pageVersion: 1, hasMore: false, headId: "m-1", tailId: "m-0" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
+});
+
 test("a stale older page is ignored", () => {
     const state = applyAgentUpdate(createTuiState(), {
         type: "history",

@@ -533,6 +533,7 @@ function trailingLiveRows(
     entries: readonly TuiTranscriptEntry[],
     loaded: HistoryWindow,
     merged: HistoryWindow,
+    reopenedTurnFinishedAt: number | undefined,
 ): TuiTranscriptEntry[] {
     const loadedIds = new Set(
         loaded.entries.flatMap((entry) => {
@@ -556,7 +557,15 @@ function trailingLiveRows(
     const storedUserTexts = new Set(
         merged.entries.flatMap((entry) => entry.kind === "user" ? [entry.text] : []),
     );
+    const rebuiltLast = toTuiTranscriptEntries(merged.entries, reopenedTurnFinishedAt).at(-1);
+    let atRebuiltEnd = true;
     return entries.slice(lastStored + 1).filter((row) => {
+        if (atRebuiltEnd && row.kind === "worked" && row.liveOnly !== true
+            && row.autoApprovals === undefined
+            && rebuiltLast?.kind === "worked" && row.text === rebuiltLast.text) {
+            return false;
+        }
+        atRebuiltEnd = false;
         if (row.kind === "diff") return true;
         if (row.entryId !== undefined && mergedIds.has(row.entryId)) return false;
         if (row.kind === "user" && storedUserTexts.has(row.text)) return false;
@@ -583,7 +592,7 @@ export function applyHistoryPage(
         state,
         merged.window.entries,
         state.reopenedTurnFinishedAt,
-        trailingLiveRows(state.entries, loaded, merged.window),
+        trailingLiveRows(state.entries, loaded, merged.window, state.reopenedTurnFinishedAt),
         true,
     );
     const facts = state.threadFacts ?? EMPTY_THREAD_FACTS;
