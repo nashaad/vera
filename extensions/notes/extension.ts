@@ -1,21 +1,36 @@
 import { join } from "node:path";
 import { validateConflictUpdates } from "./conflict-updates.ts";
+import { ImageHost } from "./image-host.ts";
 import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";
-import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, ParagraphChangedError } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
+import { parseWikiTarget } from "./link-target.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 export function activate(vera: VeraExtensionApi): void {
     const store = NotesStore.open(join(vera.storage.profile, "notes.db"));
+    const images = new ImageHost(store, vera.storage.profile);
+    try { images.cleanupOrphans(); } catch (error) { console.error("Notes image cleanup failed:", error); }
+    try { images.cleanupResults(); } catch (error) { console.error("Notes result cleanup failed:", error); }
+    vera.requests.handle("image-upload-start", (payload) => images.start(payload) as JsonValue);
+    vera.requests.handle("image-upload-image", async (payload) => await images.image(payload) as JsonValue);
+    vera.requests.handle("image-upload-abort", (payload) => images.abort(payload) as JsonValue);
+    vera.requests.handle("image-upload-finish", async (payload, context) => await images.upload(payload, saveAuthor(context)) as JsonValue);
+    vera.requests.handle("image-upload-result", (payload) => images.result(payload) as JsonValue);
+    vera.requests.handle("image-lookup", (payload) => images.lookup(payload) as JsonValue);
+    vera.requests.handle("export-meta", (payload) => images.meta(payload) as JsonValue);
+    vera.requests.handle("export-links", (payload) => images.links(payload) as JsonValue);
+    vera.requests.handle("export-chunk", (payload) => images.chunk(payload) as JsonValue);
+    vera.requests.handle("export-close", (payload) => images.closeExport(payload) as JsonValue);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const purge = (): void => {
         let delay = PURGE_INTERVAL_MS;
         try {
-            if (store.purgeDeleted() === PURGE_BATCH_SIZE) delay = 0;
+            if (images.purgeBatch().more) delay = 0;
         } catch (error) {
             console.error("Notes cleanup failed:", error);
         }
@@ -27,6 +42,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.onDispose(() => {
         stopped = true;
         if (timer !== undefined) clearTimeout(timer);
+        try { images.dispose(); } catch (error) { console.error("Notes result cleanup failed:", error); }
         store.close();
     });
     vera.requests.handle("list", (payload) => {
@@ -49,7 +65,7 @@ export function activate(vera: VeraExtensionApi): void {
         if (note === undefined) throw new NoteNotFoundError();
         return { rev: note.headRev, title: note.title, text: note.text };
     });
-    vera.requests.handle("head", (payload) => ({ rev: store.head(stringField(record(payload), "id")) }));
+    vera.requests.handle("head", (payload) => store.headState(stringField(record(payload), "id")));
     vera.requests.handle("changes", (payload) => {
         const input = record(payload);
         if (typeof input.from !== "number") throw new Error("invalid base revision");
@@ -73,6 +89,71 @@ export function activate(vera: VeraExtensionApi): void {
         return note as unknown as JsonValue;
     });
     vera.requests.handle("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
+    vera.requests.handle("resolve-link", (payload): JsonValue => {
+        const target = stringField(record(payload), "target");
+        const parsed = parseWikiTarget(target);
+        if (!parsed) return { status: "missing" };
+        const result = store.resolveLink(parsed.title, parsed.blockId);
+        if (result.status === "unresolved") return { status: result.reason };
+        if (result.status === "deleted") {
+            return { status: "deleted", id: result.note.id, title: result.note.title, block_id: result.blockId, rev: result.rev };
+        }
+        return {
+            status: "resolved", id: result.note.id, title: result.note.title, rev: result.note.headRev,
+            block_id: result.blockId, paragraph: result.line, text: result.paragraph,
+        };
+    });
+    vera.requests.handle("backlinks", (payload) => {
+        const input = record(payload);
+        if (input.limit !== undefined && typeof input.limit !== "number") throw new Error("invalid limit");
+        const result = store.backlinks(stringField(input, "id"), {
+            cursor: backlinkCursor(input.cursor), limit: input.limit as number | undefined,
+        });
+        return {
+            backlinks: result.backlinks.map((link) => ({
+                id: link.id, title: link.title, paragraph: link.paragraph, block_id: link.blockId,
+                rev: link.rev, text: link.text, updated_at: link.updatedAt,
+            })),
+            next_cursor: result.nextCursor && {
+                id: result.nextCursor.id, updated_at: result.nextCursor.updatedAt, paragraph: result.nextCursor.line,
+            },
+        };
+    });
+    vera.requests.handle("broken-links", (payload) => {
+        const input = record(payload);
+        if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || (input.limit as number) < 1)) {
+            throw new Error("invalid limit");
+        }
+        return store.brokenLinks(stringField(input, "id"), {
+            after: brokenLinkCursor(input.after), limit: input.limit as number | undefined,
+        }) as unknown as JsonValue;
+    });
+    vera.requests.handle("block-id", (payload, context) => {
+        const input = record(payload);
+        if (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1
+            || !Number.isSafeInteger(input.paragraph) || (input.paragraph as number) < 0) {
+            throw new Error("invalid base revision or paragraph");
+        }
+        try {
+            const result = store.blockId({
+                id: stringField(input, "id"), baseRev: input.base_rev as number, paragraph: input.paragraph as number, author: saveAuthor(context),
+            });
+            return { block_id: result.blockId, rev: result.rev, patch: result.patch } as unknown as JsonValue;
+        } catch (error) {
+            if (error instanceof ParagraphChangedError) return { error: error.code, current_text: error.currentText };
+            throw error;
+        }
+    });
+    vera.requests.handle("restore-block", (payload, context) => {
+        const input = record(payload);
+        if (input.base_rev !== undefined && (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1)) {
+            throw new Error("invalid base revision");
+        }
+        return store.restoreBlock({
+            id: stringField(input, "id"), blockId: stringField(input, "block_id"),
+            baseRev: input.base_rev as number | undefined, author: saveAuthor(context),
+        }) as unknown as JsonValue;
+    });
     vera.requests.handle("history", (payload) => {
         const input = record(payload);
         const id = stringField(input, "id");
@@ -151,6 +232,24 @@ function saveAuthor(context: VeraExtensionRequestContext): string {
 function record(value: unknown): Record<string, unknown> {
     if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid request");
     return value as Record<string, unknown>;
+}
+
+function backlinkCursor(value: unknown): { updatedAt: number; id: string; line: number } | undefined {
+    if (value === undefined || value === null) return undefined;
+    const input = record(value);
+    if (!Number.isSafeInteger(input.updated_at) || !Number.isSafeInteger(input.paragraph)
+        || (input.paragraph as number) < 0) throw new Error("invalid backlink cursor");
+    return { updatedAt: input.updated_at as number, id: stringField(input, "id"), line: input.paragraph as number };
+}
+
+function brokenLinkCursor(value: unknown): { fromDoc: string; fromLine: number; ordinal: number } | undefined {
+    if (value === undefined || value === null) return undefined;
+    const input = record(value);
+    if (!Number.isSafeInteger(input.fromLine) || (input.fromLine as number) < 0
+        || !Number.isSafeInteger(input.ordinal) || (input.ordinal as number) < 0) {
+        throw new Error("invalid broken-link cursor");
+    }
+    return { fromDoc: stringField(input, "fromDoc"), fromLine: input.fromLine as number, ordinal: input.ordinal as number };
 }
 
 function stringField(input: Record<string, unknown>, field: string): string {

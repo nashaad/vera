@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { EditorState, StateField, type Extension, type Range } from "@codemirror/state";
+import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { previewTheme } from "./theme";
 
@@ -11,15 +11,35 @@ export interface FenceWidgetContext {
 
 export type FenceWidget = (context: FenceWidgetContext) => HTMLElement;
 export type EmbedResolver = (target: string) => HTMLElement | null;
+export type ImageResolver = (src: string, alt: string) => HTMLElement | null;
 
 export interface PreviewOptions {
     widgets?: Readonly<Record<string, FenceWidget>>;
     resolveEmbed?: EmbedResolver;
+    imageResolver?: ImageResolver;
+}
+
+const refreshImages = StateEffect.define<void>();
+
+export function refreshImageSources(view: EditorView): void {
+    view.dispatch({ effects: refreshImages.of() });
 }
 
 const hidden = Decoration.replace({});
 const mark = (name: string) => Decoration.mark({ class: `cm-note-${name}` });
 const lineStyle = (name: string) => Decoration.line({ class: `cm-note-${name}` });
+
+function unescapeMarkdown(value: string): string {
+    return value.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1");
+}
+
+function imageDestination(value: string): string {
+    return unescapeMarkdown(value.startsWith("<") && value.endsWith(">") ? value.slice(1, -1) : value);
+}
+
+function imageReferenceLabel(value: string): string {
+    return unescapeMarkdown(value).trim().replace(/\s+/g, " ").toLowerCase();
+}
 
 function active(state: EditorState, from: number, to: number): boolean {
     return state.selection.ranges.some(range => range.from <= to && range.to >= from);
@@ -59,8 +79,40 @@ class InlineImage extends WidgetType {
 }
 
 class InlineEmbed extends WidgetType {
-    constructor(readonly element: HTMLElement) { super(); }
+    private readonly contentKey: string;
+    constructor(readonly target: string, readonly element: HTMLElement) {
+        super();
+        this.contentKey = element.outerHTML;
+    }
+    override eq(other: InlineEmbed): boolean { return this.target === other.target && this.contentKey === other.contentKey; }
     toDOM(): HTMLElement { return this.element; }
+}
+
+class BlockEmbed extends WidgetType {
+    private readonly contentKey: string;
+    constructor(readonly target: string, readonly element: HTMLElement) {
+        super();
+        this.contentKey = element.outerHTML;
+    }
+    override eq(other: BlockEmbed): boolean { return this.target === other.target && this.contentKey === other.contentKey; }
+    toDOM(view: EditorView): HTMLElement {
+        const wrapper = document.createElement("div");
+        wrapper.className = "cm-note-block-widget";
+        wrapper.append(this.element);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "cm-note-edit-source";
+        edit.textContent = "Edit source";
+        edit.addEventListener("click", () => {
+            if (!view.dom.contains(wrapper)) return;
+            const position = view.posAtDOM(wrapper);
+            view.dispatch({ selection: { anchor: position } });
+            view.focus();
+        });
+        wrapper.append(edit);
+        return wrapper;
+    }
+    override ignoreEvent(): boolean { return true; }
 }
 
 class Rule extends WidgetType {
@@ -131,13 +183,12 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
             let node = syntaxTree(state).resolveInner(line.from, 1);
             while (node.parent && node.name !== "FencedCode" && node.name !== "CodeBlock") node = node.parent;
             if (node.name === "FencedCode" || node.name === "CodeBlock") continue;
-            const match = line.text.match(/^\s*!\[\[([^\]\r\n]+)\]\]\s*\r?$/);
+            const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
             if (!match?.[1] || active(state, line.from, line.to)) continue;
             const target = match[1];
             const element = options.resolveEmbed(target);
             if (!element) continue;
-            const source = state.sliceDoc(line.from, line.to);
-            const widget = new Block(line.from, line.to, source, () => element);
+            const widget = new BlockEmbed(target, element);
             ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
         }
     }
@@ -150,6 +201,23 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
     const ranges: Range<Decoration>[] = [];
     const push = (from: number, to: number, decoration: Decoration) => {
         if (from <= to) ranges.push(decoration.range(from, to));
+    };
+    let references: Map<string, string> | undefined;
+    const reference = (name: string): string | undefined => {
+        if (references === undefined) {
+            references = new Map();
+            syntaxTree(state).iterate({
+                enter(node) {
+                    if (node.name !== "LinkReference") return;
+                    const label = node.node.getChild("LinkLabel");
+                    const url = node.node.getChild("URL");
+                    if (label === null || url === null) return;
+                    const key = imageReferenceLabel(doc.sliceString(label.from + 1, label.to - 1));
+                    if (!references!.has(key)) references!.set(key, imageDestination(doc.sliceString(url.from, url.to)));
+                },
+            });
+        }
+        return references.get(imageReferenceLabel(name));
     };
     const seen = new Set<string>();
     for (const visible of view.visibleRanges) {
@@ -194,8 +262,26 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                     }
                 }
                 if (node.name === "Image") {
-                    const match = doc.sliceString(node.from, node.to).match(/^!\[([^\]]*)\]\(([^\s)]+)(?:\s+[^)]*)?\)$/);
-                    if (match && match[1] !== undefined && match[2] !== undefined && !selected) push(node.from, node.to, Decoration.replace({ widget: new InlineImage(match[1], match[2]) }));
+                    if (selected) return false;
+                    const text = doc.sliceString(node.from, node.to);
+                    const match = text.match(/^!\[([^\]]*)\]\(([^\s)]+)(?:\s+[^)]*)?\)$/);
+                    const url = node.node.getChild("URL");
+                    const marks = node.node.getChildren("LinkMark");
+                    const close = marks.find(mark => doc.sliceString(mark.from, mark.to) === "]");
+                    if (close && options.imageResolver) {
+                        const alt = unescapeMarkdown(doc.sliceString(node.from + 2, close.from));
+                        const label = node.node.getChild("LinkLabel");
+                        const name = label ? doc.sliceString(label.from + 1, label.to - 1) : "";
+                        const src = url ? imageDestination(doc.sliceString(url.from, url.to)) : reference(name || alt);
+                        if (src !== undefined) {
+                            const element = options.imageResolver(src, alt);
+                            if (element) {
+                                push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(src, element) }));
+                                return false;
+                            }
+                        }
+                    }
+                    if (match && match[1] !== undefined && match[2] !== undefined) push(node.from, node.to, Decoration.replace({ widget: new InlineImage(match[1], match[2]) }));
                     return false;
                 }
                 if (node.name === "HorizontalRule") {
@@ -227,15 +313,15 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
         for (let n = first; n <= last; n++) {
             const line = doc.line(n);
             if (options.resolveEmbed && !active(state, line.from, line.to)
-                && !/^\s*!\[\[[^\]\r\n]+\]\]\s*\r?$/.test(line.text)) {
-                for (const embed of line.text.matchAll(/!\[\[([^\]\r\n]+)\]\]/g)) {
+                && !/^\s*!\[\[(?:\\.|[^\\\]\r\n])+\]\]\s*\r?$/.test(line.text)) {
+                for (const embed of line.text.matchAll(/!\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
                     if (!embed[1]) continue;
                     const from = line.from + embed.index;
                     let parent = syntaxTree(state).resolveInner(from, 1);
                     while (parent.parent && parent.name !== "FencedCode" && parent.name !== "CodeBlock" && parent.name !== "InlineCode") parent = parent.parent;
                     if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode") continue;
                     const element = options.resolveEmbed(embed[1]);
-                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(element) }));
+                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(embed[1], element) }));
                 }
             }
             const match = line.text.match(/(?:^|\s)(\^[A-Za-z0-9-]+)(?=\s*\r?$)/);
@@ -255,7 +341,8 @@ export function livePreview(options: PreviewOptions = {}): Extension {
     const blocks = StateField.define<DecorationSet>({
         create: state => blockDecorations(state, options),
         update(value, transaction) {
-            return transaction.docChanged || transaction.selection || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
+            return transaction.docChanged || transaction.selection || transaction.effects.some(effect => effect.is(refreshImages))
+                || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
                 ? blockDecorations(transaction.state, options)
                 : value;
         },
@@ -265,7 +352,7 @@ export function livePreview(options: PreviewOptions = {}): Extension {
         decorations: DecorationSet;
         constructor(view: EditorView) { this.decorations = inlineDecorations(view, options); }
         update(update: ViewUpdate): void {
-            if (update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+            if (update.docChanged || update.selectionSet || update.viewportChanged || update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshImages))) || syntaxTree(update.startState) !== syntaxTree(update.state)) {
                 this.decorations = inlineDecorations(update.view, options);
             }
         }

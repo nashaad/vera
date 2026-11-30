@@ -429,6 +429,9 @@ export interface DesktopBridge {
     // The host's annex address and the pages it serves.
     readAnnexPages(): Promise<AnnexPagesResult>;
     verifyAnnexFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
+    beginAnnexFileSave(frameName: string, pagePath: string, name: string, bounds: { x: number; y: number; width: number; height: number }, focused: boolean): Promise<string | undefined>;
+    completeAnnexFileSave(ticket: string, url: string): Promise<void>;
+    cancelAnnexFileSave(ticket: string): Promise<void>;
     // Opens an annex path in the system browser; false when there is no annex to open it on.
     openAnnexPage(path: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;

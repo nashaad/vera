@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
+import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 
 const MAX_PREFERENCE_BYTES = 4096;
@@ -35,6 +36,7 @@ async function preferenceBody(request: Request): Promise<unknown> {
 }
 
 export function activatePage(page: VeraAnnexPageApi): void {
+    installImageRoutes(page);
     page.route("editors", (request, url) => {
         if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
         const offset = url.searchParams.get("offset") ?? "0";
@@ -68,17 +70,21 @@ export function activatePage(page: VeraAnnexPageApi): void {
             return new Response("could not save editor preference", { status: 500 });
         }
     });
-    for (const name of ["list", "read", "head", "changes", "save", "create", "rename", "delete", "history", "revision", "restore", "conflicts", "resolve"]) {
+    for (const name of [
+        "list", "head", "changes", "save", "create", "rename", "delete",
+        "history", "revision", "restore", "conflicts", "resolve",
+        "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+    ]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {
                 const payload = await request.json() as JsonValue;
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
                 const result = await page.host.request(name, payload, signal);
-                const errorCode = name === "resolve" && result !== null && typeof result === "object" && "error" in result
+                const errorCode = (name === "resolve" || name === "block-id") && result !== null && typeof result === "object" && "error" in result
                     ? result.error : undefined;
-                const status = errorCode === "conflict_not_found" ? 404
-                    : errorCode === "paragraph_changed" || errorCode === "conflict_unanchored" || errorCode === "conflict_already_resolved" ? 409 : 200;
+                const status = name === "resolve" && errorCode === "conflict_not_found" ? 404
+                    : errorCode === "paragraph_changed" || (name === "resolve" && (errorCode === "conflict_unanchored" || errorCode === "conflict_already_resolved")) ? 409 : 200;
                 return Response.json(result, {
                     status,
                     headers: { "cache-control": "no-store" },

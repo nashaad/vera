@@ -215,6 +215,10 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.newSessionAgents, workspace)) as NewSessionAgentsResult,
     readFolderCustomizations: async (workspace: string | undefined) =>
         (await ipcRenderer.invoke(CHANNELS.folderCustomizations, workspace)) as FolderCustomizationsResult,
+    beginAnnexFileSave: async (frameName, pagePath, name, bounds, focused) =>
+        (await ipcRenderer.invoke(CHANNELS.annexSaveBegin, frameName, pagePath, name, bounds, focused)) as string | undefined,
+    completeAnnexFileSave: async (ticket, url) => { await ipcRenderer.invoke(CHANNELS.annexSaveComplete, ticket, url); },
+    cancelAnnexFileSave: async (ticket) => { await ipcRenderer.invoke(CHANNELS.annexSaveCancel, ticket); },
     readAnnexPages: async () => (await ipcRenderer.invoke(CHANNELS.annexPages)) as AnnexPagesResult,
     verifyAnnexFrame: async (name: string, pagePath: string) => {
         if (typeof name !== "string" || typeof pagePath !== "string") return undefined;

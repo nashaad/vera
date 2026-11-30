@@ -1,7 +1,7 @@
-import { ChangeSet, EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
-import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
+import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "../../../packages/notes/src/index.ts";
 import { liftIds } from "../core/ids.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
@@ -9,6 +9,7 @@ import type { SaveBuffer } from "./save-loop.ts";
 export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
     private localChanges: ChangeSet | undefined;
+    private readonly editability = new Compartment();
 
     constructor(
         parent: HTMLElement,
@@ -16,10 +17,13 @@ export class EditorBuffer implements SaveBuffer {
         onChange: () => void,
         onTransaction?: (changes: readonly NoteTextChange[], oldText: string) => void,
         extensions: readonly Extension[] = [],
+        preview: PreviewOptions = {},
     ) {
         this.view = mountEditor(parent, {
             text,
+            ...preview,
             extensions: [
+                this.editability.of([]),
                 ...extensions,
                 EditorState.transactionFilter.of((transaction) => {
                     if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
@@ -54,10 +58,23 @@ export class EditorBuffer implements SaveBuffer {
         return getText(this.view);
     }
 
+    setReadOnly(readOnly: boolean): void {
+        this.view.dispatch({ effects: this.editability.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });
+    }
+
     getSelection(): string | undefined {
         const selection = this.view.state.selection.main;
         if (selection.empty) return undefined;
         return this.view.state.doc.sliceString(selection.from, selection.to, this.view.state.lineBreak);
+    }
+
+    paragraphAt(position: number): number {
+        return this.view.state.doc.lineAt(position).number - 1;
+    }
+
+    scrollToParagraph(paragraph: number): void {
+        const line = this.view.state.doc.line(Math.min(Math.max(paragraph + 1, 1), this.view.state.doc.lines));
+        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
     }
 
     beginSave(): void {

@@ -63,7 +63,7 @@ async function withPage(
         const db = store;
         const created = db.create({ title: "Crow chart", text, author: "person" });
         const api = {
-            head: async (id: string) => ({ rev: db.head(id) }),
+            head: async (id: string) => db.headState(id),
             changes: async (id: string, from: number) => {
                 const result = db.changes(id, from);
                 return delayChanges ? delayChanges(result) : result;

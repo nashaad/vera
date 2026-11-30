@@ -2,9 +2,11 @@ import type { Database } from "bun:sqlite";
 import { conflictLines as lines, locateConflict } from "./conflict-anchor.ts";
 import { liftIds } from "./core/ids.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
+import { syncImageLinks } from "./image-links.ts";
 import { noteBytes } from "./limits.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
-import { requireNote, writeRevision } from "./writes.ts";
+import { blockIdsChanged, indexSource, pruneDeletedIds, refreshTitle } from "./store/refs.ts";
+import { duplicatedTitle, requireNote, writeRevision } from "./writes.ts";
 import type { ConflictPage, ConflictPageOptions, NoteConflict, ResolveConflictInput, ResolveConflictResult } from "./types.ts";
 
 export class ConflictChangedError extends Error {
@@ -87,8 +89,15 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         raw.splice(mapped.index, kept.length, ...incoming);
         if (raw.length > 0 && !note.text.endsWith("\n") && raw[raw.length - 1]!.endsWith("\r")) raw[raw.length - 1] = raw[raw.length - 1]!.slice(0, -1);
         const text = raw.join("\n");
-        const rev = text === note.text ? note.headRev : writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", input.now ?? Date.now());
-        if (text !== note.text) recordRestoredNoteIds(database, note.id, rev, note.text, text);
+        const now = input.now ?? Date.now();
+        const rev = text === note.text ? note.headRev : writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", now);
+        if (text !== note.text) {
+            syncImageLinks(database, note.id, text, now);
+            recordRestoredNoteIds(database, note.id, rev, note.text, text);
+        }
+        indexSource(database, note.id, text);
+        if (blockIdsChanged(note.text, text) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        pruneDeletedIds(database);
         database.query("UPDATE conflicts SET state = ? WHERE id = ? OR folded_into = ?").run(input.choice, conflict.id, conflict.id);
         return { rev };
     });

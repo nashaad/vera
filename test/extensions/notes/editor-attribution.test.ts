@@ -102,6 +102,50 @@ test("@core Notes attributes create, restore and resolution to the verified orig
     }
 });
 
+test("Notes paragraph revisions use the host-verified origin", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-paragraph-author-"));
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    try {
+        activate({
+            storage: { profile: root, machine: root },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        } as never);
+        const signal = AbortSignal.timeout(10_000);
+        const page = { signal, origin: { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" } };
+        const editor = { signal, caller: "acme.editor", origin: { kind: "host-extension" as const } };
+        const note = await handlers.get("create")!({ title: "Chart", text: "first\n\nsecond\n" }, page) as { id: string };
+        const writeRequests = [
+            ["create", { title: "No origin", text: "" }],
+            ["block-id", { id: note.id, base_rev: 1, paragraph: 0 }],
+            ["restore-block", { id: note.id, block_id: "missing" }],
+            ["restore", { id: note.id, rev: 1 }],
+            ["resolve", { conflict: 1, choice: "mine" }],
+        ] as const;
+        for (const [name, payload] of writeRequests) {
+            expect(() => handlers.get(name)!(payload, { signal } as never)).toThrow("Notes save requires an identified origin");
+        }
+        const assigned = await handlers.get("block-id")!(
+            { id: note.id, base_rev: 1, paragraph: 0, author: "person" }, editor,
+        ) as { block_id: string; rev: number };
+        expect(assigned.rev).toBe(2);
+        await handlers.get("create")!({ title: "Reference", text: `[[Chart#^${assigned.block_id}]]` }, page);
+        await handlers.get("save")!({ id: note.id, base_rev: 2, text: "second\n" }, page);
+        const restored = await handlers.get("restore-block")!(
+            { id: note.id, block_id: assigned.block_id, base_rev: 3, author: "person" }, editor,
+        ) as { rev: number };
+        expect(restored.rev).toBe(4);
+        const history = await handlers.get("history")!({ id: note.id }, page) as { revisions: { author: string }[] };
+        expect(history.revisions.map((revision) => revision.author)).toEqual([
+            "editor:acme.editor", "person", "editor:acme.editor", "person",
+        ]);
+    } finally {
+        if (dispose !== undefined) await dispose();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("Notes refuses an absent, unknown, or incomplete save origin", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-origin-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();

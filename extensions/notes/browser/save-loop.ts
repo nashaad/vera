@@ -78,6 +78,52 @@ export class SaveLoop {
         return running;
     }
 
+    async blockId(paragraph: () => number, request: (rev: number, paragraph: number) => Promise<{ block_id: string; rev: number; patch: readonly NoteTextChange[] | null }>): Promise<string> {
+        const result = await this.applyRemote(rev => request(rev, paragraph()));
+        return result.block_id;
+    }
+
+    async restore(request: (rev: number) => Promise<{ rev: number; patch: readonly NoteTextChange[] | null }>): Promise<void> {
+        await this.applyRemote(request);
+    }
+
+    private async applyRemote<T extends { rev: number; patch: readonly NoteTextChange[] | null }>(request: (rev: number) => Promise<T>): Promise<T> {
+        if (this.running !== undefined || this.options.buffer.getText() !== this.savedText) throw new Error("The note changed. Save it and try again.");
+        const text = this.savedText;
+        this.options.buffer.beginSave();
+        const operation = (async () => {
+            try {
+                const result = await request(this.rev);
+                const savedText = applyPatch(text, result.patch ?? []);
+                if (result.patch !== null) this.options.buffer.applyPatch(result.patch);
+                this.rev = result.rev;
+                this.savedText = savedText;
+                return result;
+            } finally {
+                this.options.buffer.endSave();
+            }
+        })();
+        const lock = operation.then(() => true, () => false);
+        this.running = lock;
+        try {
+            return await operation;
+        } finally {
+            if (this.running === lock) this.running = undefined;
+            if (this.options.buffer.getText() !== this.savedText) this.changed();
+        }
+    }
+
+    async upload(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        if (!await this.saveNow() || this.stopped || this.showBlocked()) return false;
+        const running = this.uploadSaved(text, save);
+        this.running = running;
+        try {
+            return await running;
+        } finally {
+            if (this.running === running) this.running = undefined;
+        }
+    }
+
     snapshot(): { rev: number; text: string } {
         return { rev: this.rev, text: this.savedText };
     }
@@ -105,6 +151,45 @@ export class SaveLoop {
 
     private preparedText(): string {
         return this.options.prepareText?.() ?? this.options.buffer.getText();
+    }
+
+    private async uploadSaved(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        const previous = this.options.buffer.getText();
+        const baseRev = this.rev;
+        this.options.buffer.beginSave();
+        this.options.onStatus("saving");
+        try {
+            const result = await save(baseRev, text);
+            if (this.stopped) return false;
+            const savedText = applyPatch(text, result.patch ?? []);
+            if (this.showBlocked()) {
+                this.rev = result.rev;
+                this.savedText = savedText;
+                return false;
+            }
+            const patch = previous === text
+                ? result.patch
+                : previous === savedText ? null : [{ from: 0, to: previous.length, insert: savedText }];
+            if (this.options.applySaveResult !== undefined) {
+                this.options.applySaveResult(previous, savedText, patch, result.conflicts, result.rejected_conflict_updates ?? []);
+            } else if (patch !== null) {
+                this.options.buffer.applyPatch(patch);
+            }
+            this.rev = result.rev;
+            this.savedText = savedText;
+            this.options.onSaved?.(baseRev, result.rev);
+            if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
+            if (this.preparedText() !== savedText) this.changed();
+            else this.options.onStatus(this.options.buffer.getText() === savedText ? "saved" : "waiting");
+            return true;
+        } catch (error) {
+            if (this.stopped || this.showBlocked()) return false;
+            const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+            this.options.onStatus("error", message);
+            return false;
+        } finally {
+            this.options.buffer.endSave();
+        }
     }
 
     private async drain(): Promise<boolean> {

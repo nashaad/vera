@@ -7,8 +7,12 @@ export function installStyle(): void {
     style.textContent = `
         .notes-page { padding: 24px; max-width: 1200px; margin: 0 auto; }
         .notes-header, .notes-tools, .notes-paging, .notes-editor-head { display: flex; align-items: center; gap: 12px; }
-        .notes-header { justify-content: space-between; margin-bottom: 18px; }
+        .notes-header { justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; }
         .notes-header h1 { margin: 0; font-size: var(--vera-font-size-title); font-weight: 600; }
+        .notes-header-actions, .notes-editor-actions, .notes-upload-tools, .notes-upload-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .notes-upload-choice[hidden] { display: none; }
+        .notes-upload-choice label { display: flex; align-items: center; gap: 8px; }
+        .notes-upload-choice select { max-width: 240px; font: inherit; }
         .notes-tools { justify-content: flex-end; margin-bottom: 16px; }
         .notes-page button, .notes-page input { font: inherit; }
         .notes-button, .notes-search { border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-sm); padding: 6px 10px; background: var(--vera-surface-panel); color: var(--vera-text); }
@@ -25,6 +29,9 @@ export function installStyle(): void {
         .notes-paging { justify-content: space-between; margin-top: 8px; }
         .notes-editor { min-height: 490px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius); background: var(--vera-surface-panel); }
         .notes-editor-head { justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-editor-actions { padding: 10px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-image-missing { display: inline-block; padding: 8px; color: var(--vera-text-muted); border: 1px dashed var(--vera-border-input); overflow-wrap: anywhere; }
+        .notes-image-missing[hidden], .notes-image img[hidden] { display: none; }
         .notes-editor-picker { position: relative; flex: none; }
         .notes-editor-menu { position: absolute; z-index: 2; right: 0; min-width: 200px; padding: 4px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius-sm); background: var(--vera-surface-panel); }
         .notes-editor-menu[hidden] { display: none; }
@@ -56,6 +63,14 @@ export function installStyle(): void {
         .notes-editor-content .cm-editor.cm-focused { outline: none; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
         .notes-conflict-label { font-weight: 600; }
+        .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
+        .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+        .notes-backlinks { padding: 16px 18px; border-top: 1px solid var(--vera-border); }
+        .notes-backlinks h2 { font-size: var(--vera-font-size-body); }
+        .notes-backlink { display: flex; flex-direction: column; width: 100%; padding: 8px; text-align: left; border: 0; background: transparent; color: var(--vera-text); }
+        .notes-backlink:hover { background: var(--vera-surface-hover); }
+        .notes-embed { display: block; padding: 8px; border-left: 2px solid var(--vera-border-input); }
+        .notes-context-menu { position: fixed; z-index: 2; padding: 4px; border: 1px solid var(--vera-border); background: var(--vera-surface-panel); }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }
         @media (max-width: 620px) {

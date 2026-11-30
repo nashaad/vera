@@ -12,6 +12,7 @@ import { EXTENSION_FRAME_FILE } from "./src/extension-frame-file.ts";
 import { GIT_TASK_FILE } from "./src/git/task-protocol.ts";
 import { ASSIGNMENT_TASK_FILE } from "./src/model-assignments/task-protocol.ts";
 import { UPDATE_TASK_FILE } from "./src/update/task-protocol.ts";
+import { ANNEX_FILE_SAVE_TASK_FILE } from "./src/annex-file-save/task-protocol.ts";
 
 const root = import.meta.dir;
 
@@ -60,6 +61,7 @@ if (!preload.success) fail(preload.logs);
 
 // Each task runs in a process of its own, from a bundle that main.js never loads.
 const TASKS = [
+    { entry: join(root, "src", "annex-file-save", "worker.ts"), file: ANNEX_FILE_SAVE_TASK_FILE },
     { entry: join(root, "src", "model-assignments", "worker.ts"), file: ASSIGNMENT_TASK_FILE },
     { entry: join(root, "src", "extension-install", "worker.ts"), file: EXTENSION_TASK_FILE },
     { entry: join(root, "src", "plugin-install", "worker.ts"), file: PLUGIN_INSTALL_TASK_FILE },

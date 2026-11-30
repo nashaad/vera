@@ -14,11 +14,12 @@ function frame() {
     const parent = { postMessage: (data: Record<string, unknown>, origin: string) => posts.push({ data, origin }) };
     const target = {
         parent,
+        location: { href: "http://localhost/x/crow/loot" },
         addEventListener: (_name: string, listener: (event: MessageEvent) => void) => listeners.add(listener),
         removeEventListener: (_name: string, listener: (event: MessageEvent) => void) => listeners.delete(listener),
     } as unknown as Window;
-    const send = (kind: string, fields: Record<string, unknown> = {}, origin = "file://", source: unknown = parent): void => {
-        const event = { source, origin, data: { channel: "vera-pane-context-v1", kind, ...fields } } as MessageEvent;
+    const send = (kind: string, fields: Record<string, unknown> = {}, origin = "file://", source: unknown = parent, channel = "vera-pane-context-v1"): void => {
+        const event = { source, origin, data: { channel, kind, ...fields } } as MessageEvent;
         for (const listener of listeners) listener(event);
     };
     return { posts, target, send };
@@ -29,6 +30,78 @@ async function flush(): Promise<void> {
 }
 
 describe("annex page context", () => {
+    test("save runs preparation only after approval and never receives a ticket", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        let prepared = false;
+        const result = context.desktop.saveFile("map.zip", async () => { prepared = true; return "/x/crow/loot/api/export"; });
+        const id = posts.at(-1)?.data.id;
+        expect(prepared).toBe(false);
+        send("ready", { id }, "https://evil.test", undefined, "vera-pane-save-v1");
+        await flush();
+        expect(prepared).toBe(false);
+        send("ready", { id }, "file://", undefined, "vera-pane-save-v1");
+        await flush();
+        expect(posts.at(-1)?.data).toEqual({ channel: "vera-pane-save-v1", kind: "prepared", id, url: "http://localhost/x/crow/loot/api/export" });
+        send("saved", { id }, "file://", undefined, "vera-pane-save-v1");
+        expect(await result).toBe("saved");
+        context.dispose();
+    });
+
+    test("save errors sent by the parent do not expose internal reasons", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        const result = context.desktop.saveFile("map.zip", async () => "/x/crow/loot/api/export");
+        const id = posts.at(-1)?.data.id;
+        send("error", { id, error: "private transfer reason" }, "file://", undefined, "vera-pane-save-v1");
+        await expect(result).rejects.toThrow("This file could not be saved.");
+        context.dispose();
+    });
+
+    test("save cancellation and preparation errors settle and cancel", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        const cancelled = context.desktop.saveFile("map", async () => { throw new Error("unexpected"); });
+        let id = posts.at(-1)?.data.id;
+        send("cancelled", { id }, "file://", undefined, "vera-pane-save-v1");
+        expect(await cancelled).toBe("cancelled");
+        const failed = context.desktop.saveFile("map", async () => { throw new Error("preparation failed"); });
+        id = posts.at(-1)?.data.id;
+        send("ready", { id }, "file://", undefined, "vera-pane-save-v1");
+        await expect(failed).rejects.toThrow("preparation failed");
+        expect(posts.at(-1)?.data).toEqual({ channel: "vera-pane-save-v1", kind: "cancel", id });
+        const disposed = context.desktop.saveFile("map", async () => "api/export");
+        context.dispose();
+        await expect(disposed).rejects.toThrow("disposed");
+    });
+
+    test("save waits for the dialog before starting its timeout", async () => {
+        const original = globalThis.setTimeout;
+        let timeout: (() => void) | undefined;
+        let delay: number | undefined;
+        globalThis.setTimeout = ((callback: () => void, ms: number) => { timeout = callback; delay = ms; return 1; }) as typeof setTimeout;
+        try {
+            const { posts, target, send } = frame();
+            const context = setupDesktopPageContext(target);
+            const result = context.desktop.saveFile("map", async () => "/x/crow/loot/api/export");
+            const id = posts.at(-1)?.data.id;
+            expect(timeout).toBeUndefined();
+            send("ready", { id }, "file://", undefined, "vera-pane-save-v1");
+            expect(delay).toBe(120_000);
+            timeout?.();
+            await expect(result).rejects.toThrow("timed out");
+            expect(posts.at(-1)?.data.kind).toBe("cancel");
+            context.dispose();
+        } finally { globalThis.setTimeout = original; }
+    });
+
+    test("standalone file saving rejects", async () => {
+        const target = {} as Window;
+        Object.assign(target, { parent: target, addEventListener() {}, removeEventListener() {} });
+        const context = setupDesktopPageContext(target);
+        await expect(context.desktop.saveFile("map", async () => "api/export")).rejects.toThrow("unavailable");
+        context.dispose();
+    });
     test("@core accepts only the desktop parent and responds without sending a message", async () => {
         const { posts, target, send } = frame();
         const context = setupDesktopPageContext(target);

@@ -11,5 +11,6 @@ export interface VeraAnnexDesktopContext {
     setContextProvider(provider: VeraAnnexContextProvider | undefined): void;
     subscribeDraftAvailability(listener: (available: boolean) => void): () => void;
     offerDraft(text: string): void;
+    saveFile(suggestedName: string, prepare: () => Promise<string>): Promise<"saved" | "cancelled">;
     openPage(target: VeraAnnexPageTarget): Promise<boolean>;
 }

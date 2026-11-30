@@ -5,10 +5,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { activate } from "../../../extensions/notes/extension.ts";
+import { escapeWikiTitle } from "../../../extensions/notes/link-target.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
+
+test("image uploads attribute creates and text changes to authenticated origins", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-image-author-"));
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+    try {
+        const signal = AbortSignal.timeout(10_000);
+        const page = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });
+        const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" });
+        const upload = async (call: typeof page, text: string, doc?: string, baseRev?: number) => {
+            const manifest = { name: "map.md", sourcePath: "map.md", textSize: Buffer.byteLength(text), images: [], ...(doc === undefined ? {} : { doc, baseRev }) };
+            const start = await call("image-upload-start", { manifest }) as { uploadId: string };
+            return await call("image-upload-finish", { uploadId: start.uploadId, text, author: "spoofed", caller: "spoofed" }) as { note: { id: string } };
+        };
+        const person = await upload(page, "person one");
+        await upload(editor, "editor two", person.note.id, 1);
+        const external = await upload(editor, "editor one");
+        await upload(page, "person two", external.note.id, 1);
+        const db = new Database(join(root, "notes.db"), { readonly: true });
+        try {
+            const authors = (id: string) => db.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id).map(row => row.author);
+            expect(authors(person.note.id)).toEqual(["person", "editor:acme.editor"]);
+            expect(authors(external.note.id)).toEqual(["editor:acme.editor", "person"]);
+        } finally { db.close(); }
+    } finally {
+        await dispose?.();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
 
 test("notes page routes forward to host handlers backed by SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
@@ -22,14 +54,23 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
         activatePage({
+            storage: { profile: root, machine: root },
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
+            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
+            "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
         ].sort());
-        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle", "editors", "editor-default"].sort());
+        expect([...routes.keys()].sort()).toEqual([
+            "list", "read", "head", "changes", "save", "create", "rename", "delete",
+            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default",
+            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "upload-start", "upload-image", "upload-abort", "upload-finish", "image", "export",
+        ].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));
@@ -42,7 +83,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         expect(await post("read", { id })).toEqual({ rev: 1, title: "Chart", text: "one\n\ntwo\n" });
         const first = await post("save", { id, base_rev: 1, text: "ONE\n\ntwo\n" });
         expect(first).toEqual({
-            rev: 2, merged: false, patch: null, conflicts: [], rejected_conflict_updates: [],
+            rev: 2, merged: false, patch: null, conflicts: [], rejected_conflict_updates: [], broken_links: [], broken_links_total: 0,
             ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
         });
         const merged = await post("save", { id, base_rev: 1, text: "one\n\nTWO\n" });
@@ -85,6 +126,67 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const duplicates = await api.save(imported.id, 1, "One ^x\nTwo ^x\nChanged\n");
             expect(duplicates.ids).toEqual({ aliases: [], deletedIds: [], strippedIds: [], duplicates: ["x"] });
 
+            for (const title of ["C#", "A]B", "A|B", "A\\B", "C#] | \\ chart"]) {
+                const special = await post("create", { title, text: "treasure\n" });
+                const escaped = escapeWikiTitle(title);
+                const reference = await post("create", { title: `Reference ${title}`, text: `[[${escaped}]]\n` });
+                expect(await api.resolveLink(escaped)).toMatchObject({ status: "resolved", id: special.id, title });
+                expect((await api.backlinks(special.id, null)).backlinks.map((item) => item.id)).toEqual([reference.id]);
+            }
+            const numbered = await post("create", { title: "1", text: "number\n" });
+            await post("create", { title: "Markdown link", text: "[[1]](http://x)\n" });
+            expect((await api.backlinks(numbered.id, null)).backlinks).toEqual([]);
+
+            const longText = "x".repeat(260);
+            const longTarget = await post("create", { title: "Long", text: `${longText} ^long\n` });
+            const longSource = await post("create", { title: "Long source", text: `${longText} [[Long#^long]] ^source\n` });
+            expect(await api.resolveLink("Long#^long")).toMatchObject({ rev: 1, block_id: "long", text: `${longText} ^long` });
+            const longBacklink = (await api.backlinks(longTarget.id, null)).backlinks.find(item => item.id === longSource.id)!;
+            expect(longBacklink).toMatchObject({ rev: 1, block_id: "source" });
+            expect(longBacklink.text).toBe(`${longText} [[Long#^long]] ^source`.slice(0, 200));
+
+            const target = await post("create", { title: "Lantern", text: "north\nstar\n" });
+            const assigned = await api.blockId(target.id, 1, 0);
+            expect(assigned.block_id).toMatch(/^[a-z0-9]{6}$/);
+            expect(assigned.rev).toBe(2);
+            expect((await post("history", { id: target.id })).revisions[0]).toMatchObject({ rev: 2, author: "person" });
+            expect(assigned.patch).not.toBeNull();
+            const link = `Lantern#^${assigned.block_id}`;
+            const source = await post("create", { title: "Route", text: `Follow [[${link}]]\n` });
+            expect(await api.resolveLink(link)).toEqual({
+                status: "resolved", id: target.id, title: "Lantern", rev: 2, block_id: assigned.block_id, paragraph: 0,
+                text: `north ^${assigned.block_id}`,
+            });
+            expect(await api.backlinks(target.id, null)).toEqual({
+                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: source.updatedAt }],
+                next_cursor: null,
+            });
+            await post("create", { title: "Lantern", text: "another\n" });
+            expect(await api.resolveLink("Lantern")).toEqual({ status: "ambiguous" });
+            expect((await api.resolveLink(link)).status).toBe("resolved");
+
+            const broken = await api.save(target.id, 2, "star\n");
+            expect(broken.broken_links).toEqual([{
+                fromDoc: source.id, fromId: null, toDoc: target.id, toId: assigned.block_id,
+            }]);
+            expect(broken.broken_links_total).toBe(1);
+            expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: broken.broken_links, next_cursor: null });
+            expect(await api.resolveLink(link)).toEqual({
+                status: "deleted", id: target.id, title: "Lantern", block_id: assigned.block_id, rev: 3,
+            });
+            const recovered = await api.restoreBlock(target.id, assigned.block_id, 3);
+            expect(recovered.rev).toBe(4);
+            expect((await post("history", { id: target.id })).revisions[0]).toMatchObject({ rev: 4, author: "person" });
+            expect(recovered.patch).toEqual([{ from: 0, to: 0, insert: `north ^${assigned.block_id}\n\n` }]);
+            expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: [], next_cursor: null });
+            expect((await api.resolveLink(link)).status).toBe("resolved");
+            await api.save(target.id, 4, "changed\nstar\n");
+            const stale = new Request("http://localhost/block-id", {
+                method: "POST", body: JSON.stringify({ id: target.id, base_rev: 4, paragraph: 0 }),
+            });
+            const staleResponse = await routes.get("block-id")!(stale, new URL(stale.url));
+            expect(staleResponse.status).toBe(409);
+            expect(await staleResponse.json()).toEqual({ error: "paragraph_changed", current_text: "changed\nstar\n" });
             const base = "Intro\nLaunch on Friday ^plan\nEnd\n";
             const head = "Intro\nLaunch on Monday ^plan\nEnd\n";
             const incoming = "Intro\nLaunch on Friday with toast ^plan\nEnd\n";
@@ -116,19 +218,19 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const renamed = await post("rename", { id, title: "Map" });
         expect(renamed.id).toBe(id);
         expect(renamed.title).toBe("Map");
-        await post("create", { title: "Other", text: "treasure" });
+        const other = await post("create", { title: "Other", text: "unique-treasure" });
         const page = await post("list", { limit: 1 });
         expect(page.notes).toHaveLength(1);
         expect(page.next_cursor).not.toBeNull();
         expect((await post("list", { limit: 1, cursor: page.next_cursor })).notes).toHaveLength(1);
-        expect((await post("list", { query: "treasure" })).notes).toHaveLength(1);
+        expect((await post("list", { query: "unique-treasure" })).notes.map((note: { id: string }) => note.id)).toEqual([other.id]);
         expect(await post("delete", { id })).toEqual({ deleted: true });
         expect(await post("delete", { id })).toEqual({ deleted: false });
         for (const [name, payload] of [["read", { id }], ["rename", { id, title: "Lost" }]] as const) {
             const missing = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(missing, new URL(missing.url));
             expect(response.status).toBe(500);
-            expect(await response.json()).toEqual({ error: "note not found" });
+            expect(await response.json()).toEqual({ error: name === "read" ? "Notes request failed." : "note not found" });
         }
         const request = new Request("http://localhost/read");
         expect((await routes.get("read")!(request, new URL(request.url))).status).toBe(405);

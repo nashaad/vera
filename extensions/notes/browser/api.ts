@@ -1,4 +1,6 @@
-import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+import type { ImportFiles } from "./import-files.ts";
+
 
 export class NotesApiError extends Error {
     constructor(message: string, readonly code?: string, readonly currentText?: string) {
@@ -26,6 +28,45 @@ export interface NoteContent {
     readonly rev: number;
     readonly title: string;
     readonly text: string;
+}
+
+export type LinkResolution =
+    | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly rev: number; readonly block_id: string | null; readonly paragraph: number | null; readonly text: string }
+    | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number }
+    | { readonly status: "missing" }
+    | { readonly status: "ambiguous" };
+
+export interface BacklinkCursor {
+    readonly updated_at: number;
+    readonly id: string;
+    readonly paragraph: number;
+}
+
+export interface Backlink {
+    readonly id: string;
+    readonly title: string;
+    readonly paragraph: number;
+    readonly block_id: string | null;
+    readonly rev: number;
+    readonly text: string;
+    readonly updated_at: number;
+}
+
+export interface BacklinkPage {
+    readonly backlinks: readonly Backlink[];
+    readonly next_cursor: BacklinkCursor | null;
+}
+
+export class NotesRequestError extends Error {
+    constructor(readonly code: string, readonly currentText?: string) {
+        super(code === "paragraph_changed" ? "The paragraph changed. Review the current text and try again." : code);
+        this.name = "NotesRequestError";
+    }
+}
+
+export interface UploadResult {
+    readonly note: { readonly id: string };
+    readonly result?: SaveNoteResult;
 }
 
 export interface EditorIdentity {
@@ -80,6 +121,61 @@ export class NotesApi {
         return this.request("resolve", { conflict, choice, text });
     }
 
+    resolveLink(target: string): Promise<LinkResolution> {
+        return this.request("resolve-link", { target });
+    }
+
+    backlinks(id: string, cursor: BacklinkCursor | null): Promise<BacklinkPage> {
+        return this.request("backlinks", { id, cursor, limit: 50 });
+    }
+
+    brokenLinks(id: string, after: BrokenLinkCursor | null, limit = 50): Promise<BrokenLinkPage> {
+        return this.request("broken-links", { id, after, limit });
+    }
+
+    restoreBlock(id: string, blockId: string, baseRev?: number): Promise<{ rev: number; patch: readonly NoteTextChange[] | null }> {
+        return this.request("restore-block", { id, block_id: blockId, base_rev: baseRev });
+    }
+
+    blockId(id: string, baseRev: number, paragraph: number): Promise<{ block_id: string; rev: number; patch: readonly NoteTextChange[] | null }> {
+        return this.request("block-id", { id, base_rev: baseRev, paragraph });
+    }
+
+    imageUrl(id: string, path: string, version: number): string {
+        return `${this.prefix}image?${new URLSearchParams({ doc: id, path, version: String(version) })}`;
+    }
+
+    exportUrl(id: string): string {
+        return `${this.prefix}export?${new URLSearchParams({ doc: id })}`;
+    }
+
+    async upload(files: ImportFiles, target?: { readonly doc: string; readonly baseRev: number }): Promise<UploadResult> {
+        const started = await this.request<{ uploadId: string }>("upload-start", {
+            ...target,
+            name: files.name,
+            sourcePath: files.sourcePath,
+            textSize: files.textSize,
+            images: files.images.map(({ path, file }) => ({ path, name: file.name, size: file.size })),
+        });
+        let finished = false;
+        try {
+            for (const { path, file } of files.images) {
+                const query = new URLSearchParams({ upload: started.uploadId, path });
+                const response = await fetch(`${this.prefix}upload-image?${query}`, {
+                    method: "POST",
+                    headers: { "content-type": "application/octet-stream" },
+                    body: file,
+                });
+                await this.check(response);
+            }
+            const result = await this.request<UploadResult>("upload-finish", { uploadId: started.uploadId, text: files.text });
+            finished = true;
+            return result;
+        } finally {
+            if (!finished) await this.request("upload-abort", { uploadId: started.uploadId }).catch(() => {});
+        }
+    }
+
     async editors(): Promise<readonly EditorPage[]> {
         const pages: EditorPage[] = [];
         let offset = 0;
@@ -122,7 +218,7 @@ export class NotesApi {
         if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
-    head(id: string): Promise<{ rev: number }> {
+    head(id: string): Promise<{ rev: number; image_version: number }> {
         return this.request("head", { id });
     }
 
@@ -148,17 +244,22 @@ export class NotesApi {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
         });
+        return await this.check(response, name) as T;
+    }
+
+    private async check(response: Response, name?: string): Promise<unknown> {
         const result: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
             const error = result !== null && typeof result === "object" && "error" in result ? result.error : undefined;
             const message = typeof error === "string" && error ? error : `Notes request failed (${response.status}).`;
-            if (response.status === 409 || response.status === 404) {
-                const currentText = result !== null && typeof result === "object" && "current_text" in result
-                    && typeof result.current_text === "string" ? result.current_text : undefined;
-                throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);
+            const currentText = result !== null && typeof result === "object" && "current_text" in result
+                && typeof result.current_text === "string" ? result.current_text : undefined;
+            if ((name === "block-id" || name === "restore-block") && error === "paragraph_changed") {
+                throw new NotesRequestError(message, currentText);
             }
-            throw new Error(message);
+            if (response.status === 409 || response.status === 404) throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);
+            throw new NotesRequestError(message, currentText);
         }
-        return result as T;
+        return result;
     }
 }

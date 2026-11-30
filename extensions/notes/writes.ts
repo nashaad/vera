@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
 import { updateConflicts, validateConflictUpdates } from "./conflict-updates.ts";
+import { syncImageLinks } from "./image-links.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
 import { createReversePatch } from "./core/revs.ts";
@@ -8,6 +9,7 @@ import { recordNoteIds, recordRestoredNoteIds } from "./id-records.ts";
 import { noteBytes } from "./limits.ts";
 import { readNote } from "./queries.ts";
 import { rebuildNoteRevision, SNAPSHOT_INTERVAL } from "./revisions.ts";
+import { blockIdsChanged, brokenLinks, indexSource, pruneDeletedIds, refreshTitle } from "./store/refs.ts";
 import type {
     NoteConflict,
     NoteDocument,
@@ -45,7 +47,7 @@ export class InvalidNoteMergeError extends Error {
     }
 }
 
-export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResult {
+export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false): SaveNoteResult {
     noteBytes(input.text);
     const conflictUpdates = input.conflictUpdates === undefined ? undefined : validateConflictUpdates(input.conflictUpdates);
     const save = database.transaction(() => {
@@ -62,7 +64,12 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
         const rev = result.text === note.text
             ? note.headRev
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
+        if (!preserveImageLinks) syncImageLinks(database, input.id, result.text, now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
+        indexSource(database, input.id, result.text);
+        if ((blockIdsChanged(note.text, result.text) || result.ids.aliases.length) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        const broken = brokenLinks(database, input.id, result.ids.deletedIds);
+        pruneDeletedIds(database);
         const headAuthor = result.conflicts.length === 0 ? null : database.query<{ author: string }, [string, number]>(
             "SELECT author FROM revisions WHERE doc = ? AND rev = ?",
         ).get(note.id, note.headRev)?.author ?? null;
@@ -75,6 +82,8 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
             patch: result.text === input.text ? null : noteChanges(input.text, result.text),
             conflicts: savedConflicts,
             ids: result.ids,
+            broken_links: broken.links,
+            broken_links_total: broken.total,
         };
     });
     return save.immediate();
@@ -90,10 +99,20 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
         const rev = writeRevision(
             database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now(),
         );
+        syncImageLinks(database, input.id, text, input.now ?? Date.now());
         recordRestoredNoteIds(database, input.id, rev, note.text, text);
+        indexSource(database, input.id, text);
+        if (blockIdsChanged(note.text, text) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        pruneDeletedIds(database);
         return { rev };
     });
     return restore.immediate();
+}
+
+export function duplicatedTitle(database: Database, title: string): boolean {
+    return database.query<{ found: number }, [string]>(
+        "SELECT 1 AS found FROM note_titles WHERE title_key = ? LIMIT 1 OFFSET 1",
+    ).get(title.normalize("NFC").toLowerCase()) !== null;
 }
 
 export function requireNote(database: Database, id: string): NoteDocument {

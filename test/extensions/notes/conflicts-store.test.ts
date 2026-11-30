@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NotesStore } from "../../../extensions/notes/store.ts";
 
 const dirs: string[] = [];
@@ -143,13 +144,34 @@ test("unrelated insertion maps anchor and restore retains history", () => {
     db.close(); store.close();
 });
 
-test("failed conflict state update rolls back revision", () => {
+test("resolving conflicts updates backlinks and deleted targets", () => {
+    const source = setup();
+    const target = source.store.create({ title: "Treasure", text: "Gold ^abc123", author: "person" });
+    const added = insert(source.db, source.note.id, 1, "kept", "[[Treasure#^abc123]]");
+    expect(source.store.backlinks(target.id).backlinks).toHaveLength(0);
+    source.store.resolve({ conflict: added, choice: "mine", author: "person" });
+    expect(source.store.backlinks(target.id).backlinks).toMatchObject([{ id: source.note.id, paragraph: 1 }]);
+    source.db.close(); source.store.close();
+
+    const destination = setup("first\nkept ^abc123\nlast");
+    const reference = destination.store.create({ title: "Log", text: "[[Crow#^abc123]]", author: "person" });
+    const deleted = insert(destination.db, destination.note.id, 1, "kept ^abc123", "replacement");
+    destination.store.resolve({ conflict: deleted, choice: "mine", author: "person" });
+    expect(destination.store.resolveLink("Crow", "abc123")).toMatchObject({ status: "deleted", rev: 2 });
+    expect(destination.store.backlinks(destination.note.id).backlinks).toMatchObject([{ id: reference.id }]);
+    expect(destination.store.brokenLinks(destination.note.id).broken_links).toMatchObject([{ fromDoc: reference.id, toDoc: destination.note.id }]);
+    destination.db.close(); destination.store.close();
+});
+
+test("failed conflict state update rolls back revision and backlinks", () => {
     const { store, note, db } = setup();
-    const id = insert(db, note.id, 1);
+    const target = store.create({ title: "Treasure", text: "Gold ^abc123", author: "person" });
+    const id = insert(db, note.id, 1, "kept", "[[Treasure#^abc123]]");
     db.exec("CREATE TRIGGER fail_resolution BEFORE UPDATE ON conflicts BEGIN SELECT RAISE(ABORT, 'refused'); END");
     expect(() => store.resolve({ conflict: id, choice: "mine", author: "person" })).toThrow();
     expect(store.read(note.id)!.headRev).toBe(1);
     expect(store.read(note.id)!.text).toBe(note.text);
+    expect(store.backlinks(target.id).backlinks).toHaveLength(0);
     expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(1);
     db.close(); store.close();
 });
@@ -169,12 +191,15 @@ test("history pages at the cap", () => {
 
 test("@core migrates versions zero and one and preserves existing rows", () => {
     const { store, note, db, path } = setup();
-    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(NOTES_SCHEMA_VERSION);
     const columns = db.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
     expect(columns).toContain("at");
     expect(columns).toContain("block_id");
     const id = insert(db, note.id, 1);
-    db.exec("ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
+    db.exec(`DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state;
+        DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path;
+        ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at;
+        ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1`);
     db.close(); store.close();
     const reopened = NotesStore.open(path);
     try {
@@ -187,7 +212,7 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
     }
     const current = new Database(path);
     try {
-        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
+        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(NOTES_SCHEMA_VERSION);
     } finally {
         current.close();
     }
@@ -202,7 +227,9 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
 test("@core a failed migration rolls back its earlier schema step", () => {
     const { store, note, db, path } = setup();
     const id = insert(db, note.id, 1);
-    db.exec("ALTER TABLE conflicts DROP COLUMN at; PRAGMA user_version = 1");
+    db.exec(`DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state;
+        DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path;
+        ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; PRAGMA user_version = 1`);
     db.close(); store.close();
     expect(() => NotesStore.open(path)).toThrow("duplicate column name: block_id");
     const current = new Database(path);
