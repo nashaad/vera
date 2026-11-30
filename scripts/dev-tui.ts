@@ -721,7 +721,7 @@ export function processesUsingHome(home: string): readonly HomeProcess[] {
     return listed.stdout.split("\n").flatMap((line) => {
         if (!holds.test(line)) return [];
         const pid = Number.parseInt(line.trimStart().split(/\s/)[0] ?? "", 10);
-        if (!Number.isInteger(pid) || pid === process.pid) return [];
+        if (!Number.isInteger(pid) || pid === process.pid || clientLaunchHome(pid) !== home) return [];
         const match = /^\s*\d+\s+(\S+\s+\S+\s+\d{1,2}\s+\S+\s+\d{4})\s/.exec(line);
         return [{ pid, ...(match === null ? {} : { startedAt: normalizeStartTime(match[1]!) }) }];
     });
