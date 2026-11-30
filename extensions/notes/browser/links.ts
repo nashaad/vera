@@ -125,9 +125,14 @@ export class NoteLinks {
         }
     }
 
-    follow(target: string): void {
-        const generation = ++this.followGeneration;
+    clearFollowNotice(): void {
+        this.followGeneration++;
         this.followNotice.replaceChildren();
+    }
+
+    follow(target: string): void {
+        this.clearFollowNotice();
+        const generation = this.followGeneration;
         void this.api.resolveLink(target).then(result => {
             if (this.disposed || generation !== this.followGeneration) return;
             if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);

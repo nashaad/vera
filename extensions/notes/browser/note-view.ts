@@ -233,6 +233,7 @@ export class NoteView {
             this.editor,
             note.text,
             () => {
+                this.links.clearFollowNotice();
                 this.saver.changed();
                 if (this.rows.size > 0) this.renderConflicts();
             },
