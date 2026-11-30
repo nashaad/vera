@@ -42,6 +42,7 @@ Ctrl+O shows or hides the readable reasoning text returned by the provider.
 | Manage standing preferences | `/nudges` |
 | Manage extensions | `/extensions` |
 
+The rewind and fork pickers show prompt times in the terminal's local time zone.
 Rewind previews the change before confirmation. It changes conversation
 history, not workspace files or external effects. Enter confirms; Escape
 returns to the previous screen.
