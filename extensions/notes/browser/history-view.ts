@@ -90,8 +90,7 @@ export class HistoryView {
         const retained = new Set(this.revisions.map(revision => revision.rev));
         for (const [rev, row] of this.rows) {
             if (!retained.has(rev)) {
-                if (row.remove) row.remove();
-                else this.list.replaceChildren(...Array.from(this.rows).filter(([key]) => retained.has(key)).map(([, item]) => item));
+                row.remove();
                 this.rows.delete(rev);
             }
         }
@@ -99,7 +98,7 @@ export class HistoryView {
             const existing = this.rows.get(revision.rev);
             if (existing) {
                 if (revision.rev === this.selectedRev) existing.setAttribute("aria-current", "true");
-                else if (existing.removeAttribute) existing.removeAttribute("aria-current");
+                else existing.removeAttribute("aria-current");
                 continue;
             }
             const row = document.createElement("button");
@@ -187,7 +186,7 @@ export class HistoryView {
                 });
             });
             this.detail.append(heading, diff, restore);
-            const firstChange = diff.querySelector?.("ins, del");
+            const firstChange = diff.querySelector("ins, del");
             if (firstChange) {
                 const detailRect = this.detail.getBoundingClientRect();
                 const changeRect = firstChange.getBoundingClientRect();

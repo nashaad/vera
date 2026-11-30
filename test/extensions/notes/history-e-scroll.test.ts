@@ -1,20 +1,31 @@
 import { afterEach, expect, test } from "bun:test";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 
+let changeTop = 100;
 class Element {
     className = "";
     type = "";
     disabled = false;
     children: Element[] = [];
+    parent: Element | undefined;
+    scrollTop = 0;
+    clientHeight = 300;
+    top = 0;
+    bottom = 300;
     attributes = new Map<string, string>();
     listeners = new Map<string, () => void>();
     onclick: (() => void) | null = null;
     private value = "";
-    constructor(readonly tagName: string) {}
+    constructor(readonly tagName: string) {
+        if (tagName === "ins" || tagName === "del") { this.top = changeTop; this.bottom = changeTop + 20; }
+    }
     set textContent(value: string) { this.value = value; this.children = []; }
     get textContent(): string { return this.value + this.children.map(child => child.textContent).join(""); }
-    append(...children: Element[]): void { this.children.push(...children); }
-    replaceChildren(...children: Element[]): void { this.value = ""; this.children = children; }
+    append(...children: Element[]): void { for (const child of children) child.parent = this; this.children.push(...children); }
+    replaceChildren(...children: Element[]): void { this.value = ""; this.children = []; this.append(...children); }
+    remove(): void { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
+    querySelector(selector: string): Element | null { return this.children.find(child => selector.split(", ").includes(child.tagName)) ?? null; }
+    getBoundingClientRect(): { top: number; bottom: number } { return { top: this.top, bottom: this.bottom }; }
     setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
     removeAttribute(name: string): void { this.attributes.delete(name); }
     addEventListener(name: string, callback: () => void): void { this.listeners.set(name, callback); }
