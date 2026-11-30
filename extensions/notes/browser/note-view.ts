@@ -60,11 +60,13 @@ export class NoteView {
     private menu: HTMLElement | undefined;
     private readonly poller: PollLoop;
     private stopped = false;
+    private suspended = false;
     private paneVisible = typeof IntersectionObserver === "undefined";
     private liveError = false;
     private applyingRemote = false;
     private oversizedDraft = false;
     private savedTitle: string;
+    private leavingTitle: string | undefined;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
     private observedImageVersion = 0;
@@ -229,7 +231,8 @@ export class NoteView {
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
-            save: (rev, text, updates) => this.api.save(this.id, rev, text, updates),
+            save: (rev, text, updates, editor, signal) => this.api.save(this.id, rev, text, updates, editor, signal),
+            saveLeaving: (rev, leaving, updates, editor, signal) => this.api.saveLeaving(this.id, rev, leaving, updates, editor, signal),
             prepareText: () => this.conflicts.project(this.buffer.getText()),
             prepareUpdates: () => this.pendingConflictUpdates(),
             onUpdatesSaved: (updates, rejected) => this.acknowledgeUpdates(updates, rejected),
@@ -322,6 +325,67 @@ export class NoteView {
             }
         }
         return this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
+    }
+
+    hidden(): void {
+        if (!this.destroyed) void this.flush();
+    }
+
+    leave(): void {
+        if (this.destroyed) return;
+        this.suspended = true;
+        this.saver.leave();
+        const title = this.currentTitle();
+        if ((title !== this.savedTitle || this.renaming !== undefined) && title !== this.leavingTitle) {
+            this.leavingTitle = title;
+            void this.api.rename(this.id, title, true).then(() => {
+                if (this.leavingTitle === title) this.leavingTitle = undefined;
+                if (!this.destroyed) {
+                    this.savedTitle = title;
+                    this.onRename();
+                }
+            }).catch(() => {
+                if (this.leavingTitle === title) this.leavingTitle = undefined;
+            });
+        }
+    }
+
+    resume(): void {
+        if (this.stopped) return;
+        this.suspended = false;
+        this.saver.resume();
+        const base = this.saver.snapshot();
+        if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) this.saver.changed();
+        this.poller.visibilityChanged();
+        void (async () => {
+            let held = base;
+            while (!this.stopped && !this.suspended) {
+                const wasSaving = this.saver.isSaving();
+                const head = await this.api.read(this.id);
+                if (this.stopped || this.suspended) return;
+                const saving = this.saver.isSaving();
+                if (saving) await this.saver.waitForPending();
+                if (this.stopped || this.suspended) return;
+                if (wasSaving || saving || this.saver.isSaving() || this.saver.snapshot().rev !== held.rev) {
+                    held = this.saver.snapshot();
+                    continue;
+                }
+                if (!this.canApply(held.rev) || head.rev <= held.rev) return;
+                if (this.conflicts.project(this.buffer.getText()) !== held.text || this.pendingConflictUpdates().length > 0) {
+                    await this.saver.saveNow();
+                    return;
+                }
+                if (this.saver.receive(held.rev, head.rev, head.text, () => this.reconcile(held.text, head.text))) {
+                    this.links.refreshEmbeds();
+                    this.links.refreshBacklinks();
+                    this.imageVersion++;
+                    refreshImageSources(this.buffer.view);
+                }
+                return;
+            }
+        })().catch(error => {
+            if (!this.stopped) this.showOperationError("Live update failed", error);
+        });
     }
 
     async flush(): Promise<boolean> {
@@ -684,6 +748,7 @@ export class NoteView {
 
     private canApply(rev: number): boolean {
         return !this.stopped
+            && !this.suspended
             && !this.busy
             && this.transition === undefined
             && !this.choosing

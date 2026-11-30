@@ -32,7 +32,7 @@ test("source autosaves after the 800ms idle delay", async () => {
         await wait(400);
         expect(saves).toHaveLength(0);
         await wait(500);
-        expect(saves).toEqual([{ id: "note_01ARZ3NDEKTSV4RRFFQ69G5FAV", base_rev: 1, text: "crows" }]);
+        expect(saves).toEqual([expect.objectContaining({ id: "note_01ARZ3NDEKTSV4RRFFQ69G5FAV", base_rev: 1, text: "crows", editor: expect.objectContaining({ id: expect.any(String), seq: expect.any(Number) }) })]);
     } finally {
         close?.(); await wait(10); globalThis.fetch = previousFetch;
         if (previousWindow) Object.defineProperty(globalThis, "Window", previousWindow); else Reflect.deleteProperty(globalThis, "Window");
@@ -45,12 +45,12 @@ test("source flushes an unsaved edit when its page is unmounted", async () => {
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
     Object.defineProperty(globalThis, "Window", { configurable: true, value: window.Window });
     const previousFetch = globalThis.fetch;
-    const saves: unknown[] = [];
+    const saves: Array<{ body: unknown; keepalive: boolean | undefined }> = [];
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
         if (name === "save") {
-            saves.push(JSON.parse(String(init?.body)));
+            saves.push({ body: JSON.parse(String(init?.body)), keepalive: init?.keepalive });
             return Response.json({ rev: 2, patch: null, conflicts: [], ids: {}, merged: false });
         }
         throw new Error(`Unexpected request: ${name}`);
@@ -64,10 +64,17 @@ test("source flushes an unsaved edit when its page is unmounted", async () => {
         await wait(20);
         const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
         editor.dispatch({ changes: { from: 4, insert: "s" } });
+        window.dispatchEvent(new Event("pagehide"));
+        window.dispatchEvent(new Event("pagehide"));
         close();
         close = undefined;
+        window.dispatchEvent(new Event("pagehide"));
         await wait(20);
-        expect(saves).toEqual([{ id: "note_01ARZ3NDEKTSV4RRFFQ69G5FAV", base_rev: 1, text: "crows" }]);
+        expect(saves).toEqual([{ keepalive: true, body: expect.objectContaining({
+            id: "note_01ARZ3NDEKTSV4RRFFQ69G5FAV", base_rev: 1,
+            change: { from: 4, to: 4, insert: "s" },
+            editor: expect.objectContaining({ id: expect.any(String), seq: expect.any(Number) }),
+        }) }]);
     } finally {
         close?.();
         await wait(10);

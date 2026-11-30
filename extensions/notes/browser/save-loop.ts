@@ -1,4 +1,6 @@
-import type { NoteConflict, NoteConflictUpdate, NoteTextChange, SaveNoteResult } from "../types.ts";
+import type { NoteConflict, NoteConflictUpdate, NoteSaveEditor, NoteTextChange, SaveNoteResult } from "../types.ts";
+import { singleTextChange, textFingerprint } from "../save-change.ts";
+import type { LeavingSave } from "./api.ts";
 
 export type SaveStatus = "saved" | "waiting" | "saving" | "error";
 
@@ -13,7 +15,8 @@ export interface SaveLoopOptions {
     readonly rev: number;
     readonly text: string;
     readonly buffer: SaveBuffer;
-    readonly save: (baseRev: number, text: string, updates: readonly NoteConflictUpdate[]) => Promise<SaveNoteResult>;
+    readonly save: (baseRev: number, text: string, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor, signal: AbortSignal) => Promise<SaveNoteResult>;
+    readonly saveLeaving?: (baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor, signal: AbortSignal) => Promise<SaveNoteResult>;
     readonly onStatus: (status: SaveStatus, message?: string) => void;
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
     readonly prepareText?: () => string;
@@ -29,16 +32,36 @@ export interface SaveLoopOptions {
 }
 
 const SAVE_DELAY_MS = 800;
+const SAVE_MAX_DELAY_MS = 5_000;
+const SAVE_TIMEOUT_MS = 10_000;
+
+class SaveTimeoutError extends Error {}
+
+interface ActiveSave {
+    readonly sequence: number;
+    readonly baseRev: number;
+    readonly baseText: string;
+    readonly text: string;
+    readonly updates: readonly NoteConflictUpdate[];
+    readonly leaving: boolean;
+}
 
 export class SaveLoop {
     private rev: number;
     private savedText: string;
     private timer: ReturnType<typeof setTimeout> | undefined;
+    private deadline: ReturnType<typeof setTimeout> | undefined;
     private running: Promise<boolean> | undefined;
     private drainRequested = false;
     private readonly setTimer: NonNullable<SaveLoopOptions["setTimer"]>;
     private readonly clearTimer: NonNullable<SaveLoopOptions["clearTimer"]>;
     private stopped = false;
+    private suspended = false;
+    private deferredUpdatesSettled: readonly number[] | undefined;
+    private readonly editorId = globalThis.crypto.randomUUID();
+    private sequence = 0;
+    private active: ActiveSave | undefined;
+    private unanswered: ActiveSave | undefined;
 
     constructor(private readonly options: SaveLoopOptions) {
         this.rev = options.rev;
@@ -54,7 +77,7 @@ export class SaveLoop {
     }
 
     changed(): void {
-        if (this.stopped) return;
+        if (this.stopped || this.suspended) return;
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         if (this.showBlocked()) return;
@@ -63,6 +86,14 @@ export class SaveLoop {
             this.timer = undefined;
             if (this.running === undefined) void this.saveNow();
         }, SAVE_DELAY_MS);
+        if (this.deadline === undefined) {
+            this.deadline = this.setTimer(() => {
+                this.deadline = undefined;
+                if (this.timer !== undefined) this.clearTimer(this.timer);
+                this.timer = undefined;
+                if (!this.stopped) void this.saveNow();
+            }, SAVE_MAX_DELAY_MS);
+        }
     }
 
     saveNow(): Promise<boolean> {
@@ -73,15 +104,76 @@ export class SaveLoop {
         return this.save(false);
     }
 
+    leave(): void {
+        if (this.stopped || this.suspended) return;
+        this.suspended = true;
+        this.drainRequested = false;
+        if (this.timer !== undefined) this.clearTimer(this.timer);
+        this.timer = undefined;
+        this.clearDeadline();
+        if (this.options.saveLeaving === undefined || this.showBlocked()) return;
+        let text: string;
+        let updates: readonly NoteConflictUpdate[];
+        try {
+            text = this.preparedText();
+            updates = snapshotUpdates(this.options.prepareUpdates?.() ?? []);
+        } catch (error) {
+            const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+            this.options.onStatus("error", message);
+            return;
+        }
+        const previous = this.active ?? this.unanswered;
+        if (previous === undefined && text === this.savedText && updates.length === 0) return;
+        if (this.active !== undefined && this.active.text === text && sameUpdates(this.active.updates, updates)) return;
+        const sequence = ++this.sequence;
+        const operation: ActiveSave = {
+            sequence, baseRev: this.rev, baseText: this.savedText, text, updates, leaving: true,
+        };
+        const leaving = this.leavingRequest(operation, previous);
+        if (this.running !== undefined && previous === undefined) {
+            void this.timedSave(signal => this.options.saveLeaving!(operation.baseRev, leaving, updates, { id: this.editorId, seq: sequence }, signal)).catch(error => {
+                if (!this.stopped) this.options.onStatus("error", error instanceof Error ? error.message : "Please try saving again.");
+            });
+            return;
+        }
+        if (this.active !== undefined) this.options.buffer.endSave();
+        this.options.buffer.beginSave();
+        this.active = operation;
+        this.options.onStatus("saving");
+        const running = this.saveLeaving(operation, leaving);
+        this.running = running;
+        void running.then(saved => {
+            if (this.running !== running) return;
+            this.running = undefined;
+            if (this.stopped || !saved || this.showBlocked()) return;
+            const dirty = this.preparedText() !== this.savedText || (this.options.prepareUpdates?.().length ?? 0) > 0;
+            if (dirty) this.changed();
+            else if (!this.showUnsaved()) this.options.onStatus("saved");
+        });
+    }
+
+    resume(): void {
+        if (this.stopped) return;
+        this.suspended = false;
+        const rejected = this.deferredUpdatesSettled;
+        this.deferredUpdatesSettled = undefined;
+        if (rejected !== undefined) void this.settleUpdates(rejected);
+        if (this.unanswered !== undefined) this.changed();
+    }
+
     private save(drain: boolean): Promise<boolean> {
-        if (this.stopped) return Promise.resolve(false);
+        if (this.stopped || this.suspended) return Promise.resolve(false);
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         if (this.showBlocked()) return Promise.resolve(false);
         if (this.running !== undefined) {
-            if (drain) this.drainRequested = true;
+            if (drain) {
+                this.drainRequested = true;
+                this.clearDeadline();
+            }
             return this.running;
         }
+        this.clearDeadline();
         this.drainRequested = drain;
         const running = this.drain();
         this.running = running;
@@ -101,7 +193,7 @@ export class SaveLoop {
     }
 
     private async applyRemote<T extends { rev: number; patch: readonly NoteTextChange[] | null }>(request: (rev: number) => Promise<T>): Promise<T> {
-        if (this.running !== undefined || this.options.buffer.getText() !== this.savedText) throw new Error("The note changed. Save it and try again.");
+        if (this.running !== undefined || this.unanswered !== undefined || this.options.buffer.getText() !== this.savedText) throw new Error("The note changed. Save it and try again.");
         const text = this.savedText;
         this.options.buffer.beginSave();
         const operation = (async () => {
@@ -145,8 +237,12 @@ export class SaveLoop {
         return this.running !== undefined;
     }
 
+    async waitForPending(): Promise<void> {
+        await this.running;
+    }
+
     receive(expectedRev: number, rev: number, text: string, apply: () => void): boolean {
-        if (this.stopped || this.running !== undefined || this.rev !== expectedRev || rev <= expectedRev) return false;
+        if (this.stopped || this.running !== undefined || this.unanswered !== undefined || this.rev !== expectedRev || rev <= expectedRev) return false;
         apply();
         this.rev = rev;
         this.savedText = text;
@@ -160,6 +256,12 @@ export class SaveLoop {
         this.stopped = true;
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
+        this.clearDeadline();
+    }
+
+    private clearDeadline(): void {
+        if (this.deadline !== undefined) this.clearTimer(this.deadline);
+        this.deadline = undefined;
     }
 
     private preparedText(): string {
@@ -206,47 +308,37 @@ export class SaveLoop {
     }
 
     private async drain(): Promise<boolean> {
-        while (!this.stopped) {
+        while (!this.stopped && !this.suspended) {
             if (this.showBlocked()) return false;
             const text = this.preparedText();
-            const updates = (this.options.prepareUpdates?.() ?? []).map(update => ({
-                ...update, foldIds: update.foldIds === undefined ? undefined : [...update.foldIds],
-            }));
-            if (text === this.savedText && updates.length === 0) break;
-            const baseRev = this.rev;
+            const updates = snapshotUpdates(this.options.prepareUpdates?.() ?? []);
+            if (text === this.savedText && updates.length === 0 && this.unanswered === undefined) break;
+            const previous = this.unanswered;
+            const operation: ActiveSave = {
+                sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText, text, updates, leaving: false,
+            };
+            this.active = operation;
             this.options.buffer.beginSave();
             this.options.onStatus("saving");
             try {
-                const result = await this.options.save(baseRev, text, updates);
-                if (this.stopped) return false;
-                const savedText = applyPatch(text, result.patch ?? []);
-                const rejected = result.rejected_conflict_updates ?? [];
-                await this.options.onUpdatesSaved?.(updates, rejected);
-                if (this.stopped) return false;
-                if (this.showBlocked()) {
-                    this.rev = result.rev;
-                    this.savedText = savedText;
+                const editor = { id: this.editorId, seq: operation.sequence };
+                const leaving = previous === undefined ? undefined : this.leavingRequest(operation, previous);
+                const result = await this.timedSave(signal => leaving !== undefined && this.options.saveLeaving !== undefined
+                    ? this.options.saveLeaving(operation.baseRev, leaving, updates, editor, signal)
+                    : this.options.save(operation.baseRev, text, updates, editor, signal));
+                if (this.isCurrent(operation)) this.unanswered = undefined;
+                if (!await this.acceptSave(operation, result)) return false;
+            } catch (error) {
+                if (error instanceof SaveTimeoutError && this.isCurrent(operation)) {
+                    this.unanswered = operation;
+                    if (!this.stopped && !this.suspended) continue;
                     return false;
                 }
-                if (this.options.applySaveResult !== undefined) {
-                    this.options.applySaveResult(text, savedText, result.patch, result.conflicts, rejected);
-                } else if (result.patch !== null) {
-                    this.options.buffer.applyPatch(result.patch);
-                }
-                this.rev = result.rev;
-                this.savedText = savedText;
-                this.options.onSaved?.(baseRev, result.rev);
-                if (updates.length > 0 || rejected.length > 0) await this.options.onUpdatesSettled?.(rejected);
-                if (this.stopped) return false;
-                if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
-            } catch (error) {
-                if (this.stopped || this.showBlocked()) return false;
-                const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
-                this.options.onStatus("error", message);
-                return false;
+                return this.saveFailed(operation, error);
             } finally {
-                this.options.buffer.endSave();
+                this.finishOperation(operation);
             }
+            if (this.suspended) return false;
             if (!this.drainRequested) {
                 if (this.showBlocked()) return false;
                 const dirty = this.preparedText() !== this.savedText || (this.options.prepareUpdates?.().length ?? 0) > 0;
@@ -256,9 +348,112 @@ export class SaveLoop {
                 return true;
             }
         }
-        if (this.stopped || this.showUnsaved()) return false;
+        if (this.stopped || this.suspended || this.showUnsaved()) return false;
         this.options.onStatus("saved");
         return true;
+    }
+
+    private async saveLeaving(operation: ActiveSave, leaving: LeavingSave): Promise<boolean> {
+        let saved = false;
+        let retry = false;
+        try {
+            const result = await this.timedSave(signal => this.options.saveLeaving!(operation.baseRev, leaving, operation.updates, { id: this.editorId, seq: operation.sequence }, signal));
+            if (this.isCurrent(operation)) this.unanswered = undefined;
+            saved = await this.acceptSave(operation, result);
+        } catch (error) {
+            if (!(error instanceof SaveTimeoutError) || !this.isCurrent(operation)) return this.saveFailed(operation, error);
+            this.unanswered = operation;
+            retry = !this.stopped && !this.suspended;
+        } finally {
+            this.finishOperation(operation);
+        }
+        if (retry || (saved && this.drainRequested && !this.stopped && !this.suspended)) return this.drain();
+        return saved;
+    }
+
+    private leavingRequest(operation: ActiveSave, previous: ActiveSave | undefined): LeavingSave {
+        return {
+            base: textFingerprint(operation.baseText),
+            change: singleTextChange(operation.baseText, operation.text),
+            ...(previous !== undefined && previous.baseRev === operation.baseRev && previous.baseText === operation.baseText
+                ? { inFlight: { seq: previous.sequence, change: singleTextChange(operation.baseText, previous.text) } }
+                : {}),
+        };
+    }
+
+    private async timedSave(request: (signal: AbortSignal) => Promise<SaveNoteResult>): Promise<SaveNoteResult> {
+        const controller = new AbortController();
+        let expired = false;
+        const timer = this.setTimer(() => {
+            expired = true;
+            controller.abort();
+        }, SAVE_TIMEOUT_MS);
+        try {
+            const result = await request(controller.signal);
+            if (expired) throw new SaveTimeoutError();
+            return result;
+        } catch (error) {
+            if (expired) throw new SaveTimeoutError();
+            throw error;
+        } finally {
+            this.clearTimer(timer);
+        }
+    }
+
+    private async acceptSave(operation: ActiveSave, result: SaveNoteResult): Promise<boolean> {
+        if (!this.isCurrent(operation)) return false;
+        const savedText = applyPatch(operation.text, result.patch ?? []);
+        const rejected = result.rejected_conflict_updates ?? [];
+        await this.options.onUpdatesSaved?.(operation.updates, rejected);
+        if (!this.isCurrent(operation)) return false;
+        if (this.showBlocked()) {
+            this.rev = result.rev;
+            this.savedText = savedText;
+            return false;
+        }
+        if (this.options.applySaveResult !== undefined) {
+            this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected);
+        } else if (result.patch !== null) {
+            this.options.buffer.applyPatch(result.patch);
+        }
+        this.rev = result.rev;
+        this.savedText = savedText;
+        this.options.onSaved?.(operation.baseRev, result.rev);
+        if (operation.updates.length > 0 || rejected.length > 0) {
+            if (this.suspended) this.deferredUpdatesSettled = rejected;
+            else await this.options.onUpdatesSettled?.(rejected);
+        }
+        if (!this.isCurrent(operation)) return false;
+        if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
+        return true;
+    }
+
+    private async settleUpdates(rejected: readonly number[]): Promise<void> {
+        try {
+            await this.options.onUpdatesSettled?.(rejected);
+        } catch (error) {
+            if (this.stopped) return;
+            const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+            this.options.onStatus("error", message);
+        }
+    }
+
+    private saveFailed(operation: ActiveSave, error: unknown): false {
+        if (!this.isCurrent(operation) || this.showBlocked()) return false;
+        const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "superseded") this.changed();
+        else this.options.onStatus("error", message);
+        return false;
+    }
+
+    private isCurrent(operation: ActiveSave): boolean {
+        return !this.stopped && this.active === operation && this.sequence === operation.sequence;
+    }
+
+    private finishOperation(operation: ActiveSave): void {
+        if (this.active !== operation) return;
+        this.active = undefined;
+        this.options.buffer.endSave();
     }
 
     private showUnsaved(): boolean {
@@ -271,9 +466,18 @@ export class SaveLoop {
     private showBlocked(): boolean {
         const message = this.options.blockedReason?.();
         if (message === undefined) return false;
+        this.clearDeadline();
         this.options.onStatus("error", message);
         return true;
     }
+}
+
+function snapshotUpdates(updates: readonly NoteConflictUpdate[]): NoteConflictUpdate[] {
+    return updates.map(update => ({ ...update, foldIds: update.foldIds === undefined ? undefined : [...update.foldIds] }));
+}
+
+function sameUpdates(left: readonly NoteConflictUpdate[], right: readonly NoteConflictUpdate[]): boolean {
+    return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export function applyPatch(text: string, patch: readonly NoteTextChange[]): string {

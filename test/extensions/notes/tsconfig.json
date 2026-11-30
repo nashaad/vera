@@ -17,6 +17,8 @@
         "page-context.test.ts",
         "page-links.test.ts",
         "page-open-with.test.ts",
+        "page-exit-live.test.ts",
+        "page-lifecycle-events.test.ts",
         "editor-page-url.test.ts",
         "editor-conformance.test.ts",
         "editor-conformance-adapter.ts",

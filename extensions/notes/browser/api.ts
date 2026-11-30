@@ -57,6 +57,10 @@ export interface BacklinkPage {
     readonly next_cursor: BacklinkCursor | null;
 }
 
+function wireUpdates(updates?: readonly NoteConflictUpdate[]) {
+    return updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds, defer_mine: update.deferMine }));
+}
+
 export class NotesRequestError extends Error {
     constructor(readonly code: string, readonly currentText?: string) {
         super(code === "paragraph_changed" ? "The paragraph changed. Review the current text and try again." : code);
@@ -68,6 +72,17 @@ export interface UploadResult {
     readonly note: { readonly id: string };
     readonly result?: SaveNoteResult;
     readonly warnings?: readonly string[];
+}
+
+export interface SaveEditor {
+    readonly id: string;
+    readonly seq: number;
+}
+
+export interface LeavingSave {
+    readonly base: { readonly length: number; readonly hash: string };
+    readonly change: NoteTextChange;
+    readonly inFlight?: { readonly seq: number; readonly change: NoteTextChange };
 }
 
 export interface EditorIdentity {
@@ -103,15 +118,22 @@ export class NotesApi {
         return this.request("create", { title: "Untitled note", text: "" });
     }
 
-    rename(id: string, title: string): Promise<NoteDocument> {
-        return this.request("rename", { id, title });
+    rename(id: string, title: string, keepalive = false): Promise<NoteDocument> {
+        return this.request("rename", { id, title }, keepalive);
     }
 
-    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[]): Promise<SaveNoteResult> {
+    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[], editor?: SaveEditor, signal?: AbortSignal): Promise<SaveNoteResult> {
         return this.request("save", {
-            id, base_rev: baseRev, text,
-            conflict_updates: updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds, defer_mine: update.deferMine })),
-        });
+            id, base_rev: baseRev, text, editor,
+            conflict_updates: wireUpdates(updates),
+        }, true, signal);
+    }
+
+    saveLeaving(id: string, baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: SaveEditor, signal?: AbortSignal): Promise<SaveNoteResult> {
+        return this.request("save", {
+            id, base_rev: baseRev, base: leaving.base, change: leaving.change,
+            in_flight: leaving.inFlight, editor, conflict_updates: wireUpdates(updates),
+        }, true, signal);
     }
 
     conflicts(id: string, state: "open" | "resolved" = "open"): Promise<ConflictPage> {
@@ -244,12 +266,24 @@ export class NotesApi {
         return this.request("restore", { id, rev });
     }
 
-    private async request<T>(name: string, body: object): Promise<T> {
-        const response = await fetch(`${this.prefix}${name}`, {
+    private async request<T>(name: string, body: object, keepalive = false, signal?: AbortSignal): Promise<T> {
+        const serialized = JSON.stringify(body);
+        const fits = !keepalive || new TextEncoder().encode(serialized).byteLength <= 64 * 1024;
+        if (keepalive && !fits && "change" in body) console.warn("Notes save exceeds the 64 KiB keepalive limit; sending an ordinary request.");
+        const init: RequestInit = {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-        });
+            body: serialized,
+            signal,
+        };
+        let response: Response;
+        try {
+            response = await fetch(`${this.prefix}${name}`, keepalive && fits ? { ...init, keepalive: true } : init);
+        } catch (error) {
+            if (signal?.aborted || !keepalive || !fits || !(error instanceof TypeError)) throw error;
+            console.warn("Notes keepalive request failed; sending an ordinary request.");
+            response = await fetch(`${this.prefix}${name}`, init);
+        }
         return await this.check(response, name) as T;
     }
 

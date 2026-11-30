@@ -43,7 +43,7 @@ export class PollLoop {
         this.unsubscribe = undefined;
     }
 
-    private visibilityChanged(): void {
+    visibilityChanged(): void {
         this.cancelTimer();
         this.schedule();
     }

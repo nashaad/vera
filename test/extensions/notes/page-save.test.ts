@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NotesStore } from "../../../extensions/notes/store.ts";
 import { SaveLoop, type SaveBuffer, type SaveStatus } from "../../../extensions/notes/browser/save-loop.ts";
 import type { NoteConflict, NoteConflictUpdate, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 
@@ -74,11 +78,120 @@ function setup(buffer: SaveBuffer, initialText = buffer.getText(), blockedReason
 }
 
 async function settle(): Promise<void> {
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let index = 0; index < 8; index++) await Promise.resolve();
 }
 
 describe("Notes page save loop", () => {
+    test("@core pagehide suppresses clean and identical in-flight saves", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const ordinary: Array<(result: SaveNoteResult) => void> = [];
+        let leaving = 0;
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            save: () => new Promise(resolve => ordinary.push(resolve)),
+            saveLeaving: async () => { leaving++; return success(2); },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        loop.leave();
+        clock.tick(5000);
+        expect(leaving).toBe(0);
+        loop.resume();
+        buffer.text = "crow sails";
+        loop.changed();
+        clock.tick(800);
+        expect(ordinary).toHaveLength(1);
+        loop.leave();
+        loop.leave();
+        expect(leaving).toBe(0);
+        ordinary[0]!(success(2));
+        await settle();
+        clock.tick(10000);
+        expect(ordinary).toHaveLength(1);
+        expect(buffer.text).toBe("crow sails");
+    });
+
+    test("@core pagehide sends new text once and does not drain pending replies", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const ordinary: Array<(result: SaveNoteResult) => void> = [];
+        const leaving: Array<{ change: unknown; inFlight: unknown; resolve: (result: SaveNoteResult) => void }> = [];
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            save: () => new Promise(resolve => ordinary.push(resolve)),
+            saveLeaving: (_rev, request) => new Promise(resolve => leaving.push({ change: request.change, inFlight: request.inFlight, resolve })),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "crow sails";
+        void loop.saveNow();
+        buffer.text = "crow sails north";
+        loop.changed();
+        loop.leave();
+        loop.leave();
+        expect(leaving).toHaveLength(1);
+        expect(leaving[0]!.change).toEqual({ from: 4, to: 4, insert: " sails north" });
+        expect(leaving[0]!.inFlight).toBeDefined();
+        ordinary[0]!(success(2));
+        await settle();
+        leaving[0]!.resolve(success(3));
+        await settle();
+        clock.tick(10000);
+        expect(ordinary).toHaveLength(1);
+        expect(loop.snapshot()).toEqual({ rev: 3, text: "crow sails north" });
+    });
+
+    test("@core pagehide sends changed conflict updates and defers metadata reads", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const updates: NoteConflictUpdate[] = [{ id: 1, mine: "first" }];
+        const ordinary: Array<(result: SaveNoteResult) => void> = [];
+        const leaving: Array<{ updates: readonly NoteConflictUpdate[]; resolve: (result: SaveNoteResult) => void }> = [];
+        const acknowledged: Array<readonly NoteConflictUpdate[]> = [];
+        let metadataReads = 0;
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            prepareUpdates: () => updates,
+            onUpdatesSaved: saved => { acknowledged.push(saved); updates.length = 0; },
+            onUpdatesSettled: () => { metadataReads++; },
+            save: () => new Promise(resolve => ordinary.push(resolve)),
+            saveLeaving: (_rev, _request, sent) => new Promise(resolve => leaving.push({ updates: sent, resolve })),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        void loop.saveNow();
+        updates[0] = { id: 1, mine: "second" };
+        loop.leave();
+        expect(leaving[0]!.updates).toEqual([{ id: 1, mine: "second" }]);
+        leaving[0]!.resolve(success(2));
+        await settle();
+        ordinary[0]!(success(3));
+        await settle();
+        clock.tick(10000);
+        expect(acknowledged).toEqual([[{ id: 1, mine: "second" }]]);
+        expect(ordinary).toHaveLength(1);
+        expect(metadataReads).toBe(0);
+        loop.resume();
+        await settle();
+        expect(metadataReads).toBe(1);
+    });
+
+    test("@core resume preserves unsaved text and permits later typing to save", async () => {
+        const buffer = new Buffer("crow");
+        const { clock, calls, loop } = setup(buffer);
+        buffer.text = "crow sails";
+        loop.changed();
+        loop.leave();
+        clock.tick(10000);
+        expect(calls).toHaveLength(0);
+        expect(buffer.text).toBe("crow sails");
+        loop.resume();
+        buffer.text += " north";
+        loop.changed();
+        clock.tick(800);
+        expect(calls[0]!.text).toBe("crow sails north");
+        calls[0]!.resolve(success(2));
+        await settle();
+    });
+
     test("reports saved for a projected head without re-preparing updates for status", async () => {
         const buffer = new Buffer("visible draft");
         const statuses: SaveStatus[] = [];
@@ -208,6 +321,196 @@ describe("Notes page save loop", () => {
         calls[0]!.resolve(success(2));
         await settle();
         expect(statuses.at(-1)?.status).toBe("saved");
+    });
+
+    test("@core continuous typing starts a save at least every five seconds", async () => {
+        const buffer = new Buffer("crow");
+        const { clock, calls, loop } = setup(buffer);
+        for (let index = 0; index < 12; index++) {
+            buffer.text += "x";
+            loop.changed();
+            clock.tick(400);
+        }
+        expect(calls).toHaveLength(0);
+        clock.tick(200);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.text).toBe(`crow${"x".repeat(12)}`);
+        calls[0]!.resolve(success(2));
+        await settle();
+        for (let index = 0; index < 12; index++) {
+            buffer.text += "y";
+            loop.changed();
+            clock.tick(400);
+        }
+        expect(calls).toHaveLength(1);
+        clock.tick(200);
+        expect(calls).toHaveLength(2);
+        expect(calls[1]!.text).toBe(`crow${"x".repeat(12)}${"y".repeat(12)}`);
+        calls[1]!.resolve(success(3));
+        await settle();
+        loop.stop();
+    });
+
+    test("@core an unanswered save is aborted after ten seconds and retried with its predecessor", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const ordinary: Array<{ seq: number; signal: AbortSignal }> = [];
+        const retries: Array<{ request: import("../../../extensions/notes/browser/api.ts").LeavingSave; seq: number; resolve: (result: SaveNoteResult) => void }> = [];
+        let active = 0;
+        let maximumActive = 0;
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            save: (_rev, _text, _updates, editor, signal) => new Promise((_resolve, reject) => {
+                active++;
+                maximumActive = Math.max(maximumActive, active);
+                ordinary.push({ seq: editor.seq, signal });
+                signal.addEventListener("abort", () => { active--; reject(new DOMException("Aborted", "AbortError")); }, { once: true });
+            }),
+            saveLeaving: (_rev, request, _updates, editor) => new Promise(resolve => {
+                active++;
+                maximumActive = Math.max(maximumActive, active);
+                retries.push({ request, seq: editor.seq, resolve: result => { active--; resolve(result); } });
+            }),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "crow sails";
+        loop.changed();
+        clock.tick(800);
+        buffer.text = "crow sails north";
+        loop.changed();
+        clock.tick(9_999);
+        await settle();
+        expect(ordinary[0]!.signal.aborted).toBe(false);
+        expect(retries).toHaveLength(0);
+        clock.tick(1);
+        await settle();
+        expect(ordinary[0]!.signal.aborted).toBe(true);
+        expect(retries).toHaveLength(1);
+        expect(retries[0]!.seq).toBeGreaterThan(ordinary[0]!.seq);
+        expect(retries[0]!.request.inFlight).toEqual({ seq: ordinary[0]!.seq, change: { from: 4, to: 4, insert: " sails" } });
+        expect(retries[0]!.request.change).toEqual({ from: 4, to: 4, insert: " sails north" });
+        expect(maximumActive).toBe(1);
+        retries[0]!.resolve(success(2));
+        await settle();
+        expect(loop.snapshot()).toEqual({ rev: 2, text: "crow sails north" });
+        expect(buffer.text).toBe("crow sails north");
+        loop.stop();
+    });
+
+    test("@core a timed-out save retains text in a file-backed store whether it landed or not", async () => {
+        const root = mkdtempSync(join(tmpdir(), "notes-timeout-"));
+        const store = NotesStore.open(join(root, "notes.db"));
+        try {
+            for (const landed of [false, true]) {
+                const note = store.create({ title: "Note", text: "crow", author: "person" });
+                const clock = new Clock();
+                const buffer = new Buffer(note.text);
+                const statuses: Array<{ status: SaveStatus; message?: string }> = [];
+                const loop = new SaveLoop({
+                    rev: note.headRev, text: note.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+                    save: (baseRev, text, _updates, editor, signal) => new Promise((_resolve, reject) => {
+                        if (landed) store.save({ id: note.id, baseRev, text, editor, author: "person" });
+                        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+                    }),
+                    saveLeaving: async (baseRev, leaving, _updates, editor) => store.save({
+                        id: note.id, baseRev, base: leaving.base, change: leaving.change,
+                        inFlight: leaving.inFlight, editor, author: "person",
+                    }),
+                    onStatus: (status, message) => { statuses.push({ status, message }); }, onConflicts: () => {},
+                });
+                buffer.text = "crow sails";
+                loop.changed();
+                clock.tick(800);
+                buffer.text += " north";
+                loop.changed();
+                clock.tick(10_000);
+                await settle();
+                expect({ text: store.read(note.id)!.text, status: statuses.at(-1) }).toEqual({ text: "crow sails north", status: { status: "saved", message: undefined } });
+                expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(0);
+                loop.stop();
+            }
+        } finally {
+            store.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test("@core resuming with an unanswered save preserves a reverted draft", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const retries: import("../../../extensions/notes/browser/api.ts").LeavingSave[] = [];
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            save: (_rev, _text, _updates, _editor, signal) => new Promise((_resolve, reject) => {
+                signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+            }),
+            saveLeaving: async (_rev, request) => { retries.push(request); return success(3); },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "crow sails";
+        loop.changed();
+        clock.tick(800);
+        loop.leave();
+        clock.tick(10_000);
+        await settle();
+        buffer.text = "crow";
+        loop.resume();
+        expect(loop.receive(1, 2, "crow sails", () => { buffer.text = "crow sails"; })).toBe(false);
+        clock.tick(800);
+        await settle();
+        expect(retries).toHaveLength(1);
+        expect(retries[0]!.change).toEqual({ from: 4, to: 4, insert: "" });
+        expect(retries[0]!.inFlight?.change).toEqual({ from: 4, to: 4, insert: " sails" });
+        expect(buffer.text).toBe("crow");
+        loop.stop();
+    });
+
+    test("@core a timeout retries even if the editor returned to the previous text", async () => {
+        const clock = new Clock();
+        const buffer = new Buffer("crow");
+        const retries: import("../../../extensions/notes/browser/api.ts").LeavingSave[] = [];
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+            save: (_rev, _text, _updates, _editor, signal) => new Promise((_resolve, reject) => {
+                signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+            }),
+            saveLeaving: async (_rev, request) => { retries.push(request); return success(3); },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "crow sails";
+        loop.changed();
+        clock.tick(800);
+        buffer.text = "crow";
+        loop.changed();
+        clock.tick(10_000);
+        await settle();
+        expect(retries).toHaveLength(1);
+        expect(retries[0]!.change).toEqual({ from: 4, to: 4, insert: "" });
+        expect(retries[0]!.inFlight?.change).toEqual({ from: 4, to: 4, insert: " sails" });
+        expect(buffer.text).toBe("crow");
+        loop.stop();
+    });
+
+    test("@core the five-second deadline drains typing behind an in-flight save", async () => {
+        const buffer = new Buffer("crow");
+        const { clock, calls, loop } = setup(buffer);
+        buffer.text += " sails";
+        loop.changed();
+        clock.tick(800);
+        expect(calls).toHaveLength(1);
+        for (let index = 0; index < 13; index++) {
+            buffer.text += "x";
+            loop.changed();
+            clock.tick(400);
+        }
+        expect(calls).toHaveLength(1);
+        calls[0]!.resolve(success(2));
+        await settle();
+        expect(calls).toHaveLength(2);
+        expect(calls[1]!.text).toBe(`crow sails${"x".repeat(13)}`);
+        calls[1]!.resolve(success(3));
+        await settle();
+        loop.stop();
     });
 
     test("@core saveNow flushes immediately and serializes changes made in flight", async () => {

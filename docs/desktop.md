@@ -316,9 +316,15 @@ edit it, use the table controls to change rows, columns and alignment, or choose
 Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
 leaves the grid, and Alt+F10 focuses the table toolbar.
 
-Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
-Linux) to save without waiting. The title saves when you finish editing it.
-Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+Text saves 800 ms after you stop typing, and a save starts at least every five
+seconds while you continue typing unless an earlier save is still waiting for
+an answer. A save with no answer is retried after ten seconds. Press Cmd+S
+(Ctrl+S on Windows and Linux) to save without waiting. Leaving the page sends
+unsaved text and the changed title. On desktop quit, open extension pages have
+up to 500 ms to finish their requests. A request may not finish if Vera is
+unavailable, or if the leaving change is too large for the browser's keepalive
+limit. Notes are stored locally in the Vera home. A note can hold up to 1 MiB
+of text.
 
 The Vera editor, Markdown source and read-only embeds color code in closed fences
 for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,

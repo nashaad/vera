@@ -99,7 +99,7 @@ describe("Notes page editor saves", () => {
             editor!.contentDOM.dispatchEvent(event);
             expect(event.defaultPrevented).toBe(true);
             expect(calls).toEqual([{ rev: 1, text: "Friday with toast" }]);
-            await settle();
+            for (let attempt = 0; attempt < 100 && note.element.querySelector(".notes-conflict-box") === null; attempt++) await settle();
             const boxes = Array.from(note.element.querySelectorAll(".notes-conflict-box"));
             expect(boxes).toHaveLength(1);
             expect(boxes[0]!.textContent).toContain("Friday with toast");
@@ -296,7 +296,7 @@ describe("Notes page editor saves", () => {
         buffer.view.dispatch({ changes: { from: buffer.view.state.doc.line(2).to, insert: "!" } });
         const selection = buffer.view.state.selection.main.head;
         calls[0]!.resolve(success(2, [{ from: 4, to: 9, insert: "NORTH" }]));
-        await settle();
+        for (let attempt = 0; attempt < 100 && calls.length < 2; attempt++) await settle();
         expect(buffer.getText()).toBe("The NORTH\r\nsouth!\r\n");
         expect(buffer.view.state.selection.main.head).toBe(selection);
         expect(calls).toHaveLength(2);

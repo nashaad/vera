@@ -17,7 +17,20 @@ export function mount(root: HTMLElement, context: Context): () => void {
     installStyle();
     const page = new NotesPage(root, new NotesApi(context.api), context.desktop);
     page.start();
-    return () => page.stop();
+    const doc = root.ownerDocument;
+    const win = doc.defaultView;
+    const hidden = () => { if (doc.visibilityState === "hidden") page.hidden(); };
+    const leave = () => page.leave();
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) page.resume(); };
+    doc.addEventListener("visibilitychange", hidden);
+    win?.addEventListener("pagehide", leave);
+    win?.addEventListener("pageshow", resume);
+    return () => {
+        doc.removeEventListener("visibilitychange", hidden);
+        win?.removeEventListener("pagehide", leave);
+        win?.removeEventListener("pageshow", resume);
+        page.stop();
+    };
 }
 
 class NotesPage {
@@ -34,6 +47,7 @@ class NotesPage {
     private searchTimer: ReturnType<typeof setTimeout> | undefined;
     private switching = false;
     private stopped = false;
+    private suspended = false;
     private picker: EditorPicker | undefined;
     private pages: readonly EditorPage[] = [];
     private selected: EditorIdentity | null = null;
@@ -113,13 +127,30 @@ class NotesPage {
         void this.refresh();
     }
 
+    hidden(): void {
+        this.active?.hidden();
+    }
+
+    resume(): void {
+        this.suspended = false;
+        this.active?.resume();
+    }
+
+    leave(): void {
+        this.suspended = true;
+        this.active?.leave();
+    }
+
     stop(): void {
         this.stopped = true;
         this.desktop.setContextProvider(undefined);
         if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
         const active = this.active;
         this.active = undefined;
-        if (active !== undefined) void active.flush().finally(() => active.destroy());
+        if (active !== undefined) {
+            if (this.suspended) active.destroy();
+            else void active.flush().then(() => active.destroy(), () => active.destroy());
+        }
     }
 
     private async refresh(): Promise<void> {
