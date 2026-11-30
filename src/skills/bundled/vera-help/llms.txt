@@ -277,7 +277,7 @@ Vera automatically retries rate-limit, server, dropped-connection and stalled-st
 If Vera cannot build a request locally, it stops without retrying and the Vera report in `/diagnostics` has the error.
 If a resident agent stops unexpectedly, the conversation shows the failure and the host log records its message and stack.
 The host log records why a host or session process stopped, the requester when supplied, and a previous host that left no stop record. Manual: `docs/troubleshooting.md`.
-Desktop task worker stderr and exit codes are in `machine/desktop/logs/tasks/tasks.log` in the Vera home; review it for sensitive information before sharing. Manual: `docs/troubleshooting.md`.
+Desktop task worker stderr and unexpected exit codes are in `machine/desktop/logs/tasks/tasks.log` in the Vera home; review it for sensitive information before sharing. Manual: `docs/troubleshooting.md`.
 When a model request fails for good, the turn ends with an error that names the model, says what went wrong and how to fix it, and stays in the conversation when it is reopened; the Vera report in `/diagnostics` has the full error. Manual: `docs/troubleshooting.md`.
 If a key, paste or submitted command fails in the TUI, the conversation shows an error line that says what failed, the client's diagnostic log records it, and the TUI keeps running.
 The host watches TUI heartbeats and records detected stalls and unexpected exits in client diagnostic logs; older TUIs keep their own watchdog. Manual: `docs/runtime-and-worktrees.md`.
