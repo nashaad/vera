@@ -47,6 +47,8 @@ test("an agent catalog reads scope, tools and the default model, and skips unkno
         selected: "planner",
         agents: [
             { name: "planner", scope: "project", writable: true, tools: ["read"], defaultPair: { name: "crow-0", effort: "high" } },
+            { name: "lookout", scope: "system", writable: false },
+            { name: "sailor", scope: "extension", writable: false },
             { name: "ghost", scope: "elsewhere", writable: false },
         ],
         notices: [],
@@ -55,6 +57,8 @@ test("an agent catalog reads scope, tools and the default model, and skips unkno
     expect(reply.selected).toBe("planner");
     expect(reply.agents).toEqual([
         { name: "planner", scope: "project", writable: true, tools: ["read"], defaultModel: "crow-0", defaultEffort: "high" },
+        { name: "lookout", scope: "system", writable: false },
+        { name: "sailor", scope: "extension", writable: false },
     ]);
 });
 

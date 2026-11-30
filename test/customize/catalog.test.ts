@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAgentCatalog } from "../../src/agents/catalog.ts";
 import { loadCustomizationCatalog } from "../../src/customize/catalog.ts";
+import { BUILT_IN_PERMISSION_MODE_NAMES } from "../../src/engine/permissions.ts";
 import { includedExtensionIds } from "../../src/extensions/included.ts";
 import { installPlugin, setPluginEnabled } from "../../src/plugins/manager.ts";
 import { AGENT_PLUGIN_SCHEMA } from "../../src/plugins/naming.ts";
@@ -40,7 +41,7 @@ test("@core plugin skills and agents keep their plugin name in the catalog", asy
     );
     installPlugin(source);
 
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
 
     expect(catalog.sources).toContainEqual(expect.objectContaining({
@@ -96,7 +97,7 @@ test("catalog uses winning definitions, keeps source bodies, and reports invalid
     await writeFile(path, "---\ndescription: Project reader\nposture: readonly\n---\nProject instructions\n");
     await writeFile(join(workspace, ".vera/agents/broken.md"), "---\nposture: invented\n---\nBody\n");
     await writeFile(join(workspace, "AGENTS.md"), "Instructions for this project\n");
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const reader = catalog.sources.find((source) => source.name === "reader");
     expect(reader?.scope).toBe("project");
@@ -124,7 +125,7 @@ test("@core the Customize plugin row shows a different host extension id", async
     await writeExtension(source, "crow_bridge");
     installPlugin(source);
 
-    const agents = await loadAgentCatalog({ permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ agents });
     const plugin = catalog.sources.find((item) => item.id === "plugins:crow-bridge");
     expect(plugin).toMatchObject({
@@ -140,7 +141,7 @@ test("@core included and core extensions are not listed, installed and configure
     const workspace = join(root, "project");
     process.env.VERA_HOME = home;
     await mkdir(workspace, { recursive: true });
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const load = () => loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const extensionRows = (catalog: Awaited<ReturnType<typeof load>>) => catalog.sources.filter((source) => source.category === "extensions");
 
@@ -182,7 +183,7 @@ test("a copy of an included extension in the home is listed once, as the user's 
             { path: join(home, "context"), enabled: false },
         ],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const extensions = catalog.sources.filter((source) => source.category === "extensions");
     expect(extensions.map((source) => [source.name, source.scope, source.status]).sort())
@@ -203,7 +204,7 @@ test("skills turned off by disabled_skills still appear, marked disabled", async
         model: "faux/test",
         disabled_skills: ["review", "vera-*"],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const skills = catalog.sources.filter((source) => source.category === "skills");
     expect(skills.find((source) => source.name === "review")?.status).toBe("disabled");
@@ -227,7 +228,7 @@ test("a broken config.json keeps skills and configured extensions on their last 
         disabled_skills: ["plunder"],
         extensions: [{ path: join(home, "crow"), enabled: false }],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     await writeFile(join(home, "config.json"), "{ not json");
 
@@ -249,7 +250,7 @@ test("catalog lists home and project rules as instructions keyed by their loaded
     const global = join(home, "rules/global.md");
     await writeFile(global, "Keep the parrot off the rigging.\n");
     await writeFile(join(workspace, ".vera/rules/tui.md"), "---\npaths:\n  - \"clients/tui/**\"\n---\nCrow's nest rules.\n");
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const user = catalog.sources.find((source) => source.name === "<home>/rules/global.md");
     expect(user?.category).toBe("instructions");
@@ -275,9 +276,14 @@ test("@core without a workspace only what the home holds is listed", async () =>
     await mkdir(join(home, "memory/user"), { recursive: true });
     await writeFile(join(home, "memory/user/MEMORY.md"), "- [Biscuits](biscuits.md): where the crow hides them\n");
     await writeFile(join(home, "memory/user/biscuits.md"), "Under the third plank of the crow's nest.\n");
-    const agents = await loadAgentCatalog({ permissionModes: ["readonly"], interactive: true });
+    const agents = await loadAgentCatalog({ permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ agents });
     expect(catalog.sources.find((source) => source.name === "reader")?.scope).toBe("user");
+    for (const name of ["chat", "default", "explorer", "help"]) {
+        expect(catalog.sources.find((source) => source.id === `agents:${name}`))
+            .toMatchObject({ category: "agents", scope: "system", editable: false });
+        expect(parseSources(catalog.sources).some((source) => source.id === `agents:${name}`)).toBe(true);
+    }
     expect(catalog.sources.find((source) => source.name === "mast-watch")?.scope).toBe("user");
     expect(catalog.sources.find((source) => source.name === "<home>/rules/global.md")).toMatchObject({ category: "instructions", scope: "user" });
     expect(catalog.sources.find((source) => source.category === "memory")).toMatchObject({ name: "MEMORY.md", scope: "user" });
@@ -295,7 +301,7 @@ test("@core the home AGENTS.md is listed as user instructions, with or without a
     await writeFile(join(home, "AGENTS.local.md"), "Never listed.\n");
     await writeFile(join(workspace, "AGENTS.md"), "Project charter.\n");
     for (const options of [{}, { workspace }]) {
-        const agents = await loadAgentCatalog({ permissionModes: ["readonly"], interactive: true });
+        const agents = await loadAgentCatalog({ permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
         const catalog = await loadCustomizationCatalog({ ...options, agents });
         const homeRows = catalog.sources.filter((source) => source.name.startsWith("<home>/AGENTS"));
         expect(homeRows).toEqual([expect.objectContaining({

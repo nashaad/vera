@@ -21,7 +21,7 @@ import { takePendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
 function agent(name: string, scope: AgentInfo["scope"] = "user"): AgentInfo {
-    return { name, scope, writable: scope !== "extension" };
+    return { name, scope, writable: scope === "user" || scope === "project" };
 }
 
 function listing(folder: string | undefined, names: readonly string[]): NewSessionAgents {

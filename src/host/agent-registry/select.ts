@@ -451,6 +451,7 @@ export async function updateAgentDefaultPairFor(reg: AgentRegistry, id: string, 
         const found = findCatalogAgent(catalog, name);
         if (found === undefined) return `No agent named ${name}`;
         if (!found.writable || found.path === undefined) {
+            if (found.scope === "system") return `${name} is built in, so its file cannot be written`;
             return found.scope === "plugin"
                 ? `${name} is provided by a plugin, so its file cannot be written`
                 : `${name} is registered by an extension, so its file cannot be written`;

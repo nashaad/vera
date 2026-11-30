@@ -74,7 +74,9 @@ socketTest("@core a real host lists the agents a new session would offer, in a f
             writable: true,
         }));
         expect(inFolder.agents).toContainEqual(expect.objectContaining({ name: "scout", scope: "user" }));
-        expect(inFolder.agents.map((agent) => agent.name)).toContain("default");
+        for (const name of ["chat", "default", "explorer", "help"]) {
+            expect(inFolder.agents).toContainEqual(expect.objectContaining({ name, scope: "system", writable: false }));
+        }
 
         const chat = await ask(host.server.socketPath, { type: "new_session_agents" });
         expect(chat.starts_on).toBe("default");
@@ -149,6 +151,9 @@ socketTest("@core a real host answers for a folder and for a chat, and the windo
         if (!chat.ok) throw new Error(chat.reason);
         expect(chat.agents.map((entry) => entry.name)).toContain("scout");
         expect(chat.agents.map((entry) => entry.name)).not.toContain("plan");
+        for (const name of ["chat", "default", "explorer", "help"]) {
+            expect(chat.agents.find((entry) => entry.name === name)).toMatchObject({ scope: "system", writable: false });
+        }
     } finally {
         await host.close();
         if (previousHome === undefined) delete process.env.VERA_HOME;
