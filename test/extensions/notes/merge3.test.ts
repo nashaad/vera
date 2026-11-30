@@ -74,6 +74,69 @@ describe("note diff and merge", () => {
         });
     });
 
+    test("@core locates conflicts after earlier merged inserts", () => {
+        const base = "Start\nMiddle\nTarget ^id\nEnd\n";
+        const mine = "Start\nAdded\nMiddle\nTarget mine ^id\nEnd\n";
+        const head = "Start\nMiddle\nTarget head ^id\nEnd\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: "Start\nAdded\nMiddle\nTarget head ^id\nEnd\n",
+            conflicts: [{ at: 3, id: "id", kept: "Target head ^id", base: "Target ^id", mine: "Target mine ^id" }],
+        });
+    });
+
+    test("@core counts restored standalone ID lines before conflicts", () => {
+        const base = "One\n\nTarget ^t\n";
+        const mine = "One\n\n^id\n\nTarget mine ^t\n";
+        const head = "One\n\nTarget head ^t\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: "One\n\n^id\n\nTarget head ^t\n",
+            conflicts: [{ at: 4, id: "t", kept: "Target head ^t" }],
+        });
+        expect(merge3(
+            "> Quote\n\n^id\n\nTail\n",
+            "> Quote mine\n\n^id\n\nTail\n",
+            "> Quote head\n\n^id\n\nTail\n",
+        )).toMatchObject({ ok: true, conflicts: [{ at: 0, id: "id", kept: "> Quote head" }] });
+    });
+
+    test("@core locates deleted conflicts and their base or incoming IDs", () => {
+        const head = "Start\nTail\n";
+        expect(merge3("Start\nLost ^old\nTail\n", "Start\nLost edit ^old\nTail\n", head)).toMatchObject({
+            ok: true, text: head,
+            conflicts: [{ at: 1, id: "old", kept: "", base: "Lost ^old", mine: "Lost edit ^old" }],
+        });
+        expect(merge3("Start\nLost\nTail\n", "Start\nLost edit ^new\nTail\n", head)).toMatchObject({
+            ok: true, text: head,
+            conflicts: [{ at: 1, id: "new", kept: "", base: "Lost", mine: "Lost edit ^new" }],
+        });
+        expect(merge3("Start\nLost\n", "Start\nLost edit\n", "Start\n")).toMatchObject({
+            ok: true, text: "Start\n", conflicts: [{ at: 1, id: null, kept: "" }],
+        });
+    });
+
+    test("@core locates a deletion after a restored standalone ID at the end", () => {
+        for (const newline of ["\n", "\r\n"]) {
+            const base = ["A", "", "B", ""].join(newline);
+            const mine = ["A", "", "^id", "", "B mine", ""].join(newline);
+            const head = ["A", "", ""].join(newline);
+            const text = ["A", "", "^id"].join(newline);
+            expect(merge3(base, mine, head)).toMatchObject({
+                ok: true, text,
+                conflicts: [{ at: 3, id: null, kept: "" }],
+            });
+        }
+    });
+
+    test("@core locates the second of two identical paragraphs by ID", () => {
+        const base = "Same ^a\n\nSame ^b\n";
+        const mine = "Same ^a\n\nSame mine ^b\n";
+        const head = "Same ^a\n\nSame head ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: head,
+            conflicts: [{ at: 2, id: "b", kept: "Same head ^b", base: "Same ^b", mine: "Same mine ^b" }],
+        });
+    });
+
     test("@core handles edit against delete in either direction", () => {
         expect(merge3("one\ntwo\n", "one\nTWO\n", "one\n")).toMatchObject({
             ok: true, text: "one\n", conflicts: [{ kept: "", base: "two", mine: "TWO", suggested: null }],
@@ -165,8 +228,20 @@ describe("note diff and merge", () => {
         }
     });
 
-    test("@core refuses to guess when repeated paragraphs lose their IDs", () => {
+    test("@core accepts one-sided ID removal from repeated paragraphs", () => {
         const base = "same ^a\nsame ^b\n";
+        for (const mine of ["same\n", "same\nsame\n"]) {
+            expect(merge3(base, mine, base)).toEqual({
+                ok: true, text: mine, conflicts: [],
+                ids: { aliases: [], deletedIds: ["a", "b"], strippedIds: [], duplicates: [] },
+            });
+        }
+    });
+
+    test("@core refuses ambiguous repeated identities only when both sides change the region", () => {
+        const base = "same ^a\nsame ^b\ntail\n";
+        const mine = "same\nsame\ntail\n";
+        const head = "same edited ^a\nsame ^b\ntail\n";
         const failure: MergeFailure = {
             ok: false,
             error: "invalid_merge",
@@ -175,8 +250,11 @@ describe("note diff and merge", () => {
                 message: "Repeated paragraphs lost their IDs. Restore the paragraph IDs and retry.",
             }],
         };
-        expect(merge3(base, "same\n", base)).toEqual(failure);
-        expect(merge3(base, "same\nsame\n", base)).toEqual(failure);
+        expect(merge3(base, mine, head)).toEqual(failure);
+        expect(merge3(base, head, mine)).toEqual(failure);
+        expect(merge3(base, mine, base.replace("tail", "changed"))).toMatchObject({
+            ok: true, text: "same\nsame\nchanged\n", conflicts: [], ids: { deletedIds: ["a", "b"] },
+        });
     });
 
     test("@core keeps duplicate identities across swaps and unrelated head edits", () => {
@@ -238,6 +316,16 @@ describe("note diff and merge", () => {
         expect(merge3(base, mine, head)).toMatchObject({
             ok: true, text: head, ids: { aliases: [], deletedIds: [] },
             conflicts: [{ kept: "B ^b", base: "B ^b", mine: "B from mine ^b", suggested: null }],
+        });
+    });
+
+    test("@core locates a divergent move after an earlier merged insert", () => {
+        const base = "A ^a\n\nB ^b\n\nC ^c\n\nD ^d\n";
+        const head = "A ^a\n\nC ^c\n\nB head ^b\n\nD ^d\n";
+        const mine = "Intro\n\nA ^a\n\nC ^c\n\nD ^d\n\nB mine ^b\n";
+        expect(merge3(base, mine, head)).toMatchObject({
+            ok: true, text: `Intro\n\n${head}`,
+            conflicts: [{ at: 6, id: "b", kept: "B head ^b", base: "B ^b", mine: "B mine ^b" }],
         });
     });
 
@@ -337,17 +425,14 @@ describe("note diff and merge", () => {
             });
         }
         expect(merge3(base, "> same\n\nEnd\n", base)).toMatchObject({
-            ok: false, error: "invalid_merge", failures: [{ kind: "ambiguous_id" }],
+            ok: true, text: "> same\n\nEnd\n", conflicts: [], ids: { deletedIds: ["a", "b"] },
         });
     });
 
-    test("@core refuses to move a deleted block ID onto another edited block", () => {
+    test("@core does not move a deleted block ID onto another edited block", () => {
         const base = "> quote\n\n^id\n\nAfter\n";
         expect(merge3(base, "After changed\n", base)).toMatchObject({
-            ok: false, error: "invalid_merge", failures: [{
-                kind: "ambiguous_id",
-                message: "A block ID cannot be matched unambiguously. Edit the block separately or restore its ID.",
-            }],
+            ok: true, text: "After changed\n", conflicts: [], ids: { deletedIds: ["id"] },
         });
         expect(merge3(base, "After\n", base)).toMatchObject({
             ok: true, text: "After\n", ids: { aliases: [], deletedIds: ["id"] },
@@ -362,7 +447,7 @@ describe("note diff and merge", () => {
         expect(merge3("Gone ^old\nNext\n", "Gone edit ^old\nNext\n", "Next\n")).toMatchObject({
             ok: true, text: "Next\n",
             conflicts: [{ kept: "", base: "Gone ^old", mine: "Gone edit ^old", suggested: null }],
-            ids: { deletedIds: ["old"] },
+            ids: { deletedIds: [] },
         });
     });
 
@@ -374,6 +459,6 @@ describe("note diff and merge", () => {
         expect(merged.ok).toBe(true);
         if (!merged.ok) throw new Error("Unexpected invalid merge");
         expect(merged.text).toBe("A\nB\nC\nd\n");
-        expect(merged.conflicts).toEqual([{ kept: "B", base: "b", mine: "other", suggested: null }]);
+        expect(merged.conflicts).toEqual([{ at: 1, id: null, kept: "B", base: "b", mine: "other", suggested: null }]);
     });
 });
