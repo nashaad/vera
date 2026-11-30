@@ -60,7 +60,7 @@ test("stale image upload leaves text, mappings, items and files unchanged", asyn
         const staged = { id: "img_staged", hash: "new", mime: "image/png", size: bytes.length };
         expect(() => store.saveWithImages({ id: note.id, baseRev: 1, text: "base", author: "user" }, [{ path: "a.png", item: staged.id }], "other.md", [staged])).toThrow("This note changed. Upload again.");
         expect(store.sourcePath(note.id)).toBeNull();
-        await expect(host.upload({ uploadId, text: "base" })).rejects.toThrow("This note changed. Upload again.");
+        await expect(host.upload({ uploadId, text: "base" }, "person")).rejects.toThrow("This note changed. Upload again.");
         expect(store.read(note.id)).toMatchObject({ text: "head", headRev: 2 });
         expect(store.imageVersion(note.id)).toBe(0);
         expect(db.query("SELECT * FROM image_items").all()).toEqual(beforeItems);

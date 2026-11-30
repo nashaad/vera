@@ -35,8 +35,10 @@ describe("the annex address the desktop window frames", () => {
 
 describe("the extension page list", () => {
     test("@core each entry needs a label, an extension and a page path under /x/", () => {
-        expect(parseExtensionPages([{ label: "Ledger", href: "/x/budget/ledger", extensionId: "vera.budget" }]))
-            .toEqual([{ label: "Ledger", path: "/x/budget/ledger", extensionId: "vera.budget" }]);
+        expect(parseExtensionPages([{ label: "Ledger", href: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" }]))
+            .toEqual([{ label: "Ledger", path: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" }]);
+        expect(parseExtensionPages([{ label: "Ledger", href: "/x/budget/ledger", extensionId: "vera.budget", pageId: "ledger" }])).toBeUndefined();
+        expect(parseExtensionPages([{ label: "Ledger", href: "/x/vera.budget/other", extensionId: "vera.budget", pageId: "ledger" }])).toBeUndefined();
         expect(parseExtensionPages([{ label: "Ledger", href: "/usage", extensionId: "vera.budget" }])).toBeUndefined();
         expect(parseExtensionPages([{ label: "Ledger", href: "/x/budget/ledger/more", extensionId: "vera.budget" }])).toBeUndefined();
         expect(parseExtensionPages([{ label: "Ledger", href: "http://example.com/x/a/b", extensionId: "vera.budget" }])).toBeUndefined();
@@ -45,14 +47,14 @@ describe("the extension page list", () => {
     });
 
     test("@core a page that asked for its own pane keeps the flag, and any other value for it is dropped", () => {
-        const entry = { label: "Ledger", href: "/x/budget/ledger", extensionId: "vera.budget" };
-        expect(parseExtensionPages([{ ...entry, pane: true }])).toEqual([{ label: "Ledger", path: "/x/budget/ledger", extensionId: "vera.budget", pane: true }]);
-        expect(parseExtensionPages([{ ...entry, pane: "yes" }])).toEqual([{ label: "Ledger", path: "/x/budget/ledger", extensionId: "vera.budget" }]);
-        expect(parseExtensionPages([{ ...entry, pane: false }])).toEqual([{ label: "Ledger", path: "/x/budget/ledger", extensionId: "vera.budget" }]);
+        const entry = { label: "Ledger", href: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" };
+        expect(parseExtensionPages([{ ...entry, pane: true }])).toEqual([{ label: "Ledger", path: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger", pane: true }]);
+        expect(parseExtensionPages([{ ...entry, pane: "yes" }])).toEqual([{ label: "Ledger", path: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" }]);
+        expect(parseExtensionPages([{ ...entry, pane: false }])).toEqual([{ label: "Ledger", path: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" }]);
     });
 
     test("long labels are cut and an oversized list is refused", () => {
-        const [page] = parseExtensionPages([{ label: "L".repeat(500), href: "/x/a/b", extensionId: "a" }]) ?? [];
+        const [page] = parseExtensionPages([{ label: "L".repeat(500), href: "/x/a/b", extensionId: "a", pageId: "b" }]) ?? [];
         expect(page?.label.length).toBe(200);
         const many = Array.from({ length: 201 }, (_, index) => ({ label: `P${index}`, href: `/x/a/p${index}`, extensionId: "a" }));
         expect(parseExtensionPages(many)).toBeUndefined();
@@ -83,7 +85,7 @@ socketAndLoopbackTest("@core the window lists the built-in pages and those the a
         hostname: "127.0.0.1",
         port: 0,
         fetch: (request) => new URL(request.url).pathname === "/api/pages"
-            ? Response.json({ pages: [{ label: "Ledger", href: "/x/budget/ledger", extensionId: "vera.budget" }] })
+            ? Response.json({ pages: [{ label: "Ledger", href: "/x/vera.budget/ledger", extensionId: "vera.budget", pageId: "ledger" }] })
             : new Response("missing", { status: 404 }),
     });
     try {
@@ -91,7 +93,7 @@ socketAndLoopbackTest("@core the window lists the built-in pages and those the a
             const result = await readAnnexPages(socketPath);
             if (!result.ok) throw new Error(result.reason);
             expect(result.url).toBe(`http://127.0.0.1:${annex.port}/`);
-            expect(result.pages.map((page) => page.path)).toEqual([...BUILT_IN_PATHS, "/x/budget/ledger"]);
+            expect(result.pages.map((page) => page.path)).toEqual([...BUILT_IN_PATHS, "/x/vera.budget/ledger"]);
             expect(result.extensionsFailure).toBeUndefined();
         });
     } finally {

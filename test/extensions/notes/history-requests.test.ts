@@ -7,6 +7,7 @@ import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 interface HistoryResult {
     readonly revisions: readonly { readonly rev: number; readonly author: string }[];
@@ -15,18 +16,18 @@ interface HistoryResult {
 
 async function withPage(run: (post: (name: string, payload: JsonValue) => Promise<Response>, root: string) => Promise<void>): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-history-requests-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     try {
         activate({
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-            requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
         await run(async (name, payload) => {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });

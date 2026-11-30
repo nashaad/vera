@@ -31,7 +31,7 @@ test("@core a partial result write failure rolls back the note and removes files
         };
         const { uploadId } = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId, path: "a.png", data: bytes.toString("base64") });
-        await expect(host.upload({ uploadId, text: "x" })).rejects.toThrow("result write failed");
+        await expect(host.upload({ uploadId, text: "x" }, "person")).rejects.toThrow("result write failed");
         expect(attempted).toBe(true);
         expect(store.read(note.id)?.text).toBe(current);
         expect(store.read(note.id)?.headRev).toBe(2);

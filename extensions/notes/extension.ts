@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { ImageHost } from "./image-host.ts";
-import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
+import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
+import { isExtensionId } from "../../src/extensions/extension-id.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
@@ -15,7 +16,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("image-upload-start", (payload) => images.start(payload) as JsonValue);
     vera.requests.handle("image-upload-image", async (payload) => await images.image(payload) as JsonValue);
     vera.requests.handle("image-upload-abort", (payload) => images.abort(payload) as JsonValue);
-    vera.requests.handle("image-upload-finish", async (payload) => await images.upload(payload) as JsonValue);
+    vera.requests.handle("image-upload-finish", async (payload, context) => await images.upload(payload, saveAuthor(context)) as JsonValue);
     vera.requests.handle("image-upload-result", (payload) => images.result(payload) as JsonValue);
     vera.requests.handle("image-lookup", (payload) => images.lookup(payload) as JsonValue);
     vera.requests.handle("export-meta", (payload) => images.meta(payload) as JsonValue);
@@ -68,14 +69,15 @@ export function activate(vera: VeraExtensionApi): void {
         if (typeof input.from !== "number") throw new Error("invalid base revision");
         return store.changes(stringField(input, "id"), input.from) as unknown as JsonValue;
     });
-    vera.requests.handle("save", (payload) => {
+    vera.requests.handle("save", (payload, context) => {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
-        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        const author = saveAuthor(context);
+        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author }) as unknown as JsonValue;
     });
-    vera.requests.handle("create", (payload) => {
+    vera.requests.handle("create", (payload, context) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) }) as unknown as JsonValue;
     });
     vera.requests.handle("rename", (payload) => {
         const input = record(payload);
@@ -98,9 +100,9 @@ export function activate(vera: VeraExtensionApi): void {
         const input = record(payload);
         return { text: store.revision(stringField(input, "id"), positiveInteger(input, "rev")) };
     });
-    vera.requests.handle("restore", (payload) => {
+    vera.requests.handle("restore", (payload, context) => {
         const input = record(payload);
-        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: "person" });
+        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: saveAuthor(context) });
         return { rev: result.rev };
     });
     vera.requests.handle("conflicts", (payload) => {
@@ -114,7 +116,7 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
     });
-    vera.requests.handle("resolve", (payload): JsonValue => {
+    vera.requests.handle("resolve", (payload, context): JsonValue => {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
@@ -122,7 +124,7 @@ export function activate(vera: VeraExtensionApi): void {
         }
         const text = choice === "edited" ? stringField(input, "text") : undefined;
         try {
-            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: "person" });
+            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: saveAuthor(context) });
         } catch (error) {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };
@@ -134,6 +136,18 @@ export function activate(vera: VeraExtensionApi): void {
         }
     });
     purge();
+}
+
+function saveAuthor(context: VeraExtensionRequestContext): string {
+    const origin = context?.origin;
+    if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
+        return "person";
+    }
+    if ((origin?.kind === "host-extension" || origin?.kind === "annex-page-server")
+        && typeof context.caller === "string" && isExtensionId(context.caller)) {
+        return `editor:${context.caller}`;
+    }
+    throw new Error("Notes save requires an identified origin");
 }
 
 function record(value: unknown): Record<string, unknown> {

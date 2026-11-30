@@ -41,6 +41,7 @@ export function activatePage(page) {
         lockPath: join(root, "host.lock"),
         annexExtensionCalls: {
             credential,
+            handlePageRequest: async (extensionId, pageId, name, payload) => ({ extensionId, pageId, name, payload }),
             handle: async (callerId, extensionId, name, payload) => ({ callerId, extensionId, name, payload }),
         },
     });

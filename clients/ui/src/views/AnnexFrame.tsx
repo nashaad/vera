@@ -19,7 +19,7 @@ interface AnnexFrameProps {
 
 export function AnnexFrame({ annex, entry, title, round, path, visible, eligible }: AnnexFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
-    const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round);
+    const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex);
     const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);
     return (
         <iframe

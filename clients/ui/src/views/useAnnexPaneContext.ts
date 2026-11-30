@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
+import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
+import { openListedPage } from "../pagepane/open.ts";
+import { pageFramePath, resolvePageRequest } from "../pagepane/resolve-request.ts";
+import { useWorkbench } from "../workbench/context.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { useRouter } from "../pages/router.tsx";
 import { requestPaneDraft, usePaneContextProvider, usePaneContextScope } from "../workbench/pane-context.tsx";
@@ -44,8 +48,12 @@ export function useAnnexPaneContext(
     visible: boolean,
     eligible: boolean,
     round: number,
+    annex: AnnexPagesAnswer,
 ): AnnexPaneContext {
     const scope = usePaneContextScope();
+    const workbench = useWorkbench();
+    const latest = useRef({ workbench, annex });
+    latest.current = { workbench, annex };
     const route = useRouter().route;
     const draftAvailable = route.kind === "session" || route.kind === "home";
     const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
@@ -57,7 +65,7 @@ export function useAnnexPaneContext(
     useEffect(() => {
         const bridge = window.veraDesktop as DesktopBridge | undefined;
         const element = frame.current;
-        if (bridge === undefined || element === null || scope === undefined || !eligible || !visible) {
+        if (bridge === undefined || element === null || !eligible || !visible) {
             request.current = undefined;
             loaded.current = () => {};
             setReady(false);
@@ -79,7 +87,7 @@ export function useAnnexPaneContext(
             && element.closest("[hidden]") === null && document.visibilityState !== "hidden";
         const verify = async (): Promise<FrameIdentity | undefined> => {
             if (!valid()) return undefined;
-            const result = await bridge.verifyAnnexFrame(name, path).catch(() => undefined);
+            const result = await bridge.verifyAnnexFrame(name, pageFramePath(path)).catch(() => undefined);
             return valid() ? result : undefined;
         };
         const disconnect = (): void => {
@@ -119,7 +127,21 @@ export function useAnnexPaneContext(
                     identity = current;
                     setReady(message.hasContext as boolean);
                 });
-            } else if (message.kind === "draft" && typeof message.text === "string"
+            } else if (message.kind === "open" && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
+                const id = message.id;
+                const extensionId = message.extensionId;
+                const pageId = message.pageId;
+                const query = message.query;
+                void verify().then((current) => {
+                    if (!valid() || token !== expectedToken || !sameFrame(expectedIdentity, current)) return;
+                    let opened = false;
+                    try {
+                        const resolved = resolvePageRequest(latest.current.annex.pages, extensionId, pageId, query);
+                        if (resolved !== undefined) opened = openListedPage(latest.current.workbench, resolved.page, resolved.path, scope?.tab);
+                    } catch { opened = false; }
+                    element.contentWindow?.postMessage({ channel: CHANNEL, kind: "open-result", token: expectedToken, id, opened }, origin);
+                });
+            } else if (message.kind === "draft" && scope !== undefined && typeof message.text === "string"
                 && message.text.length > 0 && message.text.length <= CONTEXT_ITEM_SIZE_LIMIT
                 && encoder.encode(message.text).length <= CONTEXT_ITEM_SIZE_LIMIT) {
                 const text = message.text;

@@ -25,10 +25,11 @@ test("feedback request and tool save through the shared store", async () => {
     } as unknown as VeraExtensionApi);
     expect(tool?.permissionOperation).toBe("feedback.write");
     const signal = new AbortController().signal;
-    const saved = await handler!({ kind: "bug", title: "Crow", description: "Sail", source: "window" }, { signal }) as { path: string };
+    const context = { signal, origin: { kind: "host" as const } };
+    const saved = await handler!({ kind: "bug", title: "Crow", description: "Sail", source: "window" }, context) as { path: string };
     const report = JSON.parse(readFileSync(join(saved.path, "report.json"), "utf8"));
     expect(report).toMatchObject({ kind: "bug", title: "Crow", source: "window" });
-    await expect(handler!({ kind: "unknown", title: "Crow", description: "", source: "window" }, { signal })).rejects.toThrow();
+    await expect(handler!({ kind: "unknown", title: "Crow", description: "", source: "window" }, context)).rejects.toThrow();
     const answer = await tool!.run({ input: { kind: "feature", title: "Sail", description: "More wind" }, workspace: root, sessionId: "session-1", signal });
     expect(answer.isError).toBeUndefined();
     const path = answer.output.slice("Report saved on this computer: ".length);

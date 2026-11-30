@@ -10,6 +10,9 @@ import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
+
+const pageContext = { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" } };
 
 function contents(bytes: Uint8Array): Map<string, Uint8Array> {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -49,18 +52,18 @@ function files(text: string, images: readonly { path: string; name: string; data
 
 test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-images-http-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     activate({
         storage: { profile: root, machine: root },
         onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
     } as never);
     activatePage({
         storage: { profile: root, machine: root },
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
+        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, pageContext) },
     } as never);
     const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -154,13 +157,13 @@ test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async
 
 test("export keeps its starting images across an image-only upload", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-export-snapshot-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) } } as never);
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
     activatePage({ storage: { profile: root, machine: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) } } as never);
+        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, pageContext) } } as never);
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
         const url = new URL(request.url);
         return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });

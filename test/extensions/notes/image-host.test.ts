@@ -18,7 +18,7 @@ test("file-backed image upload deduplicates and rolls back", async () => {
         const manifest = { name: "crow.md", sourcePath: "crow.md", textSize: 1, images: [{ path: "a.png", name: "a.png", size: bytes.length }], ...(doc ? { doc, baseRev } : {}) };
         const { uploadId } = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId, path: "a.png", data: bytes.toString("base64") });
-        return await host.upload({ uploadId, text: "x" }) as { note: { id: string }; result?: { rev: number } };
+        return await host.upload({ uploadId, text: "x" }, "person") as { note: { id: string }; result?: { rev: number } };
     };
     try {
         const created = await run(first);
@@ -40,13 +40,13 @@ test("file-backed image upload deduplicates and rolls back", async () => {
         const { uploadId } = host.start({ manifest }) as { uploadId: string };
         await expect(host.image({ uploadId, path: "a.png", data: "bad!" })).rejects.toThrow();
         expect(readdirSync(join(root, "image-staging"))).toEqual([]);
-        await expect(host.upload({ manifest, text: "x", staged: [{ path: "a.png", file: "../0" }] })).rejects.toThrow();
+        await expect(host.upload({ manifest, text: "x", staged: [{ path: "a.png", file: "../0" }] }, "person")).rejects.toThrow();
         const tampered = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId: tampered.uploadId, path: "a.png", data: third.toString("base64") });
         const stagingRoot = join(root, "image-staging");
         const dir = join(stagingRoot, readdirSync(stagingRoot)[0]!);
         writeFileSync(join(dir, readdirSync(dir)[0]!), Buffer.alloc(third.length));
-        await expect(host.upload({ uploadId: tampered.uploadId, text: "x" })).rejects.toThrow("changed");
+        await expect(host.upload({ uploadId: tampered.uploadId, text: "x" }, "person")).rejects.toThrow("changed");
         expect(readdirSync(stagingRoot)).toEqual([]);
         expect(readdirSync(join(root, "images")).sort()).toEqual(before);
         store.delete(id, 0);
@@ -80,7 +80,7 @@ test("image item quota rolls back the upload and removes its files", async () =>
             images: [{ path: "new.png", name: "new.png", size: bytes.length }] };
         const { uploadId } = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId, path: "new.png", data: bytes.toString("base64") });
-        await expect(host.upload({ uploadId, text })).rejects.toThrow("note exceeds the 500 image item limit");
+        await expect(host.upload({ uploadId, text }, "person")).rejects.toThrow("note exceeds the 500 image item limit");
         expect(state()).toEqual(before);
         expect(readdirSync(join(root, "images"))).toEqual([]);
         expect(readdirSync(join(root, "image-staging"))).toEqual([]);
@@ -98,7 +98,7 @@ test("simultaneous uploads to one note deduplicate the same bytes", async () => 
         const a = host.start({ manifest }) as { uploadId: string };
         const b = host.start({ manifest }) as { uploadId: string };
         await Promise.all([a, b].map(({ uploadId }) => host.image({ uploadId, path: "a.png", data: bytes.toString("base64") })));
-        await Promise.all([a, b].map(({ uploadId }) => host.upload({ uploadId, text: "x" })));
+        await Promise.all([a, b].map(({ uploadId }) => host.upload({ uploadId, text: "x" }, "person")));
         expect(readdirSync(join(root, "images"))).toHaveLength(1);
         expect(readdirSync(join(root, "image-staging"))).toEqual([]);
     } finally { host.dispose(); store.close(); rmSync(root, { recursive: true, force: true }); }
@@ -119,7 +119,7 @@ test("result packing failure rolls back note and image", async () => {
         const manifest = { name: "crow.md", sourcePath: "crow.md", textSize: text.length, doc: note.id, baseRev: 2, images: [{ path: "a.png", name: "a.png", size: bytes.length }] };
         const { uploadId } = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId, path: "a.png", data: bytes.toString("base64") });
-        await expect(host.upload({ uploadId, text })).rejects.toThrow("result packing failed");
+        await expect(host.upload({ uploadId, text }, "person")).rejects.toThrow("result packing failed");
         expect(store.read(note.id)?.text).toBe(current);
         expect(store.read(note.id)?.headRev).toBe(2);
         expect(readdirSync(join(root, "images"))).toEqual([]);
@@ -195,7 +195,7 @@ test("stale uploads are refused before staging and after staging without changes
         const initial = { name: "crow.md", sourcePath: "crow.md", textSize: 1, images: [{ path: "a.png", name: "a.png", size: red.length }] };
         const first = host.start({ manifest: initial }) as { uploadId: string };
         await host.image({ uploadId: first.uploadId, path: "a.png", data: red.toString("base64") });
-        const { note } = await host.upload({ uploadId: first.uploadId, text: "x" }) as { note: { id: string } };
+        const { note } = await host.upload({ uploadId: first.uploadId, text: "x" }, "person") as { note: { id: string } };
         const manifest = { ...initial, doc: note.id, baseRev: 1, images: [{ path: "a.png", name: "a.png", size: blue.length }] };
         const staged = host.start({ manifest }) as { uploadId: string };
         await host.image({ uploadId: staged.uploadId, path: "a.png", data: blue.toString("base64") });
@@ -211,7 +211,7 @@ test("stale uploads are refused before staging and after staging without changes
         expect(() => host.start({ manifest })).toThrow("This note changed. Upload again.");
         expect(readdirSync(join(root, "image-staging"))).toHaveLength(1);
         expect(state()).toEqual(before);
-        await expect(host.upload({ uploadId: staged.uploadId, text: "x" })).rejects.toThrow("This note changed. Upload again.");
+        await expect(host.upload({ uploadId: staged.uploadId, text: "x" }, "person")).rejects.toThrow("This note changed. Upload again.");
         expect(readdirSync(join(root, "image-staging"))).toEqual([]);
         expect(state()).toEqual(before);
     } finally { database.close(); host.dispose(); store.close(); rmSync(root, { recursive: true, force: true }); }

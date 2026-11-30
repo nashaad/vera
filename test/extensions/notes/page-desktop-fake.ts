@@ -28,6 +28,10 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         return "cancelled";
     }
 
+    async openPage(): Promise<boolean> {
+        return false;
+    }
+
     setDraftAvailable(available: boolean): void {
         this.available = available;
         for (const listener of this.listeners) listener(available);

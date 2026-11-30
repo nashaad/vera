@@ -66,17 +66,17 @@ export class ImageHost {
         return { ok: true };
     }
     abort(value: unknown): unknown { this.staging.abort(string(object(value).uploadId)); return { ok: true }; }
-    async upload(value: unknown): Promise<unknown> {
+    async upload(value: unknown, author: string): Promise<unknown> {
         const input = object(value);
         return await this.staging.finish(string(input.uploadId), async (upload) => {
             const text = string(input.text);
             if (Buffer.byteLength(text) !== upload.manifest.textSize) throw new Error("invalid text size");
-            return await this.enqueue(upload, text);
+            return await this.enqueue(upload, text, author);
         });
     }
-    private async enqueue(upload: Parameters<Parameters<UploadStaging["finish"]>[1]>[0], text: string): Promise<unknown> {
+    private async enqueue(upload: Parameters<Parameters<UploadStaging["finish"]>[1]>[0], text: string, author: string): Promise<unknown> {
         const manifest = upload.manifest;
-        if (manifest.doc === undefined) return await this.uploadLocked(upload, text);
+        if (manifest.doc === undefined) return await this.uploadLocked(upload, text, author);
         let queue = this.queues.get(manifest.doc);
         if (queue === undefined) {
             if (this.queues.size >= 128) throw new Error("too many image uploads");
@@ -89,7 +89,7 @@ export class ImageHost {
         let release!: () => void;
         queue.tail = new Promise<void>((resolve) => { release = resolve; });
         await previous;
-        try { upload.checkCancelled(); return await this.uploadLocked(upload, text); }
+        try { upload.checkCancelled(); return await this.uploadLocked(upload, text, author); }
         finally {
             release();
             queue.size--;
@@ -101,7 +101,7 @@ export class ImageHost {
     cleanupResults(): void { this.results.cleanup(); }
     dispose(): void { this.exports.dispose(); this.staging.dispose(); this.results.dispose(); }
 
-    private async uploadLocked(upload: Parameters<Parameters<UploadStaging["finish"]>[1]>[0], text: string): Promise<unknown> {
+    private async uploadLocked(upload: Parameters<Parameters<UploadStaging["finish"]>[1]>[0], text: string, author: string): Promise<unknown> {
         const manifest = upload.manifest;
         const moved: string[] = [];
         const links: { path: string; item: string }[] = [];
@@ -138,10 +138,10 @@ export class ImageHost {
                 }
                 upload.commit();
                 if (manifest.doc === undefined) {
-                    const note = this.store.createWithImages({ title: manifest.name.replace(/\.md$/i, ""), text, author: "user" }, links, manifest.sourcePath, items);
+                    const note = this.store.createWithImages({ title: manifest.name.replace(/\.md$/i, ""), text, author }, links, manifest.sourcePath, items);
                     return this.results.pack({ note: { id: note.id } });
                 }
-                const result = this.store.saveWithImages({ id: manifest.doc, baseRev: manifest.baseRev!, text, author: "user" }, links, manifest.sourcePath, items);
+                const result = this.store.saveWithImages({ id: manifest.doc, baseRev: manifest.baseRev!, text, author }, links, manifest.sourcePath, items);
                 return this.results.pack({ note: { id: manifest.doc }, result });
             });
         } catch (error) {

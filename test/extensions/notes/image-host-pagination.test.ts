@@ -17,7 +17,7 @@ test("normalized aliases require identical bytes", async () => {
             const { uploadId } = host.start({ manifest }) as { uploadId: string };
             await host.image({ uploadId, path: "a.png", data: red.toString("base64") });
             await host.image({ uploadId, path: "./a.png", data: other.toString("base64") });
-            return await host.upload({ uploadId, text: "" }) as { note: { id: string } };
+            return await host.upload({ uploadId, text: "" }, "person") as { note: { id: string } };
         };
         const result = await run(red);
         expect(host.lookup({ doc: result.note.id, path: "a.png" })).toEqual(host.lookup({ doc: result.note.id, path: "./a.png" }));
