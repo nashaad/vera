@@ -274,6 +274,20 @@ test("@core live conflict draft persists across close and reopen", async () => {
     });
 });
 
+test("@core reopened conflicts without a kept author do not show the saver", async () => {
+    await withPage("first crow\n\nsecond crow\n", async ({ store, id, reopen, seedConflicts }) => {
+        seedConflicts();
+        const stored = store.conflicts(id, { state: "open" }).conflicts;
+        expect(stored.map(conflict => ({ author: conflict.author, keptAuthor: conflict.keptAuthor }))).toEqual([
+            { author: "person", keptAuthor: null },
+            { author: "person", keptAuthor: null },
+        ]);
+        const { note } = await reopen();
+        const headers = Array.from(note.element.querySelectorAll(".notes-conflict-header"));
+        expect(headers.map(header => header.textContent)).toEqual(["Conflict", "Conflict"]);
+    });
+});
+
 test("@core typing in a live conflict persists its draft without changing head", async () => {
     await withPage("crow\n", async ({ store, id, note, editor, clock, reopen }) => {
         editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
