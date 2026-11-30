@@ -133,7 +133,9 @@ export class AccessibleMenu {
     };
 
     private readonly onPointerDown = (event: Event): void => {
-        if (!this.element.contains(event.target as Node)) this.close();
+        if (this.element.contains(event.target as Node)) return;
+        event.preventDefault();
+        this.close();
     };
 
     private readonly onFocusIn = (event: FocusEvent): void => {

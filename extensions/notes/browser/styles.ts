@@ -17,7 +17,7 @@ export function installStyle(): void {
         .notes-header-actions, .notes-editor-actions, .notes-upload-tools, .notes-upload-choice { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--vera-space) * 2); }
         .notes-upload-choice[hidden] { display: none; }
         .notes-upload-choice label { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); }
-        .notes-upload-choice select { max-width: min(100%, calc(var(--vera-space) * 60)); font: inherit; }
+        .notes-upload-choice select { max-width: min(100%, calc(var(--vera-space) * 60)); min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 2); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: var(--vera-surface-input); font: inherit; }
         .notes-tools { margin-bottom: calc(var(--vera-space) * 4); }
         .notes-page button, .notes-page input, .notes-page select { font: inherit; }
         .notes-button, .notes-menu-trigger { display: inline-flex; justify-content: center; align-items: center; gap: calc(var(--vera-space) * 1.5); min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; cursor: pointer; transition: background var(--vera-motion); }
@@ -28,7 +28,7 @@ export function installStyle(): void {
         .notes-page :where(button, input, select):focus-visible { outline: thin solid var(--vera-focus); outline-offset: calc(var(--vera-space) / 2); }
         .notes-menu-trigger svg, .notes-search-field svg { display: block; flex: none; width: calc(var(--vera-space) * 4); height: calc(var(--vera-space) * 4); }
         .notes-menu-trigger[aria-label="More"] { width: var(--vera-row-height); padding: 0; }
-        .notes-search-field { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); width: min(100%, calc(var(--vera-space) * 95)); box-sizing: border-box; padding: 0 calc(var(--vera-space) * 3); min-height: var(--vera-row-height); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text-dim); background: var(--vera-surface-input); }
+        .notes-search-field { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); width: min(100%, calc(var(--vera-space) * 95)); box-sizing: border-box; padding: 0 calc(var(--vera-space) * 3); min-height: var(--vera-row-height); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text-muted); background: var(--vera-surface-input); }
         .notes-search-field:focus-within { border-color: var(--vera-focus); }
         .notes-search { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; color: var(--vera-text); background: transparent; }
         .notes-layout { display: grid; grid-template-columns: minmax(calc(var(--vera-space) * 40), calc(var(--vera-space) * 55)) minmax(0, 1fr); gap: calc(var(--vera-space) * 4); align-items: start; }
@@ -77,6 +77,8 @@ export function installStyle(): void {
         .notes-editor-content .cm-cursor, .notes-editor-content .cm-dropCursor { border-left-color: var(--vera-focus); }
         .notes-editor-content .cm-selectionBackground { background: var(--vera-selection) !important; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
+        .notes-page .notes-editor-content .cm-note-table-toolbar button { min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; }
+        .notes-page .notes-editor-content .cm-note-table-toolbar button:hover:not(:disabled) { background: var(--vera-surface-hover); }
         .notes-editor-content :is(.cm-note-h1, .cm-note-h2, .cm-note-h3, .cm-note-h4, .cm-note-h5, .cm-note-h6) { font-weight: 500 !important; }
         .notes-conflict-label { font-weight: 500; }
         .notes-conflict-actions { display: flex; gap: calc(var(--vera-space) * 2); grid-column: 1 / -1; }

@@ -25,7 +25,9 @@ export function showContextMenu(
         if (focus) returnFocus();
     };
     const outside = (event: Event): void => {
-        if (!menu.contains(event.target as Node)) close();
+        if (menu.contains(event.target as Node)) return;
+        event.preventDefault();
+        close();
     };
     const place = (): void => {
         const bounds = menu.getBoundingClientRect();

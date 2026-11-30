@@ -1,7 +1,7 @@
 import { relativeTime } from "../../../clients/ui/src/protocol/sessions.ts";
 import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteCursor, NoteSummary } from "../types.ts";
-import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
+import { NotesApi, NotesApiError, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
@@ -19,6 +19,12 @@ export function mount(root: HTMLElement, context: Context): () => void {
     const page = new NotesPage(root, new NotesApi(context.api), context.desktop);
     page.start();
     return () => page.stop();
+}
+
+class NoteUnavailableError extends Error {
+    constructor() {
+        super("This note is no longer available. Choose another note or create one.");
+    }
 }
 
 class NotesPage {
@@ -140,7 +146,10 @@ class NotesPage {
     private async refresh(): Promise<void> {
         const generation = ++this.listGeneration;
         try {
-            const result = await this.api.list(this.search.value, this.cursor);
+            const result = await this.api.list(this.search.value, this.cursor).catch((error: unknown) => {
+                if (error instanceof TypeError) throw new Error("Could not load notes. Check your connection and try again.");
+                throw error;
+            });
             if (this.stopped || generation !== this.listGeneration) return;
             this.notes = result.notes;
             this.nextCursor = result.next_cursor;
@@ -266,7 +275,10 @@ class NotesPage {
     private async showNote(id: string, focusTitle = false, paragraph: number | null = null, blockId?: string | null, rev?: number): Promise<void> {
         const previous = this.active;
         const previousText = previous?.text();
-        const note = await this.api.read(id);
+        const note = await this.api.read(id).catch((error: unknown) => {
+            if (error instanceof NotesApiError && error.status === 404) throw new NoteUnavailableError();
+            throw error;
+        });
         const page = await this.api.conflicts(id);
         const conflicts: LoadedConflict[] = [];
         const revisions = new Map<number, string | undefined>([[note.rev, note.text]]);
@@ -409,6 +421,15 @@ class NotesPage {
     }
 
     private showError(error?: unknown): void {
+        if (error instanceof NoteUnavailableError && this.active === undefined) {
+            this.error.hidden = true;
+            const empty = document.createElement("p");
+            empty.className = "notes-empty notes-error";
+            empty.setAttribute("role", "alert");
+            empty.textContent = error.message;
+            this.editor.replaceChildren(empty);
+            return;
+        }
         this.error.hidden = error === undefined;
         if (error !== undefined) {
             const message = error instanceof Error && error.message ? error.message : "Please try again.";

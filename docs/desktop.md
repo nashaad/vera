@@ -320,6 +320,9 @@ leaves the grid, and Alt+F10 focuses the table toolbar.
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+If the list cannot load because the connection is unavailable, check the connection
+and try again. If a selected note is no longer available, choose another note or
+create one. The current editor stays open.
 
 The Vera editor, Markdown source and read-only embeds color code in closed fences
 for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
