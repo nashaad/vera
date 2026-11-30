@@ -341,19 +341,18 @@ is unavailable, with the store's reason. If a previously created store file is
 missing, Arc creates an empty store and records the time. The host logs the
 replacement, `vera arc status` shows its time in plain output and JSON, and Arc
 commands that receive a result print one warning to standard error for that
-host run. The desktop Arc pages show a dismissible notice for the host run. Arc
-does not restore the missing store automatically. If a connection is still using
-the old store, opening can fail; Arc does not record or warn about a replacement
-until it opens. Other Arc commands report that the store is unavailable without
-repeating that reason. If the store is read-only,
-make it writable and restart the host. If a store file was moved,
-replaced or deleted and an operation reports a disk I/O error, restart the host;
-otherwise check the disk. `vera arc place` shows the account and place. The
-account starts from the normalized operating system user name. The place starts
-from the device model: MacBook Pro is `mbp`, MacBook Air is `mba`,
-Mac mini is
-`mini`, Mac Studio is `studio`, and iMac is `imac`. For another device, the
-first word of its name is normalized to form the place.
+host run. The desktop Arc pages show a notice for the host run; dismissing it
+hides it until the window reloads. Arc does not restore the missing store
+automatically. If a connection is still using the old store, opening can fail;
+Arc does not record or warn about a replacement until it opens. Other Arc
+commands report that the store is unavailable without repeating that reason. If
+the store is read-only, make it writable and restart the host. If a store file
+was moved, replaced or deleted and an operation reports a disk I/O error,
+restart the host; otherwise check the disk. `vera arc place` shows the account
+and place. The account starts from the normalized operating system user name.
+The place starts from the device model: MacBook Pro is `mbp`, MacBook Air is
+`mba`, Mac mini is `mini`, Mac Studio is `studio`, and iMac is `imac`. For
+another device, the first word of its name is normalized to form the place.
 
 Before the store contains any task, todo, epic, project other than Personal, or alias, choose a different
 place with `vera arc place set <name>`. A place name starts with a lowercase
