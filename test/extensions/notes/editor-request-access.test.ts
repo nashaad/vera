@@ -19,7 +19,7 @@ function applyPatch(text: string, patch: readonly NoteTextChange[] | null): stri
     return result + text.slice(position);
 }
 
-test("@core Notes editor requests enforce permissions and preserve merge results", async () => {
+test("@core Notes editor read, save, head and changes requests enforce permissions", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-editor-requests-"));
     const extension = (id: string, capabilities: string[]) => {
         const path = join(root, id);
@@ -91,6 +91,8 @@ test("@core Notes editor requests enforce permissions and preserve merge results
         expect(applyPatch(conflictFixture.mine, conflict.patch)).toBe(conflictFixture.expected);
         await expect(relay("acme.no-call", "read", { id: created.id })).rejects.toThrow("did not declare requests.call");
         await expect(relay("acme.editor", "rename", { id: created.id, title: "Denied" }))
+            .rejects.toMatchObject({ code: "request_not_open" });
+        await expect(relay("acme.editor", "block-id", { id: created.id }))
             .rejects.toMatchObject({ code: "request_not_open" });
     } finally {
         await registry.close();

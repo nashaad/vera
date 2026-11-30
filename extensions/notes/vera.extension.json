@@ -4,7 +4,7 @@
     "sdk": "1",
     "entrypoint": "extension.ts",
     "capabilities": ["requests.handle"],
-    "open_requests": ["read", "save", "head", "changes", "block-id"],
+    "open_requests": ["read", "save", "head", "changes"],
     "contributes": {
         "pages": [
             { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true }
