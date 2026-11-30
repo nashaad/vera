@@ -5,6 +5,7 @@ import { NotesApi, NotesOfflineError, OFFLINE_MESSAGE, type NoteContent } from "
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
 import { notesPalette } from "../../notes/browser/palette.ts";
 import { applyPatch, SaveLoop } from "../../notes/browser/save-loop.ts";
+import { saveErrorMessage } from "../../notes/browser/save-error.ts";
 
 export const CONFLICT_NOTICE = "This note has conflicts. The stored text was kept. Open it in the Vera editor to resolve them.";
 
@@ -49,7 +50,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
         rev: note.rev, text: note.text, buffer,
         save: (rev, text, updates, editor, signal) => api.save(id, rev, text, updates, editor, signal),
         saveLeaving: (rev, leaving, updates, editor, signal) => api.saveLeaving(id, rev, leaving, updates, editor, signal),
-        onStatus: (state, message) => { status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : message === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`; },
+        onStatus: (state, message) => { status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : message === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : saveErrorMessage(message, navigator.platform); },
         onConflicts: () => { notice.textContent = CONFLICT_NOTICE; notice.hidden = false; },
     });
     const visible = () => doc.visibilityState === "visible" && paneVisible && (typeof IntersectionObserver === "undefined" || (doc.documentElement.getBoundingClientRect().width > 0 && doc.documentElement.getBoundingClientRect().height > 0));

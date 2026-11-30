@@ -416,8 +416,10 @@ revision, so the later history stays available.
 If a save or live update cannot reach Vera, Notes says `Offline. Changes are
 kept here and saved when Vera is back.` and retries automatically while the
 editor stays open. The draft remains in the open editor, not on disk, until a
-save succeeds. If another save fails, the page shows an error and keeps the typed
-text; press Cmd+S (Ctrl+S on Windows and Linux) to retry. If Notes cannot safely
+save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
+over the 1 MiB limit. Shorten it to save.` If another save fails, the page shows
+its reason and keeps the typed text; press Cmd+S (Ctrl+S on Windows and Linux) to
+retry. If Notes cannot safely
 merge concurrent edits or track a conflict, saving and live updates pause. Copy
 your draft before reopening the note.
 

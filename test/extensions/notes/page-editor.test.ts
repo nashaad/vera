@@ -44,6 +44,28 @@ describe("Notes page editor saves", () => {
         restoreDOM();
     });
 
+    test("@core the page keeps the draft and shows the save refusal for the platform", async () => {
+        let message = "note text exceeds the 1 MiB limit (1048576 bytes)";
+        const api = { save: async () => { throw new Error(message); } } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Crow" }, () => {}, new FakeDesktop());
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.dispatch({ changes: { from: 4, insert: " sails" } });
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+            expect(await note.flush()).toBe(false);
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("Save failed: this note is over the 1 MiB limit. Shorten it to save.");
+            expect(note.text()).toBe("Crow sails");
+            message = "permission denied.";
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+            expect(await note.flush()).toBe(false);
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("Save failed: permission denied. Press Ctrl+S to retry.");
+            expect(note.text()).toBe("Crow sails");
+        } finally {
+            note.destroy();
+        }
+    });
+
     test("export failures show only the existing save error", async () => {
         const api = {} as NotesApi;
         const desktop = new FakeDesktop();

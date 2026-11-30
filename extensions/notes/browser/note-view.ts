@@ -9,6 +9,7 @@ import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
 import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi, NotesApiError, NotesOfflineError, NotesRequestError, OFFLINE_MESSAGE } from "./api.ts";
+import { saveErrorMessage } from "./save-error.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
 import { conflictAnchor, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
@@ -695,7 +696,7 @@ export class NoteView {
         else if (message === OFFLINE_MESSAGE) this.status.textContent = OFFLINE_MESSAGE;
         else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
         else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
-        else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
+        else this.status.textContent = saveErrorMessage(message, navigator.platform);
     }
 
     private showExportError(): void {

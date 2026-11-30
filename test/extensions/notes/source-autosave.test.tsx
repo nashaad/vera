@@ -5,6 +5,46 @@ import { mount } from "../../../extensions/notes-source/browser/main.ts";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+test("@core source shows clear save errors without discarding its draft", async () => {
+    const restore = installDOM();
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
+    Object.defineProperty(globalThis, "Window", { configurable: true, value: window.Window });
+    Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+    const previousFetch = globalThis.fetch;
+    let message = "note text exceeds the 1 MiB limit (1048576 bytes)";
+    globalThis.fetch = (async (url: string | URL | Request) => {
+        const name = String(url).split("/").pop();
+        if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
+        if (name === "save") return Response.json({ error: message }, { status: 413 });
+        if (name === "head") return Response.json({ rev: 1 });
+        throw new Error("unexpected request");
+    }) as typeof fetch;
+    let close: (() => void) | undefined;
+    try {
+        window.history.replaceState(null, "", "?note=note_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        const root = document.createElement("div");
+        document.body.append(root);
+        close = mount(root, { api: "/api/" });
+        await wait(20);
+        const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
+        editor.dispatch({ changes: { from: 4, insert: " sails" } });
+        const save = () => editor.contentDOM.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }));
+        save();
+        await wait(10);
+        expect(root.querySelector('[role="status"]')?.textContent).toBe("Save failed: this note is over the 1 MiB limit. Shorten it to save.");
+        expect(editor.state.doc.toString()).toBe("crow sails");
+        message = "permission denied.";
+        save();
+        await wait(10);
+        expect(root.querySelector('[role="status"]')?.textContent).toBe("Save failed: permission denied. Press Ctrl+S to retry.");
+        expect(editor.state.doc.toString()).toBe("crow sails");
+    } finally {
+        close?.(); await wait(10); globalThis.fetch = previousFetch;
+        if (previousWindow) Object.defineProperty(globalThis, "Window", previousWindow); else Reflect.deleteProperty(globalThis, "Window");
+        restore();
+    }
+});
+
 test("source autosaves after the 800ms idle delay", async () => {
     const restore = installDOM();
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
