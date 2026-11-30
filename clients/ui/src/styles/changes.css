@@ -109,15 +109,18 @@
 }
 
 .changes-destination-menu {
+    display: flex;
+    flex-direction: column;
     width: calc(var(--vera-space) * 70);
     max-width: calc(var(--vera-space) * 80);
     max-height: calc(var(--vera-space) * 80);
-    overflow: auto;
 }
 
 .changes-branch-list {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    overflow: auto;
 }
 
 .changes-branch-heading {
@@ -133,6 +136,8 @@
     align-items: center;
     gap: var(--vera-space);
     width: 100%;
+    border: 0;
+    background: transparent;
     text-align: left;
 }
 

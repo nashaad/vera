@@ -98,6 +98,7 @@ function sixtyRepository(root) {
     commit(folder, "release notes");
     git(folder, ["checkout", "-q", "main"]);
     git(folder, ["checkout", "-q", "-b", "feature"]);
+    for (let index = 0; index < 20; index += 1) git(folder, ["branch", `crow-${String(index).padStart(2, "0")}`]);
     for (let index = 0; index < paths.length; index += 1) write(join(folder, paths[index]), editBody(120, index));
     rmSync(join(folder, "old/gone.txt"));
     mkdirSync(join(folder, "renamed"), { recursive: true });
@@ -716,6 +717,28 @@ async function runTrial({ repo, label, large }) {
             const heading = await picker.locator(".changes-branch-heading").innerText();
             const selected = await picker.locator('[role="option"][aria-selected="true"]').innerText();
             check(`${label}: destination picker searches and checks the branch`, placeholder === "Search destination branches" && heading.trim().toLowerCase() === "branches" && selected.includes("main"), `${placeholder} | ${menu.replace(/\s+/g, " ")}`);
+            const pickerLayout = await picker.evaluate((menu) => {
+                const row = menu.querySelector('.changes-branch-row');
+                const list = menu.querySelector('.changes-branch-list');
+                const unfocused = menu.querySelector('.changes-branch-row[data-focused="false"]');
+                return { styled: row.classList.contains('menu-item') && getComputedStyle(unfocused).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(unfocused).borderTopWidth === '0px', overflow: list.scrollHeight > list.clientHeight,
+                    menuOverflow: getComputedStyle(menu).overflowY, listOverflow: getComputedStyle(list).overflowY };
+            });
+            check(`${label}: branch rows use menu styling and only the list scrolls`,
+                pickerLayout.styled && pickerLayout.overflow && pickerLayout.menuOverflow !== "auto" && pickerLayout.listOverflow === "auto", JSON.stringify(pickerLayout));
+            await picker.locator("input").press("ArrowUp");
+            const focusLayout = await picker.evaluate((menu) => {
+                const list = menu.querySelector('.changes-branch-list');
+                const row = list.querySelector('[data-focused="true"]');
+                const search = menu.querySelector('input').getBoundingClientRect();
+                const heading = menu.querySelector('.changes-branch-heading').getBoundingClientRect();
+                const bounds = list.getBoundingClientRect();
+                const focused = row?.getBoundingClientRect();
+                return { scrolled: list.scrollTop > 0, visible: !!focused && focused.top >= bounds.top - 1 && focused.bottom <= bounds.bottom + 1,
+                    headingAboveList: heading.bottom <= bounds.top + 1, searchAboveList: search.bottom <= bounds.top + 1 };
+            });
+            check(`${label}: keyboard focus scrolls into view below the fixed search and heading`,
+                focusLayout.scrolled && focusLayout.visible && focusLayout.headingAboveList && focusLayout.searchAboveList, JSON.stringify(focusLayout));
             await shootDestination(app, page, "dark", 1500);
             await shootDestination(app, page, "light", 1500);
             await shootDestination(app, page, "light", 1150);
