@@ -1,4 +1,4 @@
-import { Lexer } from "marked";
+import { getDefaults, Lexer } from "marked";
 import { diffHunks, lines } from "./core/diff.ts";
 import { liftIds } from "./core/ids.ts";
 
@@ -17,7 +17,7 @@ export function blocks(text: string): Block[] {
     const structural: Block[] = [];
     let lineNumber = 0;
     const normalized = text.replace(/\r\n/g, "\n");
-    for (const token of Lexer.lex(normalized)) {
+    for (const token of Lexer.lex(normalized, getDefaults())) {
         const start = lineNumber;
         const end = start + lines(token.raw).length;
         if (["code", "table", "list", "blockquote"].includes(token.type)) {
@@ -162,7 +162,7 @@ export function restoreText(historical: string, head: string, target: Block): st
     }
     if (position !== undefined) {
         let line = 0;
-        for (const token of Lexer.lex(head.replace(/\r\n/g, "\n"))) {
+        for (const token of Lexer.lex(head.replace(/\r\n/g, "\n"), getDefaults())) {
             const start = line;
             line += (token.raw.match(/\n/g) ?? []).length;
             const end = start + lines(token.raw).length;
