@@ -13,11 +13,10 @@ import { tokenCount } from "../session/notices.ts";
 import { StartSessionButton } from "../session/StartSession.tsx";
 import { useContextReport, type ContextReportPageState } from "../session/useContextReport.ts";
 import { uiPlatform } from "../session/windows-paths.ts";
-import { contextBreakdown, type ContextCategory } from "./context-data.ts";
+import { contextBreakdown, contextRows, type ContextCategory } from "./context-data.ts";
 import type { ViewProps } from "./env.tsx";
 
 const DETAIL_LIMIT = 30;
-const TONES = ["category-a", "category-b", "category-c", "category-d"] as const;
 
 export function ContextView(_props: ViewProps) {
     const session = useActiveSession();
@@ -49,14 +48,7 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
     const capacity = context?.capacity;
     const percent = (tokens: number): string | undefined => capacity === undefined || capacity <= 0 ? undefined : `${(tokens / capacity * 100).toFixed(1)}%`;
     const width = (tokens: number): number => capacity === undefined || capacity <= 0 ? 0 : Math.max(0, Math.min(100, tokens / capacity * 100));
-    const largeCategories = [...(breakdown?.categories ?? [])]
-        .filter((category) => category.tokens > 0 && category.tokens >= (capacity ?? context?.tokens ?? 0) * 0.01)
-        .sort((a, b) => b.tokens - a.tokens)
-        .slice(0, TONES.length);
-    const toneOf = (label: string): string => {
-        const index = largeCategories.findIndex((category) => category.label === label);
-        return index < 0 ? "other" : TONES[index]!;
-    };
+    const rows = breakdown === undefined ? [] : contextRows(breakdown);
     let usedRemaining = context?.tokens ?? 0;
     const usedBar = (tokens: number): number => {
         const amount = Math.min(usedRemaining, tokens);
@@ -83,17 +75,13 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
                     <div className="context-view-summary" title="Percentages are of the whole context window"><span>{capacity === undefined ? tokenCount(context.tokens) + " tokens" : `${percent(context.tokens)} used`}</span><span>{capacity === undefined ? "" : `${tokenCount(context.tokens)} / ${tokenCount(capacity)}`}</span></div>
                     <p className="context-view-note">Total {context.estimated ? "estimated" : "measured"}{report.summary?.projection_available === false ? ". No category split in this snapshot." : `; category estimates${breakdown.partial ? " (partial)" : ""}.`}</p>
                     {capacity === undefined ? null : <div className="context-bar context-view-bar" aria-hidden="true">
-                        {breakdown.categories.map((category) => <span key={category.label} className={`context-seg context-seg-${toneOf(category.label)}`} style={{ width: `${usedBar(category.tokens)}%` }} />)}
-                        <span className="context-seg context-seg-other" style={{ width: `${usedBar(breakdown.remainder)}%` }} />
-                        <span className="context-seg context-seg-reserve" style={{ width: `${width(breakdown.reserve ?? 0)}%` }} />
-                        <span className="context-seg context-seg-free" style={{ width: `${width(breakdown.free ?? 0)}%` }} />
+                        {rows.map((row) => <span key={row.label} className={`context-seg context-seg-${row.tone}`} style={{ width: `${row.tone === "reserve" || row.tone === "free" ? width(row.tokens) : usedBar(row.tokens)}%` }} />)}
                         {breakdown.trigger === undefined ? null : <span className="context-trigger" style={{ left: `${width(breakdown.trigger)}%` }} />}
                     </div>}
                     <div className="context-view-rows">
-                        {breakdown.categories.map((category) => <CategoryRow key={category.label} category={category} tone={toneOf(category.label)} percentage={percent(category.tokens)} expanded={expanded.has(category.label as ContextPagePart)} onToggle={() => toggle(category.label as ContextPagePart)} page={report.pages[category.label as ContextPagePart]} partial={breakdown.partial} onPage={(cursor) => report.loadPage(category.label as ContextPagePart, cursor)} />)}
-                        {breakdown.remainder > 0 ? <StaticRow label="Unattributed" tokens={breakdown.remainder} percentage={percent(breakdown.remainder)} tone="other" /> : null}
-                        {breakdown.reserve === undefined ? null : <StaticRow label="Compaction reserve" tokens={breakdown.reserve} percentage={percent(breakdown.reserve)} tone="reserve" />}
-                        {breakdown.free === undefined ? null : <StaticRow label="Free space" tokens={breakdown.free} percentage={percent(breakdown.free)} tone="free" />}
+                        {rows.map((row) => row.category === undefined
+                            ? <StaticRow key={row.label} label={row.label} tokens={row.tokens} percentage={percent(row.tokens)} tone={row.tone} />
+                            : <CategoryRow key={row.label} category={row.category} tone={row.tone} percentage={percent(row.tokens)} expanded={expanded.has(row.category.label)} onToggle={() => toggle(row.category!.label)} page={report.pages[row.category.label]} partial={breakdown.partial} onPage={(cursor) => report.loadPage(row.category!.label, cursor)} />)}
                     </div>
                     {report.summary?.projection_available === true ? <>
                         <DetailGroup label="Instruction files" part="instruction-files" expanded={expanded.has("instruction-files")} onToggle={() => toggle("instruction-files")} page={report.pages["instruction-files"]} onPage={(cursor) => report.loadPage("instruction-files", cursor)} />
@@ -101,7 +89,7 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
                     </> : null}
                 </>}
                 <div className="context-view-footer">
-                    <span>{session.watch.compaction?.phase === "started" ? "Compacting…" : breakdown?.trigger === undefined ? "Compaction threshold unavailable" : `Auto-compact at ${tokenCount(breakdown.trigger)}`}</span>
+                    <span>{session.watch.compaction?.phase === "started" ? "Compacting…" : breakdown?.trigger === undefined ? "Compaction threshold unavailable" : `Automatic compaction is checked at ${tokenCount(breakdown.trigger)}`}</span>
                     {canStart(session.watch) ? <StartSessionButton onStart={session.start} /> : <button type="button" className="button button-primary" disabled={session.watch.compaction?.phase === "started"} onClick={() => requestCompaction(session)}>Compact session</button>}
                 </div></> : null}
             </section>
@@ -110,7 +98,7 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
 }
 
 function StaticRow({ label, tokens, percentage, tone }: { readonly label: string; readonly tokens: number; readonly percentage: string | undefined; readonly tone: string }) {
-    return <div className="context-view-row" title={tone === "reserve" ? "Unused window beyond the compaction check" : tone === "free" ? "Space before the compaction check" : undefined}><span className={`context-swatch context-seg-${tone}`} /><span className="context-view-label">{label}</span><span>{tokenCount(tokens)}</span>{percentage === undefined ? null : <span className="context-view-percent">{percentage}</span>}</div>;
+    return <div className="context-view-row" title={tone === "reserve" ? "Unused window beyond the compaction check" : undefined}><span className={`context-swatch context-seg-${tone}`} /><span className="context-view-label">{label}</span><span>{tokenCount(tokens)}</span>{percentage === undefined ? null : <span className="context-view-percent">{percentage}</span>}</div>;
 }
 
 interface PageProps {

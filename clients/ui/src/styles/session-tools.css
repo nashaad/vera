@@ -180,33 +180,23 @@
     min-width: 0;
 }
 
-.context-seg-prompt-a {
-    background: var(--vera-accent);
-}
-
-.context-seg-prompt-b {
-    background: color-mix(in srgb, var(--vera-accent) 60%, var(--vera-surface));
-}
-
-.context-seg-tools {
-    background: var(--vera-warning);
-}
-
-.context-seg-conversation {
-    background: var(--vera-text-dim);
-}
+.context-seg-instructions { background: var(--vera-syntax-keyword); }
+.context-seg-system-tools { background: var(--vera-warning); }
+.context-seg-messages { background: var(--vera-success); }
+.context-seg-system-prompt { background: var(--vera-syntax-function); }
+.context-seg-extension-tools { background: var(--vera-danger); }
+.context-seg-custom-agents { background: var(--vera-syntax-type); }
 
 .context-seg-other {
     background: color-mix(in srgb, var(--vera-text-dim) 45%, var(--vera-surface));
 }
 
-.context-seg-category-a { background: var(--vera-accent); }
-.context-seg-category-b { background: var(--vera-warning); }
-.context-seg-category-c { background: var(--vera-success); }
-.context-seg-category-d { background: color-mix(in srgb, var(--vera-accent) 60%, var(--vera-success)); }
-
 .context-seg-free {
-    background: var(--vera-surface-input);
+    background: var(--vera-text-dim);
+}
+
+.context-seg-reserve {
+    background: repeating-linear-gradient(135deg, var(--vera-text-muted) 0 calc(var(--vera-space) * 0.5), var(--vera-surface) calc(var(--vera-space) * 0.5) var(--vera-space));
 }
 
 .context-trigger {
@@ -244,9 +234,7 @@
 .context-legend-label {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .context-legend-tokens {
@@ -489,6 +477,11 @@
     gap: calc(var(--vera-space) * 1.5);
 }
 
+.view[data-view="core.context"][data-merged="true"] > .view-header {
+    justify-content: flex-end;
+    padding-top: calc(var(--vera-space) * 2);
+}
+
 .context-view {
     padding: calc(var(--vera-space) * 3);
     min-width: 0;
@@ -541,10 +534,15 @@
     flex: none;
 }
 
-.context-environment-row span, .context-view-label, .context-view-detail-row span:first-child {
+.context-environment-row span, .context-view-detail-row span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.context-view-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .context-view-summary {
@@ -567,10 +565,6 @@
 .context-view-bar {
     height: calc(var(--vera-space) * 1.5);
     overflow: hidden;
-}
-
-.context-seg-reserve {
-    background: var(--vera-surface-selected);
 }
 
 .context-view-rows {

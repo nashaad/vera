@@ -1490,8 +1490,8 @@ is blank. Under Auto the pill is not drawn until the session has reported its
 context use, or while the session is stopped; Context use On draws it always
 and Off never. It opens a popover with the total, whether it was
 measured or estimated, a bar split by context category, anything else the total
-holds (`Other`) and free space, a mark for the automatic compaction check, and
-the token count at that mark. `List every message` lists messages with their
+holds (`Other`), free space and compaction reserve, a mark for the automatic
+compaction check, and the token count at that mark. `List every message` lists messages with their
 estimated sizes; `List prompt contributions` lists the available prompt parts.
 `Open context view` opens the detailed Context tab. `Compact` compacts
 the conversation. When the session is not running, the popover says
@@ -1503,7 +1503,12 @@ conversation.
 The Context tab shows the machine, session folder or Chat, and git branch as
 read-only environment information. It shows context usage by category, free
 space until the automatic-compaction check, and the unused reserve beyond that
-point. Category percentages are shares of the model window. Collapse or expand
+point. Without a check point, free space is the unused window and there is no
+reserve. The check does not guarantee compaction. The tab and popover use the
+same category colours and occupancy rows. The bar and rows place free space
+before compaction reserve, with the check mark at their boundary until usage
+passes it. Category percentages are shares of
+the model window. Collapse or expand
 the Context section, or open a category, Instruction files or Large messages
 and reads to see available details. Use
 Next page to read more. Category and item counts are estimates even when the

@@ -2,7 +2,7 @@ import { groupContext, type ContextCategorySummary } from "../../../../src/core-
 import type { ContextComponent, ContextState } from "../session/model.ts";
 
 export interface ContextCategory {
-    readonly label: string;
+    readonly label: ContextCategorySummary["label"];
     readonly tokens: number;
     readonly items: readonly ContextComponent[];
 }
@@ -35,10 +35,39 @@ export function contextBreakdown(context: ContextState, summary?: readonly Conte
     };
 }
 
+export type ContextTone = "instructions" | "system-tools" | "messages" | "system-prompt" | "extension-tools" | "custom-agents" | "other" | "reserve" | "free";
+
+const CATEGORY_TONES: Record<ContextCategorySummary["label"], ContextTone> = {
+    "Instructions": "instructions",
+    "System tools": "system-tools",
+    "Messages": "messages",
+    "System prompt": "system-prompt",
+    "Extension tools": "extension-tools",
+    "Custom agents": "custom-agents",
+};
+
+export interface ContextRow {
+    readonly label: string;
+    readonly tokens: number;
+    readonly tone: ContextTone;
+    readonly category?: ContextCategory;
+}
+
+export function contextRows(breakdown: ContextBreakdown): readonly ContextRow[] {
+    const rows: ContextRow[] = breakdown.categories.map((category) => ({
+        label: category.label, tokens: category.tokens, tone: CATEGORY_TONES[category.label], category,
+    }));
+    if (breakdown.remainder > 0) rows.push({ label: "Other", tokens: breakdown.remainder, tone: "other" });
+    if (breakdown.free !== undefined) rows.push({ label: "Free space", tokens: breakdown.free, tone: "free" });
+    if (breakdown.reserve !== undefined) rows.push({ label: "Compaction reserve", tokens: breakdown.reserve, tone: "reserve" });
+    return rows;
+}
+
 export function contextTrigger(context: ContextState): number | undefined {
     const thresholds = [
         ...(context.triggerTokens === undefined ? [] : [context.triggerTokens]),
-        ...(context.capacity === undefined ? [] : [context.capacity * (context.triggerFraction ?? 0.82), context.capacity]),
+        ...(context.capacity === undefined || context.triggerFraction === undefined ? [] : [context.capacity * context.triggerFraction]),
     ];
-    return thresholds.length === 0 ? undefined : Math.min(...thresholds);
+    if (thresholds.length === 0) return undefined;
+    return Math.min(...thresholds, context.capacity ?? Infinity);
 }

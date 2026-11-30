@@ -67,7 +67,7 @@ try {
         return {
             plain: disclosures.length === 2 && disclosures.every((element) => getComputedStyle(element).borderTopWidth === "0px"),
             aligned: categoryTokens !== undefined && itemTokens !== undefined && Math.abs(categoryTokens.right - itemTokens.right) < 1,
-            footer: footer?.querySelector(".button.button-primary")?.textContent === "Compact session" && footer.firstElementChild?.textContent?.startsWith("Auto-compact at "),
+            footer: footer?.querySelector(".button.button-primary")?.textContent === "Compact session" && footer.firstElementChild?.textContent?.startsWith("Automatic compaction is checked at "),
             notes: [...pane.querySelectorAll(".context-view-note")].map((element) => element.textContent),
         };
     });
@@ -123,7 +123,7 @@ try {
         const reserve = bar.querySelector(".context-seg-reserve");
         const free = bar.querySelector(".context-seg-free");
         const tick = bar.querySelector(".context-trigger");
-        if (reserve === null || free === null || tick === null || segments.indexOf(reserve) >= segments.indexOf(free) || tick.style.left !== "82%") return false;
+        if (reserve === null || free === null || tick === null || segments.indexOf(free) >= segments.indexOf(reserve) || tick.style.left !== "82%") return false;
         return [...pane.querySelectorAll(".context-view-category .context-swatch")].every((swatch) => {
             const tone = [...swatch.classList].find((name) => name.startsWith("context-seg-"));
             const segment = tone === undefined ? null : bar.querySelector(`.${tone}`);
@@ -150,7 +150,14 @@ try {
         ipcMain.removeHandler("vera:context-report");
         ipcMain.handle("vera:context-report", (_event, _agent, request) => {
             if (fixture.unsupported) return { ok: false, kind: "unsupported" };
-            if (request.part === "summary") return { ok: true, part: "summary", snapshot: `fixture-${generation}`, projection_available: fixture.projectionAvailable, categories: fixture.projectionAvailable ? [{ label: "Messages", tokens: 6500, count: 650 }] : [] };
+            if (request.part === "summary") return { ok: true, part: "summary", snapshot: `fixture-${generation}`, projection_available: fixture.projectionAvailable, categories: fixture.projectionAvailable ? [
+                { label: "Instructions", tokens: 8000, count: 4 },
+                { label: "System tools", tokens: 900, count: 10 },
+                { label: "Messages", tokens: 6500, count: 650 },
+                { label: "System prompt", tokens: 800, count: 1 },
+                { label: "Extension tools", tokens: 700, count: 2 },
+                { label: "Custom agents", tokens: 600, count: 1 },
+            ] : [] };
             if (request.cursor !== undefined && !staleOnce) {
                 staleOnce = true;
                 generation += 1;
@@ -160,8 +167,86 @@ try {
             return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: Array.from({ length: 40 }, (_, index) => ({ name: `${name} ${index + 1}`, id: `item-${index}`, estimatedTokens: 10 })), ...(request.cursor === undefined ? { next: { component: 40, part: 0 } } : {}) };
         });
     });
+    await page.locator(".context-view").getByRole("button", { name: /Instructions/ }).first().click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    promptTokens = 21_000;
+    await page.locator(".composer-input").fill("Compare the crow's context categories.");
+    await page.locator(".composer-input").press("Enter");
+    await until("six context categories", async () => (await page.locator(".context-view-row").count()) >= 9);
+    promptTokens = undefined;
     await page.locator(".context-pill").click();
     const popover = page.locator(".context-pop");
+    await until("popover categories", async () => (await popover.locator(".context-legend-row").count()) >= 9);
+    const compareSurfaces = async () => page.evaluate(() => {
+        const pane = document.querySelector(".context-view");
+        const pop = document.querySelector(".context-pop");
+        const read = (root, selector) => [...root.querySelectorAll(selector)].map((row) => ({
+            label: row.querySelector(".context-view-label, .context-legend-label")?.textContent?.replace(/^[▸▾] /, ""),
+            count: row.querySelector(".context-legend-tokens")?.textContent ?? row.children[2]?.textContent,
+            color: getComputedStyle(row.querySelector(".context-swatch")).backgroundColor,
+            pattern: getComputedStyle(row.querySelector(".context-swatch")).backgroundImage,
+        }));
+        const bar = (root) => {
+            const element = root.querySelector(".context-bar");
+            const free = element.querySelector(".context-seg-free");
+            const reserve = element.querySelector(".context-seg-reserve");
+            const tick = element.querySelector(".context-trigger");
+            return {
+                tones: [...element.querySelectorAll(".context-seg")].map((segment) => [...segment.classList].find((name) => name.startsWith("context-seg-"))),
+                boundary: Math.abs(free.getBoundingClientRect().right - reserve.getBoundingClientRect().left),
+                tick: Math.abs(tick.getBoundingClientRect().left - reserve.getBoundingClientRect().left),
+                freeColor: getComputedStyle(free).backgroundColor,
+                reservePattern: getComputedStyle(reserve).backgroundImage,
+            };
+        };
+        const background = (element) => {
+            for (let current = element; current; current = current.parentElement) {
+                const color = getComputedStyle(current).backgroundColor;
+                if (color !== "rgba(0, 0, 0, 0)" && color !== "transparent") return color;
+            }
+            throw new Error("No context surface background");
+        };
+        return { pane: read(pane, ".context-view-row"), pop: read(pop, ".context-legend-row"), paneBar: bar(pane), popBar: bar(pop), paneBackground: background(pane), popBackground: background(pop), reserveInk: getComputedStyle(pop.querySelector(".context-legend-row")).color };
+    });
+    const checkSurfaces = async () => {
+        const { pane: paneRows, pop: popRows, paneBar, popBar, paneBackground, popBackground, reserveInk } = await compareSurfaces();
+        if (JSON.stringify(paneRows) !== JSON.stringify(popRows)) throw new Error(`Context surfaces differ: ${JSON.stringify({ paneRows, popRows })}`);
+        if (new Set(paneRows.slice(0, 6).map((row) => row.color)).size !== 6) throw new Error(`Category colours are not distinct: ${JSON.stringify(paneRows)}`);
+        if (JSON.stringify(paneRows.slice(-3).map((row) => row.label)) !== JSON.stringify(["Other", "Free space", "Compaction reserve"])) throw new Error(`Unexpected occupancy row order: ${JSON.stringify(paneRows)}`);
+        for (const bar of [paneBar, popBar]) {
+            if (JSON.stringify(bar.tones.slice(-3)) !== JSON.stringify(["context-seg-other", "context-seg-free", "context-seg-reserve"]) || bar.boundary > 1 || bar.tick > 1) throw new Error(`Unexpected bar order or tick: ${JSON.stringify(bar)}`);
+            if (bar.freeColor !== paneRows.at(-2).color || bar.reservePattern !== paneRows.at(-1).pattern || !bar.reservePattern.startsWith("repeating-linear-gradient")) throw new Error(`Swatches do not match their segments: ${JSON.stringify(bar)}`);
+        }
+        const luminance = (color) => {
+            const rgb = color.match(/[\d.]+/g).slice(0, 3).map((value) => Number(value) / 255).map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        };
+        const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+        for (const background of [paneBackground, popBackground]) {
+            if (contrast(paneBar.freeColor, background) < 3 || contrast(reserveInk, background) < 3) throw new Error(`Occupancy contrast is too low: ${JSON.stringify({ paneBar, background, reserveInk })}`);
+        }
+        if (paneRows.at(-3).color === paneRows.at(-2).color || paneRows.at(-2).pattern !== "none" || paneRows.at(-1).pattern === "none") throw new Error("Other, free space and reserve are not distinct.");
+        const action = await page.locator('[data-view="core.context"] .view-actions').boundingBox();
+        const header = await page.locator('[data-view="core.context"] .view-header').boundingBox();
+        if (!action || !header || header.x + header.width - (action.x + action.width) > 20) throw new Error("Context actions are not at the right edge.");
+        const labelsWrap = await page.locator(".context-view-label, .context-legend-label").evaluateAll((labels) => labels.every((label) => getComputedStyle(label).whiteSpace === "normal" && getComputedStyle(label).textOverflow !== "ellipsis"));
+        if (!labelsWrap) throw new Error("A context row label is truncated instead of wrapping.");
+    };
+    await checkSurfaces();
+    await screenshot("context-uat-light-side-by-side.png");
+    await page.setViewportSize({ width: 760, height: 700 });
+    await checkSurfaces();
+    await screenshot("context-uat-light-narrow.png");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.dark").click());
+    await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
+    await page.waitForTimeout(500);
+    await checkSurfaces();
+    await screenshot("context-uat-dark-side-by-side.png");
+    await page.setViewportSize({ width: 760, height: 700 });
+    await checkSurfaces();
+    await screenshot("context-uat-dark-narrow.png");
+    await page.setViewportSize({ width: 1280, height: 900 });
     await popover.getByRole("button", { name: "List every message" }).click();
     await popover.getByText("snapshot 1 first 1", { exact: true }).waitFor();
     await popover.getByRole("button", { name: "Next page" }).click();
@@ -227,6 +312,21 @@ try {
     const interactiveEnvironment = await pane.locator(".context-environment-row").evaluateAll((rows) => rows.some((row) => row.matches("button, a") || row.querySelector("button, a") !== null));
     if (interactiveEnvironment) throw new Error("Environment facts look interactive.");
     await screenshot("context-workspace.png");
+    await page.getByRole("button", { name: "New Chat" }).click();
+    const plainFolder = join(trial.home, "crow-plain-folder");
+    mkdirSync(plainFolder, { recursive: true });
+    await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, plainFolder);
+    await page.locator(".folder-picker button").click();
+    await page.getByRole("menuitem", { name: "Open folder…" }).click();
+    await page.locator(".folder-picker").getByText("crow-plain-folder").waitFor();
+    await page.locator(".composer-input").fill("Inspect the crow's plain folder.");
+    await page.locator(".composer-input").press("Enter");
+    await pane.getByText("crow-plain-folder", { exact: true }).waitFor();
+    await page.getByText("The crow checked the context.").last().waitFor();
+    await page.waitForTimeout(500);
+    if (await pane.locator(".context-environment-row").count() !== 2) throw new Error("A non-Git folder showed a branch.");
+    if (await pane.locator(".context-environment-row button, .context-environment-row a").count() !== 0) throw new Error("Plain folder facts look interactive.");
+    await screenshot("context-uat-plain-folder.png");
     console.log("Context view and popover passed.");
 } catch (error) {
     failed = true;

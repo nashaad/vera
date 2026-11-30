@@ -7,7 +7,7 @@ import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { useMenuDismiss } from "../composer/useMenuDismiss.ts";
-import { contextTrigger } from "../views/context-data.ts";
+import { contextBreakdown, contextRows, contextTrigger, type ContextRow } from "../views/context-data.ts";
 import type { ActiveSession } from "./activeSession.ts";
 import { canStart } from "./liveSession.ts";
 import type { ContextState } from "./model.ts";
@@ -19,14 +19,6 @@ import { useContextReport, type ContextReportPageState } from "./useContextRepor
 export interface ContextPillProps {
     readonly session: ActiveSession;
     readonly onCompact: () => void;
-}
-
-type SegmentTone = "prompt-a" | "prompt-b" | "tools" | "conversation" | "other" | "free";
-
-interface ContextSegment {
-    readonly label: string;
-    readonly tokens: number;
-    readonly tone: SegmentTone;
 }
 
 // The context window as the title bar shows it: a percent when the capacity is known, tokens otherwise.
@@ -125,6 +117,8 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
     const segments = report.summary === undefined ? contextSegments(context) : contextSummarySegments(context, report.summary.categories);
     const capacity = context.capacity;
     const messages = context.components.filter((component) => component.kind === "message");
+    const contributions = context.components.filter((component) => component.kind === "prompt_contribution");
+    let usedRemaining = context.tokens;
     const headline = context.capacity === undefined
         ? `${tokenCount(context.tokens)} tokens`
         : `${tokenCount(context.tokens)} of ${tokenCount(context.capacity)} tokens`;
@@ -140,13 +134,11 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
 
             {capacity === undefined ? null : (
                 <div className="context-bar" aria-hidden="true">
-                    {segments.map((segment) => (
-                        <span
-                            key={segment.label}
-                            className={`context-seg context-seg-${segment.tone}`}
-                            style={{ width: `${segmentPercent(segment.tokens, capacity)}%` }}
-                        />
-                    ))}
+                    {segments.map((segment) => {
+                        const available = segment.tone === "reserve" || segment.tone === "free" ? segment.tokens : Math.min(usedRemaining, segment.tokens);
+                        if (segment.tone !== "reserve" && segment.tone !== "free") usedRemaining -= available;
+                        return <span key={segment.label} className={`context-seg context-seg-${segment.tone}`} style={{ width: `${segmentPercent(available, capacity)}%` }} />;
+                    })}
                     {trigger === undefined ? null : (
                         <span className="context-trigger" style={{ left: `${trigger}%` }} />
                     )}
@@ -188,13 +180,14 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
                     ))}
                 </ul>
             ) : null}
-            {report.summary?.projection_available === true ? <>
-                <button type="button" className="context-toggle" aria-expanded={prompts} onClick={() => { if (prompts) { report.releasePage("Instructions"); report.releasePage("System prompt"); } setPrompts(!prompts); }}>{prompts ? "Hide prompt contributions" : "List prompt contributions"}</button>
-                {prompts ? <>
-                    <PopoverPage page={report.pages.Instructions} onPage={(cursor) => report.loadPage("Instructions", cursor)} />
-                    <PopoverPage page={report.pages["System prompt"]} onPage={(cursor) => report.loadPage("System prompt", cursor)} />
-                </> : null}
-            </> : null}
+            <button type="button" className="context-toggle" aria-expanded={prompts} onClick={() => { if (prompts) { report.releasePage("Instructions"); report.releasePage("System prompt"); } setPrompts(!prompts); }}>{prompts ? "Hide prompt contributions" : "List prompt contributions"}</button>
+            {prompts ? report.summary?.projection_available === true ? <>
+                <PopoverPage page={report.pages.Instructions} onPage={(cursor) => report.loadPage("Instructions", cursor)} />
+                <PopoverPage page={report.pages["System prompt"]} onPage={(cursor) => report.loadPage("System prompt", cursor)} />
+            </> : <ul className="context-messages">
+                {contributions.length === 0 ? <li className="context-message-empty">No prompt contributions available.</li> : null}
+                {contributions.map((item, index) => <li className="context-message" key={`${item.id}-${index}`}><span className="context-message-name">{item.displayName}</span><span className="context-message-tokens">{tokenCount(item.estimatedTokens)}</span></li>)}
+            </ul> : null}
 
             <button type="button" className="context-toggle" onClick={onOpenView}>Open context view</button>
             <CompactAction onCompact={onCompact} onStart={onStart} />
@@ -215,44 +208,12 @@ function PopoverPage({ page, onPage }: { readonly page: ContextReportPageState |
     </>;
 }
 
-export function contextSummarySegments(context: ContextState, categories: readonly ContextCategorySummary[]): readonly ContextSegment[] {
-    const segments: ContextSegment[] = categories.map((category, index) => ({
-        label: category.label,
-        tokens: category.tokens,
-        tone: category.label === "Messages" ? "conversation" : category.label.includes("tools") ? "tools" : index % 2 === 0 ? "prompt-a" : "prompt-b",
-    }));
-    const counted = categories.reduce((sum, category) => sum + category.tokens, 0);
-    if (context.tokens > counted) segments.push({ label: "Other", tokens: context.tokens - counted, tone: "other" });
-    if (context.capacity !== undefined) segments.push({ label: "Free space", tokens: Math.max(0, context.capacity - context.tokens), tone: "free" });
-    return segments;
+export function contextSummarySegments(context: ContextState, categories: readonly ContextCategorySummary[]): readonly ContextRow[] {
+    return contextRows(contextBreakdown(context, categories));
 }
 
-// Prompt contributions are grouped by name; tool definitions and messages each get one segment.
-// Components are estimates, so whatever the measured total holds beyond them is shown as Other.
-export function contextSegments(context: ContextState): readonly ContextSegment[] {
-    const prompts = new Map<string, number>();
-    let tools = 0;
-    let conversation = 0;
-    let counted = 0;
-    for (const component of context.components) {
-        counted += component.estimatedTokens;
-        if (component.kind === "tool_schema") tools += component.estimatedTokens;
-        else if (component.kind === "message") conversation += component.estimatedTokens;
-        else prompts.set(component.displayName, (prompts.get(component.displayName) ?? 0) + component.estimatedTokens);
-    }
-    const segments: ContextSegment[] = [];
-    let index = 0;
-    for (const [label, tokens] of prompts) {
-        segments.push({ label, tokens, tone: index % 2 === 0 ? "prompt-a" : "prompt-b" });
-        index += 1;
-    }
-    if (tools > 0) segments.push({ label: "Tool definitions", tokens: tools, tone: "tools" });
-    if (conversation > 0) segments.push({ label: "Conversation", tokens: conversation, tone: "conversation" });
-    if (context.tokens > counted) segments.push({ label: "Other", tokens: context.tokens - counted, tone: "other" });
-    if (context.capacity !== undefined) {
-        segments.push({ label: "Free space", tokens: Math.max(0, context.capacity - context.tokens), tone: "free" });
-    }
-    return segments;
+export function contextSegments(context: ContextState): readonly ContextRow[] {
+    return contextRows(contextBreakdown(context));
 }
 
 function segmentPercent(tokens: number, capacity: number): number {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { contextBreakdown } from "./context-data.ts";
+import { contextBreakdown, contextRows } from "./context-data.ts";
 import type { ContextState } from "../session/model.ts";
 
 function context(overrides: Partial<ContextState> = {}): ContextState {
@@ -21,8 +21,8 @@ describe("context watch fallback", () => {
         ] }));
         expect(result.categories.map((category) => category.label)).toEqual(["System tools", "Messages"]);
         expect(result.remainder).toBe(0);
-        expect(result.reserve).toBe(180);
-        expect(result.free).toBe(720);
+        expect(result.reserve).toBeUndefined();
+        expect(result.free).toBe(900);
     });
     test("uses whole-context host totals and the lower compaction threshold", () => {
         const result = contextBreakdown(context({ triggerTokens: 900, triggerFraction: 0.8 }), [
@@ -34,12 +34,33 @@ describe("context watch fallback", () => {
         expect(result.trigger).toBe(800);
     });
     test("shows empty, near-threshold, and over-window occupancy", () => {
-        const empty = contextBreakdown(context({ tokens: 0, components: [] }));
+        const empty = contextBreakdown(context({ tokens: 0, components: [], triggerFraction: 0.82 }));
         expect([empty.free, empty.reserve]).toEqual([820, 180]);
-        const near = contextBreakdown(context({ tokens: 819 }));
+        const near = contextBreakdown(context({ tokens: 819, triggerFraction: 0.82 }));
         expect([near.free, near.reserve]).toEqual([1, 180]);
-        const over = contextBreakdown(context({ tokens: 1200 }));
+        const over = contextBreakdown(context({ tokens: 1200, triggerFraction: 0.82 }));
         expect([over.free, over.reserve]).toEqual([0, 0]);
+    });
+    test("uses stable tones and the same unaccounted and occupancy rows", () => {
+        const rows = contextRows(contextBreakdown(context({ tokens: 500, triggerTokens: 800 }), [
+            { label: "Instructions", tokens: 100, count: 1 },
+            { label: "System tools", tokens: 70, count: 1 },
+            { label: "Messages", tokens: 60, count: 1 },
+            { label: "System prompt", tokens: 50, count: 1 },
+            { label: "Extension tools", tokens: 40, count: 1 },
+            { label: "Custom agents", tokens: 30, count: 1 },
+        ]));
+        expect(rows.map(({ label, tokens, tone }) => [label, tokens, tone])).toEqual([
+            ["Instructions", 100, "instructions"], ["System tools", 70, "system-tools"],
+            ["Messages", 60, "messages"], ["System prompt", 50, "system-prompt"],
+            ["Extension tools", 40, "extension-tools"], ["Custom agents", 30, "custom-agents"],
+            ["Other", 150, "other"], ["Free space", 300, "free"], ["Compaction reserve", 200, "reserve"],
+        ]);
+        expect(new Set(rows.slice(0, 6).map((row) => row.tone)).size).toBe(6);
+    });
+    test("omits reserve and leaves the whole unused window free without a trigger", () => {
+        const rows = contextRows(contextBreakdown(context({ tokens: 200 })));
+        expect(rows.map(({ label, tokens }) => [label, tokens])).toEqual([["Other", 200], ["Free space", 800]]);
     });
     test("bounds reserve to unused space after the threshold", () => {
         const result = contextBreakdown(context({ tokens: 950, triggerFraction: 0.8 }));
