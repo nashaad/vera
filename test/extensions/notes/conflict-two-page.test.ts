@@ -3,11 +3,11 @@ import { EditorView } from "@codemirror/view";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NotesApiError, type NotesApi } from "../../../extensions/notes/browser/api.ts";
+import { NotesApiError, type LeavingSave, type NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { placeConflict } from "../../../extensions/notes/browser/conflict-placement.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
-import type { ConflictChoice, NoteConflictUpdate, SaveNoteResult } from "../../../extensions/notes/types.ts";
+import type { ConflictChoice, NoteConflictUpdate, NoteSaveEditor, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -69,16 +69,20 @@ async function withPages(run: (context: {
         const initialConflicts = store.conflicts(created.id, { state: "open" }).conflicts.map(conflict => ({
             conflict, placement: placeConflict(conflict, store.revision(created.id, conflict.rev), current.text),
         }));
+        const save = async (updates: readonly NoteConflictUpdate[], request: () => SaveNoteResult) => {
+            page.updates.push([...updates]);
+            if (updates.length > 0 && page.gate) await page.gate();
+            const result = request();
+            page.results.push(result);
+            return result;
+        };
         const api = {
             head: async (id: string) => { page.headCalls++; return store.headState(id); },
             changes: async (id: string, from: number) => store.changes(id, from),
-            save: async (id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[]) => {
-                page.updates.push([...(updates ?? [])]);
-                if (updates?.length && page.gate) await page.gate();
-                const result = store.save({ id, baseRev, text, author: "person", conflictUpdates: updates });
-                page.results.push(result);
-                return result;
-            },
+            save: async (id: string, baseRev: number, text: string, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor) =>
+                save(updates, () => store.save({ id, baseRev, text, author: "person", conflictUpdates: updates, editor })),
+            saveLeaving: async (id: string, baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor) =>
+                save(updates, () => store.save({ id, baseRev, ...leaving, author: "person", conflictUpdates: updates, editor })),
             conflicts: async (id: string, state: "open" | "resolved" = "open", before?: number) => {
                 page.conflictCalls++;
                 if (page.conflictGate) await page.conflictGate();

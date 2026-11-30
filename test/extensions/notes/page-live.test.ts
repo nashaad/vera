@@ -5,8 +5,9 @@ import { EditorView } from "@codemirror/view";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NotesApiError, type NotesApi } from "../../../extensions/notes/browser/api.ts";
-import type { ConflictChoice, NoteConflictUpdate, SaveNoteResult } from "../../../extensions/notes/types.ts";
+import { NotesApiError, type LeavingSave, type NotesApi } from "../../../extensions/notes/browser/api.ts";
+import type { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
+import type { ConflictChoice, NoteConflictUpdate, NoteSaveEditor, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { placeConflict } from "../../../extensions/notes/browser/conflict-placement.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NotesStore } from "../../../extensions/notes/store.ts";
@@ -97,9 +98,14 @@ async function withPage(text: string, run: (page: {
                 const result = db.changes(id, from);
                 return delayChanges ? delayChanges(result) : result;
             },
-            save: async (id: string, baseRev: number, value: string, conflictUpdates?: readonly NoteConflictUpdate[]) => {
-                const result = db.save({ id, baseRev, text: value, author: "person", conflictUpdates });
+            save: async (id: string, baseRev: number, value: string, conflictUpdates?: readonly NoteConflictUpdate[], editor?: NoteSaveEditor) => {
+                const result = db.save({ id, baseRev, text: value, author: "person", conflictUpdates, editor });
                 results.push({ updates: conflictUpdates ?? [], result });
+                return delaySave ? delaySave(result) : result;
+            },
+            saveLeaving: async (id: string, baseRev: number, leaving: LeavingSave, conflictUpdates: readonly NoteConflictUpdate[], editor: NoteSaveEditor) => {
+                const result = db.save({ id, baseRev, ...leaving, author: "person", conflictUpdates, editor });
+                results.push({ updates: conflictUpdates, result });
                 return delaySave ? delaySave(result) : result;
             },
             conflicts: async (id: string, state: "open" | "resolved" = "open") => {
@@ -407,37 +413,54 @@ for (const action of ["resolved", "moved"] as const) {
     });
 }
 
-test("@core a rejected draft preserves other typing while the save is in flight", async () => {
-    let wait = false;
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    try {
-        await withPage("crow\n\nmap\n", async ({ store, id, note, editor, clock, saveResults }) => {
-            editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
-            store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
-            await clock.tick();
-            expect(await note.flush()).toBe(true);
-            const conflict = store.conflicts(id, { state: "open" }).conflicts[0]!;
-            store.resolve({ conflict: conflict.id, choice: "edited", text: "captain raven", author: "agent:deck" });
-            editor.dispatch({ changes: { from: 0, to: 6, insert: "pirate captain" } });
-            const map = editor.state.doc.toString().indexOf("map");
-            editor.dispatch({ changes: { from: map, to: map + 3, insert: "chart" } });
-            wait = true;
-            const saving = note.flush();
-            await settle();
-            const end = editor.state.doc.toString().indexOf("chart") + 5;
-            editor.dispatch({ changes: { from: end, insert: " aboard" } });
-            wait = false;
-            release!();
-            expect(await saving).toBe(true);
-            expect(saveResults().some(item => item.result.rejected_conflict_updates?.includes(conflict.id))).toBe(true);
-            expect(editor.state.doc.toString()).toContain("chart aboard");
-            const open = store.conflicts(id, { state: "open" }).conflicts;
-            expect(store.read(id)!.text.includes("chart aboard") || open.some(row => row.mine.includes("chart aboard"))).toBe(true);
-            expect(store.read(id)!.text.includes("pirate captain") || open.some(row => row.mine.includes("pirate captain"))).toBe(true);
-        }, undefined, async result => { if (wait) await gate; return result; });
-    } finally { release?.(); }
-});
+for (const mode of ["flush", "leave"] as const) {
+    for (const location of ["same paragraph", "another paragraph"] as const) {
+        test(`@core a rejected draft preserves ${location} typing during ${mode}`, async () => {
+            let wait = false;
+            let release: (() => void) | undefined;
+            const gate = new Promise<void>(resolve => { release = resolve; });
+            const tail = location === "another paragraph" ? "\nrope\n" : "";
+            try {
+                await withPage(`crow\n\nmap\n${tail}`, async ({ store, id, note, editor, clock, saveResults }) => {
+                    editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
+                    store.save({ id, baseRev: 1, text: `raven\n\nmap\n${tail}`, author: "agent:deck" });
+                    await clock.tick();
+                    expect(await note.flush()).toBe(true);
+                    const conflict = store.conflicts(id, { state: "open" }).conflicts[0]!;
+                    store.resolve({ conflict: conflict.id, choice: "edited", text: "captain raven", author: "agent:deck" });
+                    editor.dispatch({ changes: { from: 0, to: 6, insert: "pirate captain" } });
+                    const map = editor.state.doc.toString().indexOf("map");
+                    editor.dispatch({ changes: { from: map, to: map + 3, insert: "chart" } });
+                    wait = true;
+                    const saving = mode === "flush" ? note.flush() : (() => {
+                        note.leave();
+                        return (note as unknown as { saver: SaveLoop }).saver.waitForPending().then(() => true);
+                    })();
+                    await settle();
+                    const target = location === "same paragraph" ? "chart" : "rope";
+                    const end = editor.state.doc.toString().indexOf(target) + target.length;
+                    editor.dispatch({ changes: { from: end, insert: " aboard" } });
+                    wait = false;
+                    release!();
+                    expect(await saving).toBe(true);
+                    if (mode === "leave") {
+                        note.resume();
+                        await settle();
+                        expect(await note.flush()).toBe(true);
+                    }
+                    expect(saveResults().some(item => item.result.rejected_conflict_updates?.includes(conflict.id))).toBe(true);
+                    const expected = location === "same paragraph"
+                        ? "captain raven\n\nchart aboard\n"
+                        : "captain raven\n\nchart\n\nrope aboard\n";
+                    expect(store.read(id)!.text).toBe(expected);
+                    const open = store.conflicts(id, { state: "open" }).conflicts;
+                    expect(open).toHaveLength(1);
+                    expect(open[0]!.mine).toBe("pirate captain");
+                }, undefined, async result => { if (wait) await gate; return result; });
+            } finally { release?.(); }
+        });
+    }
+}
 
 test("@core joined conflict groups larger than the per-save cap are sent in batches", async () => {
     const count = 55;

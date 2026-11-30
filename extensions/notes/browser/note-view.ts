@@ -295,7 +295,7 @@ export class NoteView {
             onUpdatesSettled: async () => { await this.refreshConflictMetadata(); },
             blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
             unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
-            applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
+            applySaveResult: (sent, saved, patch, rows, rejected, mergeBase, mergeHead) => this.applySaveResult(sent, saved, patch, rows, rejected, mergeBase, mergeHead),
             onSaved: (_base, rev) => { this.conflictEpoch++; this.updateRevision(rev); },
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
@@ -1095,15 +1095,20 @@ export class NoteView {
         }
     }
 
-    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[]): void {
+    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string): void {
         const before = this.conflicts.list(this.buffer.getText());
         if (rows.length === 0 && before.length === 0 && rejected.length === 0) {
             if (patch !== null) this.buffer.applyPatch(patch);
             return;
         }
         const current = this.buffer.getText();
-        const base = rows.length === 0 ? sent : this.saver.snapshot().text;
-        const result = this.conflicts.prepare(base, current, saved);
+        const base = rows.length === 0 ? sent : mergeBase ?? this.saver.snapshot().text;
+        let result = this.conflicts.prepare(base, current, mergeHead ?? saved);
+        if (mergeHead !== undefined) {
+            const prior = new ConflictBuffer();
+            prior.replace(result.conflicts);
+            result = prior.prepare(prior.project(result.text), result.text, saved);
+        }
         const existing = new Set(before.map(item => item.id));
         const temporary = new ConflictBuffer();
         temporary.replace(result.conflicts);
