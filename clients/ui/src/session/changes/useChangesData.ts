@@ -21,6 +21,30 @@ import {
 } from "../gitChanges.ts";
 import type { ChangesQuery, LoadStatus, PatchCache } from "./types.ts";
 
+interface ChangesIdentity {
+    readonly bridge: object;
+    readonly folder: string;
+    readonly scope: GitScope;
+    readonly destination: string | null;
+}
+
+export function sameChangesQuery(left: ChangesIdentity | undefined, right: ChangesIdentity): boolean {
+    return left !== undefined && left.bridge === right.bridge && left.folder === right.folder
+        && left.scope === right.scope && left.destination === right.destination;
+}
+
+export function selectChangesPath(files: readonly { readonly path: string }[], current: string | null): string | null {
+    return files.some((file) => file.path === current) ? current : files[0]?.path ?? null;
+}
+
+export function sameCachedPatch(
+    cached: Pick<CachedPatch, "key" | "cut" | "binary"> & { readonly source: { readonly patch: string }; readonly diff: { readonly prevName?: string } },
+    patch: Pick<CachedPatch, "key" | "cut" | "binary"> & { readonly source: { readonly patch: string }; readonly diff: { readonly prevName?: string } },
+): boolean {
+    return cached.key === patch.key && cached.source.patch === patch.source.patch && cached.binary === patch.binary
+        && cached.cut === patch.cut && cached.diff.prevName === patch.diff.prevName;
+}
+
 interface ChangesDataInput {
     readonly session: ActiveSession;
     readonly folder: string;
@@ -46,6 +70,7 @@ export function useChangesData({ session, folder, visible }: ChangesDataInput) {
     const inflight = useRef(new Set<string>());
     const requested = useRef(new Set<string>());
     const generation = useRef(0);
+    const identity = useRef<ChangesIdentity | undefined>(undefined);
     const listRef = useRef<GitFileList | undefined>(undefined);
     listRef.current = list;
     const query = useMemo<ChangesQuery>(() => ({
@@ -57,20 +82,37 @@ export function useChangesData({ session, folder, visible }: ChangesDataInput) {
     const running = session.watch.status !== "idle";
     const turnsEnded = useTurnsEnded(running);
 
+    const trimCache = useCallback(() => {
+        let bytes = 0;
+        for (const entry of cache.current.values()) bytes += entry.bytes;
+        for (const [path, entry] of [...cache.current.entries()]) {
+            if (cache.current.size <= MAX_CACHED_PATCH_FILES && bytes <= MAX_CACHED_PATCH_BYTES) break;
+            cache.current.delete(path);
+            bytes -= entry.bytes;
+        }
+    }, []);
+
     useEffect(() => {
         if (!visible) return undefined;
         let current = true;
         const run = ++generation.current;
-        cache.current.clear();
+        const nextIdentity = { bridge: session.bridge, folder, scope, destination };
+        const hardReset = !sameChangesQuery(identity.current, nextIdentity);
+        identity.current = nextIdentity;
         inflight.current.clear();
         requested.current.clear();
-        setStatus("loading");
+        for (const path of cache.current.keys()) requested.current.add(path);
+        if (hardReset) {
+            cache.current.clear();
+            requested.current.clear();
+            setStatus("loading");
+            setList(undefined);
+            setSelectedPath(null);
+            setPatchVersion((version) => version + 1);
+        }
         setReason(undefined);
         setEmptyText(undefined);
         setPatchError(undefined);
-        setList(undefined);
-        setSelectedPath(null);
-        setPatchVersion((version) => version + 1);
         const work = async (): Promise<void> => {
             const stateRead = await readGitState(session.bridge, folder);
             if (!current || run !== generation.current) return;
@@ -117,26 +159,52 @@ export function useChangesData({ session, folder, visible }: ChangesDataInput) {
                 setEmptyText(scope === "branch" ? "No changes against this destination." : "No uncommitted changes.");
                 return;
             }
-            setSelectedPath((currentPath) => ordered.some((file) => file.path === currentPath)
-                ? currentPath
-                : ordered[0]?.path ?? null);
+            setSelectedPath((currentPath) => selectChangesPath(ordered, currentPath));
             setStatus("ready");
+            if (!hardReset) {
+                const filesByPath = new Map(ordered.map((file) => [file.path, file]));
+                let changed = false;
+                for (const path of cache.current.keys()) {
+                    if (filesByPath.has(path)) continue;
+                    cache.current.delete(path);
+                    requested.current.delete(path);
+                    changed = true;
+                }
+                const cachedFiles = [...cache.current.keys()].flatMap((path) => {
+                    const file = filesByPath.get(path);
+                    return file === undefined ? [] : [file];
+                });
+                for (let index = 0; index < cachedFiles.length; index += MAX_PATCH_FILES) {
+                    const batch = cachedFiles.slice(index, index + MAX_PATCH_FILES);
+                    const patches = await readGitPatches(session.bridge, folder, scope, target, batch);
+                    if (!current || run !== generation.current) return;
+                    if (!patches.ok) {
+                        setPatchError(patches.reason);
+                        continue;
+                    }
+                    const byPath = new Map(patches.value.map((patch) => [patch.path, patch]));
+                    for (const file of batch) {
+                        const patch = byPath.get(file.path);
+                        const cached = cache.current.get(file.path);
+                        if (patch === undefined || cached === undefined) continue;
+                        const parsed = parseGitPatch(patch, scope, changes.base, file.path, file.prevPath);
+                        if (parsed === undefined || sameCachedPatch(cached, parsed)) continue;
+                        cache.current.set(file.path, parsed);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    trimCache();
+                    setPatchVersion((version) => version + 1);
+                }
+            }
         };
         void work();
         return () => {
             current = false;
+            generation.current += 1;
         };
-    }, [session.bridge, folder, scope, destination, visible, turnsEnded, refresh]);
-
-    const trimCache = useCallback(() => {
-        let bytes = 0;
-        for (const entry of cache.current.values()) bytes += entry.bytes;
-        for (const [path, entry] of [...cache.current.entries()]) {
-            if (cache.current.size <= MAX_CACHED_PATCH_FILES && bytes <= MAX_CACHED_PATCH_BYTES) break;
-            cache.current.delete(path);
-            bytes -= entry.bytes;
-        }
-    }, []);
+    }, [session.bridge, folder, scope, destination, visible, turnsEnded, refresh, trimCache]);
 
     const ensurePatches = useCallback(async (files: readonly GitChangedFile[], force = false): Promise<void> => {
         const targets: GitChangedFile[] = [];
@@ -152,8 +220,8 @@ export function useChangesData({ session, folder, visible }: ChangesDataInput) {
         const asked = queryRef.current;
         for (const file of targets) inflight.current.add(file.path);
         const reply = await readGitPatches(session.bridge, folder, asked.scope, asked.destination, targets);
-        for (const file of targets) inflight.current.delete(file.path);
         if (run !== generation.current) return;
+        for (const file of targets) inflight.current.delete(file.path);
         if (!reply.ok) {
             setPatchError(reply.reason);
             return;
