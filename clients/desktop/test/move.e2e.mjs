@@ -1,7 +1,7 @@
 // Move test for the desktop shell. Run with: node clients/desktop/test/move.e2e.mjs
 // A chat writes a file into its own folder, then moves into a folder the native picker returns.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
@@ -13,6 +13,7 @@ const REPLY = "The crow is settled.";
 const LONG_TIMEOUT = 45_000;
 const FILE = "crow.txt";
 const COLLISION = "Some of this chat's files have the same names as files in that folder.";
+const FAILED = "The conversation could not be moved.";
 
 const provider = createServer((request, response) => {
     if (request.method === "GET" && request.url.endsWith("/models")) {
@@ -61,7 +62,8 @@ try {
     const taken = join(folders, "taken");
     const harbor = join(folders, "harbor");
     const haven = join(folders, "haven");
-    for (const folder of [taken, harbor, haven]) mkdirSync(folder, { recursive: true });
+    const locked = join(folders, "locked");
+    for (const folder of [taken, harbor, haven, locked]) mkdirSync(folder, { recursive: true });
     writeFileSync(join(taken, FILE), "someone else's\n");
 
     const app = await trial.launch();
@@ -118,6 +120,36 @@ try {
     if (readFileSync(join(taken, FILE), "utf8") !== "someone else's\n") throw new Error("A refused move changed the other file.");
     await page.waitForSelector(".context-chips .chip-label:text-is(\"Chat\")");
     await chatsGroup.locator(`.session-row[data-session="${sessionId}"]`).waitFor();
+
+    // A folder the host cannot write fails the move after the host closed the session; the pane attaches again.
+    // chmod does not make a folder read-only on Windows.
+    if (process.platform !== "win32") {
+        chmodSync(locked, 0o555);
+        await page.evaluate((id) => {
+            globalThis.movePhases = [];
+            const record = () => {
+                const phase = document.querySelector(`[data-session="${id}"][data-phase]`)?.getAttribute("data-phase") ?? "none";
+                if (globalThis.movePhases.at(-1) !== phase) globalThis.movePhases.push(phase);
+            };
+            record();
+            new MutationObserver(record).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-phase"] });
+        }, sessionId);
+        await answerWith(locked);
+        await moveFromChip();
+        await page.waitForSelector(`.composer-notice[data-tone="danger"][role="alert"]:text-is("${FAILED}")`, { timeout: LONG_TIMEOUT });
+        await page.waitForSelector(`[data-session="${sessionId}"][data-phase="attached"]`, { timeout: LONG_TIMEOUT });
+        const phases = await page.evaluate(() => globalThis.movePhases);
+        if (!phases.includes("closed")) throw new Error(`The failed move never closed the pane: ${phases.join(" > ")}`);
+        if (!existsSync(join(chatFiles, FILE))) throw new Error("A failed move took the file.");
+        if (readdirSync(locked).length !== 0) throw new Error("A failed move left a file in the folder.");
+        chmodSync(locked, 0o755);
+        await page.waitForSelector(".context-chips .chip-label:text-is(\"Chat\")");
+        await until("the composer to take input after the failure", async () => await input.isEnabled());
+        await input.fill("After the failure");
+        await input.press("Enter");
+        await page.waitForSelector(":is(.user-turn, .user-bubble):text-is(\"After the failure\")", { timeout: 30_000 });
+        await until("the turn after the failure to end", async () => (await send.getAttribute("data-mode")) === "send");
+    }
 
     // An empty folder takes the file; the same pane attaches again, the row leaves Chats and the typed text stays.
     await input.fill("A draft");
