@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import {
-    cpSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -39,7 +38,6 @@ test("npm package contains only the curated runtime and release metadata", async
         const sourceArchive = join(root, "source.tar");
         expect(run(["git", "archive", "--format=tar", `--output=${sourceArchive}`, "HEAD"]).exitCode).toBe(0);
         expect(run(["tar", "-xf", sourceArchive, "-C", sourceRoot]).exitCode).toBe(0);
-        cpSync(resolve(import.meta.dir, "..", "src/sdk/notes-core.ts"), join(sourceRoot, "src/sdk/notes-core.ts"));
         const sourcePackage = JSON.parse(
             readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8"),
         ) as { dependencies: Record<string, string> };

@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
+import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
+import { isExtensionId } from "../../src/extensions/extension-id.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
@@ -56,8 +57,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("save", (payload, context) => {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
-        const author = context.caller === undefined || context.caller === "vera.notes"
-            ? "person" : `editor:${context.caller}`;
+        const author = saveAuthor(context);
         return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author }) as unknown as JsonValue;
     });
     vera.requests.handle("create", (payload) => {
@@ -121,6 +121,18 @@ export function activate(vera: VeraExtensionApi): void {
         }
     });
     purge();
+}
+
+function saveAuthor(context: VeraExtensionRequestContext): string {
+    const origin = context?.origin;
+    if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
+        return "person";
+    }
+    if ((origin?.kind === "host-extension" || origin?.kind === "annex-page-server")
+        && typeof context.caller === "string" && isExtensionId(context.caller)) {
+        return `editor:${context.caller}`;
+    }
+    throw new Error("Notes save requires an identified origin");
 }
 
 function record(value: unknown): Record<string, unknown> {

@@ -27,7 +27,7 @@ async function withPage(run: (post: (name: string, payload: JsonValue) => Promis
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000) }) },
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
         await run(async (name, payload) => {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });

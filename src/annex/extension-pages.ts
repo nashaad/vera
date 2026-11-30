@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { loadExtensionManifest, realFileWithin } from "../extensions/manifest.ts";
 import { extensionStorage } from "../extensions/storage.ts";
-import { callExtensionThroughHost, requestExtensionThroughHost } from "../host/extension-request-client.ts";
+import { callExtensionThroughHost, requestExtensionPageThroughHost } from "../host/extension-request-client.ts";
 import type {
     VeraAnnexEditorPage,
     VeraAnnexEditorPageBatch,
@@ -156,7 +156,10 @@ async function loadPages(
                         if (hostSocketPath === undefined) {
                             throw new Error("This annex has no host to ask");
                         }
-                        return requestExtensionThroughHost(hostSocketPath, extensionId, name, payload, signal);
+                        return requestExtensionPageThroughHost(
+                            hostSocketPath, extensionCallCredential, extensionId,
+                            contribution.id, name, payload, signal,
+                        );
                     },
                     async call(
                         targetExtensionId: string,

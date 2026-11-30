@@ -3,6 +3,7 @@ import { canOpenTab, findContainer, type ResolvedLayout } from "../layout/resolv
 import { showToast } from "../overlays/toasts.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
 import { GENERIC_PAGE_KIND, pageKindId } from "./kinds.ts";
+import { pageFramePath } from "./resolve-request.ts";
 import { pageTabs } from "./store.ts";
 
 // What opening a page reads and changes; the workbench provides both.
@@ -45,21 +46,27 @@ export function openPageTab(host: PageHost, page: AnnexPage, path: string, prese
     return "shown";
 }
 
-export function openListedPage(host: PageHost, page: AnnexPage, path: string): boolean {
-    const own = findContainer(host.layout, pageKindId(page.path));
-    if (own !== undefined && own.shown && own.location === "rightPane") {
-        return openPageTab(host, page, path, true) !== "full";
-    }
-    const tabs = host.layout.locations.rightPane.tabs.filter((tab) => tab.container.id === GENERIC_PAGE_KIND);
-    const same = tabs.find((tab) => pageTabs.get(tab.id) === path);
+export function openListedPage(host: PageHost, page: AnnexPage, path: string, callerTab?: string): boolean {
+    const ownKind = pageKindId(page.path);
+    const own = findContainer(host.layout, ownKind);
+    const kind = own !== undefined && own.shown && own.location === "rightPane" ? ownKind : GENERIC_PAGE_KIND;
+    const tabs = host.layout.locations.rightPane.tabs.filter((tab) => tab.container.id === kind);
+    const shownPath = (tab: { readonly id: string }): string => pageTabs.get(tab.id) ?? (kind === ownKind ? page.path : "");
+    const same = tabs.find((tab) => shownPath(tab) === path);
     if (same !== undefined) {
         host.dispatch({ type: "activateTab", tab: same.id });
         return true;
     }
-    if (!canOpenTab(host.layout, GENERIC_PAGE_KIND)) return false;
+    const reusable = tabs.find((tab) => tab.id !== callerTab && pageFramePath(shownPath(tab)) === page.path);
+    if (reusable !== undefined) {
+        pageTabs.show(reusable.id, path);
+        host.dispatch({ type: "activateTab", tab: reusable.id });
+        return true;
+    }
+    if (!canOpenTab(host.layout, kind)) return false;
     const id = newPageTabId();
     pageTabs.show(id, path);
-    host.dispatch({ type: "openTab", container: GENERIC_PAGE_KIND, tab: id });
+    host.dispatch({ type: "openTab", container: kind, tab: id });
     return true;
 }
 

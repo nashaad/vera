@@ -78,7 +78,6 @@ describe("annex page context", () => {
     test("page opening accepts only the trusted reply and cancels on disconnect", async () => {
         const { posts, target, send } = frame();
         const context = setupDesktopPageContext(target);
-        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" })).toBe(false);
         send("hello", { token: "token" });
         expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor", query: { x: "é".repeat(2049) } })).toBe(false);
         const opened = context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor", query: { id: "crow" } });
@@ -93,12 +92,46 @@ describe("annex page context", () => {
         context.dispose();
     });
 
-    test("page opening returns false when the desktop does not answer", async () => {
-        const { target, send } = frame();
+    test("page opening waits for the first trusted hello and snapshots its target", async () => {
+        const { posts, target, send } = frame();
         const context = setupDesktopPageContext(target);
+        const query = { note: "crow" };
+        const opened = context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor", query });
+        query.note = "changed";
+        expect(posts.map((post) => post.data.kind)).toEqual(["available"]);
+        send("hello", { token: "fake" }, "https://example.test");
+        expect(posts.map((post) => post.data.kind)).toEqual(["available"]);
         send("hello", { token: "token" });
-        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" })).toBe(false);
+        expect(posts.map((post) => post.data.kind)).toEqual(["available", "ready", "open"]);
+        const request = posts.at(-1)?.data;
+        expect(request).toMatchObject({ kind: "open", token: "token", query: { note: "crow" } });
+        send("open-result", { token: "token", id: request?.id, opened: true });
+        expect(await opened).toBe(true);
         context.dispose();
+    });
+
+    test("page openings waiting for hello are bounded and cancelled on dispose", async () => {
+        const { posts, target } = frame();
+        const context = setupDesktopPageContext(target);
+        const requests = Array.from({ length: 8 }, () => context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" }));
+        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" })).toBe(false);
+        expect(posts.map((post) => post.data.kind)).toEqual(["available"]);
+        context.dispose();
+        expect(await Promise.all(requests)).toEqual(Array(8).fill(false));
+    });
+
+    test("page opening returns false when hello or the desktop answer times out", async () => {
+        const beforeHello = frame();
+        const afterHello = frame();
+        const waiting = setupDesktopPageContext(beforeHello.target);
+        const unanswered = setupDesktopPageContext(afterHello.target);
+        afterHello.send("hello", { token: "token" });
+        expect(await Promise.all([
+            waiting.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" }),
+            unanswered.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" }),
+        ])).toEqual([false, false]);
+        waiting.dispose();
+        unanswered.dispose();
     }, 15_000);
 
     test("@core cancels a changed provider and rejects oversized context", async () => {

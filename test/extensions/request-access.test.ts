@@ -17,7 +17,7 @@ test("@core request access uses the calling manifest and target declarations", a
     const target = create("test.target", ["requests.handle", "requests.call"], `
         export function activate(vera) {
             vera.requests.handle("open", payload => payload);
-            vera.requests.handle("context", (payload, context) => ({ payload, caller: context.caller ?? null, hasCaller: Object.hasOwn(context, "caller"), signal: context.signal instanceof AbortSignal }));
+            vera.requests.handle("context", (payload, context) => ({ payload, origin: context.origin, caller: context.caller ?? null, hasCaller: Object.hasOwn(context, "caller"), signal: context.signal instanceof AbortSignal }));
             vera.requests.handle("self-context", () => vera.requests.call("test.target", "context", { caller: "forged" }));
             vera.requests.handle("private", () => "secret");
             vera.requests.handle("self", () => vera.requests.call("test.target", "private"));
@@ -56,15 +56,18 @@ test("@core request access uses the calling manifest and target declarations", a
     };
     try {
         expect(await call("test.caller", "test.target", "open", { crow: 1 })).toEqual({ crow: 1 });
-        const forged = { name: "context", caller: "test.target", callerExtensionId: "test.target" };
+        const forged = { name: "context", caller: "test.target", callerExtensionId: "test.target", origin: { kind: "extension-page", extensionId: "test.target", pageId: "notes" } };
         expect(await registry.handleRequest("test.caller", "relay", forged, signal)).toEqual({
-            payload: forged, caller: "test.caller", hasCaller: true, signal: true,
+            payload: forged, origin: { kind: "host-extension" }, caller: "test.caller", hasCaller: true, signal: true,
         });
         expect(await registry.handleRequest("test.target", "context", forged, signal)).toEqual({
-            payload: forged, caller: null, hasCaller: false, signal: true,
+            payload: forged, origin: { kind: "host" }, caller: null, hasCaller: false, signal: true,
+        });
+        expect(await registry.callAnnexRequest("test.caller", "test.target", "context", forged, signal)).toEqual({
+            payload: forged, origin: { kind: "annex-page-server" }, caller: "test.caller", hasCaller: true, signal: true,
         });
         expect(await registry.handleRequest("test.target", "self-context", null, signal)).toEqual({
-            payload: { caller: "forged" }, caller: "test.target", hasCaller: true, signal: true,
+            payload: { caller: "forged" }, origin: { kind: "host-extension" }, caller: "test.target", hasCaller: true, signal: true,
         });
         expect(await registry.handleRequest("test.caller", "relay", { name: "open", crow: 1 }, signal))
             .toEqual({ name: "open", crow: 1 });

@@ -87,8 +87,10 @@ export function activate(vera) {
         lockPath: join(root, "host.lock"),
         annexExtensionCalls: {
             credential,
+            handlePageRequest: (extensionId, pageId, name, payload, signal) =>
+                registry.handlePageRequest(extensionId, pageId, name, payload, signal),
             handle: (callerId, extensionId, name, payload, signal) =>
-                registry.callRequest(callerId, extensionId, name, payload, signal),
+                registry.callAnnexRequest(callerId, extensionId, name, payload, signal),
         },
         handleExtensionRequest: (extensionId, name, payload, signal) =>
             registry.handleRequest(extensionId, name, payload, signal),

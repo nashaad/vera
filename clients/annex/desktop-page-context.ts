@@ -1,10 +1,17 @@
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
-import { pageTargetQuery } from "../../src/sdk/annex-page-open.ts";
+import { pageTargetQuery, type VeraAnnexPageTarget } from "../../src/sdk/annex-page-open.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexContextProvider } from "../../src/sdk/annex-page-context.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const MAX_OUTSTANDING = 8;
 const encoder = new TextEncoder();
+
+interface PendingPage {
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly resolve: (opened: boolean) => void;
+    readonly target: VeraAnnexPageTarget;
+    sent: boolean;
+}
 
 export function setupDesktopPageContext(target: Window = window): {
     readonly desktop: VeraAnnexDesktopContext;
@@ -17,7 +24,7 @@ export function setupDesktopPageContext(target: Window = window): {
     const draftListeners = new Set<(available: boolean) => void>();
     const outstanding = new Map<string, string>();
     let disposed = false;
-    const pendingPages = new Map<string, { timer: ReturnType<typeof setTimeout>; resolve: (opened: boolean) => void }>();
+    const pendingPages = new Map<string, PendingPage>();
     const cancelPages = (): void => {
         for (const pending of pendingPages.values()) {
             clearTimeout(pending.timer);
@@ -37,19 +44,31 @@ export function setupDesktopPageContext(target: Window = window): {
     const ready = (): void => {
         if (token !== undefined) post({ channel: CHANNEL, kind: "ready", token, hasContext: provider !== undefined });
     };
+    const sendPage = (id: string, pending: PendingPage): void => {
+        if (disposed || token === undefined || pending.sent) return;
+        pending.sent = true;
+        try {
+            post({ channel: CHANNEL, kind: "open", token, id, ...pending.target });
+        } catch {
+            clearTimeout(pending.timer);
+            pendingPages.delete(id);
+            pending.resolve(false);
+        }
+    };
     const onMessage = (event: MessageEvent): void => {
         if (disposed || target.parent === target || event.source !== target.parent || event.origin !== "file://") return;
         const message = event.data;
         if (message === null || typeof message !== "object" || message.channel !== CHANNEL) return;
         if (message.kind === "hello" && typeof message.token === "string" && message.token.length > 0 && message.token.length <= 128) {
             if (token !== message.token) {
+                if (token !== undefined) cancelPages();
                 token = message.token;
                 generation++;
                 outstanding.clear();
-                cancelPages();
             }
             setDraftAvailable(message.draftAvailable === true);
             ready();
+            for (const [id, pending] of pendingPages) sendPage(id, pending);
             return;
         }
         if (message.kind === "disconnect" && token !== undefined && message.token === token) {
@@ -127,15 +146,20 @@ export function setupDesktopPageContext(target: Window = window): {
             },
             openPage(targetPage) {
                 try {
-                    if (disposed || token === undefined || pendingPages.size >= MAX_OUTSTANDING || targetPage === null || typeof targetPage !== "object") return Promise.resolve(false);
+                    if (disposed || pendingPages.size >= MAX_OUTSTANDING || targetPage === null || typeof targetPage !== "object") return Promise.resolve(false);
                     const query = pageTargetQuery(targetPage.query);
                     if (typeof targetPage.extensionId !== "string" || targetPage.extensionId.length === 0 || targetPage.extensionId.length > 200 || typeof targetPage.pageId !== "string" || targetPage.pageId.length === 0 || targetPage.pageId.length > 200 || query === undefined) return Promise.resolve(false);
+                    const target: VeraAnnexPageTarget = {
+                        extensionId: targetPage.extensionId,
+                        pageId: targetPage.pageId,
+                        ...(targetPage.query === undefined ? {} : { query: Object.fromEntries(new URLSearchParams(query)) }),
+                    };
                     const id = crypto.randomUUID();
                     return new Promise<boolean>((resolve) => {
                         const timer = setTimeout(() => { pendingPages.delete(id); resolve(false); }, 10_000);
-                        pendingPages.set(id, { timer, resolve });
-                        try { post({ channel: CHANNEL, kind: "open", token, id, extensionId: targetPage.extensionId, pageId: targetPage.pageId, query: targetPage.query }); }
-                        catch { clearTimeout(timer); pendingPages.delete(id); resolve(false); }
+                        const pending: PendingPage = { timer, resolve, target, sent: false };
+                        pendingPages.set(id, pending);
+                        sendPage(id, pending);
                     });
                 } catch {
                     return Promise.resolve(false);

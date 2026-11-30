@@ -283,11 +283,12 @@ results. Choose New note to create a note, then edit its title and text.
 
 In a note's header, Open with lists the Vera editor and available editor
 extensions. Choose an extension to open the note in a right-pane tab while
-Notes stays open. Choose Make this the default to use the selected editor when
-opening notes. If the default editor is missing or disabled, Notes notifies you
-and uses the Vera editor without removing your preference. Before opening an
-external editor, Notes saves the current draft; if saving fails, it keeps the
-draft instead.
+Notes stays open. Opening another note in the same editor reuses that tab.
+Choose Make this the default to use the selected editor when opening notes. If
+the default editor is missing or disabled, Notes notifies you and uses the Vera
+editor without removing your preference. An unreadable preference is treated as
+no default and does not hide the editor list. Before opening an external editor,
+Notes saves the current draft; if saving fails, it keeps the draft instead.
 
 When Notes is in the right pane and a conversation or New Chat is already open,
 the note header offers four draft chips. Each appends a note-specific request

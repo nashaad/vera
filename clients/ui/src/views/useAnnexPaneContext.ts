@@ -137,7 +137,7 @@ export function useAnnexPaneContext(
                     let opened = false;
                     try {
                         const resolved = resolvePageRequest(latest.current.annex.pages, extensionId, pageId, query);
-                        if (resolved !== undefined) opened = openListedPage(latest.current.workbench, resolved.page, resolved.path);
+                        if (resolved !== undefined) opened = openListedPage(latest.current.workbench, resolved.page, resolved.path, scope?.tab);
                     } catch { opened = false; }
                     element.contentWindow?.postMessage({ channel: CHANNEL, kind: "open-result", token: expectedToken, id, opened }, origin);
                 });

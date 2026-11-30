@@ -23,7 +23,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000) }) },
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",

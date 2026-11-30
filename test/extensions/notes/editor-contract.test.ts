@@ -10,6 +10,7 @@ import { examples } from "../../fixtures/notes/examples.ts";
 
 interface RequestContext {
     readonly signal: AbortSignal;
+    readonly origin: { readonly kind: "host-extension" } | { readonly kind: "extension-page"; readonly extensionId: string; readonly pageId: string };
     readonly caller?: string;
 }
 
@@ -30,7 +31,10 @@ async function withNotes(run: (store: NotesStore, request: (name: string, payloa
         const request = (name: string, payload: unknown, caller?: string): unknown => {
             const handler = handlers.get(name);
             if (handler === undefined) throw new Error(`missing registered request: ${name}`);
-            return handler(payload, { caller, signal: AbortSignal.timeout(30_000) });
+            const origin = caller === undefined
+                ? { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" }
+                : { kind: "host-extension" as const };
+            return handler(payload, { caller, origin, signal: AbortSignal.timeout(30_000) });
         };
         run(store, request);
     } finally {

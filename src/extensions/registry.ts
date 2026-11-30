@@ -40,6 +40,7 @@ import type {
     SessionIdentityProvider,
     VeraSearchProvider,
     VeraExtensionRequestHandler,
+    VeraExtensionRequestOrigin,
     VeraExtensionOneshotRequest,
     VeraInvestigateRequest,
     VeraSessionAskRequest,
@@ -241,6 +242,20 @@ export interface ExtensionRegistry {
         payload: JsonValue,
         signal: AbortSignal,
     ): Promise<JsonValue>;
+    callAnnexRequest(
+        callerExtensionId: string,
+        targetExtensionId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+    ): Promise<JsonValue>;
+    handlePageRequest(
+        extensionId: string,
+        pageId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+    ): Promise<JsonValue>;
     formatProcessOutcome(
         extensionId: string,
         outcome: VeraExtensionProcessOutcome,
@@ -287,6 +302,7 @@ interface LoadedRegistryExtension {
     readonly modelRequestHooks: readonly RegisteredModelRequestHook[];
     readonly identityProvider?: SessionIdentityProvider;
     readonly requestHandlers: ReadonlyMap<string, VeraExtensionRequestHandler>;
+    readonly pageIds: readonly string[];
     readonly capabilities: readonly string[];
     readonly openRequests: readonly string[];
     readonly processOutcomeHandler?: VeraExtensionProcessOutcomeHandler;
@@ -685,38 +701,20 @@ export async function startExtensionRegistry(
             }
         },
         handleRequest(extensionId, name, payload, signal) {
-            return dispatchRequest(extensionId, name, payload, signal);
+            return dispatchRequest(extensionId, name, payload, signal, { kind: "host" });
         },
-        async callRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
-            if (closing !== undefined) throw new Error("Extension registry is closing");
-            const caller = owners.get(callerExtensionId);
-            if (caller === undefined || caller.disposing) {
-                throw new Error(`Calling extension ${callerExtensionId} is not running`);
+        handlePageRequest(extensionId, pageId, name, payload, signal) {
+            const owner = owners.get(extensionId);
+            if (owner === undefined || owner.disposing || !owner.pageIds.includes(pageId)) {
+                throw new Error(`Extension ${extensionId} has no running page named ${pageId}`);
             }
-            if (!caller.capabilities.includes(REQUESTS_CALL_CAPABILITY)) {
-                throw new Error(`Extension did not declare ${REQUESTS_CALL_CAPABILITY}`);
-            }
-            if (options.requestCallsAvailable !== true) {
-                throw new ExtensionRequestError("host_process_only", "Extension request calls are only available in the host process");
-            }
-            const target = owners.get(targetExtensionId);
-            if (target === undefined || target.disposing) {
-                if (knownIds.has(targetExtensionId)) {
-                    throw new ExtensionRequestError("extension_not_running", `Extension ${targetExtensionId} is not running; enable it and check activation errors`);
-                }
-                throw new ExtensionRequestError("extension_not_found", `Extension ${targetExtensionId} was not found; install or configure it`);
-            }
-            if (callerExtensionId !== targetExtensionId && !target.openRequests.includes(name)) {
-                throw new ExtensionRequestError("request_not_open", `Extension ${targetExtensionId} does not open request ${name}`);
-            }
-            if (!target.requestHandlers.has(name)) {
-                throw new ExtensionRequestError("request_not_registered", `Extension ${targetExtensionId} did not register request ${name}`);
-            }
-            try {
-                return await dispatchRequest(targetExtensionId, name, payload, signal, callerExtensionId);
-            } catch (error) {
-                throw new Error(errorMessage(error));
-            }
+            return dispatchRequest(extensionId, name, payload, signal, { kind: "extension-page", extensionId, pageId });
+        },
+        callRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
+            return callExtensionRequest(callerExtensionId, targetExtensionId, name, payload, signal, "host-extension");
+        },
+        callAnnexRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
+            return callExtensionRequest(callerExtensionId, targetExtensionId, name, payload, signal, "annex-page-server");
         },
         async formatProcessOutcome(extensionId, outcome, signal) {
             if (closing !== undefined) throw new Error("Extension registry is closing");
@@ -757,11 +755,51 @@ export async function startExtensionRegistry(
     };
     return registry;
 
+    async function callExtensionRequest(
+        callerExtensionId: string,
+        targetExtensionId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+        kind: "host-extension" | "annex-page-server",
+    ): Promise<JsonValue> {
+        if (closing !== undefined) throw new Error("Extension registry is closing");
+        const caller = owners.get(callerExtensionId);
+        if (caller === undefined || caller.disposing) {
+            throw new Error(`Calling extension ${callerExtensionId} is not running`);
+        }
+        if (!caller.capabilities.includes(REQUESTS_CALL_CAPABILITY)) {
+            throw new Error(`Extension did not declare ${REQUESTS_CALL_CAPABILITY}`);
+        }
+        if (options.requestCallsAvailable !== true) {
+            throw new ExtensionRequestError("host_process_only", "Extension request calls are only available in the host process");
+        }
+        const target = owners.get(targetExtensionId);
+        if (target === undefined || target.disposing) {
+            if (knownIds.has(targetExtensionId)) {
+                throw new ExtensionRequestError("extension_not_running", `Extension ${targetExtensionId} is not running; enable it and check activation errors`);
+            }
+            throw new ExtensionRequestError("extension_not_found", `Extension ${targetExtensionId} was not found; install or configure it`);
+        }
+        if (callerExtensionId !== targetExtensionId && !target.openRequests.includes(name)) {
+            throw new ExtensionRequestError("request_not_open", `Extension ${targetExtensionId} does not open request ${name}`);
+        }
+        if (!target.requestHandlers.has(name)) {
+            throw new ExtensionRequestError("request_not_registered", `Extension ${targetExtensionId} did not register request ${name}`);
+        }
+        try {
+            return await dispatchRequest(targetExtensionId, name, payload, signal, { kind }, callerExtensionId);
+        } catch (error) {
+            throw new Error(errorMessage(error));
+        }
+    }
+
     async function dispatchRequest(
         extensionId: string,
         name: string,
         payload: JsonValue,
         signal: AbortSignal,
+        origin: VeraExtensionRequestOrigin,
         caller?: string,
     ): Promise<JsonValue> {
         if (closing !== undefined) throw new Error("Extension registry is closing");
@@ -776,6 +814,7 @@ export async function startExtensionRegistry(
             const value = await runExtensionOperation(
                 (operationSignal) => handler(structuredClone(payload), {
                     signal: operationSignal,
+                    origin,
                     ...(caller === undefined ? {} : { caller }),
                 }),
                 {
@@ -1467,6 +1506,7 @@ async function activateExtension(
                 ? {}
                 : { identityProvider }),
             requestHandlers,
+            pageIds: loaded.manifest.contributes.pages.map((page) => page.id),
             capabilities: loaded.manifest.capabilities,
             openRequests: loaded.manifest.openRequests,
             ...(processOutcomeHandler === undefined ? {} : { processOutcomeHandler }),

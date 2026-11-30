@@ -115,8 +115,21 @@ export interface VeraExtensionSearch {
     providers(): readonly VeraSearchProvider[];
 }
 
+export interface VeraExtensionHostRequestOrigin {
+    readonly kind: "host" | "host-extension" | "annex-page-server";
+}
+
+export interface VeraExtensionPageRequestOrigin {
+    readonly kind: "extension-page";
+    readonly extensionId: string;
+    readonly pageId: string;
+}
+
+export type VeraExtensionRequestOrigin = VeraExtensionHostRequestOrigin | VeraExtensionPageRequestOrigin;
+
 export interface VeraExtensionRequestContext {
     readonly signal: AbortSignal;
+    readonly origin: VeraExtensionRequestOrigin;
     readonly caller?: string;
 }
 

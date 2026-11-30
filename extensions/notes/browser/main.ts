@@ -214,11 +214,14 @@ class NotesPage {
 
     private async loadEditors(active: NoteView): Promise<void> {
         this.showEditorError();
+        const preference = this.api.editorDefault().catch(() => null);
         try {
-            const [pages, saved] = await Promise.all([this.api.editors(), this.api.editorDefault()]);
+            const pages = await this.api.editors();
             if (this.stopped || this.active !== active) return;
             this.pages = pages;
             this.updatePicker();
+            const saved = await preference;
+            if (this.stopped || this.active !== active) return;
             if (saved !== null) {
                 if (!pages.some(page => sameEditor(page, saved))) {
                     this.showEditorError(new Error(`Default editor ${saved.extensionId} / ${saved.pageId} is unavailable. Using Vera editor.`));

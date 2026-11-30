@@ -248,7 +248,7 @@ To make a handler available to other extensions, the callee lists its name in
 its manifest's optional `open_requests` array:
 
 ```json
-"open_requests": ["block-id"]
+"open_requests": ["read-map"]
 ```
 
 Names use the existing lower-kebab validation. A caller can reach its own
@@ -256,8 +256,8 @@ registered handlers without listing them in `open_requests`; calls from another
 extension can reach only listed names. For example:
 
 ```ts
-const block = await vera.requests.call("acme.hoard", "block-id", { id: "treasure" });
-const pageBlock = await page.host.call("acme.hoard", "block-id", { id: "treasure" });
+const map = await vera.requests.call("acme.hoard", "read-map", { id: "treasure" });
+const pageMap = await page.host.call("acme.hoard", "read-map", { id: "treasure" });
 ```
 
 Calls use the existing request's 30-second timeout and result limits. A routing
@@ -276,10 +276,16 @@ that verified extension ID as `context.caller`; it is absent for direct
 `page.host.request` and other `extension_request` calls. A same-extension
 `call` also carries its own extension ID.
 
+Every handler receives `context.origin`. Its `kind` is `host-extension` for a
+host extension call, `annex-page-server` for a page server's `page.host.call`,
+`extension-page` for a page's `page.host.request`, or `host` for a direct host
+request. The `extension-page` origin also contains the owning `extensionId` and
+`pageId`. The host sets the origin from the request path, not from the payload.
+A page's own request uses the annex credential and requires a host with this
+request path. Restart the host and reload the page after upgrading.
+
 `open_requests` governs calls between extensions, not access by other processes
 run by the same user, which can already access the local socket and stores.
-Existing `page.host.request` and TUI and desktop `extension_request` calls are
-unchanged.
 
 ### Ask a model for one answer
 
@@ -652,9 +658,11 @@ listed extension page in a right-pane tab, leaving this page open. The optional
 query is a string-to-string object with up to 32 entries, keys up to 128 UTF-8
 bytes, values up to 4096 UTF-8 bytes, and 8192 encoded bytes in total. It
 returns `false` when the page is unavailable, the query is invalid, the tab
-limit would close an existing tab, or the desktop does not answer. It returns
-`true` when the page opens or an existing tab is reused. An older desktop
-without this API does not answer; update and restart the desktop to use it.
+limit would close an existing tab, or the desktop does not answer. It waits for
+the desktop connection if necessary, then returns `true` when the page opens or
+an existing tab for that page is reused with the new query. It does not navigate
+the requesting tab. An older desktop without this API does not answer; update
+and restart the desktop to use it.
 The discovery and Notes request handlers also require a host that has them.
 
 A change to the browser module shows when you reload the page. A change to
@@ -667,9 +675,11 @@ markdown artifacts an agent writes, with comments you leave in the margin.
 
 An editor contributes an annex page with `"editor_for": "vera.notes"` and
 makes its extension request-capable with `"requests.call"`. Notes passes the
-note ID in the page URL's `note` query parameter. The page server calls the
-Notes host with `page.host.call`; a browser module reaches its page server
-through routes it registers:
+note ID in the page URL's `note` query parameter. The editor must validate it
+before using it: `note_` followed by a 26-character uppercase Crockford ULID,
+whose first character is `0` through `7`. The page server calls the Notes host with
+`page.host.call`; a browser module reaches its page server through routes it
+registers:
 
 ```ts
 export function activatePage(page) {

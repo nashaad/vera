@@ -43,7 +43,7 @@ test("@core Notes editor read, save, head and changes requests enforce permissio
         requestCallsAvailable: true,
     });
     const signal = AbortSignal.timeout(10_000);
-    const direct = (name: string, payload: unknown) => registry.handleRequest("vera.notes", name, payload as never, signal);
+    const direct = (name: string, payload: unknown) => registry.handlePageRequest("vera.notes", "notes", name, payload as never, signal);
     const relay = (id: string, name: string, payload: unknown) => registry.handleRequest(id, "relay", { name, payload } as never, signal);
     try {
         const fixture = examples.F;

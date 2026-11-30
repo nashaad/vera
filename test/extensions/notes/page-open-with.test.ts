@@ -5,6 +5,8 @@ import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
+const NOTE_ID = "note_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
 async function waitFor(check: () => boolean): Promise<void> {
     for (let i = 0; i < 100; i++) {
         if (check()) return;
@@ -37,7 +39,7 @@ test("Notes opens an editor after flushing and applies its saved default", async
         const name = url.pathname.slice(1);
         calls.push(name);
         const body = init?.body ? JSON.parse(String(init.body)) : null;
-        if (name === "list") return Response.json({ notes: [{ id: "note_1", title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text });
         if (name === "editors") return Response.json({ pages: missing ? [] : [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
         if (name === "editor-default") {
@@ -69,7 +71,7 @@ test("Notes opens an editor after flushing and applies its saved default", async
         click("Source");
         await waitFor(() => targets.length === 1);
         expect(calls.indexOf("save")).toBeLessThan(calls.indexOf("open"));
-        expect(targets[0]).toEqual({ extensionId: "crow.editor", pageId: "edit", query: { note: "note_1" } });
+        expect(targets[0]).toEqual({ extensionId: "crow.editor", pageId: "edit", query: { note: NOTE_ID } });
         click("Open with");
         await waitFor(() => root.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent === "Source");
         click("Make this the default");
@@ -114,6 +116,56 @@ test("Notes opens an editor after flushing and applies its saved default", async
         expect(root.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("Vera editor");
     } finally {
         stop();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        globalThis.fetch = original;
+        globalThis.Window = originalWindow;
+        restore();
+    }
+});
+
+test("Notes lists and opens editors when the default preference cannot be read", async () => {
+    const restore = installDOM();
+    const originalWindow = globalThis.Window;
+    globalThis.Window = window.Window;
+    const original = globalThis.fetch;
+    const desktop = new FakeDesktop();
+    const targets: unknown[] = [];
+    Object.assign(desktop, { openPage: async (target: unknown) => { targets.push(target); return true; } });
+    let preference = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+        const name = new URL(String(input)).pathname.slice(1);
+        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
+        if (name === "editors") return Response.json({ pages: [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
+        if (name === "editor-default") {
+            if (preference === 0) return new Response("unreadable", { status: 500 });
+            if (preference === 1) return new Response("{", { status: 200 });
+            return Response.json({ editor: { extensionId: "crow.editor" } });
+        }
+        throw new Error(`Unexpected route ${name}`);
+    }) as typeof fetch;
+    const root = document.createElement("div");
+    document.body.append(root);
+    let stop: (() => void) | undefined;
+    try {
+        for (preference = 0; preference < 3; preference++) {
+            stop = mount(root, { api: "http://localhost/", desktop });
+            await waitFor(() => root.textContent?.includes("Chart") === true);
+            click("Chart");
+            await waitFor(() => root.querySelector(".cm-editor") !== null && !root.querySelector<HTMLButtonElement>(".notes-editor-picker > button")?.disabled);
+            click("Open with");
+            expect(root.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("Vera editor");
+            expect(root.textContent).not.toContain("Could not read the default editor");
+            click("Source");
+            await waitFor(() => targets.length === preference + 1);
+            expect(targets.at(-1)).toEqual({ extensionId: "crow.editor", pageId: "edit", query: { note: NOTE_ID } });
+            stop();
+            stop = undefined;
+            await new Promise(resolve => setTimeout(resolve, 10));
+            root.replaceChildren();
+        }
+    } finally {
+        stop?.();
         await new Promise(resolve => setTimeout(resolve, 10));
         globalThis.fetch = original;
         globalThis.Window = originalWindow;

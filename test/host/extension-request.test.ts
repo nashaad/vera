@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { startHostServer } from "../../src/host/server.ts";
 import { parseHostRequest } from "../../src/host/protocol.ts";
-import { callExtensionThroughHost, requestExtensionThroughHost } from "../../src/host/extension-request-client.ts";
+import { callExtensionThroughHost, requestExtensionPageThroughHost, requestExtensionThroughHost } from "../../src/host/extension-request-client.ts";
 
 test("extension requests need an extension, a name, and a payload", () => {
     expect(parseHostRequest(JSON.stringify({ type: "extension_request", extensionId: "vera.web-search", name: "providers", payload: null })))
@@ -42,6 +42,56 @@ test("extension calls validate their envelope without trusting extra caller fiel
     });
     expect(parseHostRequest(JSON.stringify({ ...request, callerExtensionId: "" }))).toBeUndefined();
     expect(parseHostRequest(JSON.stringify({ ...request, name: "x".repeat(257) }))).toBeUndefined();
+});
+
+test("page requests validate bounded identifiers and discard extra fields", () => {
+    const request = {
+        type: "extension_page_request" as const, credential: "proof", extensionId: "example.crow",
+        pageId: "nest", name: "echo", payload: { origin: "forged" }, origin: "forged",
+    };
+    const { origin: _origin, ...expected } = request;
+    expect(parseHostRequest(JSON.stringify(request))).toEqual(expected);
+    for (const field of ["extensionId", "pageId", "name"] as const) {
+        expect(parseHostRequest(JSON.stringify({ ...request, [field]: "" }))).toBeUndefined();
+        expect(parseHostRequest(JSON.stringify({ ...request, [field]: "x".repeat(257) }))).toBeUndefined();
+        expect(parseHostRequest(JSON.stringify({ ...request, [field]: "x".repeat(256) }))).toBeDefined();
+    }
+    const { payload: _payload, ...missingPayload } = request;
+    expect(parseHostRequest(JSON.stringify(missingPayload))).toBeUndefined();
+    const { credential: _credential, ...withoutCredential } = expected;
+    expect(parseHostRequest(JSON.stringify({ ...request, credential: "x".repeat(257) }))).toEqual(withoutCredential);
+    expect(parseHostRequest(JSON.stringify({ ...request, credential: null }))).toEqual(withoutCredential);
+});
+
+test("page requests require annex credentials before dispatch", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-page-request-"));
+    const socketPath = join(root, "host.sock");
+    const calls: unknown[] = [];
+    const server = await startHostServer({
+        socketPath, lockPath: join(root, "host.lock"),
+        annexExtensionCalls: {
+            credential: "proof",
+            handle: async () => { throw new Error("wrong handler"); },
+            handlePageRequest: async (extensionId, pageId, name, payload) => {
+                calls.push({ extensionId, pageId, name, payload });
+                return "ok";
+            },
+        },
+    });
+    try {
+        const request = (credential: string | undefined) => requestExtensionPageThroughHost(
+            socketPath, credential, "example.crow", "nest", "echo", { origin: "forged" }, AbortSignal.timeout(5_000),
+        );
+        for (const credential of [undefined, "wrong", "", "x".repeat(257)]) {
+            await expect(request(credential)).rejects.toMatchObject({ code: "credential_invalid" });
+        }
+        expect(calls).toEqual([]);
+        expect(await request("proof")).toBe("ok");
+        expect(calls).toEqual([{ extensionId: "example.crow", pageId: "nest", name: "echo", payload: { origin: "forged" } }]);
+    } finally {
+        await server.close();
+        await rm(root, { recursive: true, force: true });
+    }
 });
 
 test("@core extension call failures decode only known routing codes", async () => {
@@ -90,6 +140,7 @@ test("extension calls propagate cancellation to the host handler", async () => {
         lockPath: join(root, "host.lock"),
         annexExtensionCalls: {
             credential: "proof",
+            handlePageRequest: async () => null,
             handle: async (_callerId, _extensionId, _name, _payload, signal) => {
                 await new Promise<void>((resolve) => {
                     signal.addEventListener("abort", () => { aborted(); resolve(); }, { once: true });
