@@ -1,4 +1,16 @@
-import type { NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, SaveNoteResult } from "../types.ts";
+import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+
+export class NotesApiError extends Error {
+    constructor(message: string, readonly code?: string, readonly currentText?: string) {
+        super(message);
+        this.name = "NotesApiError";
+    }
+}
+
+export interface ConflictPage {
+    readonly conflicts: readonly NoteConflict[];
+    readonly next_before: number | null;
+}
 
 export interface HistoryPage {
     readonly revisions: readonly NoteRevision[];
@@ -35,8 +47,19 @@ export class NotesApi {
         return this.request("rename", { id, title });
     }
 
-    save(id: string, baseRev: number, text: string): Promise<SaveNoteResult> {
-        return this.request("save", { id, base_rev: baseRev, text });
+    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[]): Promise<SaveNoteResult> {
+        return this.request("save", {
+            id, base_rev: baseRev, text,
+            conflict_updates: updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds })),
+        });
+    }
+
+    conflicts(id: string, state: "open" | "resolved" = "open"): Promise<ConflictPage> {
+        return this.request("conflicts", { id, state, limit: 50 });
+    }
+
+    resolve(conflict: number, choice: ConflictChoice, text?: string): Promise<ResolveConflictResult> {
+        return this.request("resolve", { conflict, choice, text });
     }
 
     head(id: string): Promise<{ rev: number }> {
@@ -68,7 +91,13 @@ export class NotesApi {
         const result: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
             const error = result !== null && typeof result === "object" && "error" in result ? result.error : undefined;
-            throw new Error(typeof error === "string" && error ? error : `Notes request failed (${response.status}).`);
+            const message = typeof error === "string" && error ? error : `Notes request failed (${response.status}).`;
+            if (response.status === 409) {
+                const currentText = result !== null && typeof result === "object" && "current_text" in result
+                    && typeof result.current_text === "string" ? result.current_text : undefined;
+                throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);
+            }
+            throw new Error(message);
         }
         return result as T;
     }

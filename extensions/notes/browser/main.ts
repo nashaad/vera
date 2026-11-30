@@ -2,6 +2,7 @@ import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-contex
 import type { NoteCursor, NoteSummary } from "../types.ts";
 import { NotesApi } from "./api.ts";
 import { NoteView } from "./note-view.ts";
+import { placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { installStyle } from "./styles.ts";
 
 interface Context {
@@ -183,9 +184,20 @@ class NotesPage {
 
     private async showNote(id: string, focusTitle = false): Promise<void> {
         const note = await this.api.read(id);
+        const page = await this.api.conflicts(id);
+        const conflicts: LoadedConflict[] = [];
+        let cachedRev = note.rev;
+        let cachedText = note.text;
+        for (const conflict of page.conflicts) {
+            if (conflict.rev !== cachedRev) {
+                cachedText = conflict.rev === note.rev ? note.text : (await this.api.revision(id, conflict.rev)).text;
+                cachedRev = conflict.rev;
+            }
+            conflicts.push({ conflict, placement: placeConflict(conflict, cachedText, note.text) });
+        }
         if (this.stopped) return;
         this.active?.destroy();
-        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
+        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, { initialConflicts: conflicts });
         const active = this.active;
         this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);

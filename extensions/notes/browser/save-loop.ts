@@ -1,4 +1,4 @@
-import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../types.ts";
+import type { NoteConflict, NoteConflictUpdate, NoteTextChange, SaveNoteResult } from "../types.ts";
 
 export type SaveStatus = "saved" | "waiting" | "saving" | "error";
 
@@ -13,12 +13,14 @@ export interface SaveLoopOptions {
     readonly rev: number;
     readonly text: string;
     readonly buffer: SaveBuffer;
-    readonly save: (baseRev: number, text: string) => Promise<SaveNoteResult>;
+    readonly save: (baseRev: number, text: string, updates: readonly NoteConflictUpdate[]) => Promise<SaveNoteResult>;
     readonly onStatus: (status: SaveStatus, message?: string) => void;
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
     readonly prepareText?: () => string;
+    readonly prepareUpdates?: () => readonly NoteConflictUpdate[];
+    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
-    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null) => void;
+    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[]) => void;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
@@ -87,8 +89,8 @@ export class SaveLoop {
         apply();
         this.rev = rev;
         this.savedText = text;
-        if (this.preparedText() !== text) this.changed();
-        else this.options.onStatus(this.options.buffer.getText() === text ? "saved" : "waiting");
+        if (this.preparedText() !== text || (this.options.prepareUpdates?.().length ?? 0) > 0) this.changed();
+        else this.options.onStatus("saved");
         return true;
     }
 
@@ -106,21 +108,26 @@ export class SaveLoop {
         while (!this.stopped) {
             if (this.showBlocked()) return false;
             const text = this.preparedText();
-            if (text === this.savedText) break;
+            const updates = (this.options.prepareUpdates?.() ?? []).map(update => ({
+                ...update, foldIds: update.foldIds === undefined ? undefined : [...update.foldIds],
+            }));
+            if (text === this.savedText && updates.length === 0) break;
             const baseRev = this.rev;
             this.options.buffer.beginSave();
             this.options.onStatus("saving");
             try {
-                const result = await this.options.save(baseRev, text);
+                const result = await this.options.save(baseRev, text, updates);
                 if (this.stopped) return false;
                 const savedText = applyPatch(text, result.patch ?? []);
+                await this.options.onUpdatesSaved?.(updates);
+                if (this.stopped) return false;
                 if (this.showBlocked()) {
                     this.rev = result.rev;
                     this.savedText = savedText;
                     return false;
                 }
                 if (this.options.applySaveResult !== undefined) {
-                    this.options.applySaveResult(text, savedText, result.patch);
+                    this.options.applySaveResult(text, savedText, result.patch, result.conflicts);
                 } else if (result.patch !== null) {
                     this.options.buffer.applyPatch(result.patch);
                 }
@@ -137,7 +144,7 @@ export class SaveLoop {
                 this.options.buffer.endSave();
             }
         }
-        if (!this.stopped) this.options.onStatus(this.options.buffer.getText() === this.savedText ? "saved" : "waiting");
+        if (!this.stopped) this.options.onStatus("saved");
         return !this.stopped;
     }
 

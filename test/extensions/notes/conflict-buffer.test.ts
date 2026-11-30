@@ -65,7 +65,7 @@ test("@core equal conflict text stays at its returned positions", () => {
     expect(buffer.project(result.text)).toBe("Anchor\n\nTheirs\n\nMiddle\n\nTheirs\n\nEnd\n");
 });
 
-test("@core unresolved conflicts track new remote text and clear on convergence", () => {
+test("@core unresolved conflicts remain open when text converges", () => {
     const buffer = new ConflictBuffer();
     const first = buffer.prepare("Old\nOther\n", "Mine\nOther\n", "Theirs\nOther\n");
     buffer.replace(first.conflicts);
@@ -78,7 +78,7 @@ test("@core unresolved conflicts track new remote text and clear on convergence"
     expect(buffer.project(changed.text)).toBe("Newest\nUpdated\n");
     const converged = buffer.prepare("Newest\nUpdated\n", changed.text, "Mine\nUpdated\n");
     expect(converged.text).toBe("Mine\nUpdated\n");
-    expect(converged.conflicts).toHaveLength(0);
+    expect(converged.conflicts).toHaveLength(1);
 });
 
 test("@core deletion conflicts and CRLF keep their exact stored text", () => {

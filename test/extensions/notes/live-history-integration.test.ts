@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
+import type { ConflictChoice, NoteConflictUpdate } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -67,7 +68,9 @@ async function withPage(
                 const result = db.changes(id, from);
                 return delayChanges ? delayChanges(result) : result;
             },
-            save: async (id: string, baseRev: number, value: string) => db.save({ id, baseRev, text: value, author: "person" }),
+            save: async (id: string, baseRev: number, value: string, updates?: readonly NoteConflictUpdate[]) => db.save({ id, baseRev, text: value, author: "person", conflictUpdates: updates }),
+            conflicts: async (id: string) => ({ conflicts: db.conflicts(id, { state: "open" }).conflicts, next_before: null }),
+            resolve: async (conflict: number, choice: ConflictChoice, text?: string) => db.resolve({ conflict, choice, text, author: "person" }),
             rename: async (id: string, title: string) => db.rename(id, title),
             history: async (id: string, before?: number) => {
                 const page = db.history(id, { before });
@@ -121,7 +124,7 @@ test("@core live conflict blocks History until resolved while keeping the draft 
         store.save({ id, baseRev: 1, text: theirs, author: "agent:deck" });
         await clock.tick();
         expect(editor.state.doc.toString()).toBe(mine);
-        expect(note.element.querySelectorAll(".notes-conflict")).toHaveLength(1);
+        expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
         expectChips(note, desktop);
         button(note.element, "History").click();
         await settle();
@@ -129,8 +132,9 @@ test("@core live conflict blocks History until resolved while keeping the draft 
         expect(note.element.querySelector<HTMLElement>(".notes-editor-content")!.hidden).toBe(false);
         expect(editor.state.doc.toString()).toBe(mine);
         expectChips(note, desktop);
-        button(note.element.querySelector(".notes-conflict")!, "Use mine").click();
-        expect(note.element.querySelectorAll(".notes-conflict")).toHaveLength(0);
+        button(note.element.querySelector(".notes-conflict-box")!, "Use mine").click();
+        await settle();
+        expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(0);
         button(note.element, "History").click();
         await settle();
         expect(note.element.querySelector(".notes-history")).not.toBeNull();

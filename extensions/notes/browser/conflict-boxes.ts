@@ -1,0 +1,153 @@
+import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { diffWords } from "diff";
+import type { ConflictChoice, NoteConflict } from "../types.ts";
+
+export interface ConflictBox {
+    readonly conflict: NoteConflict;
+    readonly anchor: number;
+    readonly busy?: boolean;
+    readonly refusal?: { readonly code: "paragraph_changed" | "conflict_unanchored"; readonly currentText?: string };
+}
+
+export interface ConflictBoxes {
+    readonly extension: Extension;
+    update(view: EditorView, boxes: readonly ConflictBox[]): void;
+}
+
+type Choose = (id: number, choice: ConflictChoice, text?: string) => void;
+
+class BoxWidget extends WidgetType {
+    constructor(readonly box: ConflictBox, readonly onChoose: Choose) { super(); }
+
+    toDOM(): HTMLElement {
+        const { conflict, busy, refusal } = this.box;
+        const unanchored = conflict.at == null || refusal?.code === "conflict_unanchored";
+        const box = document.createElement("div");
+        box.className = "notes-conflict-box";
+        box.contentEditable = "false";
+        const header = document.createElement("div");
+        header.className = "notes-conflict-header";
+        header.textContent = "Conflict with " + conflict.author;
+        box.append(header);
+
+        const row = (label: string, text: string, base?: string): void => {
+            const element = document.createElement("div");
+            element.className = "notes-conflict-row";
+            const name = document.createElement("span");
+            name.className = "notes-conflict-label";
+            name.textContent = label;
+            const value = document.createElement("span");
+            value.className = "notes-conflict-text";
+            if (text.length === 0) value.textContent = "(deleted)";
+            else if (base === undefined) value.textContent = text;
+            else for (const part of diffWords(base, text)) {
+                if (part.removed) continue;
+                const span = document.createElement("span");
+                if (part.added) span.className = "notes-conflict-added";
+                span.textContent = part.value;
+                value.append(span);
+            }
+            element.append(name, value);
+            box.append(element);
+        };
+        row("base", conflict.base);
+        row("mine", conflict.mine, conflict.base);
+        row("suggested", conflict.suggested ?? "Unavailable", conflict.suggested === null ? undefined : conflict.base);
+        if (unanchored) {
+            const message = document.createElement("p");
+            message.className = "notes-conflict-refusal";
+            message.textContent = "This conflict cannot be located in the note. Only Keep theirs is available.";
+            box.append(message);
+        } else if (refusal?.code === "paragraph_changed") {
+            const message = document.createElement("p");
+            message.className = "notes-conflict-refusal";
+            message.textContent = "This paragraph has changed since the conflict was recorded.";
+            box.append(message);
+            if (refusal.currentText !== undefined) row("current", refusal.currentText);
+        }
+        const actions = document.createElement("div");
+        actions.className = "notes-conflict-actions";
+        box.append(actions);
+        let pending = !!busy;
+        const button = (label: string, disabled: boolean, action: () => void): HTMLButtonElement => {
+            const element = document.createElement("button");
+            element.type = "button";
+            element.className = "notes-button";
+            element.textContent = label;
+            element.disabled = disabled || pending;
+            element.addEventListener("click", () => { if (!pending && !element.disabled) action(); });
+            actions.append(element);
+            return element;
+        };
+        const choose = (choice: ConflictChoice, text?: string): void => {
+            pending = true;
+            for (const element of box.querySelectorAll("button")) element.disabled = true;
+            this.onChoose(conflict.id, choice, text);
+        };
+        button("Keep theirs", false, () => choose("theirs"));
+        button("Use mine", unanchored, () => choose("mine"));
+        button("Use suggested", unanchored || conflict.suggested === null, () => choose("suggested"));
+        button("Edit", unanchored, () => {
+            actions.hidden = true;
+            const editor = document.createElement("div");
+            editor.className = "notes-conflict-editor";
+            const textarea = document.createElement("textarea");
+            textarea.setAttribute("aria-label", "Edit conflict resolution");
+            textarea.value = conflict.mine;
+            const controls = document.createElement("div");
+            controls.className = "notes-conflict-actions";
+            const apply = document.createElement("button");
+            apply.type = "button";
+            apply.className = "notes-button";
+            apply.textContent = "Apply";
+            apply.addEventListener("click", () => { if (!pending) choose("edited", textarea.value); });
+            const cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.className = "notes-button";
+            cancel.textContent = "Cancel";
+            cancel.addEventListener("click", () => { if (!pending) { editor.remove(); actions.hidden = false; } });
+            controls.append(apply, cancel);
+            editor.append(textarea, controls);
+            box.append(editor);
+            textarea.focus();
+        });
+        return box;
+    }
+
+    override ignoreEvent(): boolean { return true; }
+}
+
+export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
+    const setBoxes = StateEffect.define<readonly ConflictBox[]>();
+    const decorations = (boxes: readonly ConflictBox[], state: EditorState): DecorationSet => Decoration.set(
+        boxes.flatMap(box => [
+            Decoration.line({ class: "notes-conflict-line" }).range(state.doc.lineAt(box.anchor).from),
+            Decoration.widget({ widget: new BoxWidget(box, onChoose), block: true, side: 1 }).range(box.anchor),
+        ]),
+        true,
+    );
+    const field = StateField.define<DecorationSet>({
+        create: () => Decoration.none,
+        update(value, transaction) {
+            let next = value.map(transaction.changes);
+            for (const effect of transaction.effects) if (effect.is(setBoxes)) next = decorations(effect.value, transaction.state);
+            return next;
+        },
+        provide: state => EditorView.decorations.from(state),
+    });
+    return {
+        extension: [field, EditorView.baseTheme({
+            ".notes-conflict-line": { borderLeft: "3px solid #2f7fd8" },
+            ".notes-conflict-box": { border: "2px solid #2f7fd8", borderRadius: "5px", padding: "12px", margin: "6px 0", whiteSpace: "normal" },
+            ".notes-conflict-header": { fontWeight: "bold", marginBottom: "10px" },
+            ".notes-conflict-row": { display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "8px", margin: "6px 0" },
+            ".notes-conflict-label": { color: "#6b7280" },
+            ".notes-conflict-text": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+            ".notes-conflict-added": { color: "#2f7fd8", fontWeight: "bold" },
+            ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px" },
+            ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "5em" },
+        })],
+        update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
+    };
+}

@@ -296,13 +296,20 @@ While the page is visible, changes made elsewhere appear in the open note.
 Changed paragraphs have a margin mark naming the author and revision; editing a
 marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
 
-If a remote change overlaps a paragraph you are editing, your draft stays visible
-and autosave protects the stored text until you choose. The conflict notice offers
-Keep theirs to take the stored text, or Use mine to save your draft. If you join
-two unresolved conflicted paragraphs, they become one visible conflict and the
-choice applies to the whole joined region. Resolve live conflicts before opening
-or creating another note. A save can also meet changes made elsewhere: Vera merges
-them and shows the kept text and your text for conflicts.
+If another change overlaps your draft, Vera keeps the stored text and shows a
+conflict box at the paragraph. The box compares the original text, your draft and
+any suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. A
+suggestion is available only when Vera can merge the texts. Keep theirs closes the
+conflict without making a revision; the other choices make a new revision. If the
+paragraph changes again, those other choices are refused and the box shows its
+current text; Keep theirs still closes the conflict.
+
+A live conflict's draft stays visible while you edit it, and saves keep the stored
+paragraph unchanged until you choose. An open conflict and its saved draft return
+when you reopen the note. Joining conflicted paragraphs makes one conflict whose
+choice applies to the whole joined region. Joining more than 50 conflicts pauses
+saving; undo the join and resolve them in smaller groups. Resolve the note's
+conflicts before opening History.
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200
@@ -315,10 +322,11 @@ If saving fails, the page shows an error and keeps the typed text; press Cmd+S
 conflict, saving and live updates pause. Copy your draft before reopening the
 note.
 
-The live-update requests need a host restart when upgrading from a host that does
-not have them. During a restart the Notes page disconnects and can reload, losing
-unsaved drafts and margin marks. Save and resolve conflicts before restarting.
-After reconnecting, Notes returns to its list, where you can reopen the saved note.
+The live-update and conflict requests need a host restart when upgrading from a
+host that does not have them. During a restart the Notes page disconnects and can
+reload, losing unsaved drafts and margin marks. Save drafts before restarting.
+After reconnecting, Notes returns to its list, where you can reopen the saved note
+and its open conflicts.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

@@ -55,11 +55,18 @@ export interface CreateNoteInput {
     readonly now?: number;
 }
 
+export interface NoteConflictUpdate {
+    readonly id: number;
+    readonly mine: string;
+    readonly foldIds?: readonly number[];
+}
+
 export interface SaveNoteInput {
     readonly id: string;
     readonly baseRev: number;
     readonly text: string;
     readonly author: string;
+    readonly conflictUpdates?: readonly NoteConflictUpdate[];
     readonly now?: number;
 }
 

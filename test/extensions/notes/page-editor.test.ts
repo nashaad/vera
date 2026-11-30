@@ -47,11 +47,10 @@ describe("Notes page editor saves", () => {
             id: 1, doc: "note_1", rev: 2, at: 0, blockId: "paragraph", kept: "Monday", base: "Friday", mine: "Friday with toast",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
-        const nextConflict: NoteConflict = { ...conflict, id: 2, at: 1, blockId: null, mine: "Port\nside", kept: "" };
         const api = {
             save: async (_id: string, rev: number, text: string) => {
                 calls.push({ rev, text });
-                return success(2, [{ from: 0, to: text.length, insert: "Monday" }], [conflict, nextConflict]);
+                return success(2, [{ from: 0, to: text.length, insert: "Monday" }], [conflict]);
             },
         } as unknown as NotesApi;
         const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, new FakeDesktop());
@@ -65,12 +64,11 @@ describe("Notes page editor saves", () => {
             expect(event.defaultPrevented).toBe(true);
             expect(calls).toEqual([{ rev: 1, text: "Friday with toast" }]);
             await settle();
-            expect(note.element.querySelector(".notes-notice")?.textContent).toContain("2 conflicts");
-            const pairs = Array.from(note.element.querySelectorAll(".notes-conflict"));
-            expect(pairs.map(pair => Array.from(pair.querySelectorAll("span"), label => label.textContent)))
-                .toEqual([["Kept text", "Your text"], ["Kept text", "Your text"]]);
-            expect(pairs.map(pair => Array.from(pair.querySelectorAll("pre"), content => content.textContent)))
-                .toEqual([["Monday", "Friday with toast"], ["(deleted)", "Port\nside"]]);
+            const boxes = Array.from(note.element.querySelectorAll(".notes-conflict-box"));
+            expect(boxes).toHaveLength(1);
+            expect(boxes[0]!.textContent).toContain("Friday with toast");
+            expect(boxes[0]!.textContent).toContain("Friday");
+            expect(note.element.querySelector(".notes-notice")).toBeNull();
         } finally {
             note.destroy();
         }

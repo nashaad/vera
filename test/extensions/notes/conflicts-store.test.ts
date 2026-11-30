@@ -169,7 +169,7 @@ test("history pages at the cap", () => {
 
 test("@core migrates versions zero and one and preserves existing rows", () => {
     const { store, note, db, path } = setup();
-    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
     const columns = db.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
     expect(columns).toContain("at");
     expect(columns).toContain("block_id");
@@ -187,7 +187,7 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
     }
     const current = new Database(path);
     try {
-        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
     } finally {
         current.close();
     }

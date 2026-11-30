@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { validateConflictUpdates } from "./conflict-updates.ts";
 import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
@@ -56,7 +57,8 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("save", (payload) => {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
-        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        const conflictUpdates = input.conflict_updates === undefined ? undefined : parseConflictUpdates(input.conflict_updates);
+        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author: "person", conflictUpdates }) as unknown as JsonValue;
     });
     vera.requests.handle("create", (payload) => {
         const input = record(payload);
@@ -119,6 +121,14 @@ export function activate(vera: VeraExtensionApi): void {
         }
     });
     purge();
+}
+
+function parseConflictUpdates(value: unknown) {
+    if (!Array.isArray(value)) throw new Error("invalid conflict_updates");
+    return validateConflictUpdates(value.map((item) => {
+        const entry = record(item);
+        return { id: entry.id, mine: entry.mine, foldIds: entry.fold_ids };
+    }));
 }
 
 function record(value: unknown): Record<string, unknown> {

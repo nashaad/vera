@@ -19,7 +19,7 @@ test("a newer schema is refused without downgrading it", () => {
         const database = new Database(path);
         database.exec("PRAGMA user_version = 99");
         database.close();
-        expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 2");
+        expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 3");
         const reopened = new Database(path);
         try {
             expect(reopened.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(99);
@@ -190,5 +190,37 @@ test("purge is bounded and cascades revisions, conflicts, block ids and search e
             raw.close();
             store.close();
         }
+    });
+});
+
+test("@core version two migration preserves conflict rows and rolls back on failure", () => {
+    withPath((path) => {
+        const store = NotesStore.open(path);
+        const note = store.create({ title: "Crow", text: "kept", author: "person" });
+        store.close();
+        const db = new Database(path);
+        db.exec(`DROP INDEX conflicts_doc_state; ALTER TABLE conflicts RENAME TO old_conflicts;
+            CREATE TABLE conflicts (id INTEGER PRIMARY KEY, doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                rev INTEGER NOT NULL, kept TEXT NOT NULL, base TEXT NOT NULL, mine TEXT NOT NULL, suggested TEXT,
+                author TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('open', 'theirs', 'mine', 'suggested', 'edited')),
+                created_at INTEGER NOT NULL, at INTEGER, block_id TEXT);
+            CREATE INDEX conflicts_doc_state ON conflicts (doc, state, id); DROP TABLE old_conflicts;
+            PRAGMA user_version = 2`);
+        db.query("INSERT INTO conflicts VALUES (7, ?, 1, 'kept', 'base', 'mine', NULL, 'person', 'open', 1, 0, 'crow')").run(note.id);
+        db.exec("CREATE TABLE conflicts_v3 (x INTEGER)");
+        db.close();
+        expect(() => NotesStore.open(path)).toThrow();
+        const failed = new Database(path);
+        expect(failed.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+        expect(failed.query<{ at: number }, []>("SELECT at FROM conflicts WHERE id = 7").get()!.at).toBe(0);
+        failed.exec("DROP TABLE conflicts_v3");
+        failed.close();
+        const migrated = NotesStore.open(path);
+        expect(migrated.conflicts(note.id, { state: "open" }).conflicts).toMatchObject([{ id: 7, at: 0, blockId: "crow", kept: "kept" }]);
+        migrated.close();
+        const check = new Database(path);
+        expect(check.query<{ folded_into: number | null }, []>("SELECT folded_into FROM conflicts WHERE id = 7").get()!.folded_into).toBeNull();
+        expect(check.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'conflicts_doc_state'").get()!.name).toBe("conflicts_doc_state");
+        check.close();
     });
 });

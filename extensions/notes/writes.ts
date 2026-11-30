@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
+import { updateConflicts, validateConflictUpdates } from "./conflict-updates.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
 import { createReversePatch } from "./core/revs.ts";
@@ -46,6 +47,7 @@ export class InvalidNoteMergeError extends Error {
 
 export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResult {
     noteBytes(input.text);
+    const conflictUpdates = input.conflictUpdates === undefined ? undefined : validateConflictUpdates(input.conflictUpdates);
     const save = database.transaction(() => {
         const note = requireNote(database, input.id);
         if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
@@ -62,6 +64,7 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
         const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
+        if (conflictUpdates !== undefined) updateConflicts(database, note, result.text, rev, conflictUpdates);
         return {
             rev,
             merged,
