@@ -684,44 +684,8 @@ export async function startExtensionRegistry(
                 signal?.removeEventListener("abort", abort);
             }
         },
-        async handleRequest(
-            extensionId: string,
-            name: string,
-            payload: JsonValue,
-            signal: AbortSignal,
-        ): Promise<JsonValue> {
-            if (closing !== undefined) throw new Error("Extension registry is closing");
-            const owner = owners.get(extensionId);
-            const handler = owner?.disposing === false ? owner.requestHandlers.get(name) : undefined;
-            if (owner === undefined || handler === undefined) {
-                throw new Error(`Extension ${extensionId} has no host request named ${name}`);
-            }
-            const controller = new AbortController();
-            let active: ActiveExtensionInvocation | undefined;
-            try {
-                const value = await runExtensionOperation(
-                    (operationSignal) => handler(structuredClone(payload), { signal: operationSignal }),
-                    {
-                        timeoutMs: requestTimeoutMs,
-                        timeoutMessage: `Extension ${extensionId} request ${name} timed out after ${requestTimeoutMs}ms`,
-                        abortMessage: `Extension ${extensionId} request ${name} was cancelled`,
-                        signal: AbortSignal.any([signal, controller.signal]),
-                        onExecutionStart(execution) {
-                            active = { controller, completion: execution.then(() => undefined, () => undefined) };
-                            owner.activeInvocations.add(active);
-                        },
-                    },
-                );
-                const text = value === undefined ? undefined : JSON.stringify(value);
-                if (text === undefined || text.length > REQUEST_RESULT_LIMIT) {
-                    throw new Error(`Extension ${extensionId} request ${name} returned an invalid result`);
-                }
-                return JSON.parse(text) as JsonValue;
-            } finally {
-                if (active !== undefined) {
-                    void active.completion.finally(() => owner.activeInvocations.delete(active!));
-                }
-            }
+        handleRequest(extensionId, name, payload, signal) {
+            return dispatchRequest(extensionId, name, payload, signal);
         },
         async callRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
             if (closing !== undefined) throw new Error("Extension registry is closing");
@@ -749,7 +713,7 @@ export async function startExtensionRegistry(
                 throw new ExtensionRequestError("request_not_registered", `Extension ${targetExtensionId} did not register request ${name}`);
             }
             try {
-                return await registry!.handleRequest(targetExtensionId, name, payload, signal);
+                return await dispatchRequest(targetExtensionId, name, payload, signal, callerExtensionId);
             } catch (error) {
                 throw new Error(errorMessage(error));
             }
@@ -792,6 +756,50 @@ export async function startExtensionRegistry(
         },
     };
     return registry;
+
+    async function dispatchRequest(
+        extensionId: string,
+        name: string,
+        payload: JsonValue,
+        signal: AbortSignal,
+        caller?: string,
+    ): Promise<JsonValue> {
+        if (closing !== undefined) throw new Error("Extension registry is closing");
+        const owner = owners.get(extensionId);
+        const handler = owner?.disposing === false ? owner.requestHandlers.get(name) : undefined;
+        if (owner === undefined || handler === undefined) {
+            throw new Error(`Extension ${extensionId} has no host request named ${name}`);
+        }
+        const controller = new AbortController();
+        let active: ActiveExtensionInvocation | undefined;
+        try {
+            const value = await runExtensionOperation(
+                (operationSignal) => handler(structuredClone(payload), {
+                    signal: operationSignal,
+                    ...(caller === undefined ? {} : { caller }),
+                }),
+                {
+                    timeoutMs: requestTimeoutMs,
+                    timeoutMessage: `Extension ${extensionId} request ${name} timed out after ${requestTimeoutMs}ms`,
+                    abortMessage: `Extension ${extensionId} request ${name} was cancelled`,
+                    signal: AbortSignal.any([signal, controller.signal]),
+                    onExecutionStart(execution) {
+                        active = { controller, completion: execution.then(() => undefined, () => undefined) };
+                        owner.activeInvocations.add(active);
+                    },
+                },
+            );
+            const text = value === undefined ? undefined : JSON.stringify(value);
+            if (text === undefined || text.length > REQUEST_RESULT_LIMIT) {
+                throw new Error(`Extension ${extensionId} request ${name} returned an invalid result`);
+            }
+            return JSON.parse(text) as JsonValue;
+        } finally {
+            if (active !== undefined) {
+                void active.completion.finally(() => owner.activeInvocations.delete(active!));
+            }
+        }
+    }
 
     async function close(parallel = false): Promise<void> {
         host.close();

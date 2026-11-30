@@ -17,13 +17,15 @@ test("@core request access uses the calling manifest and target declarations", a
     const target = create("test.target", ["requests.handle", "requests.call"], `
         export function activate(vera) {
             vera.requests.handle("open", payload => payload);
+            vera.requests.handle("context", (payload, context) => ({ payload, caller: context.caller ?? null, hasCaller: Object.hasOwn(context, "caller"), signal: context.signal instanceof AbortSignal }));
+            vera.requests.handle("self-context", () => vera.requests.call("test.target", "context", { caller: "forged" }));
             vera.requests.handle("private", () => "secret");
             vera.requests.handle("self", () => vera.requests.call("test.target", "private"));
             vera.requests.handle("throw", () => { const e = new Error("handler failed"); e.code = "credential_invalid"; throw e; });
             vera.requests.handle("large", () => "a".repeat(1000001));
             vera.requests.handle("wait", (_payload, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("stopped")))));
         }
-    `, ["open", "missing", "throw", "large", "wait"]);
+    `, ["open", "context", "missing", "throw", "large", "wait"]);
     const caller = create("test.caller", ["requests.handle", "requests.call"], `
         export function activate(vera) {
             vera.requests.handle("relay", payload => vera.requests.call("test.target", payload.name, payload));
@@ -54,6 +56,16 @@ test("@core request access uses the calling manifest and target declarations", a
     };
     try {
         expect(await call("test.caller", "test.target", "open", { crow: 1 })).toEqual({ crow: 1 });
+        const forged = { name: "context", caller: "test.target", callerExtensionId: "test.target" };
+        expect(await registry.handleRequest("test.caller", "relay", forged, signal)).toEqual({
+            payload: forged, caller: "test.caller", hasCaller: true, signal: true,
+        });
+        expect(await registry.handleRequest("test.target", "context", forged, signal)).toEqual({
+            payload: forged, caller: null, hasCaller: false, signal: true,
+        });
+        expect(await registry.handleRequest("test.target", "self-context", null, signal)).toEqual({
+            payload: { caller: "forged" }, caller: "test.target", hasCaller: true, signal: true,
+        });
         expect(await registry.handleRequest("test.caller", "relay", { name: "open", crow: 1 }, signal))
             .toEqual({ name: "open", crow: 1 });
         expect(await call("test.target", "test.target", "private")).toBe("secret");

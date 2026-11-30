@@ -115,9 +115,14 @@ export interface VeraExtensionSearch {
     providers(): readonly VeraSearchProvider[];
 }
 
+export interface VeraExtensionRequestContext {
+    readonly signal: AbortSignal;
+    readonly caller?: string;
+}
+
 export type VeraExtensionRequestHandler = (
     payload: JsonValue,
-    context: { readonly signal: AbortSignal },
+    context: VeraExtensionRequestContext,
 ) => JsonValue | Promise<JsonValue>;
 
 export interface VeraExtensionRequests {

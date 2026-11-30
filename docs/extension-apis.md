@@ -271,7 +271,10 @@ not ready. Handler failures and cancellations reject separately. A missing
 identity of a host-side caller. For an annex call, the host issues one credential
 to the annex through its environment, never its arguments; the annex loader stamps
 the calling extension ID, which the host trusts only on a credentialed annex
-request. Caller identity claims in the payload are ignored.
+request. Caller identity claims in the payload are ignored. A handler receives
+that verified extension ID as `context.caller`; it is absent for direct
+`page.host.request` and other `extension_request` calls. A same-extension
+`call` also carries its own extension ID.
 
 `open_requests` governs calls between extensions, not access by other processes
 run by the same user, which can already access the local socket and stores.
