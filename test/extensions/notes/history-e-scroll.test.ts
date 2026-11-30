@@ -36,6 +36,38 @@ const originalDocument = globals.document;
 afterEach(() => { globals.document = originalDocument; });
 const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
+test("history scrolls only changes outside the detail viewport", async () => {
+    globals.document = { createElement: (tag: string) => new Element(tag) };
+    const { HistoryView } = await import("../../../extensions/notes/browser/history-view.ts");
+    let unchanged = false;
+    const api = {
+        history: async () => ({ revisions: [2, 1].map(rev => ({ rev, author: "crow", kind: "save", createdAt: 0 })), next_before: null }),
+        revision: async (_id: string, rev: number) => ({ text: unchanged ? "same" : rev === 2 ? "new" : "old" }),
+    } as unknown as NotesApi;
+    changeTop = 100;
+    const view = new HistoryView(api, "n", async () => {});
+    view.open();
+    await tick();
+    const root = view.element as unknown as Element;
+    const detail = root.children[1]!;
+    const row = root.children[0]!.children[0]!.children[0]!;
+    expect(detail.scrollTop).toBe(0);
+    changeTop = 400;
+    row.click();
+    await tick();
+    expect(detail.scrollTop).toBe(300);
+    changeTop = 290;
+    row.click();
+    await tick();
+    expect(detail.scrollTop).toBe(490);
+    unchanged = true;
+    row.click();
+    await tick();
+    expect(detail.scrollTop).toBe(490);
+    view.destroy();
+    changeTop = 100;
+});
+
 test("history E keeps revision row elements when selecting and loading older pages", async () => {
     globals.document = { createElement: (tag: string) => new Element(tag) };
     const { HistoryView } = await import("../../../extensions/notes/browser/history-view.ts");

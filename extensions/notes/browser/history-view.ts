@@ -190,7 +190,9 @@ export class HistoryView {
             if (firstChange) {
                 const detailRect = this.detail.getBoundingClientRect();
                 const changeRect = firstChange.getBoundingClientRect();
-                this.detail.scrollTop += changeRect.top - detailRect.top;
+                if (changeRect.top < detailRect.top || changeRect.bottom > detailRect.bottom) {
+                    this.detail.scrollTop += changeRect.top - detailRect.top - this.detail.clientHeight / 3;
+                }
             }
         } catch (error) {
             if (!this.destroyed && selection === this.selection) this.detail.textContent = message(error);
