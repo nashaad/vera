@@ -22,6 +22,7 @@
         "page-table.test.ts",
         "page-table-marks.test.ts",
         "table-conflict-span.test.ts",
+        "table-look-browser-cases.ts",
         "note-view-typing-browser-cases.ts",
         "note-view-typing-browser-entry.ts",
         "page-open-with.test.ts",

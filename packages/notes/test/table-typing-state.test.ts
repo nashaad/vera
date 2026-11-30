@@ -25,6 +25,31 @@ for (const ending of ["\n", "\r\n"]) {
         }
     });
 
+    test(`@core replacing a whole note restores its final table grid on undo with ${JSON.stringify(ending)}`, () => {
+        const restore = installDOM();
+        const original = ["Top.", "", "| Bird |", "| --- |", "| Crow |"].join(ending);
+        const view = mountEditor(document.body, { text: original });
+        try {
+            const length = view.state.doc.length;
+            view.dispatch({ selection: { anchor: 0, head: length }, annotations: Transaction.userEvent.of("select") });
+            expect(view.dom.querySelector(".cm-note-table-grid")).not.toBeNull();
+            view.dispatch({
+                changes: { from: 0, to: length, insert: "x" },
+                selection: { anchor: 1 },
+                annotations: Transaction.userEvent.of("input.type"),
+            });
+            expect(getText(view)).toBe("x");
+            expect(undo(view)).toBe(true);
+            expect(getText(view)).toBe(original);
+            expect(view.state.selection.main.anchor).toBe(0);
+            expect(view.state.selection.main.head).toBe(length);
+            expect(view.dom.querySelector(".cm-note-table-grid")).not.toBeNull();
+        } finally {
+            view.destroy();
+            restore();
+        }
+    });
+
     test(`@core user edits reveal table source and remote edits retain it with ${JSON.stringify(ending)}`, () => {
         const restore = installDOM();
         const original = ["| Bird |", "| --- |", "| Crow |", "", "After"].join(ending);

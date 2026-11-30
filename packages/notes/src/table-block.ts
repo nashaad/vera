@@ -83,13 +83,15 @@ export function tableNavigation(keepSource?: (from: number, to: number) => boole
         beforeinput(event, view) {
             const grid = selectedGrid(view, event.target);
             const selection = view.state.selection.main;
-            if (grid && selection.empty && view.state.selection.ranges.length === 1
+            if (grid && view.state.selection.ranges.length === 1
                 && event.inputType === "insertText" && event.data && !event.isComposing) {
                 const insert = event.data;
                 view.dispatch({
-                    changes: { from: selection.head, insert },
-                    selection: { anchor: selection.head + insert.length },
-                    effects: editTableSource.of({ from: Number(grid.dataset.noteFrom), to: Number(grid.dataset.noteTo) + insert.length }),
+                    changes: { from: selection.from, to: selection.to, insert },
+                    selection: { anchor: selection.from + insert.length },
+                    effects: selection.empty
+                        ? editTableSource.of({ from: Number(grid.dataset.noteFrom), to: Number(grid.dataset.noteTo) + insert.length })
+                        : undefined,
                     userEvent: "input.type",
                 });
                 event.preventDefault();

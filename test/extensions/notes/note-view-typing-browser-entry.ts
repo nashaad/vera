@@ -15,6 +15,7 @@ interface NoteViewTypingHarness {
     stored(): Promise<{ text: string; rev: number }>;
     text(): string;
     select(position: number): void;
+    jump(position: number): void;
     selection(): { anchor: number; head: number };
     saves(): SaveRecord[];
     saved(): string;
@@ -46,6 +47,7 @@ async function storeRequest<T>(path: string, body: object): Promise<T> {
 
 const api = {
     backlinks: async () => ({ backlinks: [], next_cursor: null }),
+    imageUrl: () => "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
     head: async () => ({ rev, image_version: 0 }),
     changes: async (_id: string, from: number) => {
         if (from >= rev) throw new Error("Expected a newer revision");
@@ -81,6 +83,7 @@ window.noteViewTyping = {
         const conflict = { id: 1, doc: "note_1", rev: 1, at: 0, blockId: null, kept: text, base: text, mine: text, suggested: null, author: "person", state: "open" as const, createdAt: 1 };
         const initialConflicts = hasConflict ? [{ conflict, placement: { from: 0, to: text.length, touched: false } }] : [];
         note = new NoteView(api, "note_1", { rev, title: "Crow", text }, () => {}, desktop, { initialConflicts });
+        note.element.style.height = "600px";
         document.getElementById("editor")!.append(note.element);
         const found = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!);
         if (!found) throw new Error("NoteView editor not found");
@@ -101,6 +104,10 @@ window.noteViewTyping = {
         editor.dispatch({ selection: { anchor: position } });
         editor.focus();
     },
+    jump(position) {
+        editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: "center" }) });
+        editor.focus();
+    },
     selection() {
         const { anchor, head } = editor.state.selection.main;
         return { anchor, head };
@@ -114,6 +121,7 @@ window.noteViewTyping = {
     },
     destroy() {
         note?.destroy();
+        note?.element.remove();
         note = undefined;
     },
 };

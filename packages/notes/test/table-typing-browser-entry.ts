@@ -43,6 +43,7 @@ window.tableTyping = {
         if (buffer) buffer.destroy();
         else view?.destroy();
         const parent = document.getElementById("editor")!;
+        parent.replaceChildren();
         transitions = [];
         const imageResolver = (_src: string, alt: string) => {
             const image = document.createElement("img");

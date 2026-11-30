@@ -323,7 +323,9 @@ source while you work on it. Typing on the blank line below a pipe-led grid
 starts a paragraph; begin with `|` to add a row. Tab and Shift+Tab move between
 cells, Escape leaves the grid, and Alt+F10 focuses the table toolbar. When a
 table ends the note, Cmd+Down, Ctrl+End, clicking below it or Down from the last
-row lets you type after it. When editing a cell, type
+row lets you type after it. With focus in the note text, Cmd+A selects the whole
+note; in a cell it selects the cell's text. Replacing the whole note and undoing
+restores an eligible final table as a grid. When editing a cell, type
 `[[Crow|label]]` to link with a label or `[[Crow\|Map]]` to link to a title
 containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
 `[[Crow\\\|Map]]` respectively.
@@ -403,7 +405,9 @@ page shows an error. An incomplete export fails without replacing the destinatio
 
 While the page is visible, changes made elsewhere appear in the open note.
 Changed paragraphs have a margin mark naming the author and revision; editing a
-marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
+marked paragraph clears its mark. On a table shown as a grid, the newest mark
+appears at the table edge without switching to source. Incoming changes preserve
+the cursor and undo.
 
 If another change overlaps your draft, Vera keeps the stored text and shows a
 conflict box at the paragraph in the Vera editor. The box names the author of the

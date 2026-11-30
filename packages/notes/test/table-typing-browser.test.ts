@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { NotesStore } from "../../../extensions/notes/store";
 import type {} from "./table-typing-browser-entry";
-import { runNoteViewTypingCases } from "../../../test/extensions/notes/note-view-typing-browser-cases";
+import { runMarkedTableCase, runMarkedTableTypingAroundCase, runNoteViewTypingCases } from "../../../test/extensions/notes/note-view-typing-browser-cases";
 import { runTableKeyBenchmark } from "./table-key-benchmark-helper";
 import { runRandomTableTyping } from "./table-random-browser";
 
@@ -109,6 +109,17 @@ async function largeGridCases(page: Page) {
         }
         await page.goto(`http://127.0.0.1:${server.port}/`);
         await page.waitForFunction(() => !!window.tableTyping && !!window.noteViewTyping);
+        if (process.env.NOTES_TABLE_MARK_ONLY === "1") {
+            try {
+                for (const ending of ["\n", "\r\n"]) {
+                    await runMarkedTableTypingAroundCase(page, ending);
+                    await runMarkedTableCase(page, ending);
+                }
+            } finally {
+                await page.evaluate(() => window.noteViewTyping.destroy());
+            }
+            return;
+        }
         if (process.env.NOTES_TABLE_RANDOM_ONLY === "1") {
             const pageStyles = await Bun.file(join(import.meta.dir, "../../../clients/annex/styles.css")).text();
             await page.addStyleTag({ content: `${pageStyles}\n.cm-content { font-family: Arial, sans-serif; font-size: 17px; --notes-line-padding-left: 13px; }` });
@@ -119,6 +130,8 @@ async function largeGridCases(page: Page) {
             await largeGridCases(page);
             return;
         }
+        const pageStyles = await Bun.file(join(import.meta.dir, "../../../clients/annex/styles.css")).text();
+        await page.addStyleTag({ content: `${pageStyles}\n.cm-content { font-family: Arial, sans-serif; font-size: 17px; --notes-line-padding-left: 13px; }` });
         await runNoteViewTypingCases(page);
         for (const surface of surfaces) {
             for (const ending of ["\n", "\r\n"]) {
@@ -154,8 +167,18 @@ async function largeGridCases(page: Page) {
                     expect(await text(page)).toBe(original);
                     expect(await input.inputValue()).toBe("Crow");
                     await input.press("Meta+Shift+z");
-                    expect(await text(page)).toBe(original.replace("Crow", "big black bird"));
+                    const editedCell = original.replace("Crow", "big black bird");
+                    expect(await text(page)).toBe(editedCell);
                     expect(await input.inputValue()).toBe("big black bird");
+                    await page.locator(".cm-note-table-grid th").first().click();
+                    const header = page.locator(".cm-note-table-grid input");
+                    expect(await header.inputValue()).toBe("Bird");
+                    await header.press("End");
+                    await page.keyboard.type("s", { delay });
+                    expect(await text(page)).toBe(editedCell.replace("Bird", "Birds"));
+                    expect(await header.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([5, 5]);
+                    await header.press("Meta+z");
+                    expect(await text(page)).toBe(editedCell);
                 }
 
                 await mount(page, original, surface, normalized.indexOf("| Crow"));
@@ -180,24 +203,29 @@ async function largeGridCases(page: Page) {
             }
         }
         for (const surface of surfaces) {
-            const long = `${"Crow charts the harbor.\n".repeat(80)}\n| Bird |\n| --- |\n| Crow |\n\n${"A quiet sea.\n".repeat(80)}`;
-            const jumpPosition = long.indexOf("| Crow") + 2;
-            await mount(page, long, surface, 0);
-            await page.evaluate(position => {
-                document.querySelector<HTMLElement>(".cm-editor")!.style.height = "180px";
-                window.tableTyping.jump(position);
-            }, jumpPosition);
-            await page.waitForFunction(() => document.querySelector<HTMLElement>(".cm-scroller")!.scrollTop > 0 && !!document.querySelector(".cm-note-table-grid"));
-            await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-            const scrollBefore = await page.locator(".cm-scroller").evaluate((element: HTMLElement) => element.scrollTop);
-            await page.keyboard.type("X");
-            await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-            const scrollAfter = await page.locator(".cm-scroller").evaluate((element: HTMLElement) => element.scrollTop);
-            expect(await text(page)).toBe(`${long.slice(0, jumpPosition)}X${long.slice(jumpPosition)}`);
-            expect(await selection(page)).toEqual({ anchor: jumpPosition + 1, head: jumpPosition + 1 });
-            expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThan(20);
-            await page.keyboard.press("Meta+z");
-            expect(await text(page)).toBe(long);
+            const jumpLines = [...Array(80).fill("Crow charts the harbor."), "", "| Bird |", "| --- |", "| Crow |", "", ...Array(80).fill("A quiet sea.")];
+            const jumpPosition = jumpLines.join("\n").indexOf("| Crow") + 2;
+            for (const ending of ["\n", "\r\n"]) {
+                const long = jumpLines.join(ending);
+                for (const delay of [0, 30]) {
+                    await mount(page, long, surface, 0);
+                    await page.evaluate(position => {
+                        document.querySelector<HTMLElement>(".cm-editor")!.style.height = "180px";
+                        window.tableTyping.jump(position);
+                    }, jumpPosition);
+                    await page.waitForFunction(() => document.querySelector<HTMLElement>(".cm-scroller")!.scrollTop > 0 && !!document.querySelector(".cm-note-table-grid"));
+                    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+                    const scrollBefore = await page.locator(".cm-scroller").evaluate((element: HTMLElement) => element.scrollTop);
+                    await page.keyboard.type("X", { delay });
+                    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+                    const scrollAfter = await page.locator(".cm-scroller").evaluate((element: HTMLElement) => element.scrollTop);
+                    expect(await text(page)).toBe(long.replace("| Crow", "| XCrow"));
+                    expect(await selection(page)).toEqual({ anchor: jumpPosition + 1, head: jumpPosition + 1 });
+                    expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThan(20);
+                    await page.keyboard.press("Meta+z");
+                    expect(await text(page)).toBe(long);
+                }
+            }
 
             await mount(page, "", surface, 0);
             for (const [index, line] of ["| Bird |", "| --- |", "| Crow |"].entries()) {
@@ -206,16 +234,48 @@ async function largeGridCases(page: Page) {
             }
             expect(await text(page)).toBe("| Bird |\n| --- |\n| Crow |");
             expect(await page.locator(".cm-note-table-grid").count()).toBe(0);
-            await page.keyboard.press("Enter");
-            expect(await page.locator(".cm-note-table-grid").count()).toBe(0);
-            await page.keyboard.type("| Jay |");
-            expect(await text(page)).toBe("| Bird |\n| --- |\n| Crow |\n| Jay |");
-            await page.keyboard.press("Enter");
-            await page.keyboard.press("Enter");
-            expect(await page.locator(".cm-note-table-grid").count()).toBe(1);
+
+            for (const ending of ["\n", "\r\n"]) {
+                for (const delay of [0, 30]) {
+                    const prefix = ["Top", "", ""].join(ending);
+                    const table = ["| Bird |", "| --- |", "| Crow |"].join(ending);
+                    await mount(page, prefix, surface, prefix.replace(/\r\n/g, "\n").length);
+                    for (const [index, line] of ["| Bird |", "| --- |", "| Crow |"].entries()) {
+                        if (index > 0) await page.keyboard.press("Enter");
+                        await page.keyboard.type(line, { delay });
+                    }
+                    expect(await text(page)).toBe(prefix + table);
+                    const head = (prefix + table).replace(/\r\n/g, "\n").length;
+                    expect(await selection(page)).toEqual({ anchor: head, head });
+                    expect(await page.locator(".cm-note-table-grid").count()).toBe(0);
+                    await page.keyboard.press("Enter");
+                    expect(await page.locator(".cm-note-table-grid").count()).toBe(0);
+                    await page.waitForTimeout(650);
+                    await page.keyboard.type("| Jay |", { delay });
+                    expect(await text(page)).toBe(`${prefix}${table}${ending}| Jay |`);
+                    expect(await selection(page)).toEqual({ anchor: head + 8, head: head + 8 });
+                    await page.keyboard.press("Meta+z");
+                    expect(await text(page)).toBe(`${prefix}${table}${ending}`);
+                    await page.keyboard.type("| Jay |", { delay });
+                    await page.keyboard.press("Enter");
+                    await page.keyboard.press("Enter");
+                    expect(await page.locator(".cm-note-table-grid").count()).toBe(1);
+                }
+            }
             for (const ending of ["\n", "\r\n"]) {
                 const original = ["Top.", "", "| Bird | Link |", "| --- | --- |", "| Crow | one |"].join(ending);
                 const normalizedLength = original.replace(/\r\n/g, "\n").length;
+                await mount(page, original, surface, 0);
+                expect(await page.locator(".cm-note-table-grid").count()).toBe(1);
+                await page.keyboard.press("Meta+a");
+                expect(await selection(page)).toEqual({ anchor: 0, head: normalizedLength });
+                await page.keyboard.type("x");
+                expect(await text(page)).toBe("x");
+                expect(await selection(page)).toEqual({ anchor: 1, head: 1 });
+                await page.keyboard.press("Meta+z");
+                expect(await text(page)).toBe(original);
+                expect(await page.locator(".cm-note-table-grid").count()).toBe(1);
+
                 for (const method of ["Meta+ArrowDown", "Control+End", "cell-enter", "cell-down", "click"]) {
                     for (const delay of [0, 30]) {
                         await mount(page, original, surface, 0);
@@ -232,7 +292,7 @@ async function largeGridCases(page: Page) {
                             await page.keyboard.press(method);
                         }
                         await page.keyboard.type("hello world", { delay });
-                        expect(await text(page)).toBe(`${original}${ending}${ending}hello world`);
+                        expect(await text(page), JSON.stringify({ surface, ending, method, delay })).toBe(`${original}${ending}${ending}hello world`);
                         expect(await selection(page)).toEqual({ anchor: normalizedLength + 13, head: normalizedLength + 13 });
                         await page.keyboard.press("Meta+z");
                         expect(await text(page), `${surface}, ${JSON.stringify(ending)}, ${method}, ${delay}`).toBe(original);
@@ -257,28 +317,40 @@ async function largeGridCases(page: Page) {
         for (const ending of ["\n", "\r\n"]) {
             const original = ["Top", "", "| Bird | Link |", "| --- | --- |", "| Crow | one |", "", "After"].join(ending);
             const position = original.replace(/\r\n/g, "\n").indexOf("\n\nAfter") + 1;
-            await mount(page, original, "package", position);
-            await page.evaluate(() => {
-                const clipboard = new DataTransfer();
-                clipboard.setData("text/plain", "pasted words");
-                document.querySelector(".cm-content")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
-            });
-            expect(await text(page)).toBe(original.replace(`${ending}${ending}After`, `${ending}${ending}pasted words${ending}After`));
-            await page.keyboard.press("Meta+z");
-            expect(await text(page)).toBe(original);
-            await mount(page, original, "package", position);
-            await page.evaluate(() => {
-                const clipboard = new DataTransfer();
-                clipboard.setData("text/plain", "| Jay | two |");
-                document.querySelector(".cm-content")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
-            });
-            expect(await text(page)).toBe(original.replace(`${ending}${ending}After`, `${ending}| Jay | two |${ending}After`));
+            for (const surface of surfaces) {
+                for (const pasted of ["pasted words", "| Jay | two |"]) {
+                    await mount(page, original, surface, position);
+                    await page.evaluate(value => {
+                        const clipboard = new DataTransfer();
+                        clipboard.setData("text/plain", value);
+                        document.querySelector(".cm-content")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
+                    }, pasted);
+                    const separator = pasted.startsWith("|") ? "" : ending;
+                    expect(await text(page)).toBe(original.replace(`${ending}${ending}After`, `${ending}${separator}${pasted}${ending}After`));
+                    const head = position + pasted.length + (separator ? 1 : 0);
+                    expect(await selection(page)).toEqual({ anchor: head, head });
+                    await page.keyboard.press("Meta+z");
+                    expect(await text(page)).toBe(original);
+                }
+                for (const delay of [0, 30]) {
+                    await mount(page, original, surface, position);
+                    await page.keyboard.type("| Jay | two |", { delay });
+                    expect(await text(page)).toBe(original.replace(`${ending}${ending}After`, `${ending}| Jay | two |${ending}After`));
+                    const head = position + "| Jay | two |".length;
+                    expect(await selection(page)).toEqual({ anchor: head, head });
+                    await page.keyboard.press("Meta+z");
+                    expect(await text(page)).toBe(original);
 
-            const unpiped = ["Top", "", "Bird | Link", "--- | ---", "Crow | one", "", "After"].join(ending);
-            const blank = unpiped.replace(/\r\n/g, "\n").indexOf("\n\nAfter") + 1;
-            await mount(page, unpiped, "package", blank);
-            await page.keyboard.type("hello world");
-            expect(await text(page)).toBe(unpiped.replace(`${ending}${ending}After`, `${ending}hello world${ending}After`));
+                    const unpiped = ["Top", "", "Bird | Link", "--- | ---", "Crow | one", "", "After"].join(ending);
+                    const blank = unpiped.replace(/\r\n/g, "\n").indexOf("\n\nAfter") + 1;
+                    await mount(page, unpiped, surface, blank);
+                    await page.keyboard.type("hello world", { delay });
+                    expect(await text(page)).toBe(unpiped.replace(`${ending}${ending}After`, `${ending}hello world${ending}After`));
+                    expect(await selection(page)).toEqual({ anchor: blank + 11, head: blank + 11 });
+                    await page.keyboard.press("Meta+z");
+                    expect(await text(page)).toBe(unpiped);
+                }
+            }
 
             await mount(page, original, "package", 0);
             const crow = original.indexOf("Crow");
@@ -301,6 +373,27 @@ async function largeGridCases(page: Page) {
             await page.keyboard.type("bird");
             expect(await text(page)).toBe(`Deck ${original.replace("Crow", "big  bird")}`);
 
+            for (const surface of ["package", "buffer"] as const) {
+                for (const delay of [0, 30]) {
+                    await mount(page, original, surface, 0);
+                    await page.locator(".cm-note-table-grid td").first().click();
+                    const padded = page.locator(".cm-note-table-grid input");
+                    await padded.press("Meta+a");
+                    await page.keyboard.type("big ", { delay });
+                    const leading = (await text(page)).indexOf("big");
+                    await page.evaluate(pos => window.tableTyping.remote(pos, pos, "  "), leading);
+                    const trailing = (await text(page)).indexOf(" | one |");
+                    await page.evaluate(pos => window.tableTyping.remote(pos, pos, " "), trailing);
+                    expect(await padded.inputValue()).toBe("big ");
+                    expect(await padded.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([4, 4]);
+                    await page.keyboard.type("bird", { delay });
+                    expect(await text(page)).toBe(original.replace("| Crow | one |", "|   big bird  | one |"));
+                    await padded.press("Meta+z");
+                    expect(await text(page)).toBe(original.replace("| Crow | one |", "|   Crow  | one |"));
+                    expect(await padded.inputValue()).toBe("Crow");
+                }
+            }
+
             await mount(page, original, "package", 0);
             await page.locator(".cm-note-table-grid td").first().click();
             const composing = page.locator(".cm-note-table-grid input");
@@ -311,28 +404,39 @@ async function largeGridCases(page: Page) {
             await page.evaluate(() => window.tableTyping.remote(0, 0, "Deck "));
             await cdp.send("Input.insertText", { text: "é" });
             expect(await composing.inputValue()).toBe("é");
+            expect(await composing.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([1, 1]);
             expect(await text(page)).toBe(`Deck ${original.replace("Crow", "é")}`);
+            await page.keyboard.press("Meta+z");
+            expect(await text(page)).toBe(`Deck ${original}`);
+            expect(await composing.inputValue()).toBe("Crow");
             await cdp.detach();
         }
         await largeGridCases(page);
 
-        for (const syntax of ["![[Bird]]", "![Bird](bird.png)", "> [!note] Title", "```custom\nbird\n```"]) {
-            await mount(page, "", "package", 0);
-            for (const [index, line] of syntax.split("\n").entries()) {
-                if (index > 0) await page.keyboard.press("Enter");
-                await page.keyboard.type(line);
+        for (const surface of ["package", "buffer"] as const) {
+            for (const ending of ["\n", "\r\n"]) {
+                for (const delay of [0, 30]) {
+                    for (const syntax of ["![[Bird]]", "![Bird](bird.png)", "> [!note] Title", "```custom\nbird\n```"]) {
+                        const prefix = ["Top", "", ""].join(ending);
+                        const beforeTyping = prefix + syntax.replace(/\n/g, ending);
+                        await mount(page, prefix, surface, prefix.replace(/\r\n/g, "\n").length);
+                        for (const [index, line] of syntax.split("\n").entries()) {
+                            if (index > 0) await page.keyboard.press("Enter");
+                            await page.keyboard.type(line, { delay });
+                        }
+                        expect(await text(page)).toBe(beforeTyping);
+                        await page.waitForTimeout(550);
+                        await page.keyboard.type(" hello world", { delay });
+                        expect(await text(page)).toBe(`${beforeTyping} hello world`);
+                        const head = beforeTyping.replace(/\r\n/g, "\n").length + 12;
+                        expect(await selection(page)).toEqual({ anchor: head, head });
+                        await page.keyboard.press("Meta+z");
+                        expect(await text(page)).toBe(beforeTyping);
+                    }
+                }
             }
-            expect(await text(page)).toBe(syntax);
-            await page.waitForTimeout(550);
-            await page.keyboard.type(" hello world", { delay: 30 });
-            expect(await text(page)).toBe(`${syntax} hello world`);
-            expect(await selection(page)).toEqual({ anchor: syntax.length + 12, head: syntax.length + 12 });
-            await page.keyboard.press("Meta+z");
-            expect(await text(page)).toBe(syntax);
         }
 
-        const pageStyles = await Bun.file(join(import.meta.dir, "../../../clients/annex/styles.css")).text();
-        await page.addStyleTag({ content: `${pageStyles}\n.cm-content { font-family: Arial, sans-serif; font-size: 17px; --notes-line-padding-left: 13px; }` });
         const visual = "Top\n\n| Label | Number |\n| --- | ---: |\n| `bird` | 1 |\n\n![[bird.png]]\n\nBottom";
         await mount(page, visual, "package", 0);
         const appearance = await page.evaluate(() => {

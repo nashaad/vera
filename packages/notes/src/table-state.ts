@@ -43,7 +43,7 @@ export const tableSource = StateField.define<TableSourceRange | null>({
         if (transaction.annotation(remoteChange) || transaction.annotation(tableCellChange)) return value;
         const userAction = ["input", "delete", "select", "move", "undo", "redo"]
             .some(event => transaction.isUserEvent(event));
-        if (userAction) {
+        if (userAction && transaction.state.selection.main.empty) {
             const table = tableAt(transaction.state, transaction.state.selection.main.head);
             if (table) return table;
         }
