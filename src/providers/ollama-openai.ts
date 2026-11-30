@@ -10,6 +10,9 @@ import {
 import type { OpenRouterChatRequest } from "./openrouter-wire.ts";
 import type { FailedRequestCapture } from "./failed-request-capture.ts";
 import { providerHttpDiagnostics, providerHttpError } from "./http-error.ts";
+import { normalizeOllamaHost } from "./endpoint-url.ts";
+
+export { normalizeOllamaHost } from "./endpoint-url.ts";
 
 export interface OllamaAdapterOptions {
     readonly host?: string;
@@ -327,21 +330,6 @@ function count(value: unknown): number | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function normalizeOllamaHost(value: string): string {
-    const withScheme = /^https?:\/\//.test(value) ? value : `http://${value}`;
-    try {
-        const url = new URL(withScheme);
-        url.search = "";
-        url.hash = "";
-        url.username = "";
-        url.password = "";
-        url.pathname = url.pathname.replace(/\/v1\/*$/, "").replace(/\/+$/, "");
-        return url.toString().replace(/\/+$/, "");
-    } catch {
-        return withScheme.replace(/\/+$/, "");
-    }
 }
 
 function normalizeHost(value: string): string {

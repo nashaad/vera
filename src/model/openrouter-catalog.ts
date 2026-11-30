@@ -26,10 +26,11 @@ export interface OpenRouterCatalogRefreshOptions {
     readonly maxAgeMs?: number;
 }
 
-export type OpenRouterCatalogFailure = "unavailable" | "empty_response";
+export type OpenRouterCatalogFailure = "unavailable" | "empty_response" | "persistence_failed";
 
 export interface OpenRouterCatalogRefreshResult {
     readonly catalog: ProviderCatalog | undefined;
+    readonly attempted: boolean;
     readonly failure?: OpenRouterCatalogFailure;
     /** Models already on disk that this refresh left in place. */
     readonly keptModels: number;
@@ -47,56 +48,64 @@ export async function refreshOpenRouterCatalogResult(
     const cacheOptions = options.cacheDir === undefined
         ? {}
         : { cacheDir: options.cacheDir };
+    const endpoint = options.endpoint ?? MODELS_ENDPOINT;
     const fresh = readFreshProviderCatalogSnapshot(
         PROVIDER,
         options.maxAgeMs ?? 0,
         cacheOptions,
     );
-    if (fresh !== undefined) {
-        return { catalog: fresh, keptModels: 0 };
+    if (fresh !== undefined && matchesEndpoint(fresh, endpoint)) {
+        return { catalog: fresh, attempted: false, keptModels: 0 };
     }
     let raw: unknown;
     try {
         const response = await (options.fetch ?? globalThis.fetch)(
-            options.endpoint ?? MODELS_ENDPOINT,
+            endpoint,
             { signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS) },
         );
         if (!response.ok) {
-            return keptOrFailure(cacheOptions, "unavailable");
+            return keptOrFailure(cacheOptions, "unavailable", endpoint);
         }
         raw = await response.json();
     } catch {
-        return keptOrFailure(cacheOptions, "unavailable");
+        return keptOrFailure(cacheOptions, "unavailable", endpoint);
     }
 
     const fetched = normalizeOpenRouterModels(raw);
     if (fetched.models.length === 0) {
-        return keptOrFailure(cacheOptions, "empty_response");
+        return keptOrFailure(cacheOptions, "empty_response", endpoint);
     }
-    const catalog = mergeCatalogReleaseDates(fetched, cachedCatalog(cacheOptions));
+    const catalog = { ...mergeCatalogReleaseDates(fetched, cachedCatalog(cacheOptions, endpoint)), endpoint };
 
     try {
         writeProviderCatalogSnapshot(catalog, cacheOptions);
     } catch {
+        return keptOrFailure(cacheOptions, "persistence_failed", endpoint);
     }
-    return { catalog, keptModels: 0 };
+    return { catalog, attempted: true, keptModels: 0 };
 }
 
 function keptOrFailure(
     options: { readonly cacheDir?: string },
     failure: OpenRouterCatalogFailure,
+    endpoint: string,
 ): OpenRouterCatalogRefreshResult {
-    const held = cachedCatalog(options);
+    const held = cachedCatalog(options, endpoint);
     return held === undefined
-        ? { catalog: undefined, failure, keptModels: 0 }
-        : { catalog: held, failure, keptModels: held.models.length };
+        ? { catalog: undefined, attempted: true, failure, keptModels: 0 }
+        : { catalog: held, attempted: true, failure, keptModels: held.models.length };
 }
 
 function cachedCatalog(
     options: { readonly cacheDir?: string },
+    endpoint: string,
 ): ProviderCatalog | undefined {
     const cached = readProviderCatalogSnapshot(PROVIDER, options);
-    return cached.models.length === 0 ? undefined : cached;
+    return cached.models.length === 0 || !matchesEndpoint(cached, endpoint) ? undefined : cached;
+}
+
+function matchesEndpoint(catalog: ProviderCatalog, endpoint: string): boolean {
+    return catalog.endpoint === undefined || catalog.endpoint === endpoint;
 }
 
 export function normalizeOpenRouterModels(raw: unknown): ProviderCatalog {

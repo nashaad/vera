@@ -57,6 +57,15 @@ describe("model settings", () => {
         expect(parseModelSettings({ provider: "x" })).toBeUndefined();
     });
 
+    test("decodes valid refresh attempts and rejects malformed attempts", () => {
+        const valid = { at: "2026-11-01T00:00:00Z", outcome: "failure" as const, hasSavedList: true };
+        const rows = [{ id: "crow", label: "Crow", lastAttempt: valid },
+            { id: "gull", label: "Gull", lastAttempt: { ...valid, hasSavedList: "yes" } }];
+        expect(parseModelSettings({ model: "one", providerCatalogs: rows })?.providers).toEqual([
+            { id: "crow", label: "Crow", lastAttempt: valid }, { id: "gull", label: "Gull" },
+        ]);
+    });
+
     test("uses host refreshability and falls back to per-model flags", () => {
         const availableModels = [
             { provider: "zeta", model: "one", refreshable: true },

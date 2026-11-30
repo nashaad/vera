@@ -62,6 +62,11 @@ export interface ProviderCatalog {
     readonly id: string;
     readonly label: string;
     readonly refreshedAt?: string;
+    readonly lastAttempt?: {
+        readonly at: string;
+        readonly outcome: "success" | "failure";
+        readonly hasSavedList: boolean;
+    };
 }
 
 export interface ModelSettings {
@@ -270,7 +275,14 @@ function parseProviders(value: unknown): readonly ProviderCatalog[] | undefined 
         const label = str(raw.label);
         if (id === undefined || label === undefined) continue;
         const refreshedAt = str(raw.refreshedAt);
-        parsed.push({ id, label, ...(refreshedAt === undefined ? {} : { refreshedAt }) });
+        const attempt = raw.lastAttempt;
+        const at = isRecord(attempt) ? str(attempt.at) : undefined;
+        const lastAttempt: ProviderCatalog["lastAttempt"] = isRecord(attempt) && at !== undefined
+            && (attempt.outcome === "success" || attempt.outcome === "failure")
+            && typeof attempt.hasSavedList === "boolean"
+            ? { at, outcome: attempt.outcome, hasSavedList: attempt.hasSavedList } : undefined;
+        parsed.push({ id, label, ...(refreshedAt === undefined ? {} : { refreshedAt }),
+            ...(lastAttempt === undefined ? {} : { lastAttempt }) });
     }
     return parsed;
 }

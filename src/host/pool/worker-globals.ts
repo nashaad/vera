@@ -70,10 +70,8 @@ export class WorkerGlobals {
 
     async refreshCatalog(provider: string): Promise<readonly SuggestedModel[] | undefined> {
         const result = await this.peer.request<readonly SuggestedModel[] | undefined>("globals.refreshCatalog", [provider]);
-        if (result !== undefined) {
-            this.catalog = undefined;
-            await this.ensureCatalog();
-        }
+        this.catalog = undefined;
+        await this.ensureCatalog();
         return result;
     }
 
