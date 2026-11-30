@@ -145,8 +145,8 @@ export class NotesApi {
         }, true, signal, true);
     }
 
-    conflicts(id: string, state: "open" | "resolved" = "open"): Promise<ConflictPage> {
-        return this.request("conflicts", { id, state, limit: 50 });
+    conflicts(id: string, state: "open" | "resolved" = "open", before?: number): Promise<ConflictPage> {
+        return this.request("conflicts", { id, state, before, limit: 50 });
     }
 
     resolve(conflict: number, choice: ConflictChoice, text?: string): Promise<ResolveConflictResult> {
@@ -255,7 +255,7 @@ export class NotesApi {
         if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
-    head(id: string): Promise<{ rev: number; image_version: number }> {
+    head(id: string): Promise<{ rev: number; image_version: number; conflict_version: string }> {
         return this.request("head", { id }, false, undefined, true);
     }
 

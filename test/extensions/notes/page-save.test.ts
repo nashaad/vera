@@ -175,6 +175,41 @@ describe("Notes page save loop", () => {
         expect(metadataReads).toBe(1);
     });
 
+    test("a rejected conflict update retries from the same base while leaving", async () => {
+        const buffer = new Buffer("crow");
+        const calls: Array<{ rev: number; text: string; updates: readonly NoteConflictUpdate[]; seq: number; inFlight: number | undefined }> = [];
+        const updates: NoteConflictUpdate[] = [{ id: 7, mine: "pirate" }];
+        let acknowledgements = 0;
+        const loop = new SaveLoop({
+            rev: 1, text: "crow", buffer,
+            prepareUpdates: () => updates,
+            onUpdatesSaved: () => {
+                acknowledgements++;
+                updates.length = 0;
+                return acknowledgements === 1;
+            },
+            save: async () => { throw new Error("Unexpected ordinary save"); },
+            saveLeaving: async (rev, request, sent, editor) => {
+                const change = request.change;
+                const text = "crow".slice(0, change.from) + change.insert + "crow".slice(change.to);
+                calls.push({ rev, text, updates: sent.map(({ id, mine }) => ({ id, mine })), seq: editor.seq, inFlight: request.inFlight?.seq });
+                return success(calls.length + 1);
+            },
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        buffer.text = "pirate aboard";
+        loop.changed();
+        loop.leave();
+        await settle();
+        await settle();
+        expect(calls).toEqual([
+            { rev: 1, text: "pirate aboard", updates: [{ id: 7, mine: "pirate" }], seq: 1, inFlight: undefined },
+            { rev: 1, text: "pirate aboard", updates: [], seq: 2, inFlight: 1 },
+        ]);
+        expect(loop.snapshot()).toEqual({ rev: 3, text: "pirate aboard" });
+        loop.stop();
+    });
+
     test("@core resume preserves unsaved text and permits later typing to save", async () => {
         const buffer = new Buffer("crow");
         const { clock, calls, loop } = setup(buffer);

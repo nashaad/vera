@@ -136,7 +136,7 @@ test("@core version four migration preserves images, refs, block IDs and history
         const check = new Database(path);
         try {
             check.exec("PRAGMA foreign_keys = ON");
-            expect(check.query("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+            expect(check.query("PRAGMA user_version").get()).toEqual({ user_version: NOTES_SCHEMA_VERSION });
             expect(snapshot(check)).toEqual(before);
             expect(check.query(`SELECT id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id
                                 FROM conflicts WHERE id = 7`).get()).toEqual(oldConflict);

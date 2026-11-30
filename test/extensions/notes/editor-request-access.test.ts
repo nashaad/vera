@@ -50,7 +50,7 @@ test("@core Notes editor read, save, head and changes requests enforce permissio
         const created = await direct("create", { title: "Merge", text: fixture.base }) as { id: string };
         expect(await relay("acme.editor", "read", { id: created.id }))
             .toEqual({ title: "Merge", rev: 1, text: fixture.base });
-        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 1, image_version: 0 });
+        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 1, image_version: 0, conflict_version: "0" });
         expect(await relay("acme.editor", "changes", { id: created.id, from: 1 })).toEqual({
             rev: 1, patch: [], revisions: [], marks: [],
         });
@@ -62,7 +62,7 @@ test("@core Notes editor read, save, head and changes requests enforce permissio
         expect(applyPatch(fixture.mine, merged.patch)).toBe(fixture.expected);
         expect(await relay("acme.editor", "read", { id: created.id }))
             .toEqual({ title: "Merge", rev: 3, text: fixture.expected });
-        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 3, image_version: 0 });
+        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 3, image_version: 0, conflict_version: "0" });
         const changes = await relay("acme.editor", "changes", { id: created.id, from: 1 }) as unknown as NoteLiveChanges;
         expect(changes.rev).toBe(3);
         expect(changes.revisions).toEqual([{ rev: 3, author: "editor:acme.editor" }, { rev: 2, author: "person" }]);

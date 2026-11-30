@@ -21,11 +21,11 @@ export interface SaveLoopOptions {
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
     readonly prepareText?: () => string;
     readonly prepareUpdates?: () => readonly NoteConflictUpdate[];
-    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => void | Promise<void>;
+    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => boolean | void | Promise<boolean | void>;
     readonly onUpdatesSettled?: (rejected: readonly number[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
     readonly unsavedReason?: () => string | undefined;
-    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[]) => void;
+    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string) => void;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
@@ -44,6 +44,11 @@ interface ActiveSave {
     readonly text: string;
     readonly updates: readonly NoteConflictUpdate[];
     readonly leaving: boolean;
+}
+
+interface RetryPredecessor {
+    readonly operation: ActiveSave;
+    readonly head: string;
 }
 
 export class SaveLoop {
@@ -337,6 +342,7 @@ export class SaveLoop {
     }
 
     private async drain(): Promise<boolean> {
+        let retryPredecessor: RetryPredecessor | undefined;
         while (!this.stopped && !this.suspended) {
             if (this.showBlocked()) return false;
             const previous = this.unanswered;
@@ -361,7 +367,15 @@ export class SaveLoop {
                     this.retryDelay = 1_000;
                     this.clearRetry();
                 }
-                if (!await this.acceptSave(operation, result)) return false;
+                const accepted = await this.acceptSave(operation, result, retryPredecessor);
+                if (accepted === false) return false;
+                if (accepted === "retry") {
+                    this.unanswered = operation;
+                    retryPredecessor = { operation, head: applyPatch(operation.text, result.patch ?? []) };
+                    this.drainRequested = true;
+                    continue;
+                }
+                retryPredecessor = undefined;
             } catch (error) {
                 return this.saveFailed(operation, error);
             } finally {
@@ -382,7 +396,7 @@ export class SaveLoop {
         return true;
     }
 
-    private async saveLeaving(operation: ActiveSave, leaving: LeavingSave): Promise<boolean> {
+    private async saveLeaving(operation: ActiveSave, leaving: LeavingSave, retryPredecessor?: RetryPredecessor): Promise<boolean> {
         let saved = false;
         try {
             const result = await this.timedSave(signal => this.options.saveLeaving!(operation.baseRev, leaving, operation.updates, { id: this.editorId, seq: operation.sequence }, signal));
@@ -392,7 +406,19 @@ export class SaveLoop {
                 this.retryDelay = 1_000;
                 this.clearRetry();
             }
-            saved = await this.acceptSave(operation, result);
+            const accepted = await this.acceptSave(operation, result, retryPredecessor);
+            if (accepted === "retry") {
+                this.finishOperation(operation);
+                const next: ActiveSave = {
+                    sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText,
+                    text: this.preparedText(), updates: snapshotUpdates(this.options.prepareUpdates?.() ?? []), leaving: true,
+                };
+                this.options.buffer.beginSave();
+                this.active = next;
+                const predecessor = { operation, head: applyPatch(operation.text, result.patch ?? []) };
+                return this.saveLeaving(next, this.leavingRequest(next, operation), predecessor);
+            }
+            saved = accepted;
         } catch (error) {
             return this.saveFailed(operation, error);
         } finally {
@@ -431,19 +457,20 @@ export class SaveLoop {
         }
     }
 
-    private async acceptSave(operation: ActiveSave, result: SaveNoteResult): Promise<boolean> {
+    private async acceptSave(operation: ActiveSave, result: SaveNoteResult, retryPredecessor?: RetryPredecessor): Promise<boolean | "retry"> {
         if (!this.isCurrent(operation)) return false;
         const savedText = applyPatch(operation.text, result.patch ?? []);
         const rejected = result.rejected_conflict_updates ?? [];
-        await this.options.onUpdatesSaved?.(operation.updates, rejected);
+        const retry = await this.options.onUpdatesSaved?.(operation.updates, rejected);
         if (!this.isCurrent(operation)) return false;
+        if (retry) return "retry";
         if (this.showBlocked()) {
             this.rev = result.rev;
             this.savedText = savedText;
             return false;
         }
         if (this.options.applySaveResult !== undefined) {
-            this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected);
+            this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected, retryPredecessor?.operation.text, retryPredecessor?.head);
         } else if (result.patch !== null) {
             this.options.buffer.applyPatch(result.patch);
         }

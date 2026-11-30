@@ -200,9 +200,11 @@ export class NotesStore {
         return row.headRev;
     }
 
-    headState(id: string): { rev: number; image_version: number } {
-        const row = this.database.query<{ rev: number; image_version: number }, [string]>(
-            "SELECT head_rev AS rev, image_version FROM documents WHERE id = ? AND deleted_at IS NULL",
+    headState(id: string): { rev: number; image_version: number; conflict_version: string } {
+        const row = this.database.query<{ rev: number; image_version: number; conflict_version: string }, [string]>(
+            `SELECT head_rev AS rev, image_version,
+                    CAST(coalesce((SELECT max(membership_generation) FROM conflicts WHERE doc = documents.id), 0) AS TEXT) AS conflict_version
+             FROM documents WHERE id = ? AND deleted_at IS NULL`,
         ).get(id);
         if (row === null) throw new NoteNotFoundError();
         return row;

@@ -31,7 +31,7 @@ test("@core Notes resumes a delayed leaving save through page events", async () 
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });
-        if (name === "head") return Response.json({ rev, image_version: 0 });
+        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
         if (name === "changes") return Response.json({ rev, text, marks: [], revisions: [] });
         if (name === "save") {
             saves.push(body);

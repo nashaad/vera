@@ -64,7 +64,7 @@ export class ConflictBuffer {
 
     project(text: string): string {
         if (this.paused) throw new UntrackedConflictError();
-        return apply(text, this.conflicts.map((conflict) => ({
+        return apply(text, this.conflicts.filter((conflict) => conflict.mineInDocument !== false).map((conflict) => ({
             from: conflict.from,
             to: conflict.to,
             insert: conflict.kept,
@@ -85,8 +85,9 @@ export class ConflictBuffer {
         let shift = 0;
         const projectedRanges = prior.map((conflict) => {
             const from = conflict.from + shift;
-            shift += conflict.kept.length - (conflict.to - conflict.from);
-            return { from, to: from + conflict.kept.length };
+            const length = conflict.mineInDocument === false ? conflict.to - conflict.from : conflict.kept.length;
+            shift += length - (conflict.to - conflict.from);
+            return { from, to: from + length };
         });
         const safe = merge(base, projected, head);
         const safeRanges = mapRanges(projectedRanges, noteChanges(projected, safe.text), projected);
@@ -127,6 +128,20 @@ export class ConflictBuffer {
 
     map(changes: readonly NoteTextChange[], oldText: string | ConflictText): void {
         if (this.paused || this.conflicts.length === 0 || changes.length === 0) return;
+        const untracked = new Set<number>();
+        for (const change of changes) {
+            const touching = this.conflicts.filter(conflict => touches(conflict.from, conflict.to, change, oldText));
+            for (const conflict of touching) {
+                if (conflict.mineInDocument !== false) continue;
+                const trailingBoundary = conflict.to > conflict.from && oldText.slice(conflict.to - 1, conflict.to) === "\n"
+                    && change.from < conflict.to && change.to >= conflict.to;
+                if (touching.length > 1 || change.from < conflict.from || change.to > conflict.to || trailingBoundary) {
+                    untracked.add(conflict.id);
+                }
+            }
+        }
+        if (untracked.size > 0) this.conflicts = this.conflicts.filter(conflict => !untracked.has(conflict.id));
+        if (this.conflicts.length === 0) return;
         const ordered = [...this.conflicts].sort((left, right) => left.from - right.from);
         const groups = ordered.map((conflict) => ({
             from: conflict.from,
@@ -164,6 +179,13 @@ export class ConflictBuffer {
             const currentFrom = mapped.mapPos(current.from, -1);
             const currentTo = mapped.mapPos(current.to, endAssociation(current.from, current.to, oldText));
             if (currentFrom < previousTo || (currentFrom === previousTo && (currentFrom === currentTo || previousFrom === previousTo))) {
+                const loaded = new Set([...previous.conflicts, ...current.conflicts]
+                    .filter(conflict => conflict.mineInDocument === false).map(conflict => conflict.id));
+                if (loaded.size > 0) {
+                    this.conflicts = this.conflicts.filter(conflict => !loaded.has(conflict.id));
+                    this.map(changes, oldText);
+                    return;
+                }
                 previous.to = Math.max(previous.to, current.to);
                 previous.conflicts.push(...current.conflicts);
                 previous.edited = true;
@@ -193,7 +215,7 @@ export class ConflictBuffer {
                 mine: group.conflicts[0]!.mine,
                 kept,
                 blockId: group.conflicts.length === 1 ? group.conflicts[0]!.blockId : null,
-                mineInDocument: group.edited ? true : group.conflicts[0]!.mineInDocument,
+                mineInDocument: group.conflicts[0]!.mineInDocument === false ? false : group.edited ? true : group.conflicts[0]!.mineInDocument,
                 foldIds: group.conflicts.flatMap((conflict, index) => [
                     ...(index === 0 ? [] : [conflict.id]),
                     ...(conflict.foldIds ?? []),
@@ -208,7 +230,7 @@ export class ConflictBuffer {
         const conflict = this.conflicts.find((item) => item.id === id);
         if (conflict === undefined) return [];
         this.conflicts = this.conflicts.filter((item) => item.id !== id);
-        if (choice === "mine" || text.slice(conflict.from, conflict.to) === conflict.kept) return [];
+        if (choice === "mine" || conflict.mineInDocument === false || text.slice(conflict.from, conflict.to) === conflict.kept) return [];
         return [{ from: conflict.from, to: conflict.to, insert: conflict.kept }];
     }
 }
