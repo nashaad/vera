@@ -164,7 +164,7 @@ test("@core a denied command that exits zero still shows its block", async () =>
     const registry = new ManagedProcessRegistry({ sandbox });
     const outside = outsideFile();
     const result = await registry.scope("live").run({
-        command: `echo plunder > ${shellPath(outside)} || true`,
+        command: `echo plunder > ${shellPath(outside)} || true; sleep 1`,
         cwd: workspace,
         env: { ...process.env },
         interactive: false,

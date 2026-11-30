@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,10 +18,22 @@ function withFolder(run: (folder: string) => Promise<void>): Promise<void> {
 test("@core an install in the package folder reaches the window once, after it settles", async () => {
     await withFolder(async (folder) => {
         let settled = 0;
+        let lastSettled = 0;
         const stop = watchSettled(folder, 100, () => {
             settled += 1;
+            lastSettled = Date.now();
         });
         try {
+            const deadline = Date.now() + 2_000;
+            while (settled === 0 && Date.now() < deadline) {
+                writeFileSync(join(folder, "probe"), String(Date.now()));
+                await waitFor(() => settled > 0, 200);
+            }
+            expect(settled, "watcher did not report a probe within 2 seconds").toBeGreaterThan(0);
+            await waitFor(() => Date.now() - lastSettled >= 250);
+            expect(Date.now() - lastSettled, "probe notifications did not go quiet").toBeGreaterThanOrEqual(250);
+            settled = 0;
+
             mkdirSync(join(folder, ".tmp-1"));
             mkdirSync(join(folder, ".tmp-1", "inner"));
             renameSync(join(folder, ".tmp-1"), join(folder, "1.0.0-local.1"));
