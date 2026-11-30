@@ -1,8 +1,8 @@
-import { Lexer } from "marked";
 import { blocks, type Block } from "../blocks.ts";
 import { liftIds } from "../core/ids.ts";
 import { parseLinks } from "../core/parse.ts";
 import { parseWikiTarget, wikiImageTarget } from "../link-target.ts";
+import { WikiMarkdownLine } from "./wiki-markdown.ts";
 
 export interface ParsedWikiLink {
     readonly title: string;
@@ -16,20 +16,34 @@ export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blo
     const sourceBlocks = liftIds(text).ids.some((id) => !id.leftover) ? blocks(text) : [];
     const result: ParsedWikiLink[] = [];
     let line = 0;
+    let lineStart = 0;
     let position = 0;
+    let markdown: WikiMarkdownLine | null | undefined;
     let nextBlock = 0;
     let active: Block | undefined;
     let list: Block | undefined;
     const masked = text.replace(/\\[\\#\]|]/g, "aa");
     for (const link of parseLinks(masked)) {
+        while (position < link.start) {
+            if (text[position] === "\n") {
+                line++;
+                lineStart = position + 1;
+                markdown = undefined;
+            }
+            position++;
+        }
         const prefix = link.embed ? "![[" : "[[";
         if (!masked.startsWith(prefix, link.start)
             || !masked.startsWith(`${link.target}]]`, link.start + prefix.length)) continue;
-        const token = Lexer.lexInline(masked.slice(link.start).split("\n", 1)[0]!)[0];
-        if (token?.type === "link" || token?.type === "image") continue;
-        while (position < link.start) {
-            if (text[position] === "\n") line++;
-            position++;
+        if (link.target.includes("]")) continue;
+        const after = link.start + prefix.length + link.target.length + 2;
+        if (masked[after] === "(") {
+            if (markdown === undefined) {
+                const end = masked.indexOf("\n", link.start);
+                const source = masked.slice(lineStart, end < 0 ? undefined : end);
+                markdown = source.includes(")") ? new WikiMarkdownLine(source) : null;
+            }
+            if (markdown?.matches(link.start - lineStart, link.target, link.embed)) continue;
         }
         const rawTarget = text.slice(link.start + prefix.length, link.start + prefix.length + link.target.length);
         if (link.embed && wikiImageTarget(rawTarget)) continue;

@@ -1,4 +1,4 @@
-import { Lexer } from "marked";
+import { getDefaults, Lexer } from "marked";
 import type { Token } from "marked";
 
 export interface Heading {
@@ -122,7 +122,7 @@ export function parseLinks(text: string): NoteLink[] {
                 }
             }
         };
-        visit(Lexer.lexInline(line.text), line.text, line.start);
+        visit(Lexer.lexInline(line.text, getDefaults()), line.text, line.start);
     }
     return links.sort((a, b) => a.start - b.start);
 }
