@@ -143,11 +143,15 @@ Without a `PATH` line the host uses `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbi
 on macOS and Linux, or the Windows system directories on Windows.
 
 When the file is missing, the first host start creates it, readable only by
-you, from the launching shell. It copies `PATH`, `LANG`, every variable ending
+you, from the launch environment. It copies `PATH`, `LANG`, every variable ending
 in `_API_KEY`, and every variable that an `{env:NAME}` reference in
-`config.json` or `extensions.json` names, when the shell has it set. After
-that the file is never rewritten. Edit it and restart the host to change what
-the host sees.
+`config.json` or `extensions.json` names, when present. On macOS and Linux,
+when the desktop starts `vera boot` with a missing or system-only `PATH`, the
+boot command can use the login shell's `PATH` and, if `LANG` is absent, its
+`LANG`. Other variables stay unchanged. If the shell lookup fails, boot uses
+its inherited environment. An existing `machine/env` is not changed by this
+lookup. After creation the file is never rewritten. Edit it and restart the
+host to change what the host sees.
 
 ## Trial an update from a worktree
 
