@@ -30,6 +30,7 @@ import {
 import { renameSessionThroughHost } from "../../../src/host/session-rename-client.ts";
 import { searchSessionsThroughHost } from "../../../src/host/session-search-client.ts";
 import { trashSessionThroughHost } from "../../../src/host/session-trash-client.ts";
+import type { ModelAdapter } from "../../../src/model/types.ts";
 import { VERA_HOME_ENV } from "../../../src/profile-paths.ts";
 import { FauxAdapter } from "../../support/faux-adapter.ts";
 import { startTuiTestSession, type TuiTestSession } from "../../support/tui-harness.ts";
@@ -44,6 +45,7 @@ export interface LockedJourneyOptions {
     readonly home: LockedJourneyHomeFiles;
     readonly width?: number;
     readonly height?: number;
+    readonly adapter?: ModelAdapter;
 }
 
 export interface LockedJourney {
@@ -93,7 +95,7 @@ export function createLockedJourney(options: LockedJourneyOptions): LockedJourne
         return startResidentHost({
             config: loadVeraConfig({ path: configPath }),
             configPath,
-            createAdapter: () => new FauxAdapter([]),
+            createAdapter: () => options.adapter ?? new FauxAdapter([]),
             socketPath,
             lockPath: join(veraHome, "runtime", "host.json"),
             projectRoot: workspace,
@@ -131,7 +133,7 @@ export function createLockedJourney(options: LockedJourneyOptions): LockedJourne
         } finally {
             const stopping = host;
             host = undefined;
-            await stopping?.close();
+            await closeHost(stopping);
             // The harness restored its own copy; keep the journey home selected.
             process.env[VERA_HOME_ENV] = veraHome;
         }
@@ -148,7 +150,7 @@ export function createLockedJourney(options: LockedJourneyOptions): LockedJourne
         const stopping = host;
         host = undefined;
         try {
-            await stopping?.close();
+            await closeHost(stopping);
         } finally {
             if (previousHome === undefined) delete process.env[VERA_HOME_ENV];
             else process.env[VERA_HOME_ENV] = previousHome;
@@ -160,6 +162,20 @@ export function createLockedJourney(options: LockedJourneyOptions): LockedJourne
     }
 
     return { veraHome, workspace, configPath, launch, quit, dispose };
+}
+
+async function closeHost(host: ResidentHost | undefined): Promise<void> {
+    if (host === undefined) return;
+    const annexPid = host.annexPid;
+    await host.close();
+    if (annexPid === undefined) return;
+    try {
+        process.kill(annexPid, 0);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+        throw error;
+    }
+    throw new Error(`Annex process ${annexPid} is still running`);
 }
 
 function hideProviderKeys(): ReadonlyMap<string, string> {
