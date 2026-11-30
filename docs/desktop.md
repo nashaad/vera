@@ -286,6 +286,12 @@ label; place the cursor on its line to see its source. Callouts show their title
 and color, and task checkboxes can be toggled. A rendered block's Edit source
 button appears on hover, keyboard focus, or a touch device.
 
+Size an image with `![alt|300](path)`, `![alt|300x200](path)`, or
+`![[image.png|300]]`. Hover over or focus the image and drag its right handle to
+set its width. With the handle focused, Left and Right change the width by 10
+pixels; double-click the handle to remove the size. Read-only previews show the
+saved size without a handle.
+
 In a note's header, Open with lists the Vera editor, Markdown source, and
 other available editor extensions in that order. Markdown source shows the raw
 Markdown and paragraph IDs as text, including images, embeds and links. It does

@@ -1,4 +1,4 @@
-import type { ImageResolver } from "../../../packages/notes/src/index.ts";
+import type { ImageEmbedResolver, ImageResolver } from "../../../packages/notes/src/index.ts";
 import { wikiImageTarget } from "../link-target.ts";
 import type { NotesApi } from "./api.ts";
 
@@ -29,9 +29,13 @@ export function imageResolver(api: NotesApi, id: string, version: () => number):
     };
 }
 
-export function imageEmbed(resolve: ImageResolver): (target: string) => HTMLElement | null {
+export function imageEmbed(resolve: ImageResolver): ImageEmbedResolver {
     return target => {
         const image = wikiImageTarget(target);
-        return image ? resolve(image.path, image.alt) : null;
+        if (!image) return null;
+        const element = resolve(image.path, image.alt);
+        if (!element) return null;
+        const rendered = element.tagName === "IMG" ? element as HTMLImageElement : element.querySelector("img");
+        return rendered ? { element, image: rendered } : null;
     };
 }

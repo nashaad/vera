@@ -37,6 +37,12 @@ bold title with a tone for their kind. Task buttons expose their checked state.
 The source remains available on the selected line. Theme colors use `--notes-*`
 CSS variables and have standalone fallbacks.
 
+Images accept the size suffixes `![alt|300](path)`, `![alt|300x200](path)` and
+`![[image.png|300]]`. Hover over or focus an image to drag its width handle;
+Left and Right adjust the width by 10 pixels, and double-click removes the size.
+Read-only preview shows the size without a handle. Source mode shows the original
+Markdown.
+
 To create the CodeMirror state yourself, pass the same initial text to
 `notesExtensions` so it selects the correct line separator:
 
@@ -95,7 +101,10 @@ const view = mountEditor(parent, {
 ```
 
 `resolveEmbed` resolves `![[target]]` to an element or returns `null` to leave
-the source visible. Tables are shown as markdown, not as an editable grid.
+the source visible. For image embeds, `resolveImageEmbed` receives the target
+without its size suffix and returns `{ element, image }` or `null`. Targets it
+does not resolve are passed unchanged to `resolveEmbed`. Tables are shown as
+markdown, not as an editable grid.
 
 ## Example and tests
 

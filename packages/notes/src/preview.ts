@@ -3,6 +3,7 @@ import { EditorState, StateEffect, StateField, type Extension, type Range } from
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { previewTheme } from "./theme";
 import { calloutHeader, wikiDisplays } from "./inline-markup";
+import { imageSize, SizedImage } from "./image-size";
 
 export interface FenceWidgetContext {
     language: string;
@@ -13,11 +14,14 @@ export interface FenceWidgetContext {
 export type FenceWidget = (context: FenceWidgetContext) => HTMLElement;
 export type EmbedResolver = (target: string) => HTMLElement | null;
 export type ImageResolver = (src: string, alt: string) => HTMLElement | null;
+export interface ImageEmbed { element: HTMLElement; image: HTMLImageElement }
+export type ImageEmbedResolver = (target: string) => ImageEmbed | null;
 
 export interface PreviewOptions {
     widgets?: Readonly<Record<string, FenceWidget>>;
     resolveEmbed?: EmbedResolver;
     imageResolver?: ImageResolver;
+    resolveImageEmbed?: ImageEmbedResolver;
 }
 
 const refreshImages = StateEffect.define<void>();
@@ -77,18 +81,6 @@ class CalloutTitle extends WidgetType {
         title.className = "cm-note-callout-title";
         title.textContent = this.title;
         return title;
-    }
-}
-
-class InlineImage extends WidgetType {
-    constructor(readonly alt: string, readonly src: string) { super(); }
-    override eq(other: InlineImage): boolean { return this.alt === other.alt && this.src === other.src; }
-    toDOM(): HTMLElement {
-        const image = document.createElement("img");
-        image.className = "cm-note-image";
-        image.alt = this.alt;
-        image.src = this.src;
-        return image;
     }
 }
 
@@ -160,7 +152,7 @@ class Block extends WidgetType {
 }
 
 function blockDecorations(state: EditorState, options: PreviewOptions): DecorationSet {
-    if (!options.widgets && !options.resolveEmbed) return Decoration.none;
+    if (!options.widgets && !options.resolveEmbed && !options.resolveImageEmbed) return Decoration.none;
     const ranges: Range<Decoration>[] = [];
     const doc = state.doc;
     if (options.widgets) syntaxTree(state).iterate({
@@ -191,7 +183,7 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
             return false;
         },
     });
-    if (options.resolveEmbed) {
+    if (options.resolveEmbed || options.resolveImageEmbed) {
         for (let number = 1; number <= doc.lines; number++) {
             const line = doc.line(number);
             const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
@@ -201,7 +193,16 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
             if (node.name === "FencedCode" || node.name === "CodeBlock") continue;
             if (active(state, line.from, line.to)) continue;
             const target = match[1];
-            const element = options.resolveEmbed(target);
+            const size = imageSize(target);
+            const resolved = options.resolveImageEmbed?.(size ? target.slice(0, size.from) : target);
+            if (resolved) {
+                const from = line.from + line.text.indexOf("![[");
+                const source = `![[${target}]]`;
+                const end = from + 3 + target.length;
+                ranges.push(Decoration.replace({ widget: new SizedImage(from, source, size ? from + 3 + size.from : end, end, resolved.element, resolved.image, size, state.readOnly, true), block: true }).range(line.from, line.to));
+                continue;
+            }
+            const element = options.resolveEmbed?.(target);
             if (!element) continue;
             const widget = new BlockEmbed(target, element);
             ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
@@ -284,19 +285,29 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                     const marks = node.node.getChildren("LinkMark");
                     const close = marks.find(mark => doc.sliceString(mark.from, mark.to) === "]");
                     if (close && options.imageResolver) {
-                        const alt = unescapeMarkdown(doc.sliceString(node.from + 2, close.from));
+                        const rawAlt = doc.sliceString(node.from + 2, close.from);
+                        const size = imageSize(rawAlt);
+                        const alt = unescapeMarkdown(size ? rawAlt.slice(0, size.from) : rawAlt);
                         const label = node.node.getChild("LinkLabel");
                         const name = label ? doc.sliceString(label.from + 1, label.to - 1) : "";
-                        const src = url ? imageDestination(doc.sliceString(url.from, url.to)) : reference(name || alt);
+                        const src = url ? imageDestination(doc.sliceString(url.from, url.to)) : reference(name || unescapeMarkdown(rawAlt));
                         if (src !== undefined) {
                             const element = options.imageResolver(src, alt);
                             if (element) {
-                                push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(src, element) }));
+                                const image = element.tagName === "IMG" ? element as HTMLImageElement : element.querySelector("img");
+                                if (image) push(node.from, node.to, Decoration.replace({ widget: new SizedImage(node.from, text, size ? node.from + 2 + size.from : close.from, close.from, element, image, size, state.readOnly) }));
+                                else push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(src, element) }));
                                 return false;
                             }
                         }
                     }
-                    if (match && match[1] !== undefined && match[2] !== undefined) push(node.from, node.to, Decoration.replace({ widget: new InlineImage(match[1], match[2]) }));
+                    if (match && match[1] !== undefined && match[2] !== undefined && close) {
+                        const size = imageSize(match[1]);
+                        const image = document.createElement("img");
+                        image.alt = unescapeMarkdown(size ? match[1].slice(0, size.from) : match[1]);
+                        image.src = match[2];
+                        push(node.from, node.to, Decoration.replace({ widget: new SizedImage(node.from, text, size ? node.from + 2 + size.from : close.from, close.from, image, image, size, state.readOnly) }));
+                    }
                     return false;
                 }
                 if (node.name === "HorizontalRule") {
@@ -359,7 +370,7 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                     for (const escape of link.escapes) push(line.from + escape, line.from + escape + 1, hidden);
                 }
             }
-            if (options.resolveEmbed && !active(state, line.from, line.to)
+            if ((options.resolveEmbed || options.resolveImageEmbed) && !active(state, line.from, line.to)
                 && !/^\s*!\[\[(?:\\.|[^\\\]\r\n])+\]\]\s*\r?$/.test(line.text)) {
                 for (const embed of line.text.matchAll(/!\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
                     if (!embed[1]) continue;
@@ -367,8 +378,15 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                     let parent = syntaxTree(state).resolveInner(from, 1);
                     while (parent.parent && parent.name !== "FencedCode" && parent.name !== "CodeBlock" && parent.name !== "InlineCode") parent = parent.parent;
                     if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode") continue;
-                    const element = options.resolveEmbed(embed[1]);
-                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(embed[1], element) }));
+                    const size = imageSize(embed[1]);
+                    const resolved = options.resolveImageEmbed?.(size ? embed[1].slice(0, size.from) : embed[1]);
+                    if (resolved) {
+                        const end = from + 3 + embed[1].length;
+                        push(from, from + embed[0].length, Decoration.replace({ widget: new SizedImage(from, embed[0], size ? from + 3 + size.from : end, end, resolved.element, resolved.image, size, state.readOnly) }));
+                    } else {
+                        const element = options.resolveEmbed?.(embed[1]);
+                        if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(embed[1], element) }));
+                    }
                 }
             }
             const match = line.text.match(/(?:^|\s)(\^[A-Za-z0-9-]+)(?=\s*\r?$)/);
@@ -388,7 +406,7 @@ export function livePreview(options: PreviewOptions = {}): Extension {
     const blocks = StateField.define<DecorationSet>({
         create: state => blockDecorations(state, options),
         update(value, transaction) {
-            return transaction.docChanged || transaction.selection || transaction.effects.some(effect => effect.is(refreshImages))
+            return transaction.docChanged || transaction.selection || transaction.startState.readOnly !== transaction.state.readOnly || transaction.effects.some(effect => effect.is(refreshImages))
                 || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
                 ? blockDecorations(transaction.state, options)
                 : value;
@@ -399,7 +417,7 @@ export function livePreview(options: PreviewOptions = {}): Extension {
         decorations: DecorationSet;
         constructor(view: EditorView) { this.decorations = inlineDecorations(view, options); }
         update(update: ViewUpdate): void {
-            if (update.docChanged || update.selectionSet || update.viewportChanged || update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshImages))) || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+            if (update.docChanged || update.selectionSet || update.viewportChanged || update.startState.readOnly !== update.state.readOnly || update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshImages))) || syntaxTree(update.startState) !== syntaxTree(update.state)) {
                 this.decorations = inlineDecorations(update.view, options);
             }
         }

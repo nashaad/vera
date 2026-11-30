@@ -126,6 +126,86 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
             await page.keyboard.type(prefix);
         }
         expect(await page.evaluate(() => window.notesTest.text())).toBe(layout.replace("after quote", "Qafter quote").replace("after image", "Iafter image"));
+
+        const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>').toString("base64");
+        const imageText = `intro\n![map|300x500](data:image/svg+xml;base64,${svg})\nafter image`;
+        await page.evaluate(value => window.notesTest.mount(value), imageText);
+        const image = page.locator(".cm-note-image");
+        await image.waitFor();
+        await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".cm-note-image")?.complete);
+        const initial = await image.boundingBox();
+        if (!initial) throw new Error("Image was not rendered");
+        expect(initial.width).toBe(300);
+        expect(initial.height).toBe(500);
+        await image.hover();
+        const handle = page.getByRole("button", { name: "Resize image" });
+        expect(await handle.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        const grip = await handle.boundingBox();
+        if (!grip) throw new Error("Resize handle was not rendered");
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + grip.width / 2 + 60, grip.y + grip.height / 2, { steps: 5 });
+        expect(await image.evaluate(element => (element as HTMLElement).style.width)).toBe("360px");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText);
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|360"));
+
+        await page.evaluate(() => window.notesTest.select(0));
+        await editor.focus();
+        const modifier = process.platform === "darwin" ? "Meta" : "Control";
+        await page.keyboard.press(`${modifier}+Z`);
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText);
+        await page.keyboard.press(`${modifier}+Shift+Z`);
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|360"));
+        await handle.focus();
+        await page.keyboard.press("ArrowRight");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|370"));
+        await handle.dblclick();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", ""));
+
+        const afterImage = page.locator(".cm-line").filter({ hasText: "after image" });
+        const afterBox = await afterImage.boundingBox();
+        if (!afterBox) throw new Error("Missing line after resized image");
+        await afterImage.click({ position: { x: 1, y: afterBox.height / 2 } });
+        await page.keyboard.type("I");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "").replace("after image", "Iafter image"));
+
+        await page.evaluate(value => window.notesTest.mount(value, true), imageText);
+        await page.locator(".cm-note-image").waitFor();
+        expect(await page.getByRole("button", { name: "Resize image" }).count()).toBe(0);
+
+        const oversized = imageText.replace("|300x500", "|3000x500");
+        await page.evaluate(value => window.notesTest.mount(value, false, true), oversized);
+        await page.locator(".cm-note-image").waitFor();
+        const bounds = await page.locator(".cm-note-image").evaluate(element => ({
+            image: element.getBoundingClientRect().width,
+            line: element.closest(".cm-line")!.getBoundingClientRect().width,
+        }));
+        expect(bounds.image).toBeLessThanOrEqual(bounds.line);
+
+        const wikiImage = "intro\n![[crow.png|300]]\nafter block";
+        await page.evaluate(value => window.notesTest.mount(value, false, true), wikiImage);
+        await page.locator(".cm-note-block-widget .cm-note-image").waitFor();
+        const blockHandle = page.getByRole("button", { name: "Resize image" });
+        await page.locator(".cm-note-image").hover();
+        const blockGrip = await blockHandle.boundingBox();
+        if (!blockGrip) throw new Error("Block resize handle was not rendered");
+        await page.mouse.move(blockGrip.x + blockGrip.width / 2, blockGrip.y + blockGrip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(blockGrip.x + blockGrip.width / 2 + 50, blockGrip.y + blockGrip.height / 2, { steps: 5 });
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wikiImage.replace("|300", "|350"));
+        const editBlock = page.getByRole("button", { name: "Edit source" });
+        await editBlock.focus();
+        await page.keyboard.press("Enter");
+        expect(await page.locator(".cm-content").textContent()).toContain("![[crow.png|350]]");
+        await page.evaluate(() => window.notesTest.select(0));
+        const afterBlock = page.locator(".cm-line").filter({ hasText: "after block" });
+        const blockBox = await afterBlock.boundingBox();
+        if (!blockBox) throw new Error("Missing line after resized block image");
+        await afterBlock.click({ position: { x: 1, y: blockBox.height / 2 } });
+        await page.keyboard.type("I");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wikiImage.replace("|300", "|350").replace("after block", "Iafter block"));
     } finally {
         try {
             await context?.close();

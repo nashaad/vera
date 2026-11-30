@@ -169,7 +169,7 @@ export class NoteView {
                 }
             },
             [remoteMarks, this.conflictBoxes.extension, this.editability.of(editable(true))],
-            { imageResolver: resolve, resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target) },
+            { imageResolver: resolve, resolveImageEmbed, resolveEmbed: target => resolveImageEmbed(target)?.element ?? this.links.embed(target) },
         );
         let pendingLinkClick: PendingLinkClick | null = null;
         this.buffer.view.contentDOM.addEventListener("mousedown", (event) => {
