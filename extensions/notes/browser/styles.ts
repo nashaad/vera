@@ -68,6 +68,8 @@ export function installStyle(): void {
         .notes-revision { align-self: center; margin-left: auto; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-note-body { flex: 1 1 0; min-height: 0; overflow: auto; }
         .notes-note-body[hidden] { display: none; }
+        .notes-history-panel { display: flex; flex: 1 1 0; min-height: 0; }
+        .notes-history-panel[hidden] { display: none; }
         .notes-editor-content { max-width: calc(var(--vera-space) * 180); padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5); }
         .notes-history { display: grid; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: calc(var(--vera-space) * 3); padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5); }
         .notes-history-sidebar { min-height: 0; overflow: auto; }

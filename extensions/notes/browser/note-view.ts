@@ -213,11 +213,11 @@ export class NoteView {
         this.noteBody.setAttribute("role", "tabpanel");
         this.noteBody.setAttribute("aria-labelledby", this.noteTab.id);
         this.historyPanel = document.createElement("div");
+        this.historyPanel.className = "notes-history-panel";
         this.historyPanel.id = `${tabId}-history-panel`;
         this.historyPanel.setAttribute("role", "tabpanel");
         this.historyPanel.setAttribute("aria-labelledby", this.historyTab.id);
         this.historyPanel.hidden = true;
-        this.historyPanel.style.cssText = "flex: 1 1 0; min-height: 0; display: none;";
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
         this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody, this.historyPanel);
@@ -725,7 +725,6 @@ export class NoteView {
             }
             this.noteBody.hidden = true;
             this.historyPanel.hidden = false;
-            this.historyPanel.style.display = "flex";
             this.selectTab(true);
             this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
             this.historyPanel.append(this.history.element);
@@ -744,7 +743,6 @@ export class NoteView {
         this.editor.hidden = false;
         this.noteBody.hidden = false;
         this.historyPanel.hidden = true;
-        this.historyPanel.style.display = "none";
         this.selectTab(false);
     }
 

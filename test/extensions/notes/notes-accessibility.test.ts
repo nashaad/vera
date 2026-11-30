@@ -42,6 +42,8 @@ test("tabs expose relations and keyboard selection", async () => {
         const panel = document.getElementById(second!.getAttribute("aria-controls")!);
         expect(panel?.getAttribute("role")).toBe("tabpanel");
         expect(panel?.getAttribute("aria-labelledby")).toBe(second!.id);
+        expect(panel?.classList.contains("notes-history-panel")).toBe(true);
+        expect(panel?.getAttribute("style")).toBeNull();
         second!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
         await tick();
         expect(document.activeElement).toBe(first!);
