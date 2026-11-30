@@ -83,6 +83,33 @@ export interface HostIdentityRequest {
     readonly type: "host_identity";
 }
 
+export interface MessageSessionsRequest {
+    readonly type: "message_sessions";
+    readonly request_id: string;
+    readonly session_ids: readonly string[];
+    readonly text: string;
+}
+
+export interface MessageSessionSuccess {
+    readonly session_id: string;
+    readonly outcome: "queued" | "idle" | "not_found";
+}
+
+export interface MessageSessionFailure {
+    readonly session_id: string;
+    readonly outcome: "failed";
+    readonly reason: "queue_full" | "blocked" | "unavailable";
+    readonly detail: string;
+}
+
+export type MessageSessionResult = MessageSessionSuccess | MessageSessionFailure;
+
+export interface MessageSessionsResultResponse {
+    readonly type: "message_sessions_result";
+    readonly request_id: string;
+    readonly results: readonly MessageSessionResult[];
+}
+
 /**
  * The model catalog and the shortlist without a session to read them from.
  *
@@ -1126,6 +1153,7 @@ export interface ProviderForgetRequest { readonly type: "provider_forget"; reado
 export interface ProviderSetEnabledRequest { readonly type: "provider_set_enabled"; readonly provider: string; readonly enabled: boolean; readonly workspace?: string; }
 
 export type HostRequest =
+    | MessageSessionsRequest
     | ProviderListRequest
     | ProviderSaveRequest
     | ProviderSelectModelRequest
@@ -1181,6 +1209,7 @@ export type AttachedClientMessage =
     | RunExtensionCommandRequest
     | HistoryPageRequest;
 export type HostResponse =
+    | MessageSessionsResultResponse
     | ProviderListResult
     | ProviderSaveResult
     | ProviderSelectModelResult
@@ -1337,6 +1366,18 @@ function validProviderId(value: unknown): value is string {
 
 export function parseHostRequest(source: string): HostRequest | undefined {
     const value = parseJsonObject(source);
+    if (value?.type === "message_sessions") {
+        if (!validProviderRequestId(value.request_id)
+            || !Array.isArray(value.session_ids)
+            || value.session_ids.length > 100
+            || !value.session_ids.every((id: unknown) => typeof id === "string"
+                && id.length <= 256 && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id))
+            || new Set(value.session_ids).size !== value.session_ids.length
+            || typeof value.text !== "string"
+            || value.text.trim().length === 0
+            || Buffer.byteLength(value.text, "utf8") > 256 * 1024) return undefined;
+        return { type: "message_sessions", request_id: value.request_id, session_ids: value.session_ids, text: value.text };
+    }
     if (value?.type === "provider_list" && validProviderRequestId(value.request_id)) {
         return { type: "provider_list", request_id: value.request_id };
     }

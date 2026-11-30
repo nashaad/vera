@@ -1515,6 +1515,19 @@ async function startHostRuntime(
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
                 readWorkerHealth: () => inProcessWorker?.workerHealth?.() ?? [],
+                messageSessions: async (ids, text) => {
+                    const { messageSessions } = await import("./message-sessions.ts");
+                    const { sessionEndpoint } = await import("./session-host/endpoint.ts");
+                    const local = sessionEndpoint(sessionHost);
+                    return await messageSessions(ids, text, async (id, message) => {
+                        if (inProcessWorker !== undefined) {
+                            return await (inProcessWorker.queueWhileActive?.(id, message) ?? Promise.resolve("failed"));
+                        }
+                        const result = await local.queueWhileActive!(id, message);
+                        if (result !== "missing") return result;
+                        return await sessionHost.handlers.storedSessionPath(id) === undefined ? "missing" : "idle";
+                    });
+                },
                 storageMeasure: (refresh) => storageMeasurer.measure(refresh),
                 storageCleanupPreview: (area, maxAgeDays) =>
                     previewStorageCleanup(area, maxAgeDays, storageCleanupOptions()),

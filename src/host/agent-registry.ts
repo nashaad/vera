@@ -114,6 +114,7 @@ export class AgentRegistry {
     readonly agents = new Map<string, RegisteredAgentEntry>();
     readonly startingIds = new Set<string>();
     readonly trashingIds = new Set<string>();
+    readonly activeAdmissions = new Map<string, readonly string[]>();
     // Subset of trashingIds: the same gates apply, with a message that says a move is under way.
     readonly movingIds = new Set<string>();
     readonly deliveryTasks = new Set<Promise<void>>();
@@ -1758,9 +1759,9 @@ export class AgentRegistry {
         const targets: StopWaitTarget[] = [];
         for (const [id, entry] of this.agents) {
             const agent = entry.agent;
-            if (agent.idleForReplacement()) continue;
+            if (agent.idleForReplacement() && !registryLifecycle.hasActiveAdmission(this, id)) continue;
             // A blocked session runs nothing and its block survives the restart, so the wait does not hold for it.
-            if (this.blockRefusalFor(id) !== undefined) continue;
+            if (this.blockRefusalFor(id) !== undefined && !registryLifecycle.hasActiveAdmission(this, id)) continue;
             targets.push({
                 session_id: id,
                 name: entry.store.name() ?? null,

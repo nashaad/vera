@@ -13,6 +13,7 @@ import { setWorkGrouping, useWorkGrouping } from "../state/useSidebarGrouping.ts
 import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState, Page } from "./Page.tsx";
+import { MessageAllControl } from "./MessageAllControl.tsx";
 import { useRouter } from "./router.tsx";
 import { runningDetail, waitingDetail, workBuckets, type WorkRowView } from "./workBuckets.ts";
 
@@ -106,7 +107,7 @@ export function WorkPage() {
     const buckets = workBuckets(connection.sessionRows ?? [], finished, now, grouping);
     const details = useWorkDetails(buckets.flatMap((bucket) => bucket.rows.map((row) => row.id)), connection.phase === "attached", getWorkRows);
     return (
-        <Page title="Work" lede="Every session that needs you, is running, or just finished." Icon={BellIcon}>
+        <Page title="Work" lede="Every session that needs you, is running, or just finished." Icon={BellIcon} actions={<MessageAllControl rows={connection.sessionRows ?? []} bridge={typeof window === "undefined" ? undefined : window.veraDesktop} />}>
             <div className="work-grouping" role="group" aria-label="Group by">
                 <span>Group by</span>
                 <button type="button" aria-pressed={grouping === "state"} onClick={() => setWorkGrouping("state")}>State</button>

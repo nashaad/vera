@@ -125,6 +125,15 @@ window.
   under its root's folder, even when a child has another folder. Each row keeps
   its own status and details. Click a row to open its conversation. An older host
   that does not provide the extra details still shows Work without them.
+  Message all opens a text box that sends one message to the top-level sessions
+  in the window's session list that are running or waiting on you. It excludes
+  subagents, finished and idle sessions; a session that becomes idle before
+  delivery is not started. With no eligible sessions, the button is disabled and
+  says why. After delivery, `Sent to N sessions` counts accepted messages. If any
+  could not be accepted, a line opens to their names and reasons. If the host
+  needs a restart to support Message all, the box says so. If delivery cannot be
+  confirmed, check the sessions before sending again; Vera does not retry
+  automatically.
 - A workspace page opens when you click a folder's title in the Sessions view. It
   shows the folder's path, its git branch and the machine, a New chat here
   button that opens New Chat in that folder, and Show in Finder (Open folder on
@@ -825,6 +834,16 @@ In a session:
   placeholder says `Queue a message for when this turn ends`. A strip above the
   composer shows how many messages are queued and the first one, with a button
   that releases the oldest.
+- Begin a message with the exact prefix `@all ` to send its text to the same
+  running or waiting top-level sessions as Work's Message all. The composer
+  shows the number of recipients while the prefix is present. The prefix is
+  removed. The open session is included only while it is running or waiting.
+  Broadcasts contain text only: if files, images, page captures or review
+  comments are staged, the message and chips stay in place and the composer
+  asks you to remove them first. The composer reports the number accepted and
+  lets you expand any failures. If the host needs a restart it says so. If
+  delivery is unconfirmed, check the sessions before sending again; Vera does
+  not retry automatically.
 - With the box empty: Escape releases the oldest queued message, Enter releases
   all of them, and Up takes the newest one back out of the queue into the box
   to edit. Releasing a message ends the running turn so the message goes next.

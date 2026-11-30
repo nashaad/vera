@@ -78,6 +78,7 @@ import { readBranch } from "./git-branch.ts";
 import { GIT_TASK_FILE, GIT_TASK_SERVICE, parseGitTask, parseGitTaskReply } from "./git/task-protocol.ts";
 import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
+import { messageSessions, messageSessionsArguments, socketExchange } from "./message-sessions.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
 import { modelArgument, providerArgument } from "./model-arguments.ts";
@@ -769,6 +770,12 @@ ipcMain.handle(
         }
     },
 );
+ipcMain.handle(CHANNELS.messageSessions, async (event, ids: unknown, text: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !messageSessionsArguments(ids, text) || typeof text !== "string" || hostSocketPath === undefined) {
+        return { ok: false, kind: "unconfirmed", reason: "The host could not confirm the message request." };
+    }
+    return messageSessions(socketExchange(hostSocketPath), ids, text);
+});
 ipcMain.handle(CHANNELS.foldersExisting, async (event, folders: unknown): Promise<readonly string[]> =>
     fromWindow(event) ? existingFolders(folderListArgument(folders)) : []);
 ipcMain.handle(CHANNELS.folderChoose, async (event): Promise<string | undefined> => {

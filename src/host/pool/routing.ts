@@ -56,6 +56,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         keepResidentOwner: options.keepResidentOwner,
         ownershipUncertain: options.ownershipUncertain,
         sessionPathForId: options.host.registry.options.sessionPathForId,
+        storedSessionPath: (id) => options.host.handlers.storedSessionPath(id),
         reserveDelivery: (id, run) => reserveAgent(id, () => run()),
     });
     const attachments = new InteractiveAttachmentCoordinator(

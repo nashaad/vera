@@ -10,7 +10,10 @@ import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
 import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
+import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
+import { messageAllHint, messageAllRecipients, messageAllSubmission, parseMessageAllPrefix, sendMessageAll, type MessageAllReport } from "../session/messageAll.ts";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
+import { useViewEnvironment } from "../views/env.tsx";
 import { abortCommand, releaseQueuedCommand, withdrawQueuedCommand } from "../session/wire.ts";
 import type { SessionComposerProps } from "./Composer.tsx";
 import { ApprovalPill } from "./ApprovalPill.tsx";
@@ -59,6 +62,9 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
+    const [messageAllReport, setMessageAllReport] = useState<MessageAllReport>();
+    const broadcasting = useRef(false);
+    const { connection } = useViewEnvironment();
     // Set when a New Chat prompt waits for its images before it goes out.
     const [autoSend, setAutoSend] = useState(false);
     const [preparing, setPreparing] = useState(false);
@@ -266,11 +272,44 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     }, [watch.models, watch.modelRefused, startPending, restorePending]);
 
     const submit = async (): Promise<void> => {
+        if (!attached || hold !== undefined || preparing || broadcasting.current) return;
+        const broadcast = messageAllSubmission(text, {
+            files: selected.files.length,
+            images: images.length,
+            pageCaptures: pageCaptures.length,
+            reviewComments: comments.length,
+            preparingFiles: selected.busy,
+        });
+        if (broadcast.kind !== "normal") {
+            setMessageAllReport(undefined);
+            if (broadcast.kind === "refused") {
+                setNotice(broadcast.reason);
+                return;
+            }
+            broadcasting.current = true;
+            setPreparing(true);
+            setNotice(undefined);
+            try {
+                const recipients = messageAllRecipients(connection.sessionRows ?? []);
+                const result = await sendMessageAll(bridge, recipients, broadcast.text);
+                if ("kind" in result) {
+                    setNotice(result.reason);
+                    return;
+                }
+                setMessageAllReport(result);
+                setText((current) => current === text ? "" : current);
+            } finally {
+                broadcasting.current = false;
+                setPreparing(false);
+            }
+            return;
+        }
+        if (selected.busy) return;
         const content = text.trim();
         const captureText = appendPageCaptureText(content, pageCaptures.map(({ capture }) => capture));
         const sentComments = getDiffComments(agentId);
         let sentContent = appendDiffComments(captureText, sentComments);
-        if (!attached || hold !== undefined || sentContent.trim().length === 0 || preparing || selected.busy) return;
+        if (sentContent.trim().length === 0) return;
         if (content.length > 0 && slash.runLine(content)) return;
         if (ready.kind === "waiting") {
             setNotice(IMAGES_WAITING);
@@ -294,6 +333,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         }
         if (fileText.length > 0) sentContent = `${sentContent}\n\n${fileText}`;
         setNotice(undefined);
+        setMessageAllReport(undefined);
         setText("");
         lastSent.current = { ...sendPrompt(send, sentContent, ready.attachmentIds), hasDiffComments: sentComments.length > 0 };
         removeDiffComments(agentId, sentComments.map((comment) => comment.id));
@@ -359,6 +399,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     });
 
     const stopping = running && empty;
+    const isBroadcast = parseMessageAllPrefix(text) !== undefined;
     const placeholder = hold !== undefined
         ? hold
         : slowOpening
@@ -420,6 +461,8 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 <p className="composer-notice" data-tone="danger" role="alert">{move.problem}</p>
             )}
             {notice === undefined ? null : <p className="composer-notice" role="status">{notice}</p>}
+            {isBroadcast ? <p className="composer-notice">{messageAllHint(messageAllRecipients(connection.sessionRows ?? []).length)}</p> : null}
+            {messageAllReport === undefined ? null : <MessageAllSummary report={messageAllReport} />}
             <ComposerBox
                 text={text}
                 onText={setText}
@@ -430,7 +473,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 onBlur={slash.onBlur}
                 inputRef={input}
                 buttonMode={stopping ? "stop" : "send"}
-                buttonEnabled={hold === undefined && !preparing && !selected.busy && (stopping ? attached : attached && !empty && ready.kind === "ready")}
+                buttonEnabled={hold === undefined && !preparing && (stopping ? attached : attached && !empty && (isBroadcast || (!selected.busy && ready.kind === "ready")))}
                 onPress={() => (stopping ? send(abortCommand()) : void submit())}
                 onFiles={addFiles}
                 onPaths={(paths) => void selected.add(paths)}

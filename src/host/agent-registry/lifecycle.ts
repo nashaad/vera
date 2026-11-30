@@ -49,16 +49,19 @@ export function ownedTreeIds(reg: AgentRegistry, id: string): readonly string[] 
         return reg.agents.has(id) ? [id, ...reg.liveDescendantsOf(id)] : [];
     }
 
-// Returns "busy" without closing anything while a trash holds the id.
+export function hasActiveAdmission(reg: AgentRegistry, id: string): boolean {
+        return [...reg.activeAdmissions.values()].some((ids) => ids.includes(id));
+    }
+
 export async function closeAgentTree(reg: AgentRegistry, id: string, reason: SessionEndReason = "closed"): Promise<CloseAgentTreeResult> {
-        if (reg.trashingIds.has(id)) {
+        if (reg.trashingIds.has(id) || hasActiveAdmission(reg, id)) {
             return { status: "busy", sessionRetained: true, closed: [] };
         }
         return closeTree(reg, id, reason);
     }
 
 export async function releaseAgentTree(reg: AgentRegistry, id: string): Promise<CloseAgentTreeResult> {
-        if (reg.trashingIds.has(id)) {
+        if (reg.trashingIds.has(id) || hasActiveAdmission(reg, id)) {
             return { status: "busy", sessionRetained: true, closed: [] };
         }
         return closeTree(reg, id, undefined);
@@ -143,7 +146,8 @@ export async function parkExpiredIdle(reg: AgentRegistry, now = Date.now()): Pro
     }
 
 export function entryIdleForPark(reg: AgentRegistry, entry: RegisteredAgentEntry): boolean {
-        return entry.agent.idleForShutdown()
+        return !hasActiveAdmission(reg, entry.agent.id)
+            && entry.agent.idleForShutdown()
             && !reg.processRegistry.hasUnsettledObservedProcess(entry.agent.id)
             && entry.worker?.hasUnsettledObservations !== true;
     }
@@ -555,7 +559,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
     }
 
 export async function trashSession(reg: AgentRegistry, targetId: string): Promise<"trashed" | "busy" | "not_found" | "failed"> {
-        if (reg.trashingIds.has(targetId) || reg.startingIds.has(targetId)) {
+        if (reg.trashingIds.has(targetId) || reg.startingIds.has(targetId) || hasActiveAdmission(reg, targetId)) {
             return "busy";
         }
         const entry = reg.agents.get(targetId);
@@ -632,6 +636,7 @@ export async function trashStoredSession(
         if (
             reg.trashingIds.has(targetId)
             || reg.startingIds.has(targetId)
+            || hasActiveAdmission(reg, targetId)
             || (entry !== undefined && !entry.agent.closed && !entry.agent.failed)
         ) {
             return "busy";
@@ -675,11 +680,11 @@ export function reserveDistributedTrash(reg: AgentRegistry, ids: readonly string
         const registered = new Set(registeredIds);
         const entries = ids.map((id) => reg.agents.get(id));
         if (entries.some((entry) => entry === undefined)) return { status: "busy" };
-        if (reservedIds.some((id) => reg.trashingIds.has(id))) return { status: "busy" };
+        if (reservedIds.some((id) => reg.trashingIds.has(id) || hasActiveAdmission(reg, id))) return { status: "busy" };
         for (const entry of entries) {
             if (entry === undefined) continue;
             const id = entry.agent.id;
-            if (reg.trashingIds.has(id) || reg.startingIds.has(id)
+            if (reg.trashingIds.has(id) || reg.startingIds.has(id) || hasActiveAdmission(reg, id)
                 || (id === rootId
                     ? !entry.agent.idleForShutdown() || entry.pendingAsyncTurns > 0 || entry.pendingCompletionDeliveries > 0
                     : descendantBlocksTrash(entry))) return { status: "busy" };
@@ -1011,7 +1016,8 @@ export async function claimSessionIdentityKey(reg: AgentRegistry, sessionId: str
     }
 
 export function idleForShutdown(reg: AgentRegistry): boolean {
-        return reg.startingIds.size === 0
+        return reg.activeAdmissions.size === 0
+            && reg.startingIds.size === 0
             && reg.trashingIds.size === 0
             && reg.deliveryTasks.size === 0
             && !reg.processRegistry.hasLiveProcesses()
@@ -1019,7 +1025,8 @@ export function idleForShutdown(reg: AgentRegistry): boolean {
     }
 
 export function idleForReplacement(reg: AgentRegistry): boolean {
-        return reg.startingIds.size === 0
+        return reg.activeAdmissions.size === 0
+            && reg.startingIds.size === 0
             && reg.trashingIds.size === 0
             && reg.deliveryTasks.size === 0
             && !reg.processRegistry.hasLiveProcesses()

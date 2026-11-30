@@ -46,6 +46,7 @@ import {
     type CatalogRefreshOutcome,
     type BlockSessionRequest,
     type UnblockSessionRequest,
+    type MessageSessionResult,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
 import type {
@@ -175,6 +176,7 @@ type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "
 
 function isHostOnlyRequest(request: HostRequest): boolean {
     switch (request.type) {
+        case "message_sessions":
         case "create_agent":
         case "resume_agent":
         case "list_agents":
@@ -226,6 +228,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
 }
 
 export interface StartHostServerOptions {
+    readonly messageSessions?: (sessionIds: readonly string[], text: string) => Promise<readonly MessageSessionResult[]>;
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
     readonly socketPath?: string;
@@ -617,6 +620,7 @@ async function startListener(
             options.readUnavailableWorkers,
             options.readWorkerHealth,
             options.forwardHostRequest,
+            options.messageSessions,
             options.routeRequest,
             options.listAgents ?? (() => []),
             options.listAgentsWithAvailability,
@@ -918,6 +922,7 @@ function receiveConnection(
     readUnavailableWorkers: StartHostServerOptions["readUnavailableWorkers"],
     readWorkerHealth: StartHostServerOptions["readWorkerHealth"],
     forwardHostRequest: StartHostServerOptions["forwardHostRequest"],
+    messageSessions: StartHostServerOptions["messageSessions"],
     routeRequest: StartHostServerOptions["routeRequest"],
     listAgents: () =>
         | readonly RegisteredAgentSummary[]
@@ -2101,6 +2106,21 @@ function receiveConnection(
         }
         if (isShutdownFenced()) {
             socket.destroy();
+            return;
+        }
+        if (request?.type === "message_sessions") {
+            clearDeadline();
+            finished = true;
+            if (messageSessions === undefined) {
+                void send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                    .then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const operationClosed = operationOpened();
+            void Promise.resolve().then(() => messageSessions(request.session_ids, request.text))
+                .then((results) => send({ type: "message_sessions_result", request_id: request.request_id, results }))
+                .then(() => socket.end(), () => socket.destroy())
+                .finally(operationClosed);
             return;
         }
         if (request?.type === "locate_agent") {
