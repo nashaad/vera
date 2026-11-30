@@ -162,8 +162,13 @@ async function cursor(page: Page): Promise<{ line: string; offset: number }> {
         await page.keyboard.press("Delete");
         const crossed = expected.replace("Conflict crow\n", "Conflict crow");
         expect(await text(page)).toBe(crossed);
-        expect(await page.getByText(/Saving and live updates paused/).count()).toBe(1);
-        expect(store.read(note.id)?.text).toBe(expected);
+        expect(await page.getByText(/Saving and live updates paused/).count()).toBe(0);
+        const joinDeadline = Date.now() + 5000;
+        while (store.read(note.id)?.text !== crossed) {
+            if (Date.now() > joinDeadline) throw new Error("Joined paragraph did not save");
+            await Bun.sleep(20);
+        }
+        expect(store.read(note.id)?.text).toBe(crossed);
         expect(store.conflicts(note.id, { state: "open" }).conflicts[0]?.mine).toBe("Draft crow");
     } finally {
         await browser?.close();

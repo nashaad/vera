@@ -250,19 +250,25 @@ for (const choice of ["Keep theirs", "Use mine"] as const) {
     });
 }
 
-test("@core joining loaded conflict paragraphs pauses without losing either draft", async () => {
+test("@core joining loaded conflict paragraphs saves without losing either draft", async () => {
     const base = "first crow\n\nsecond crow\n";
     await withPage(base, async ({ store, id, reopen, seedConflicts }) => {
         seedConflicts();
         const { note, editor } = await reopen();
         const before = store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine);
         const separator = editor.state.doc.toString().indexOf("\n\n");
-        editor.dispatch({ changes: { from: separator, to: separator + 2, insert: " " } });
-        const draft = editor.state.doc.toString();
-        expect(note.element.querySelector(".notes-status")?.textContent).toContain("Saving and live updates paused");
-        expect(await note.flush()).toBe(false);
-        expect(editor.state.doc.toString()).toBe(draft);
-        expect(store.read(id)!.text).toBe(base);
+        editor.dispatch({ changes: { from: separator, to: separator + 2, insert: " joined " } });
+        const text = "first crow joined second crow\n";
+        expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("Saving and live updates paused");
+        expect(await note.flush()).toBe(true);
+        expect(editor.state.doc.toString()).toBe(text);
+        expect(store.read(id)!.text).toBe(text);
+        expect(store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine)).toEqual(before);
+        await settle();
+        expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(2);
+        await clickChoice(note, "Use mine");
+        expect(note.element.textContent).toContain("This paragraph has changed since the conflict was recorded.");
+        expect(store.read(id)!.text).toBe(text);
         expect(store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine)).toEqual(before);
     });
 });

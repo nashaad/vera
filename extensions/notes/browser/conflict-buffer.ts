@@ -128,6 +128,20 @@ export class ConflictBuffer {
 
     map(changes: readonly NoteTextChange[], oldText: string | ConflictText): void {
         if (this.paused || this.conflicts.length === 0 || changes.length === 0) return;
+        const untracked = new Set<number>();
+        for (const change of changes) {
+            const touching = this.conflicts.filter(conflict => touches(conflict.from, conflict.to, change, oldText));
+            for (const conflict of touching) {
+                if (conflict.mineInDocument !== false) continue;
+                const trailingBoundary = conflict.to > conflict.from && oldText.slice(conflict.to - 1, conflict.to) === "\n"
+                    && change.from < conflict.to && change.to >= conflict.to;
+                if (touching.length > 1 || change.from < conflict.from || change.to > conflict.to || trailingBoundary) {
+                    untracked.add(conflict.id);
+                }
+            }
+        }
+        if (untracked.size > 0) this.conflicts = this.conflicts.filter(conflict => !untracked.has(conflict.id));
+        if (this.conflicts.length === 0) return;
         const ordered = [...this.conflicts].sort((left, right) => left.from - right.from);
         const groups = ordered.map((conflict) => ({
             from: conflict.from,
@@ -140,12 +154,6 @@ export class ConflictBuffer {
             if (touching.length === 0) continue;
             const first = touching[0]!;
             const last = touching[touching.length - 1]!;
-            if (touching.some((group) => group.conflicts.some((conflict) => conflict.mineInDocument === false
-                && conflict.to > conflict.from && oldText.slice(conflict.to - 1, conflict.to) === "\n"
-                && change.from < conflict.to && change.to >= conflict.to))) {
-                this.pause();
-                return;
-            }
             first.edited = true;
             if (change.from < first.from || change.to > last.to) {
                 this.pause();
@@ -153,10 +161,6 @@ export class ConflictBuffer {
             }
             first.from = Math.min(first.from, change.from);
             first.to = Math.max(first.to, change.to);
-            if (touching.length > 1 && touching.some((group) => group.conflicts.some((conflict) => conflict.mineInDocument === false))) {
-                this.pause();
-                return;
-            }
             for (const group of touching.slice(1)) {
                 first.from = Math.min(first.from, group.from);
                 first.to = Math.max(first.to, group.to);
@@ -175,8 +179,11 @@ export class ConflictBuffer {
             const currentFrom = mapped.mapPos(current.from, -1);
             const currentTo = mapped.mapPos(current.to, endAssociation(current.from, current.to, oldText));
             if (currentFrom < previousTo || (currentFrom === previousTo && (currentFrom === currentTo || previousFrom === previousTo))) {
-                if ([...previous.conflicts, ...current.conflicts].some((conflict) => conflict.mineInDocument === false)) {
-                    this.pause();
+                const loaded = new Set([...previous.conflicts, ...current.conflicts]
+                    .filter(conflict => conflict.mineInDocument === false).map(conflict => conflict.id));
+                if (loaded.size > 0) {
+                    this.conflicts = this.conflicts.filter(conflict => !loaded.has(conflict.id));
+                    this.map(changes, oldText);
                     return;
                 }
                 previous.to = Math.max(previous.to, current.to);

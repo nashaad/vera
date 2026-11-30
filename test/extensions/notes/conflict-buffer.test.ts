@@ -122,37 +122,40 @@ test("@core splitting and rejoining inside a loaded conflict preserves its draft
     }
 });
 
-test("@core edits crossing either edge of a loaded conflict pause without altering text", () => {
+test("@core edits crossing either edge of a loaded conflict keep saving available", () => {
     for (const change of [{ from: 5, to: 7, insert: "" }, { from: 16, to: 18, insert: "" }]) {
         const buffer = new ConflictBuffer();
         const source = "Above\nCrow sails\nMap stays\n";
         buffer.replace([{ id: 1, from: 6, to: 17, kept: "Crow sails\n", mine: "Crow flies", blockId: null, mineInDocument: false }]);
         const text = edit(buffer, source, [change]);
         expect(text).toBe(source.slice(0, change.from) + source.slice(change.to));
-        expect(buffer.isPaused()).toBe(true);
-        expect(() => buffer.project(text)).toThrow(UntrackedConflictError);
+        expect(buffer.isPaused()).toBe(false);
+        expect(buffer.list(text)).toEqual([]);
+        expect(buffer.project(text)).toBe(text);
     }
 });
 
-test("joining a loaded conflict to an ordinary paragraph pauses tracking", () => {
+test("joining a loaded conflict to an ordinary paragraph stops tracking the row", () => {
     const buffer = new ConflictBuffer();
     const source = "Crow sails\nMap stays\n";
     buffer.replace([{ id: 1, from: 0, to: 11, kept: "Crow sails\n", mine: "Crow flies", blockId: null, mineInDocument: false }]);
-    edit(buffer, source, [{ from: 10, to: 11, insert: "" }]);
-    expect(buffer.isPaused()).toBe(true);
-    expect(() => buffer.project("Crow sailsMap stays\n")).toThrow(UntrackedConflictError);
+    const text = edit(buffer, source, [{ from: 10, to: 11, insert: "" }]);
+    expect(buffer.isPaused()).toBe(false);
+    expect(buffer.list(text)).toEqual([]);
+    expect(buffer.project(text)).toBe("Crow sailsMap stays\n");
 });
 
-test("joining a loaded conflict to another conflict pauses tracking", () => {
+test("joining loaded conflicts stops tracking both rows", () => {
     const buffer = new ConflictBuffer();
     const source = "Crow sails\nMap stays\n";
     buffer.replace([
         { id: 1, from: 0, to: 11, kept: "Crow sails\n", mine: "Crow flies", blockId: null, mineInDocument: false },
         { id: 2, from: 11, to: 21, kept: "Map stays\n", mine: "Map flies", blockId: null, mineInDocument: false },
     ]);
-    edit(buffer, source, [{ from: 10, to: 11, insert: "" }]);
-    expect(buffer.isPaused()).toBe(true);
-    expect(() => buffer.project("Crow sailsMap stays\n")).toThrow(UntrackedConflictError);
+    const text = edit(buffer, source, [{ from: 10, to: 11, insert: "" }]);
+    expect(buffer.isPaused()).toBe(false);
+    expect(buffer.list(text)).toEqual([]);
+    expect(buffer.project(text)).toBe("Crow sailsMap stays\n");
 });
 
 test("@core deletion conflicts and CRLF keep their exact stored text", () => {

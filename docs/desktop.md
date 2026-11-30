@@ -413,9 +413,11 @@ box shows its current text; Keep theirs still closes the conflict.
 A live conflict's draft stays visible while you edit it, and saves keep the stored
 paragraph unchanged until you choose. An open conflict and its saved draft return
 when you reopen the note. After reopening, the note shows the stored paragraph
-and the box holds the saved draft separately. Editing the paragraph saves those
-changes without replacing the draft in the box. If a paragraph has changed,
-Keep theirs still closes the box without replacing the current text.
+and the box holds the saved draft separately. Editing the paragraph, including
+joining it to another paragraph, saves those changes without replacing the draft
+in the box. Joined conflicts loaded on reopening keep their separate boxes and
+drafts. If a paragraph has changed, Keep theirs still closes its box without
+replacing the current text.
 
 Joining live conflicted paragraphs makes one conflict whose choice applies to
 the whole joined region. If a changed paragraph prevents the join from being
@@ -424,8 +426,8 @@ keep their drafts. If another page resolves a conflict, its box closes here too.
 If you choose a conflict that was already resolved or removed, Notes rereads the
 note and says `This conflict was already resolved.` Newer unsaved words stay in
 the editor and are saved as a new edit, with a new conflict if they overlap
-another change. If Notes cannot safely track a join, saving and live updates
-pause; copy the draft before reopening the note.
+another change. If Notes cannot safely track a live conflict, saving and live
+updates pause; copy the draft before reopening the note.
 
 A conflict draft over 1 MiB stays visible but is not saved; shorten it to save
 it. Other text can still save and live updates can continue. Resolve the note's
