@@ -6,6 +6,7 @@ import { previewTheme } from "./theme";
 import { calloutHeader, wikiDisplays } from "./inline-markup";
 import { imageSize, SizedImage } from "./image-size";
 import { tableBlocks, tableNavigation } from "./table-block";
+import { tableInput } from "./table-input";
 import { tableSource } from "./table-state";
 import { tableTheme } from "./table-theme";
 import { tableUpdates } from "./table-widget";
@@ -445,5 +446,5 @@ export function livePreview(options: PreviewOptions = {}): Extension {
             }
         }
     }, { decorations: value => value.decorations });
-    return [tableSource, tableUpdates, candidates, blocks, inline, tableNavigation, tableTheme, previewTheme];
+    return [tableSource, tableInput(options.keepSource), tableUpdates, candidates, blocks, inline, tableNavigation(options.keepSource), tableTheme, previewTheme];
 }

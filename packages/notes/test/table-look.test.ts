@@ -25,7 +25,8 @@ test("table styles retain note typography and block images align with text", () 
         expect(getComputedStyle(table).backgroundColor).not.toBe("rgba(128, 128, 128, 0.12)");
         expect(getComputedStyle(header).textAlign).toBe("left");
         expect(getComputedStyle(code).fontFamily).toBe("monospace");
-        const line = view.dom.querySelector<HTMLElement>(".cm-line:not(.cm-note-block-widget)")!;
+        const line = view.dom.querySelector<HTMLElement>(".cm-line")!;
+        expect(block.classList.contains("cm-line")).toBe(false);
         expect(getComputedStyle(block).paddingLeft).toBe(getComputedStyle(line).paddingLeft);
     } finally {
         view.destroy();

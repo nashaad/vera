@@ -993,6 +993,8 @@ export class NoteView {
                 boxes.push({
                     conflict: { ...row.conflict, mine },
                     anchor: this.buffer.documentOffset(end),
+                    from: this.buffer.documentOffset(from),
+                    to: this.buffer.documentOffset(to),
                     busy: this.choosing,
                     refusal: this.refusals.get(id),
                 });

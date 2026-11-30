@@ -314,8 +314,12 @@ page asks for a smaller selection.
 
 In the Vera editor, top-level GFM tables appear as grids. Select a cell to
 edit it, use the table controls to change rows, columns and alignment, or choose
-Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
-leaves the grid, and Alt+F10 focuses the table toolbar. When editing a cell, type
+Edit source to edit the Markdown. A table being written as Markdown stays in
+source while you work on it. Typing on the blank line below a pipe-led grid
+starts a paragraph; begin with `|` to add a row. Tab and Shift+Tab move between
+cells, Escape leaves the grid, and Alt+F10 focuses the table toolbar. When a
+table ends the note, Cmd+Down, Ctrl+End, clicking below it or Down from the last
+row lets you type after it. When editing a cell, type
 `[[Crow|label]]` to link with a label or `[[Crow\|Map]]` to link to a title
 containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
 `[[Crow\\\|Map]]` respectively.

@@ -29,6 +29,7 @@ export const previewTheme = EditorView.baseTheme({
     ".cm-note-image-resize:focus-visible": { outline: "2px solid var(--notes-focus, #4189bd)" },
     ".cm-note-rule": { display: "inline-block", width: "100%", borderTop: "1px solid var(--notes-rule, #888)", verticalAlign: "middle" },
     ".cm-note-id": { fontSize: "0.8em", borderRadius: "0.3em", padding: "0.1em 0.3em", backgroundColor: "var(--notes-id-background, rgba(128,128,128,.16))" },
+    ".cm-line, .cm-note-block-image": { paddingLeft: "var(--notes-line-padding-left, 6px)" },
     ".cm-note-block-widget": { position: "relative" },
     ".cm-note-edit-source": { position: "absolute", top: "0.25em", right: "0.25em", display: "block", margin: "0", padding: "0.2em 0.45em", opacity: "0", pointerEvents: "none", border: "1px solid var(--notes-border, #888)", borderRadius: "3px", background: "var(--notes-control-background, #fff)", color: "var(--notes-text, #222)", font: "inherit", fontSize: "0.8em", cursor: "pointer" },
     ".cm-note-block-widget:hover .cm-note-edit-source, .cm-note-block-widget:focus-within .cm-note-edit-source": { opacity: "1", pointerEvents: "auto" },
