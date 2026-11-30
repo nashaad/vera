@@ -49,7 +49,8 @@ verbatim where the wording is the point.
 
 # Open
 Unresolved questions, known failures, and anything the user was asked and has
-not answered.
+not answered. Carry any text, command or diff awaiting the user's approval
+verbatim.
 
 Write plain prose and lists. Do not summarize your summary, do not address the
 user, and do not add a preamble or a closing line. Do not invent detail that is
