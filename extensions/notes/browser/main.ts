@@ -1,6 +1,7 @@
 import { relativeTime } from "../../../clients/ui/src/protocol/sessions.ts";
 import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteCursor, NoteSummary } from "../types.ts";
+import { SEARCH_LIMIT_MESSAGE, searchWords } from "../search-query.ts";
 import { NotesApi, NotesApiError, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
 import type { ImportFiles } from "./import-files.ts";
@@ -53,6 +54,7 @@ class NotesPage {
     private active: NoteView | undefined;
     private listGeneration = 0;
     private searchTimer: ReturnType<typeof setTimeout> | undefined;
+    private refusedQuery: string | undefined;
     private switching = false;
     private focusedNote: string | undefined;
     private stopped = false;
@@ -104,6 +106,11 @@ class NotesPage {
         this.search.addEventListener("input", () => {
             if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
             this.listGeneration++;
+            this.refusedQuery = undefined;
+            if (searchWords(this.search.value) === undefined) {
+                this.refuseSearch();
+                return;
+            }
             this.searchTimer = setTimeout(() => {
                 this.cursor = null;
                 void this.refresh();
@@ -183,6 +190,10 @@ class NotesPage {
 
     private async refresh(): Promise<void> {
         const generation = ++this.listGeneration;
+        if (this.refusedQuery === this.search.value || searchWords(this.search.value) === undefined) {
+            this.refuseSearch();
+            return;
+        }
         try {
             const result = await this.api.list(this.search.value, this.cursor).catch((error: unknown) => {
                 if (error instanceof TypeError) throw new Error("Could not load notes. Check your connection and try again.");
@@ -195,10 +206,21 @@ class NotesPage {
             this.renderList();
         } catch (error) {
             if (!this.stopped && generation === this.listGeneration) {
-                this.list.querySelector(".notes-loading")?.remove();
-                this.showError(error);
+                if (error instanceof Error && error.message === SEARCH_LIMIT_MESSAGE) this.refuseSearch();
+                else {
+                    this.list.querySelector(".notes-loading")?.remove();
+                    this.showError(error);
+                }
             }
         }
+    }
+
+    private refuseSearch(): void {
+        this.refusedQuery = this.search.value;
+        this.cursor = null;
+        this.nextCursor = null;
+        this.notes = [];
+        this.renderList();
     }
 
     private renderList(): void {
@@ -209,6 +231,15 @@ class NotesPage {
             : this.notes.find(note => note.id === this.active?.id)?.id ?? this.notes[0]?.id;
         this.focusedNote = focusedId;
         this.list.replaceChildren();
+        if (this.refusedQuery === this.search.value) {
+            const message = document.createElement("p");
+            message.className = "notes-empty notes-error";
+            message.setAttribute("role", "alert");
+            message.textContent = SEARCH_LIMIT_MESSAGE;
+            this.list.append(message);
+            this.paging.replaceChildren();
+            return;
+        }
         if (this.notes.length === 0) {
             const empty = document.createElement("p");
             empty.className = "notes-empty";

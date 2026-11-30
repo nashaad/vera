@@ -39,6 +39,7 @@
         "menu.test.ts",
         "menu-bounds.test.ts",
         "page-ux.test.ts",
+        "page-search-limits.test.ts",
         "page-navigation-backlinks.test.ts",
         "revision-display.test.ts",
         "source-*.test.tsx",

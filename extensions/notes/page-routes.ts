@@ -6,11 +6,17 @@ import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 import { createPageBundle } from "./page-bundle.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
+import { MAX_NOTE_BYTES } from "./limits.ts";
+import { SEARCH_LIMIT_MESSAGE } from "./search-query.ts";
 
 const MAX_PREFERENCE_BYTES = 4096;
+const MAX_LIST_BYTES = 16 * 1024;
+const MAX_TARGET_REQUEST_BYTES = 6 * MAX_NOTE_BYTES + 16 * 1024;
 
-async function preferenceBody(request: Request): Promise<unknown> {
-    if (request.body === null) throw new Error("missing body");
+class BodyTooLarge extends Error {}
+
+async function jsonBody(request: Request, limit: number): Promise<unknown> {
+    if (request.body === null) throw new SyntaxError("missing body");
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -19,9 +25,9 @@ async function preferenceBody(request: Request): Promise<unknown> {
             const result = await reader.read();
             if (result.done) break;
             size += result.value.byteLength;
-            if (size > MAX_PREFERENCE_BYTES) {
-                void reader.cancel();
-                throw new Error("body too large");
+            if (size > limit) {
+                void reader.cancel().catch(() => {});
+                throw new BodyTooLarge("body too large");
             }
             chunks.push(result.value);
         }
@@ -61,7 +67,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
         if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
         let editor;
         try {
-            editor = parseEditorPreference(await preferenceBody(request));
+            editor = parseEditorPreference(await jsonBody(request, MAX_PREFERENCE_BYTES));
         } catch {
             return new Response("invalid editor preference", { status: 400 });
         }
@@ -81,11 +87,15 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             let payload: JsonValue;
             try {
-                payload = await request.json() as JsonValue;
+                payload = (name === "list" ? await jsonBody(request, MAX_LIST_BYTES)
+                    : name === "resolve-link" ? await jsonBody(request, MAX_TARGET_REQUEST_BYTES)
+                    : await request.json()) as JsonValue;
             } catch (error) {
-                const message = error instanceof Error && error.message ? error.message : "Notes request failed.";
+                const message = error instanceof BodyTooLarge && name === "list" ? SEARCH_LIMIT_MESSAGE
+                    : error instanceof BodyTooLarge ? "Link target exceeds the 1 MiB note limit."
+                    : error instanceof Error && error.message ? error.message : "Notes request failed.";
                 return Response.json({ error: message }, {
-                    status: error instanceof SyntaxError ? 400 : 500,
+                    status: error instanceof SyntaxError || error instanceof BodyTooLarge ? 400 : 500,
                     headers: { "cache-control": "no-store" },
                 });
             }

@@ -10,6 +10,8 @@ import type { NoteCursor } from "./types.ts";
 import { parseWikiTarget } from "./link-target.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 import { pageRefusal } from "./page-refusal.ts";
+import { SEARCH_LIMIT_MESSAGE, searchWords } from "./search-query.ts";
+import { MAX_NOTE_BYTES } from "./limits.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -56,6 +58,7 @@ export function openNotes(profile: string): NotesRuntime {
     register("list", (payload) => {
         const input = record(payload);
         if (input.query !== undefined && typeof input.query !== "string") throw new NotesRefusal("invalid query", 400);
+        if (typeof input.query === "string" && searchWords(input.query) === undefined) throw new NotesRefusal(SEARCH_LIMIT_MESSAGE, 400);
         if (input.limit !== undefined && typeof input.limit !== "number") throw new NotesRefusal("invalid limit", 400);
         let cursor: NoteCursor | undefined;
         if (input.cursor !== undefined && input.cursor !== null) {
@@ -117,6 +120,9 @@ export function openNotes(profile: string): NotesRuntime {
     register("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
     register("resolve-link", (payload): JsonValue => {
         const target = stringField(record(payload), "target");
+        if (target.length > MAX_NOTE_BYTES || Buffer.byteLength(target, "utf8") > MAX_NOTE_BYTES) {
+            throw new NotesRefusal("Link target exceeds the 1 MiB note limit.", 400);
+        }
         const parsed = parseWikiTarget(target);
         if (!parsed) return { status: "missing" };
         const result = store.resolveLink(parsed.title, parsed.blockId);
