@@ -1,6 +1,7 @@
 import { join } from "node:path";
+import { ImageHost } from "./image-host.ts";
 import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
-import { NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { NoteNotFoundError, NotesStore } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 
@@ -8,12 +9,24 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 export function activate(vera: VeraExtensionApi): void {
     const store = NotesStore.open(join(vera.storage.profile, "notes.db"));
+    const images = new ImageHost(store, vera.storage.profile);
+    try { images.cleanupOrphans(); } catch (error) { console.error("Notes image cleanup failed:", error); }
+    try { images.cleanupResults(); } catch (error) { console.error("Notes result cleanup failed:", error); }
+    vera.requests.handle("image-upload-start", (payload) => images.start(payload) as JsonValue);
+    vera.requests.handle("image-upload-image", async (payload) => await images.image(payload) as JsonValue);
+    vera.requests.handle("image-upload-abort", (payload) => images.abort(payload) as JsonValue);
+    vera.requests.handle("image-upload-finish", async (payload) => await images.upload(payload) as JsonValue);
+    vera.requests.handle("image-upload-result", (payload) => images.result(payload) as JsonValue);
+    vera.requests.handle("image-lookup", (payload) => images.lookup(payload) as JsonValue);
+    vera.requests.handle("export-meta", (payload) => images.meta(payload) as JsonValue);
+    vera.requests.handle("export-links", (payload) => images.links(payload) as JsonValue);
+    vera.requests.handle("export-chunk", (payload) => images.chunk(payload) as JsonValue);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const purge = (): void => {
         let delay = PURGE_INTERVAL_MS;
         try {
-            if (store.purgeDeleted() === PURGE_BATCH_SIZE) delay = 0;
+            if (images.purgeBatch().more) delay = 0;
         } catch (error) {
             console.error("Notes cleanup failed:", error);
         }
@@ -25,6 +38,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.onDispose(() => {
         stopped = true;
         if (timer !== undefined) clearTimeout(timer);
+        try { images.dispose(); } catch (error) { console.error("Notes result cleanup failed:", error); }
         store.close();
     });
     vera.requests.handle("list", (payload) => {

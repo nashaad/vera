@@ -2,9 +2,11 @@ import { fileURLToPath } from "node:url";
 
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
+import { installImageRoutes } from "./page-images.ts";
 
 export function activatePage(page: VeraAnnexPageApi): void {
-    for (const name of ["list", "read", "save", "create", "rename", "delete"]) {
+    installImageRoutes(page);
+    for (const name of ["list", "save", "create", "rename", "delete"]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {

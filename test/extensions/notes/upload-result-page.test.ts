@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
+import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+
+test("upload finish reassembles a large host result", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-result-page-"));
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const payload = { note: { id: "note" }, result: { text: "x".repeat(1_000_001) } };
+    const data = Buffer.from(JSON.stringify(payload));
+    const token = "a".repeat(64);
+    installImageRoutes({
+        storage: { profile: root },
+        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        host: { request: async (name: string, input: { offset: number }) => {
+            if (name === "image-upload-start") return { uploadId: "upload" };
+            if (name === "image-upload-finish") return { resultToken: token, resultBytes: data.length };
+            if (name !== "image-upload-result") throw new Error("unexpected request");
+            const end = Math.min(input.offset + 65536, data.length);
+            return { data: data.subarray(input.offset, end).toString("base64"), next: end === data.length ? null : end };
+        } },
+    } as never);
+    const call = async (name: string, value: unknown) => {
+        const url = new URL(`http://localhost/${name}`);
+        return await routes.get(name)!(new Request(url.toString(), { method: "POST", body: JSON.stringify(value) }), url);
+    };
+    try {
+        const start = await call("upload-start", { name: "crow.md", sourcePath: "crow.md", textSize: 0, images: [] });
+        const { uploadId } = await start.json() as { uploadId: string };
+        const response = await call("upload-finish", { uploadId, text: "" });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual(payload);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

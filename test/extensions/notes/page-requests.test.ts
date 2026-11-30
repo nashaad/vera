@@ -21,6 +21,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
         } as never);
         activatePage({
+            storage: { profile: root, machine: root },
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
         } as never);
