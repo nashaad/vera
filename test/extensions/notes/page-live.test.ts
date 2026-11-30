@@ -11,6 +11,7 @@ import type { ConflictChoice, NoteConflictUpdate, NoteSaveEditor, SaveNoteResult
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { placeConflict } from "../../../extensions/notes/browser/conflict-placement.ts";
 import { ConflictBuffer, UntrackedConflictError } from "../../../extensions/notes/browser/conflict-buffer.ts";
+import type { ConflictSaveSnapshot } from "../../../extensions/notes/browser/conflict-save.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NotesStore } from "../../../extensions/notes/store.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 import { parseWikiTarget } from "../../../extensions/notes/link-target.ts";
@@ -50,6 +51,18 @@ async function waitForStore(check: () => boolean): Promise<void> {
         await Bun.sleep(20);
     }
     throw new Error("Timed out waiting for the note store");
+}
+
+function failNextSaveMapping(note: NoteView): void {
+    const saver = (note as unknown as { saver: { options: { captureSave(sent: string): ConflictSaveSnapshot } } }).saver;
+    const capture = saver.options.captureSave;
+    let fail = true;
+    saver.options.captureSave = sent => {
+        const snapshot = capture(sent);
+        if (!fail) return snapshot;
+        fail = false;
+        return { ...snapshot, text: snapshot.text + " " };
+    };
 }
 
 async function clickChoice(note: NoteView, label: string, text?: string): Promise<void> {
@@ -921,6 +934,145 @@ test("upload refusal appears through the existing page error path", async () => 
     }, undefined, { upload: async () => { throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR); } });
 });
 
+test("@core a conflict save does not repeat an acknowledged insertion", async () => {
+    const base = Array.from({ length: 5 }, (_, index) => `Para${index} the crow keeps watch number ${index}.`).join("\n\n") + "\n";
+    const sent = base.replace("number 0", "numbzer 0").replace("Para4", " b13z \n\nPara4");
+    const remote = base.replace("keeps watch number 0", "kee\n\nps watch number 0")
+        .replace("Para4 the crow", "Para4 the cr\n\now");
+    let arrived!: () => void;
+    let release!: () => void;
+    const firstArrived = new Promise<void>(resolve => { arrived = resolve; });
+    const firstRelease = new Promise<void>(resolve => { release = resolve; });
+    let count = 0;
+    await withPage(base, async ({ store, id, note, editor }) => {
+        store.save({ id, baseRev: 1, text: remote, author: "agent:deck" });
+        editor.dispatch({ changes: { from: 0, to: base.length, insert: sent } });
+        const saving = note.flush();
+        await firstArrived;
+        editor.dispatch({ changes: { from: sent.indexOf("the crow"), insert: "\n\n" } });
+        release();
+        expect(await saving).toBe(true);
+        expect(await note.flush()).toBe(true);
+        expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
+        expect(store.read(id)!.text.split("b13z")).toHaveLength(2);
+        expect(editor.state.doc.toString().split("b13z")).toHaveLength(2);
+    }, undefined, async result => {
+        if (++count === 1) {
+            arrived();
+            await firstRelease;
+        }
+        return result;
+    });
+});
+
+test("@core typing during a conflict save does not create a false conflict", async () => {
+    const base = "first crow\n\nmap of coast\n\nmiddle crow\n\nlast crow\n";
+    const sent = base.replace("first crow", "first mine").replace("last crow", " b17zlast crow");
+    const remote = base.replace("first crow", "first theirs").replace("map of coast", "map of sea");
+    let arrived!: () => void;
+    let release!: () => void;
+    const firstArrived = new Promise<void>(resolve => { arrived = resolve; });
+    const firstRelease = new Promise<void>(resolve => { release = resolve; });
+    let count = 0;
+    await withPage(base, async ({ store, id, note, editor }) => {
+        store.save({ id, baseRev: 1, text: remote, author: "agent:deck" });
+        editor.dispatch({ changes: { from: 0, to: base.length, insert: sent } });
+        const saving = note.flush();
+        await firstArrived;
+        editor.dispatch({ changes: { from: sent.indexOf("b17zlast") + 4, insert: " " } });
+        release();
+        expect(await saving).toBe(true);
+        expect(await note.flush()).toBe(true);
+        expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
+        expect(store.read(id)!.text).toContain(" b17z last crow");
+        expect(editor.state.doc.toString()).toContain(" b17z last crow");
+        expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("paused");
+    }, undefined, async result => {
+        if (++count === 1) {
+            arrived();
+            await firstRelease;
+        }
+        return result;
+    });
+});
+
+test("@core repeated words remain repeated after a conflict save", async () => {
+    const base = Array.from({ length: 5 }, (_, index) => `Para${index} the crow keeps watch number ${index}.`).join("\n\n") + "\n";
+    const sent = base.replace("number 0", "numbzer 0").replace("Para4", " b13z b13z \n\nPara4");
+    const remote = base.replace("keeps watch number 0", "kee\n\nps watch number 0")
+        .replace("Para4 the crow", "Para4 the cr\n\now");
+    await withPage(base, async ({ store, id, note, editor }) => {
+        store.save({ id, baseRev: 1, text: remote, author: "agent:deck" });
+        editor.dispatch({ changes: { from: 0, to: base.length, insert: sent } });
+        expect(await note.flush()).toBe(true);
+        expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
+        expect(store.read(id)!.text.split("b13z")).toHaveLength(3);
+        expect(editor.state.doc.toString().split("b13z")).toHaveLength(3);
+    });
+});
+
+test("@core a conflict save preserves an existing draft edited in flight", async () => {
+    const base = "first crow\n\nmap of coast\n\nmiddle crow\n\nlast crow\n";
+    let arrived!: () => void;
+    let release!: () => void;
+    const secondArrived = new Promise<void>(resolve => { arrived = resolve; });
+    const secondRelease = new Promise<void>(resolve => { release = resolve; });
+    let count = 0;
+    await withPage(base, async ({ store, id, note, editor, clock }) => {
+        editor.dispatch({ changes: { from: 0, to: 10, insert: "first mine" } });
+        store.save({ id, baseRev: 1, text: base.replace("first crow", "first theirs"), author: "agent:deck" });
+        await clock.tick();
+        expect(await note.flush()).toBe(true);
+        const head = store.read(id)!;
+        store.save({ id, baseRev: store.head(id), text: head.text.replace("last crow", "last theirs"), author: "agent:deck" });
+        const last = editor.state.doc.toString().indexOf("last crow");
+        editor.dispatch({ changes: { from: last, to: last + 9, insert: "last mine" } });
+        const saving = note.flush();
+        await secondArrived;
+        editor.dispatch({ changes: { from: "first mine".length, insert: " more" } });
+        release();
+        expect(await saving).toBe(true);
+        expect(await note.flush()).toBe(true);
+        const conflicts = store.conflicts(id, { state: "open" }).conflicts;
+        expect(conflicts).toHaveLength(2);
+        expect(conflicts.map(conflict => conflict.mine).sort()).toEqual(["first mine more", "last mine"]);
+        expect(editor.state.doc.toString()).toContain("first mine more");
+        expect(editor.state.doc.toString()).toContain("last mine");
+        expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("paused");
+    }, undefined, async result => {
+        if (++count === 2) {
+            arrived();
+            await secondRelease;
+        }
+        return result;
+    });
+});
+
+for (const example of [
+    { name: "first paragraph", base: "old\n\nend\n", mine: "mine\n\nend\n", theirs: "theirs\n\nend\n" },
+    { name: "empty first paragraph", base: "old\n\nend\n", mine: "\n\nend\n", theirs: "theirs\n\nend\n" },
+    { name: "multiline", base: "old\n\nend\n", mine: "mine\n\nextra\n\nend\n", theirs: "theirs\n\nend\n" },
+    { name: "trailing blank lines", base: "old\n\nend\n", mine: "mine\n\n\n\nend\n", theirs: "theirs\n\nend\n" },
+    { name: "last paragraph without newline", base: "start\n\nold", mine: "start\n\nmine", theirs: "start\n\ntheirs" },
+    { name: "empty last paragraph", base: "start\n\nold", mine: "start\n\n", theirs: "start\n\ntheirs", saved: "start\n" },
+    { name: "CRLF first paragraph", base: "old\r\n\r\nend\r\n", mine: "mine\r\n\r\nend\r\n", theirs: "theirs\r\n\r\nend\r\n" },
+    { name: "CRLF last paragraph", base: "start\r\n\r\nold\r\n", mine: "start\r\n\r\nmine\r\n", theirs: "start\r\n\r\ntheirs\r\n" },
+]) {
+    test(`@core a saved conflict restores its ${example.name} draft`, async () => {
+        await withPage(example.base, async ({ store, id, note, editor }) => {
+            store.save({ id, baseRev: 1, text: example.theirs, author: "agent:deck" });
+            const editorMine = example.mine.replace(/\r\n/g, "\n");
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: example.mine } });
+            expect(await note.flush()).toBe(true);
+            expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
+            expect(editor.state.doc.toString()).toBe(editorMine);
+            await clickChoice(note, "Use mine");
+            expect(store.read(id)!.text).toBe(example.saved ?? example.mine);
+            expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("paused");
+        });
+    });
+}
+
 test("@core a saved conflict recovers from a boundary mapping pause", async () => {
     const base = "before\n\nold\n\nafter\n";
     await withPage(base, async ({ store, id, note, editor, clock }) => {
@@ -1025,13 +1177,7 @@ test("@core an untracked polling error reloads a stored page without pausing", a
 
 test("@core an acknowledged conflict save recovers its durable body and draft", async () => {
     await withPage("crow\n", async ({ store, id, note, editor }) => {
-        const conflicts = (note as unknown as { conflicts: ConflictBuffer }).conflicts;
-        const prepare = conflicts.prepare.bind(conflicts);
-        let fail = true;
-        conflicts.prepare = (...args) => {
-            if (fail) { fail = false; throw new UntrackedConflictError(); }
-            return prepare(...args);
-        };
+        failNextSaveMapping(note);
         editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
         store.save({ id, baseRev: 1, text: "raven\n", author: "agent:deck" });
         expect(await note.flush()).toBe(true);
@@ -1050,13 +1196,7 @@ test("@core words typed while a recovery reads the head stay in the paused draft
     const gate = new Promise<void>(resolve => { release = resolve; });
     try {
         await withPage("crow\n\nmap\n", async ({ store, id, note, editor }) => {
-            const conflicts = (note as unknown as { conflicts: ConflictBuffer }).conflicts;
-            const prepare = conflicts.prepare.bind(conflicts);
-            let fail = true;
-            conflicts.prepare = (...args) => {
-                if (fail) { fail = false; throw new UntrackedConflictError(); }
-                return prepare(...args);
-            };
+            failNextSaveMapping(note);
             editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
             store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
             hold = true;

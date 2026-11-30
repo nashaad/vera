@@ -14,6 +14,7 @@ import { saveErrorMessage } from "./save-error.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
 import { canResolveConflict, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
+import { prepareConflictSave, type ConflictSaveSnapshot } from "./conflict-save.ts";
 import { showContextMenu } from "./context-menu.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
@@ -82,7 +83,7 @@ export class NoteView {
     private saveStatus: SaveStatus = "saved";
     private visibleConflictCount = 0;
     private choosing = false;
-    private readonly saver: SaveLoop;
+    private readonly saver: SaveLoop<ConflictSaveSnapshot>;
     private readonly links: NoteLinks;
     private closeContextMenu: ((focus?: boolean) => void) | undefined;
     private readonly poller: PollLoop;
@@ -371,7 +372,7 @@ export class NoteView {
                 }
             }
         });
-        this.saver = new SaveLoop({
+        this.saver = new SaveLoop<ConflictSaveSnapshot>({
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
@@ -385,16 +386,26 @@ export class NoteView {
                 : this.recovering ? "Refreshing the note."
                     : this.recoveryFailed !== undefined ? "Could not refresh the note. Please try again." : undefined,
             unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
-            applySaveResult: (sent, saved, patch, rows, rejected, mergeBase, mergeHead) => this.applySaveResult(sent, saved, patch, rows, rejected, mergeBase, mergeHead),
+            captureSave: (sent): ConflictSaveSnapshot => {
+                const conflicts = this.conflicts.list(this.buffer.sourceText());
+                return { text: conflicts.length === 0 ? sent : this.buffer.getText(), conflicts };
+            },
+            applySaveResult: (sent, saved, patch, rows, rejected, mergeBase, mergeHead, context) =>
+                this.applySaveResult(sent, saved, patch, rows, rejected, mergeBase, mergeHead, context),
             recoverSaveResult: (error, sent, rows) => error instanceof UntrackedConflictError
                 ? this.recoverStored({ expected: sent, newIds: rows.map(row => row.id) }) : Promise.resolve(false),
             onSaved: (_base, rev) => {
                 this.conflictEpoch++;
                 this.updateRevision(rev);
                 void this.refreshRefusals();
+                for (const id of this.knownConflictIds) {
+                    if (this.rows.has(id)) continue;
+                    void this.refreshConflictMetadata();
+                    break;
+                }
             },
             onStatus: (status, message) => this.showStatus(status, message),
-            onConflicts: () => {},
+            onConflicts: rows => { for (const row of rows) this.knownConflictIds.add(row.id); },
         });
         this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
             event.preventDefault();
@@ -1360,11 +1371,13 @@ export class NoteView {
                 && this.conflictRefreshSequence === sequence;
             const found = new Map<number, NoteConflict>();
             const remaining = new Set(this.rows.keys());
+            const remainingKnown = new Set(this.knownConflictIds);
             let newCount = 0;
             let incomplete = false;
             for await (const page of this.openConflictPages()) {
                 if (!stillValid()) return false;
                 for (const conflict of page) {
+                    remainingKnown.delete(conflict.id);
                     if (remaining.delete(conflict.id)) found.set(conflict.id, conflict);
                     else if (this.knownConflictIds.has(conflict.id) && !this.rows.has(conflict.id)) {
                         if (newCount < 50) { found.set(conflict.id, conflict); newCount++; }
@@ -1390,6 +1403,9 @@ export class NoteView {
             if (!stillValid()) return false;
             for (const id of remaining) {
                 if (this.removeResolvedConflict(id) === null) return false;
+            }
+            for (const id of remainingKnown) {
+                if (!this.rows.has(id)) this.knownConflictIds.delete(id);
             }
             for (const conflict of found.values()) {
                 const previous = this.rows.get(conflict.id);
@@ -1427,39 +1443,55 @@ export class NoteView {
         }
     }
 
-    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string): void {
+    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string, context?: ConflictSaveSnapshot): void {
         const before = this.conflicts.list(this.buffer.getText());
         if (rows.length === 0 && before.length === 0 && rejected.length === 0) {
             if (patch !== null) this.buffer.applyPatch(patch);
             return;
         }
         const current = this.buffer.getText();
-        const base = rows.length === 0 ? sent : mergeBase ?? this.saver.snapshot().text;
-        let result = this.conflicts.prepare(base, current, mergeHead ?? saved);
-        if (mergeHead !== undefined) {
-            const prior = new ConflictBuffer();
-            prior.replace(result.conflicts);
-            result = prior.prepare(prior.project(result.text), result.text, saved);
-        }
-        const existing = new Set(before.map(item => item.id));
-        const temporary = new ConflictBuffer();
-        temporary.replace(result.conflicts);
-        const projected = temporary.project(result.text);
-        let shift = 0;
-        const used = new Set<number>();
-        const mapped = result.conflicts.map((item) => {
-            const start = item.from + shift;
-            if (item.mineInDocument !== false) shift += item.kept.length - (item.to - item.from);
-            if (existing.has(item.id)) return item;
-            const row = rows.find(candidate => {
-                const place = placeConflict(candidate, saved, projected);
-                return !used.has(candidate.id) && place !== undefined && !place.touched && place.from === start;
+        let result: { text: string; conflicts: readonly LiveConflict[] };
+        let mapped: readonly LiveConflict[];
+        if (context !== undefined && rejected.length === 0) {
+            const tracked = new Map(before.map(conflict => [conflict.id, conflict]));
+            const conflicts = context.conflicts.flatMap(conflict => {
+                const live = tracked.get(conflict.id);
+                if (live === undefined) {
+                    if (conflict.mineInDocument !== false) throw new UntrackedConflictError();
+                    return [];
+                }
+                return [{ ...conflict, foldIds: live.foldIds }];
             });
-            if (row === undefined) throw new UntrackedConflictError();
-            used.add(row.id);
-            return { ...item, id: row.id, mineInDocument: true };
-        });
-        if (used.size !== rows.length) throw new UntrackedConflictError();
+            result = prepareConflictSave(sent, saved, current, { ...context, conflicts }, rows);
+            mapped = result.conflicts;
+        } else {
+            const base = rows.length === 0 ? sent : mergeBase ?? this.saver.snapshot().text;
+            result = this.conflicts.prepare(base, current, mergeHead ?? saved);
+            if (mergeHead !== undefined) {
+                const prior = new ConflictBuffer();
+                prior.replace(result.conflicts);
+                result = prior.prepare(prior.project(result.text), result.text, saved);
+            }
+            const existing = new Set(before.map(item => item.id));
+            const temporary = new ConflictBuffer();
+            temporary.replace(result.conflicts);
+            const projected = temporary.project(result.text);
+            let shift = 0;
+            const used = new Set<number>();
+            mapped = result.conflicts.map((item) => {
+                const start = item.from + shift;
+                if (item.mineInDocument !== false) shift += item.kept.length - (item.to - item.from);
+                if (existing.has(item.id)) return item;
+                const row = rows.find(candidate => {
+                    const place = placeConflict(candidate, saved, projected);
+                    return !used.has(candidate.id) && place !== undefined && !place.touched && place.from === start;
+                });
+                if (row === undefined) throw new UntrackedConflictError();
+                used.add(row.id);
+                return { ...item, id: row.id, mineInDocument: true };
+            });
+            if (used.size !== rows.length) throw new UntrackedConflictError();
+        }
         this.applyingRemote = true;
         try { this.buffer.applyRemote(noteChanges(current, result.text)); }
         finally { this.applyingRemote = false; }
