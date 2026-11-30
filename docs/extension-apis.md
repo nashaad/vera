@@ -619,6 +619,25 @@ when no main conversation is open. It does not send a message. Offers from
 pages outside the active visible right pane are ignored. These APIs do not
 send to a composer when the page is open outside the desktop right pane.
 
+To save a file, call `context.desktop.saveFile(suggestedName, prepare)` directly
+from a user click. The desktop opens a native save dialog first. If the user
+cancels, it returns `"cancelled"` and does not call `prepare`. Otherwise,
+`prepare` returns a URL under this page's `context.api`, and the desktop
+streams that response to the chosen file, up to 128 MiB. The result is `"saved"`;
+preparation and save errors reject the promise. The page never receives the
+chosen path. Saving is unavailable outside the desktop.
+
+```ts
+button.addEventListener("click", () => {
+    void context.desktop.saveFile("hoard.zip", async () => {
+        const response = await fetch(`${context.api}prepare-export`, { method: "POST" });
+        if (!response.ok) throw new Error("Could not prepare the hoard.");
+        const { url } = await response.json();
+        return url;
+    });
+});
+```
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 

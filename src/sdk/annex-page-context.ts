@@ -8,4 +8,5 @@ export type VeraAnnexContextProvider = () => VeraAnnexContextItem | undefined | 
 export interface VeraAnnexDesktopContext {
     setContextProvider(provider: VeraAnnexContextProvider | undefined): void;
     offerDraft(text: string): void;
+    saveFile(suggestedName: string, prepare: () => Promise<string>): Promise<"saved" | "cancelled">;
 }

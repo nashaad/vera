@@ -17,6 +17,7 @@ export interface TaskProcess<Task> {
 export interface TaskListeners {
     onProgress?(progress: TaskProgress): void;
     onLog?(log: TaskLog): void;
+    onExit?(): void;
     // Aborting posts a cancel message. The task decides what stopping means and still answers; the deadline still applies.
     signal?: AbortSignal;
 }
@@ -105,7 +106,9 @@ export class TaskRunner<Task, Reply> {
             else finish(this.parseReply(output.reply), "The task sent an answer that could not be read.");
         });
         child.onExit(() => {
+            if (exited) return;
             exited = true;
+            notify(() => listeners?.onExit?.());
             seeExit();
             finish(undefined, "The task stopped without answering.");
         });

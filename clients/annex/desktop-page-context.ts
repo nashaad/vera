@@ -3,6 +3,8 @@ import type { VeraAnnexDesktopContext, VeraAnnexContextProvider } from "../../sr
 
 const CHANNEL = "vera-pane-context-v1";
 const MAX_OUTSTANDING = 8;
+const SAVE_CHANNEL = "vera-pane-save-v1";
+const SAVE_TIMEOUT_MS = 120_000;
 const encoder = new TextEncoder();
 
 export function setupDesktopPageContext(target: Window = window): {
@@ -14,6 +16,15 @@ export function setupDesktopPageContext(target: Window = window): {
     let generation = 0;
     const outstanding = new Map<string, string>();
     let disposed = false;
+    let save: { id: string; timer: ReturnType<typeof setTimeout>; resolve: (value: "saved" | "cancelled") => void; reject: (error: Error) => void; prepare: () => Promise<string>; phase: "begin" | "prepare" | "complete" } | undefined;
+    const cancelSave = (error: Error): void => {
+        const current = save;
+        if (current === undefined) return;
+        save = undefined;
+        clearTimeout(current.timer);
+        post({ channel: SAVE_CHANNEL, kind: "cancel", id: current.id });
+        current.reject(error);
+    };
 
     const post = (message: object): void => {
         target.parent.postMessage(message, "file://");
@@ -24,7 +35,40 @@ export function setupDesktopPageContext(target: Window = window): {
     const onMessage = (event: MessageEvent): void => {
         if (disposed || target.parent === target || event.source !== target.parent || event.origin !== "file://") return;
         const message = event.data;
-        if (message === null || typeof message !== "object" || message.channel !== CHANNEL) return;
+        if (message === null || typeof message !== "object") return;
+        if (message.channel === SAVE_CHANNEL) {
+            const current = save;
+            if (current === undefined || message.id !== current.id) return;
+            if (message.kind === "cancelled" && current.phase === "begin") {
+                save = undefined;
+                clearTimeout(current.timer);
+                current.resolve("cancelled");
+            } else if (message.kind === "ready" && current.phase === "begin") {
+                current.phase = "prepare";
+                void Promise.resolve().then(current.prepare).then((value) => {
+                    if (save !== current) return;
+                    if (typeof value !== "string") throw new Error("Invalid save URL.");
+                    const url = new URL(value, target.location.href);
+                    const page = new URL(target.location.href);
+                    const api = `${page.pathname.replace(/\/$/, "")}/api/`;
+                    if (url.origin !== page.origin || !url.pathname.startsWith(api) || url.username || url.password || url.hash) throw new Error("Save URL must belong to this page's API.");
+                    current.phase = "complete";
+                    post({ channel: SAVE_CHANNEL, kind: "prepared", id: current.id, url: url.href });
+                }).catch((error: unknown) => {
+                    if (save === current) cancelSave(error instanceof Error ? error : new Error("File preparation failed."));
+                });
+            } else if (message.kind === "saved" && current.phase === "complete") {
+                save = undefined;
+                clearTimeout(current.timer);
+                current.resolve("saved");
+            } else if (message.kind === "error") {
+                save = undefined;
+                clearTimeout(current.timer);
+                current.reject(new Error("This file could not be saved."));
+            }
+            return;
+        }
+        if (message.channel !== CHANNEL) return;
         if (message.kind === "hello" && typeof message.token === "string" && message.token.length > 0 && message.token.length <= 128) {
             if (token !== message.token) {
                 token = message.token;
@@ -81,6 +125,17 @@ export function setupDesktopPageContext(target: Window = window): {
                 }
                 ready();
             },
+            saveFile(suggestedName, prepare) {
+                if (disposed || target.parent === target) return Promise.reject(new Error("Desktop file saving is unavailable."));
+                if (save !== undefined) return Promise.reject(new Error("A file save is already in progress."));
+                if (typeof suggestedName !== "string" || suggestedName.length === 0 || suggestedName.length > 255 || typeof prepare !== "function") return Promise.reject(new Error("Invalid file save request."));
+                const id = crypto.randomUUID();
+                return new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => cancelSave(new Error("File save timed out.")), SAVE_TIMEOUT_MS);
+                    save = { id, timer, resolve, reject, prepare, phase: "begin" };
+                    post({ channel: SAVE_CHANNEL, kind: "begin", id, name: suggestedName });
+                });
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");
@@ -88,6 +143,7 @@ export function setupDesktopPageContext(target: Window = window): {
             },
         },
         dispose() {
+            cancelSave(new Error("This page was disposed."));
             disposed = true;
             generation++;
             token = undefined;
