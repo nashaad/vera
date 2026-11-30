@@ -31,8 +31,9 @@ With an empty composer, the first Ctrl+C asks for a second press. The second
 press can come any time later, and Escape cancels the first. If any conversation
 the TUI would release has background commands, Vera asks whether to stop those
 conversations and quit or keep them running and quit; Escape cancels the quit.
-This includes distinct attached conversations, not only the one on screen. With
-no affected background commands, the second press exits directly. Ctrl+C also
+This includes distinct attached conversations, not only the one on screen.
+Ctrl+C on that prompt stops them and quits, the same as `1. Stop them and quit`.
+With no affected background commands, the second press exits directly. Ctrl+C also
 quits when a stop is in progress, with the same warning when needed. Other
 conversations can remain running after the TUI exits. See [Saved conversations](sessions.md).
 

@@ -43,7 +43,7 @@ import { appendTuiNotice, toggleTuiThinking, toggleTuiToolDetails } from "../sta
 import { armQuit, disarmQuit, interruptClearsDraft, quitArmedNow, updateTranscriptScrollFollow } from "./notices.ts";
 import { resumeTuiTranscriptFollow } from "../transcript-scroll.ts";
 import { restartLostHost } from "./restart-lost-host.ts";
-import { beginQuitConfirmation } from "./quit-confirm.ts";
+import { beginQuitConfirmation, finishQuitConfirmation, quitConfirmIsOpen } from "./quit-confirm.ts";
 import { handleTuiTimelineKey, startTuiTimelinePicker } from "../timeline-picker.ts";
 import { handleWorkTabKey } from "../work-tab.ts";
 import type { TuiRuntime } from "./runtime.ts";
@@ -440,6 +440,12 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.stopPropagation();
             return;
         }
+        if (quitConfirmIsOpen(rt)) {
+            key.preventDefault();
+            key.stopPropagation();
+            finishQuitConfirmation(rt, false);
+            return;
+        }
         if (interruptClearsDraft(rt)) {
             key.preventDefault();
             key.stopPropagation();
@@ -531,9 +537,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.stopPropagation();
             if (transition.selection?.kind === "session_close"
                 && rt.sessionCloseConfirm.quitConfirm === true) {
-                rt.sessionCloseConfirm = undefined;
-                rt.keepRunningOnExit = transition.selection.sourceDisposition === "keep_running";
-                rt.renderer.destroy();
+                finishQuitConfirmation(rt, transition.selection.sourceDisposition === "keep_running");
             } else if (transition.selection?.kind === "session_close"
                 && transition.selection.sourceDisposition === "stop") {
                 beginParkToJsonl(rt);

@@ -68,8 +68,9 @@ conversation that the TUI would release has background commands, a confirmation
 summarizes the command count and the number and location of affected
 conversations. Choose `1. Stop them and quit` to ask Vera to stop those
 conversations and exit, or `2. Keep running` to leave them running and exit.
-Escape cancels and returns to the conversation. With no affected background
-commands, Ctrl+C exits as before. The warning covers attached conversations,
+Escape cancels and returns to the conversation. Ctrl+C on the same prompt does
+what `1. Stop them and quit` does. With no affected background commands, Ctrl+C
+exits as before. The warning covers attached conversations,
 not every conversation visible in another client.
 
 When a side pane such as `/btw`'s sidekick is focused, `/close` or Ctrl+W

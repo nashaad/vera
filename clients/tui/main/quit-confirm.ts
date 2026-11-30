@@ -7,6 +7,16 @@ import { focusedAgentClient } from "./agents-dials.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { renderState } from "../main.ts";
 
+export function quitConfirmIsOpen(rt: TuiRuntime): boolean {
+    return rt.sessionCloseConfirm?.quitConfirm === true;
+}
+
+export function finishQuitConfirmation(rt: TuiRuntime, keepRunning: boolean): void {
+    rt.sessionCloseConfirm = undefined;
+    rt.keepRunningOnExit = keepRunning;
+    rt.renderer.destroy();
+}
+
 export async function beginQuitConfirmation(rt: TuiRuntime): Promise<void> {
     if (rt.shuttingDown || rt.sessionCloseConfirm?.quitConfirm === true) return;
 

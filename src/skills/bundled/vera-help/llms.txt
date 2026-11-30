@@ -157,7 +157,7 @@ Finished tool results saved before a crash remain in the transcript.
 The terminal and desktop show a command's non-zero exit code in its tool activity. Manual: `docs/sessions.md` and `docs/desktop.md`.
 In the terminal transcript a `write`, `edit` or generic extension tool that ran and returned an error is headed `Failed`, live and after reopening; a denied or halted call is headed `Did not run`. Manual: `docs/sessions.md`.
 While Vera works or compacts, Escape stops it and leaves any draft in the composer; when idle, Escape clears a draft.
-Ctrl+C stops the active turn without sending queued work. While a stop is already in progress it exits the TUI. When idle, it clears a composer draft first; with an empty composer, pressing it twice exits, and Escape between the presses cancels.
+Ctrl+C stops the active turn without sending queued work. While a stop is already in progress it exits the TUI. When idle, it clears a composer draft first; with an empty composer, pressing it twice exits, and Escape between the presses cancels. On the quit prompt for background commands, Ctrl+C stops them and quits, the same as `1. Stop them and quit`.
 When you quit the TUI with background commands in attached conversations, or the desktop with background commands in open conversations, Vera asks whether to stop them or keep them running.
 Ctrl+X then D exits the TUI and leaves the conversation running, including a turn in progress.
 Closing or losing the terminal (a closed window, a killed tmux pane, a dropped SSH connection) counts as exiting, not detaching: a running turn stops unless another window shows that conversation.
