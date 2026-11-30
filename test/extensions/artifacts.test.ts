@@ -121,6 +121,7 @@ test("the artifact list spans sessions, newest first, and reads only the page it
         extensionId: "vera.artifacts",
         pageId: "artifacts",
         storage: { profile, machine: profile },
+        editors: { list: () => ({ pages: [], nextOffset: null }) },
         route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         markdownBlocks,
         host: {
@@ -193,6 +194,7 @@ test("a comment posted with send is saved first, then marked sent only when queu
         extensionId: "vera.artifacts",
         pageId: "artifacts",
         storage: { profile, machine: profile },
+        editors: { list: () => ({ pages: [], nextOffset: null }) },
         route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         markdownBlocks,
         host: {

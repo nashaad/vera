@@ -14,6 +14,7 @@ const SOURCE_FILES = [
     "main.tsx",
     "App.tsx",
     "ExtensionPage.tsx",
+    "desktop-page-context.ts",
     "RunsPage.tsx",
     "SubscriptionLimits.tsx",
     "money.ts",
@@ -21,7 +22,7 @@ const SOURCE_FILES = [
     "styles.css",
 ] as const;
 // Files outside clients/annex that the page bundles, relative to the repository root.
-const SHARED_FILES = ["src/annex/built-in-pages.ts"] as const;
+const SHARED_FILES = ["src/annex/built-in-pages.ts", "src/sdk/annex-page-open.ts"] as const;
 const OUTPUT_FILES = ["index.html", "main.js", "styles.css"] as const;
 const BUILD_ID_FILE = "build-id";
 

@@ -647,11 +647,64 @@ page hide draft controls when a draft cannot be added without opening New Chat.
 It does not change `offerDraft` behavior; availability can change before an
 offer is handled.
 
+`await context.desktop.openPage({ extensionId, pageId, query })` opens a
+listed extension page in a right-pane tab, leaving this page open. The optional
+query is a string-to-string object with up to 32 entries, keys up to 128 UTF-8
+bytes, values up to 4096 UTF-8 bytes, and 8192 encoded bytes in total. It
+returns `false` when the page is unavailable, the query is invalid, the tab
+limit would close an existing tab, or the desktop does not answer. It returns
+`true` when the page opens or an existing tab is reused.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 
 The included Artifacts extension in `extensions/artifacts` is a full page:
 markdown artifacts an agent writes, with comments you leave in the margin.
+
+### Build a Notes editor
+
+An editor contributes an annex page with `"editor_for": "vera.notes"` and
+makes its extension request-capable with `"requests.call"`. Notes passes the
+note ID in the page URL's `note` query parameter. The page server calls the
+Notes host with `page.host.call`; a browser module reaches its page server
+through routes it registers:
+
+```ts
+export function activatePage(page) {
+    for (const name of ["read", "save"]) {
+        page.route(name, async (request) => {
+            if (request.method !== "POST") return new Response("Use POST", { status: 405 });
+            const payload = await request.json();
+            return Response.json(await page.host.call("vera.notes", name, payload));
+        });
+    }
+}
+```
+
+`read` takes `{ id }` and returns `{ rev, title, text }`. `save` takes
+`{ id, base_rev, text }`, with the revision from the last read or save and the
+complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
+The store merges an older base with the current text. `patch` is `null` when
+no change to the submitted text is needed; otherwise its ordered
+`{ from, to, insert }` changes use UTF-16 offsets in that submitted text.
+Apply the patch and keep the returned revision as the next base. If the person
+edited while the save was running, map the patch over those edits before
+applying it.
+
+`conflicts` lists the kept, base and submitted text for overlapping changes,
+with an optional suggested resolution. The stored side is kept for the
+conflicting part. `ids` lists aliases, deleted IDs, stripped pasted IDs and
+existing duplicates. A save that changes no stored text keeps the current
+revision. A different extension's save and conflicts are attributed to
+`editor:<extension id>`, using the host-verified caller, not a payload field.
+The Notes page's saves are attributed to the person. The store refuses note
+text over 1 MiB; calls also have the extension request and transport limits.
+
+An editor must preserve bytes the person did not edit, including whitespace
+and Markdown syntax. It must keep existing `^id` markers, though it can hide
+them, and it must not generate IDs itself. When a paragraph is copied while
+the original remains in the note, strip the ID from the pasted copy. A cut
+and move keeps the ID.
 
 ### Use Notes core
 
@@ -669,8 +722,8 @@ The runtime exports are `merge3`, `liftIds`, `restoreIds`,
 `normalizePastedIds`, `escapeStrayCarets`, and `MissingIdProvenanceError`.
 Their merge, ID, and reparse types are also exported. Build a self-contained
 browser module before contributing it as a page: the annex transpiles the
-page module but does not resolve browser imports. To allocate a new block ID,
-ask the Notes host rather than generating one in the editor.
+page module but does not resolve browser imports. ID allocation belongs to the
+Notes host, not the editor.
 
 ### Link a tool run to a page
 

@@ -75,6 +75,32 @@ describe("annex page context", () => {
         expect(afterDispose).toEqual([false]);
     });
 
+    test("page opening accepts only the trusted reply and cancels on disconnect", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" })).toBe(false);
+        send("hello", { token: "token" });
+        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor", query: { x: "é".repeat(2049) } })).toBe(false);
+        const opened = context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor", query: { id: "crow" } });
+        const id = posts.at(-1)?.data.id;
+        expect(posts.at(-1)?.data).toMatchObject({ kind: "open", extensionId: "vera.notes", pageId: "editor", query: { id: "crow" } });
+        send("open-result", { token: "token", id, opened: true }, "https://example.test");
+        send("open-result", { token: "token", id, opened: true });
+        expect(await opened).toBe(true);
+        const pending = context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" });
+        send("disconnect", { token: "token" });
+        expect(await pending).toBe(false);
+        context.dispose();
+    });
+
+    test("page opening returns false when the desktop does not answer", async () => {
+        const { target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        send("hello", { token: "token" });
+        expect(await context.desktop.openPage({ extensionId: "vera.notes", pageId: "editor" })).toBe(false);
+        context.dispose();
+    }, 15_000);
+
     test("@core cancels a changed provider and rejects oversized context", async () => {
         const { posts, target, send } = frame();
         const context = setupDesktopPageContext(target);

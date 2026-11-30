@@ -13,6 +13,7 @@ test("artifact snapshots read current markdown with session identity and a byte 
         const routes = new Map<string, VeraAnnexRouteHandler>();
         activatePage({
             storage: { profile, machine: profile },
+            editors: { list: () => ({ pages: [], nextOffset: null }) },
             route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         } as unknown as VeraAnnexPageApi);
         const snapshot = async (query: string) => {

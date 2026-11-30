@@ -1,4 +1,4 @@
-import { isExtensionId } from "./extension-id.ts";
+import { EXTENSION_PAGE_ID_PATTERN, isExtensionId } from "./extension-id.ts";
 
 export const CONTRIBUTION_KINDS = ["watches", "sidecars", "skills", "pages"] as const;
 
@@ -114,7 +114,7 @@ export function parseExtensionContributions(
     };
 }
 
-const PAGE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+const PAGE_ID_PATTERN = EXTENSION_PAGE_ID_PATTERN;
 const MAX_PAGE_LABEL_LENGTH = 40;
 
 function parsePageContributions(

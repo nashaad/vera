@@ -13,7 +13,7 @@ import { annexLink, splitAddresses } from "../../clients/ui/src/pagepane/links.t
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
 import { openAnnexAddress } from "../../clients/ui/src/browser/annex-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openAnnexPath, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openAnnexPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import type { AnnexPage, AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
@@ -138,6 +138,16 @@ test("@core opening a page path shows it in a new tab of the page's pane, then r
     expect(openPageTab(host, NEST, `${NEST.path}?id=1`)).toBe("shown");
     expect(tabsOf(host, NEST_KIND)).toHaveLength(2);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first!.id);
+});
+
+test("page requests preserve tabs at capacity and reuse matching tabs", () => {
+    const host = harness();
+    for (let index = 0; index < PAGE_TAB_LIMIT; index++) expect(openListedPage(host, NEST, `${NEST.path}?id=${index}`)).toBe(true);
+    const before = tabsOf(host, NEST_KIND).map((tab) => [tab.id, pageTabs.get(tab.id)]);
+    expect(openListedPage(host, NEST, `${NEST.path}?id=new`)).toBe(false);
+    expect(tabsOf(host, NEST_KIND).map((tab) => [tab.id, pageTabs.get(tab.id)])).toEqual(before);
+    expect(openListedPage(host, NEST, `${NEST.path}?id=0`)).toBe(true);
+    expect(tabsOf(host, NEST_KIND).map((tab) => [tab.id, pageTabs.get(tab.id)])).toEqual(before);
 });
 
 test("at its tab limit a page opens on the pane's last tab instead of adding one", () => {

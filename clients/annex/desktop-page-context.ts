@@ -1,4 +1,5 @@
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
+import { pageTargetQuery } from "../../src/sdk/annex-page-open.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexContextProvider } from "../../src/sdk/annex-page-context.ts";
 
 const CHANNEL = "vera-pane-context-v1";
@@ -16,6 +17,14 @@ export function setupDesktopPageContext(target: Window = window): {
     const draftListeners = new Set<(available: boolean) => void>();
     const outstanding = new Map<string, string>();
     let disposed = false;
+    const pendingPages = new Map<string, { timer: ReturnType<typeof setTimeout>; resolve: (opened: boolean) => void }>();
+    const cancelPages = (): void => {
+        for (const pending of pendingPages.values()) {
+            clearTimeout(pending.timer);
+            pending.resolve(false);
+        }
+        pendingPages.clear();
+    };
 
     const setDraftAvailable = (available: boolean): void => {
         if (draftAvailable === available) return;
@@ -37,6 +46,7 @@ export function setupDesktopPageContext(target: Window = window): {
                 token = message.token;
                 generation++;
                 outstanding.clear();
+                cancelPages();
             }
             setDraftAvailable(message.draftAvailable === true);
             ready();
@@ -46,7 +56,17 @@ export function setupDesktopPageContext(target: Window = window): {
             token = undefined;
             generation++;
             outstanding.clear();
+            cancelPages();
             setDraftAvailable(false);
+            return;
+        }
+        if (message.kind === "open-result" && token !== undefined && message.token === token && typeof message.id === "string") {
+            const pending = pendingPages.get(message.id);
+            if (pending !== undefined) {
+                pendingPages.delete(message.id);
+                clearTimeout(pending.timer);
+                pending.resolve(message.opened === true);
+            }
             return;
         }
         if (message.kind !== "get" || token === undefined || message.token !== token || typeof message.id !== "string" || message.id.length === 0 || message.id.length > 128 || outstanding.has(message.id)) return;
@@ -105,6 +125,22 @@ export function setupDesktopPageContext(target: Window = window): {
                 listener(draftAvailable);
                 return () => { draftListeners.delete(listener); };
             },
+            openPage(targetPage) {
+                try {
+                    if (disposed || token === undefined || pendingPages.size >= MAX_OUTSTANDING || targetPage === null || typeof targetPage !== "object") return Promise.resolve(false);
+                    const query = pageTargetQuery(targetPage.query);
+                    if (typeof targetPage.extensionId !== "string" || targetPage.extensionId.length === 0 || targetPage.extensionId.length > 200 || typeof targetPage.pageId !== "string" || targetPage.pageId.length === 0 || targetPage.pageId.length > 200 || query === undefined) return Promise.resolve(false);
+                    const id = crypto.randomUUID();
+                    return new Promise<boolean>((resolve) => {
+                        const timer = setTimeout(() => { pendingPages.delete(id); resolve(false); }, 10_000);
+                        pendingPages.set(id, { timer, resolve });
+                        try { post({ channel: CHANNEL, kind: "open", token, id, extensionId: targetPage.extensionId, pageId: targetPage.pageId, query: targetPage.query }); }
+                        catch { clearTimeout(timer); pendingPages.delete(id); resolve(false); }
+                    });
+                } catch {
+                    return Promise.resolve(false);
+                }
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");
@@ -117,6 +153,7 @@ export function setupDesktopPageContext(target: Window = window): {
             token = undefined;
             provider = undefined;
             outstanding.clear();
+            cancelPages();
             setDraftAvailable(false);
             draftListeners.clear();
             target.removeEventListener("message", onMessage);
