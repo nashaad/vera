@@ -1,7 +1,7 @@
 import { noteChanges } from "../../notes/changes.ts";
 import { installSyntaxStyles } from "../../notes/browser/syntax-styles.ts";
 import { EditorBuffer } from "../../notes/browser/editor-buffer.ts";
-import { NotesApi, type NoteContent } from "../../notes/browser/api.ts";
+import { NotesApi, NotesOfflineError, OFFLINE_MESSAGE, type NoteContent } from "../../notes/browser/api.ts";
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
 import { notesPalette } from "../../notes/browser/palette.ts";
 import { applyPatch, SaveLoop } from "../../notes/browser/save-loop.ts";
@@ -43,24 +43,34 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
     let stopped = false;
     let suspended = false;
     let paneVisible = typeof IntersectionObserver === "undefined";
+    let liveError = false;
     const buffer = new EditorBuffer(editor, note.text, () => saver.changed(), undefined, [], { source: true });
     const saver = new SaveLoop({
         rev: note.rev, text: note.text, buffer,
         save: (rev, text, updates, editor, signal) => api.save(id, rev, text, updates, editor, signal),
         saveLeaving: (rev, leaving, updates, editor, signal) => api.saveLeaving(id, rev, leaving, updates, editor, signal),
-        onStatus: (state, message) => { status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`; },
+        onStatus: (state, message) => { status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : message === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`; },
         onConflicts: () => { notice.textContent = CONFLICT_NOTICE; notice.hidden = false; },
     });
     const visible = () => doc.visibilityState === "visible" && paneVisible && (typeof IntersectionObserver === "undefined" || (doc.documentElement.getBoundingClientRect().width > 0 && doc.documentElement.getBoundingClientRect().height > 0));
-    const onPollError = (error: unknown) => { status.textContent = `Live update failed: ${error instanceof Error ? error.message : "Please try again."}`; };
+    const onPollError = (error: unknown) => {
+        if (saver.isOffline()) return;
+        liveError = true;
+        status.textContent = error instanceof NotesOfflineError ? OFFLINE_MESSAGE : `Live update failed: ${error instanceof Error ? error.message : "Please try again."}`;
+    };
     const poll = async () => {
         const base = saver.snapshot();
         const head = await api.head(id);
-        if (stopped || !visible() || saver.isSaving() || saver.snapshot().rev !== base.rev || head.rev <= base.rev) return;
-        if (buffer.getText() !== base.text) { await saver.saveNow(); return; }
+        if (stopped || !visible() || saver.isSaving() || saver.snapshot().rev !== base.rev) return;
+        if (liveError && !saver.isOffline()) {
+            liveError = false;
+            status.textContent = buffer.getText() === base.text ? "Saved" : "Unsaved";
+        }
+        if (head.rev <= base.rev) return;
+        if (buffer.getText() !== base.text) { await saver.saveForPoll(); return; }
         const changes = await api.changes(id, base.rev);
         if (stopped || !visible() || saver.isSaving() || saver.snapshot().rev !== base.rev) return;
-        if (buffer.getText() !== base.text) { await saver.saveNow(); return; }
+        if (buffer.getText() !== base.text) { await saver.saveForPoll(); return; }
         const patch = "text" in changes ? noteChanges(base.text, changes.text) : changes.patch;
         const text = "text" in changes ? changes.text : applyPatch(base.text, patch);
         saver.receive(base.rev, changes.rev, text, () => buffer.applyRemote(patch));
@@ -98,7 +108,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
             let held = base;
             while (!stopped && !suspended) {
                 const wasSaving = saver.isSaving();
-                const head = await api.read(id);
+                const head = await api.read(id, true);
                 if (stopped || suspended) return;
                 const saving = saver.isSaving();
                 if (saving) await saver.waitForPending();

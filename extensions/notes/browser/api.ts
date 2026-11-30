@@ -2,6 +2,15 @@ import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, No
 import type { ImportFiles } from "./import-files.ts";
 
 
+export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
+
+export class NotesOfflineError extends Error {
+    constructor() {
+        super(OFFLINE_MESSAGE);
+        this.name = "NotesOfflineError";
+    }
+}
+
 export class NotesApiError extends Error {
     constructor(message: string, readonly code?: string, readonly currentText?: string) {
         super(message);
@@ -110,8 +119,8 @@ export class NotesApi {
         return this.request("list", { query, cursor, limit: 50 });
     }
 
-    read(id: string): Promise<NoteContent> {
-        return this.request("read", { id });
+    read(id: string, liveUpdate = false): Promise<NoteContent> {
+        return this.request("read", { id }, false, undefined, liveUpdate);
     }
 
     create(): Promise<NoteDocument> {
@@ -126,14 +135,14 @@ export class NotesApi {
         return this.request("save", {
             id, base_rev: baseRev, text, editor,
             conflict_updates: wireUpdates(updates),
-        }, true, signal);
+        }, true, signal, true);
     }
 
     saveLeaving(id: string, baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: SaveEditor, signal?: AbortSignal): Promise<SaveNoteResult> {
         return this.request("save", {
             id, base_rev: baseRev, base: leaving.base, change: leaving.change,
             in_flight: leaving.inFlight, editor, conflict_updates: wireUpdates(updates),
-        }, true, signal);
+        }, true, signal, true);
     }
 
     conflicts(id: string, state: "open" | "resolved" = "open"): Promise<ConflictPage> {
@@ -247,11 +256,11 @@ export class NotesApi {
     }
 
     head(id: string): Promise<{ rev: number; image_version: number }> {
-        return this.request("head", { id });
+        return this.request("head", { id }, false, undefined, true);
     }
 
     changes(id: string, from: number): Promise<NoteLiveChanges> {
-        return this.request("changes", { id, from });
+        return this.request("changes", { id, from }, false, undefined, true);
     }
 
     history(id: string, before?: number): Promise<HistoryPage> {
@@ -266,7 +275,7 @@ export class NotesApi {
         return this.request("restore", { id, rev });
     }
 
-    private async request<T>(name: string, body: object, keepalive = false, signal?: AbortSignal): Promise<T> {
+    private async request<T>(name: string, body: object, keepalive = false, signal?: AbortSignal, liveOrSave = false): Promise<T> {
         const serialized = JSON.stringify(body);
         const fits = !keepalive || new TextEncoder().encode(serialized).byteLength <= 64 * 1024;
         if (keepalive && !fits && "change" in body) console.warn("Notes save exceeds the 64 KiB keepalive limit; sending an ordinary request.");
@@ -278,11 +287,21 @@ export class NotesApi {
         };
         let response: Response;
         try {
-            response = await fetch(`${this.prefix}${name}`, keepalive && fits ? { ...init, keepalive: true } : init);
+            try {
+                response = await fetch(`${this.prefix}${name}`, keepalive && fits ? { ...init, keepalive: true } : init);
+            } catch (error) {
+                if (signal?.aborted || !keepalive || !fits || !(error instanceof TypeError)) throw error;
+                console.warn("Notes keepalive request failed; sending an ordinary request.");
+                response = await fetch(`${this.prefix}${name}`, init);
+            }
         } catch (error) {
-            if (signal?.aborted || !keepalive || !fits || !(error instanceof TypeError)) throw error;
-            console.warn("Notes keepalive request failed; sending an ordinary request.");
-            response = await fetch(`${this.prefix}${name}`, init);
+            const url = `${this.prefix}${name}`;
+            const location = (globalThis as { location?: { href: string; origin: string } }).location;
+            const sameOrigin = location === undefined
+                ? !/^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(url)
+                : new URL(url, location.href).origin === location.origin;
+            if (liveOrSave && !signal?.aborted && sameOrigin && error instanceof TypeError) throw new NotesOfflineError();
+            throw error;
         }
         return await this.check(response, name) as T;
     }

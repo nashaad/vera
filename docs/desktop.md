@@ -413,10 +413,13 @@ rows; loading more then drops the newest page, and Back to latest returns to the
 first page. Restore makes the selected revision the current text as a new
 revision, so the later history stays available.
 
-If saving fails, the page shows an error and keeps the typed text; press Cmd+S
-(or Ctrl+S) to retry. If Notes cannot safely merge concurrent edits or track a
-conflict, saving and live updates pause. Copy your draft before reopening the
-note.
+If a save or live update cannot reach Vera, Notes says `Offline. Changes are
+kept here and saved when Vera is back.` and retries automatically while the
+editor stays open. The draft remains in the open editor, not on disk, until a
+save succeeds. If another save fails, the page shows an error and keeps the typed
+text; press Cmd+S (Ctrl+S on Windows and Linux) to retry. If Notes cannot safely
+merge concurrent edits or track a conflict, saving and live updates pause. Copy
+your draft before reopening the note.
 
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing

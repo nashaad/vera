@@ -1,6 +1,6 @@
 import type { NoteConflict, NoteConflictUpdate, NoteSaveEditor, NoteTextChange, SaveNoteResult } from "../types.ts";
 import { singleTextChange, textFingerprint } from "../save-change.ts";
-import type { LeavingSave } from "./api.ts";
+import { NotesOfflineError, OFFLINE_MESSAGE, type LeavingSave } from "./api.ts";
 
 export type SaveStatus = "saved" | "waiting" | "saving" | "error";
 
@@ -62,6 +62,9 @@ export class SaveLoop {
     private sequence = 0;
     private active: ActiveSave | undefined;
     private unanswered: ActiveSave | undefined;
+    private retryTimer: ReturnType<typeof setTimeout> | undefined;
+    private retryDelay = 1_000;
+    private offline = false;
 
     constructor(private readonly options: SaveLoopOptions) {
         this.rev = options.rev;
@@ -78,6 +81,7 @@ export class SaveLoop {
 
     changed(): void {
         if (this.stopped || this.suspended) return;
+        if (this.offline) return;
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         if (this.showBlocked()) return;
@@ -101,12 +105,13 @@ export class SaveLoop {
     }
 
     saveForPoll(): Promise<boolean> {
-        return this.save(false);
+        return this.offline ? Promise.resolve(false) : this.save(false);
     }
 
     leave(): void {
         if (this.stopped || this.suspended) return;
         this.suspended = true;
+        this.clearRetry();
         this.drainRequested = false;
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
@@ -158,11 +163,15 @@ export class SaveLoop {
         const rejected = this.deferredUpdatesSettled;
         this.deferredUpdatesSettled = undefined;
         if (rejected !== undefined) void this.settleUpdates(rejected);
-        if (this.unanswered !== undefined) this.changed();
+        if (this.unanswered !== undefined) {
+            if (this.offline) this.scheduleRetry();
+            else this.changed();
+        }
     }
 
     private save(drain: boolean): Promise<boolean> {
         if (this.stopped || this.suspended) return Promise.resolve(false);
+        this.clearRetry();
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         if (this.showBlocked()) return Promise.resolve(false);
@@ -237,6 +246,10 @@ export class SaveLoop {
         return this.running !== undefined;
     }
 
+    isOffline(): boolean {
+        return this.offline;
+    }
+
     async waitForPending(): Promise<void> {
         await this.running;
     }
@@ -254,9 +267,25 @@ export class SaveLoop {
 
     stop(): void {
         this.stopped = true;
+        this.clearRetry();
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
         this.clearDeadline();
+    }
+
+    private clearRetry(): void {
+        if (this.retryTimer !== undefined) this.clearTimer(this.retryTimer);
+        this.retryTimer = undefined;
+    }
+
+    private scheduleRetry(): void {
+        if (this.stopped || this.suspended || this.retryTimer !== undefined) return;
+        const delay = this.retryDelay;
+        this.retryDelay = Math.min(this.retryDelay * 2, 30_000);
+        this.retryTimer = this.setTimer(() => {
+            this.retryTimer = undefined;
+            void this.saveNow();
+        }, delay);
     }
 
     private clearDeadline(): void {
@@ -310,30 +339,30 @@ export class SaveLoop {
     private async drain(): Promise<boolean> {
         while (!this.stopped && !this.suspended) {
             if (this.showBlocked()) return false;
-            const text = this.preparedText();
-            const updates = snapshotUpdates(this.options.prepareUpdates?.() ?? []);
-            if (text === this.savedText && updates.length === 0 && this.unanswered === undefined) break;
             const previous = this.unanswered;
+            const text = this.offline && previous !== undefined ? previous.text : this.preparedText();
+            const updates = this.offline && previous !== undefined ? previous.updates : snapshotUpdates(this.options.prepareUpdates?.() ?? []);
+            if (text === this.savedText && updates.length === 0 && previous === undefined) break;
             const operation: ActiveSave = {
                 sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText, text, updates, leaving: false,
             };
             this.active = operation;
             this.options.buffer.beginSave();
-            this.options.onStatus("saving");
+            if (!this.offline) this.options.onStatus("saving");
             try {
                 const editor = { id: this.editorId, seq: operation.sequence };
                 const leaving = previous === undefined ? undefined : this.leavingRequest(operation, previous);
                 const result = await this.timedSave(signal => leaving !== undefined && this.options.saveLeaving !== undefined
                     ? this.options.saveLeaving(operation.baseRev, leaving, updates, editor, signal)
                     : this.options.save(operation.baseRev, text, updates, editor, signal));
-                if (this.isCurrent(operation)) this.unanswered = undefined;
+                if (this.isCurrent(operation)) {
+                    this.unanswered = undefined;
+                    this.offline = false;
+                    this.retryDelay = 1_000;
+                    this.clearRetry();
+                }
                 if (!await this.acceptSave(operation, result)) return false;
             } catch (error) {
-                if (error instanceof SaveTimeoutError && this.isCurrent(operation)) {
-                    this.unanswered = operation;
-                    if (!this.stopped && !this.suspended) continue;
-                    return false;
-                }
                 return this.saveFailed(operation, error);
             } finally {
                 this.finishOperation(operation);
@@ -355,19 +384,21 @@ export class SaveLoop {
 
     private async saveLeaving(operation: ActiveSave, leaving: LeavingSave): Promise<boolean> {
         let saved = false;
-        let retry = false;
         try {
             const result = await this.timedSave(signal => this.options.saveLeaving!(operation.baseRev, leaving, operation.updates, { id: this.editorId, seq: operation.sequence }, signal));
-            if (this.isCurrent(operation)) this.unanswered = undefined;
+            if (this.isCurrent(operation)) {
+                this.unanswered = undefined;
+                this.offline = false;
+                this.retryDelay = 1_000;
+                this.clearRetry();
+            }
             saved = await this.acceptSave(operation, result);
         } catch (error) {
-            if (!(error instanceof SaveTimeoutError) || !this.isCurrent(operation)) return this.saveFailed(operation, error);
-            this.unanswered = operation;
-            retry = !this.stopped && !this.suspended;
+            return this.saveFailed(operation, error);
         } finally {
             this.finishOperation(operation);
         }
-        if (retry || (saved && this.drainRequested && !this.stopped && !this.suspended)) return this.drain();
+        if (saved && this.drainRequested && !this.stopped && !this.suspended) return this.drain();
         return saved;
     }
 
@@ -441,8 +472,23 @@ export class SaveLoop {
     private saveFailed(operation: ActiveSave, error: unknown): false {
         if (!this.isCurrent(operation) || this.showBlocked()) return false;
         const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
-        if (typeof error === "object" && error !== null && "code" in error && error.code === "superseded") this.changed();
-        else this.options.onStatus("error", message);
+        if (error instanceof NotesOfflineError || error instanceof SaveTimeoutError) {
+            this.unanswered ??= operation;
+            this.offline = true;
+            this.clearDeadline();
+            if (this.timer !== undefined) this.clearTimer(this.timer);
+            this.timer = undefined;
+            this.options.onStatus("error", OFFLINE_MESSAGE);
+            this.scheduleRetry();
+            return false;
+        }
+        this.offline = false;
+        this.retryDelay = 1_000;
+        this.clearRetry();
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "superseded") {
+            this.unanswered ??= operation;
+            this.changed();
+        } else this.options.onStatus("error", message);
         return false;
     }
 

@@ -8,7 +8,7 @@ import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
 import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from "../types.ts";
-import { type NoteContent, NotesApi, NotesApiError, NotesRequestError } from "./api.ts";
+import { type NoteContent, NotesApi, NotesApiError, NotesOfflineError, NotesRequestError, OFFLINE_MESSAGE } from "./api.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
 import { conflictAnchor, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
@@ -291,14 +291,14 @@ export class NoteView {
                 };
             },
             onError: (error) => {
-                if (this.stopped) return;
+                if (this.stopped || this.saver.isOffline()) return;
                 if (error instanceof UntrackedConflictError) {
                     this.pauseLiveUpdates();
                     return;
                 }
                 this.liveError = true;
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
-                this.status.textContent = `Live update failed: ${message}`;
+                this.status.textContent = error instanceof NotesOfflineError ? OFFLINE_MESSAGE : `Live update failed: ${message}`;
                 this.status.classList.add("notes-error");
             },
         });
@@ -361,7 +361,7 @@ export class NoteView {
             let held = base;
             while (!this.stopped && !this.suspended) {
                 const wasSaving = this.saver.isSaving();
-                const head = await this.api.read(this.id);
+                const head = await this.api.read(this.id, true);
                 if (this.stopped || this.suspended) return;
                 const saving = this.saver.isSaving();
                 if (saving) await this.saver.waitForPending();
@@ -384,7 +384,10 @@ export class NoteView {
                 return;
             }
         })().catch(error => {
-            if (!this.stopped) this.showOperationError("Live update failed", error);
+            if (!this.stopped && !this.saver.isOffline()) {
+                this.liveError = true;
+                this.showOperationError("Live update failed", error);
+            }
         });
     }
 
@@ -689,6 +692,7 @@ export class NoteView {
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
         else if (status === "saved") this.status.textContent = "Saved";
+        else if (message === OFFLINE_MESSAGE) this.status.textContent = OFFLINE_MESSAGE;
         else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
         else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
         else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
@@ -701,7 +705,7 @@ export class NoteView {
 
     private showOperationError(label: string, error: unknown): void {
         const message = error instanceof Error && error.message ? error.message : "Please try again.";
-        this.status.textContent = `${label}: ${message}`;
+        this.status.textContent = label === "Live update failed" && error instanceof NotesOfflineError ? OFFLINE_MESSAGE : `${label}: ${message}`;
         this.status.classList.add("notes-error");
     }
 
@@ -798,7 +802,7 @@ export class NoteView {
     }
 
     private clearLiveError(): void {
-        if (!this.liveError) return;
+        if (!this.liveError || this.saver.isOffline()) return;
         this.liveError = false;
         const status = this.buffer.getText() === this.saver.snapshot().text ? "saved" : "waiting";
         this.showStatus(status);

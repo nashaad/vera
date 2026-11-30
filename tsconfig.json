@@ -61,6 +61,7 @@
     "test/extensions/notes/page-open-with.test.ts",
     "test/extensions/notes/page-exit-live.test.ts",
     "test/extensions/notes/page-lifecycle-events.test.ts",
+    "test/extensions/notes/offline-page.test.ts",
     "test/extensions/notes/source-open-with.test.ts",
     "test/extensions/notes/source-conflict-integration.test.ts",
     "test/extensions/notes/editor-page-url.test.ts",
