@@ -1,12 +1,13 @@
+import { relativeTime } from "../../../clients/ui/src/protocol/sessions.ts";
 import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteCursor, NoteSummary } from "../types.ts";
-import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
+import { NotesApi, NotesApiError, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { installStyle } from "./styles.ts";
-import { uploadPicker } from "./upload-picker.ts";
+import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
@@ -18,6 +19,12 @@ export function mount(root: HTMLElement, context: Context): () => void {
     const page = new NotesPage(root, new NotesApi(context.api), context.desktop);
     page.start();
     return () => page.stop();
+}
+
+class NoteUnavailableError extends Error {
+    constructor() {
+        super("This note is no longer available. Choose another note or create one.");
+    }
 }
 
 class NotesPage {
@@ -39,6 +46,7 @@ class NotesPage {
     private selected: EditorIdentity | null = null;
     private readonly editorError: HTMLElement;
     private readonly uploadWarnings: HTMLElement;
+    private readonly uploadControls: UploadPicker;
 
     constructor(
         private readonly root: HTMLElement,
@@ -52,14 +60,18 @@ class NotesPage {
         const heading = document.createElement("h1");
         heading.textContent = "Notes";
         const create = button("New note", () => void this.create());
+        create.classList.add("notes-button-primary");
         const actions = document.createElement("div");
         actions.className = "notes-header-actions";
-        actions.append(uploadPicker({
-            filesLabel: "Upload files",
-            folderLabel: "Upload folder",
+        this.uploadControls = uploadPicker({
+            menuLabel: "Upload",
+            icon: "upload",
+            filesLabel: "Files",
+            folderLabel: "Folder",
             upload: files => this.upload(files),
             onError: error => this.showError(error),
-        }), create);
+        });
+        actions.append(this.uploadControls.element, create);
         header.append(heading, actions);
         const tools = document.createElement("div");
         tools.className = "notes-tools";
@@ -76,7 +88,10 @@ class NotesPage {
                 void this.refresh();
             }, 250);
         });
-        tools.append(this.search);
+        const searchField = document.createElement("label");
+        searchField.className = "notes-search-field";
+        searchField.append(searchIcon(), this.search);
+        tools.append(searchField);
         this.error = document.createElement("p");
         this.error.className = "notes-error";
         this.error.setAttribute("role", "alert");
@@ -95,6 +110,10 @@ class NotesPage {
         sidebar.setAttribute("aria-label", "Note list");
         this.list = document.createElement("div");
         this.list.className = "notes-list";
+        const loading = document.createElement("p");
+        loading.className = "notes-empty notes-loading";
+        loading.textContent = "Loading notes...";
+        this.list.append(loading);
         this.paging = document.createElement("div");
         this.paging.className = "notes-paging";
         sidebar.append(this.list, this.paging);
@@ -116,6 +135,8 @@ class NotesPage {
     stop(): void {
         this.stopped = true;
         this.desktop.setContextProvider(undefined);
+        this.uploadControls.destroy();
+        this.picker?.destroy();
         if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
         const active = this.active;
         this.active = undefined;
@@ -125,22 +146,29 @@ class NotesPage {
     private async refresh(): Promise<void> {
         const generation = ++this.listGeneration;
         try {
-            const result = await this.api.list(this.search.value, this.cursor);
+            const result = await this.api.list(this.search.value, this.cursor).catch((error: unknown) => {
+                if (error instanceof TypeError) throw new Error("Could not load notes. Check your connection and try again.");
+                throw error;
+            });
             if (this.stopped || generation !== this.listGeneration) return;
             this.notes = result.notes;
             this.nextCursor = result.next_cursor;
             this.showError();
             this.renderList();
         } catch (error) {
-            if (!this.stopped && generation === this.listGeneration) this.showError(error);
+            if (!this.stopped && generation === this.listGeneration) {
+                this.list.querySelector(".notes-loading")?.remove();
+                this.showError(error);
+            }
         }
     }
 
     private renderList(): void {
+        const scrollTop = this.list.scrollTop;
         this.list.replaceChildren();
         if (this.notes.length === 0) {
             const empty = document.createElement("p");
-            empty.className = "notes-muted";
+            empty.className = "notes-empty";
             empty.textContent = this.search.value ? "No matching notes." : "No notes yet.";
             this.list.append(empty);
         }
@@ -154,11 +182,13 @@ class NotesPage {
             title.textContent = note.title || "Untitled note";
             const date = document.createElement("span");
             date.className = "notes-row-date";
-            date.textContent = new Date(note.updatedAt).toLocaleDateString();
+            date.textContent = relativeTime(note.updatedAt, Date.now());
+            date.title = new Date(note.updatedAt).toLocaleString();
             row.append(title, date);
             row.addEventListener("click", () => void this.open(note.id));
             this.list.append(row);
         }
+        this.list.scrollTop = scrollTop;
         this.paging.replaceChildren();
         if (this.cursor !== null) {
             this.paging.append(button("First page", () => {
@@ -174,16 +204,17 @@ class NotesPage {
         }
     }
 
-    private async open(id: string, paragraph: number | null = null, blockId?: string | null, rev?: number): Promise<void> {
+    private async open(id: string, paragraph: number | null = null, blockId?: string | null, rev?: number, heading?: string | null): Promise<void> {
         if (this.switching) return;
         if (id === this.active?.id) {
-            if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
+            if (heading != null) this.active.scrollToHeading(heading);
+            else if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
             return;
         }
         this.switching = true;
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
-            await this.showNote(id, false, paragraph, blockId, rev);
+            await this.showNote(id, false, paragraph, blockId, rev, heading);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
@@ -242,10 +273,13 @@ class NotesPage {
         }
     }
 
-    private async showNote(id: string, focusTitle = false, paragraph: number | null = null, blockId?: string | null, rev?: number): Promise<void> {
+    private async showNote(id: string, focusTitle = false, paragraph: number | null = null, blockId?: string | null, rev?: number, heading?: string | null): Promise<void> {
         const previous = this.active;
         const previousText = previous?.text();
-        const note = await this.api.read(id);
+        const note = await this.api.read(id).catch((error: unknown) => {
+            if (error instanceof NotesApiError && error.status === 404) throw new NoteUnavailableError();
+            throw error;
+        });
         const page = await this.api.conflicts(id);
         const conflicts: LoadedConflict[] = [];
         const revisions = new Map<number, string | undefined>([[note.rev, note.text]]);
@@ -265,10 +299,11 @@ class NotesPage {
         if (this.stopped) return;
         if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
         this.showUploadWarnings([]);
+        this.picker?.destroy();
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
             initialConflicts: conflicts,
-            open: (target, line, targetBlock, targetRev) => void this.open(target, line, targetBlock, targetRev),
+            open: (target, line, targetBlock, targetRev, targetHeading) => void this.open(target, line, targetBlock, targetRev, targetHeading),
             restored: (target, line, targetBlock, targetRev) => void this.openRestored(target, line, targetBlock, targetRev),
         });
         const active = this.active;
@@ -283,7 +318,8 @@ class NotesPage {
         this.showError();
         this.renderList();
         if (focusTitle) this.active.focusTitle();
-        if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
+        if (heading != null) this.active.scrollToHeading(heading);
+        else if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
         await this.loadEditors(active);
     }
 
@@ -387,12 +423,39 @@ class NotesPage {
     }
 
     private showError(error?: unknown): void {
+        if (error instanceof NoteUnavailableError && this.active === undefined) {
+            this.error.hidden = true;
+            const empty = document.createElement("p");
+            empty.className = "notes-empty notes-error";
+            empty.setAttribute("role", "alert");
+            empty.textContent = error.message;
+            this.editor.replaceChildren(empty);
+            return;
+        }
         this.error.hidden = error === undefined;
         if (error !== undefined) {
             const message = error instanceof Error && error.message ? error.message : "Please try again.";
             this.error.textContent = `Notes: ${message}`;
         }
     }
+}
+
+function searchIcon(): SVGElement {
+    const namespace = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(namespace, "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "1.5");
+    icon.setAttribute("aria-hidden", "true");
+    const lens = document.createElementNS(namespace, "circle");
+    lens.setAttribute("cx", "10.5");
+    lens.setAttribute("cy", "10.5");
+    lens.setAttribute("r", "6.5");
+    const handle = document.createElementNS(namespace, "path");
+    handle.setAttribute("d", "m16 16 4 4");
+    icon.append(lens, handle);
+    return icon;
 }
 
 function button(label: string, onClick: () => void): HTMLButtonElement {

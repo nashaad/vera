@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { ChangeSet, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
+import { decodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
@@ -12,18 +13,20 @@ import { type NoteContent, NotesApi, NotesApiError, NotesRequestError } from "./
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
 import { draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
+import { showContextMenu } from "./context-menu.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
 import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
+import { headingLine } from "./heading.ts";
 import { NoteLinks, type OpenLink } from "./links.ts";
 import { imageEmbed, imageResolver } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
-import { uploadPicker } from "./upload-picker.ts";
+import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
@@ -46,6 +49,7 @@ export class NoteView {
     private readonly notice: HTMLElement;
     private readonly copyNotice: HTMLElement;
     private readonly stopDraftChips: () => void;
+    private readonly uploadControls: UploadPicker;
     private readonly buffer: EditorBuffer;
     private readonly conflicts = new ConflictBuffer();
     private readonly conflictBoxes = createConflictBoxes((id, choice, text) => void this.chooseConflict(id, choice, text));
@@ -57,7 +61,7 @@ export class NoteView {
     private choosing = false;
     private readonly saver: SaveLoop;
     private readonly links: NoteLinks;
-    private menu: HTMLElement | undefined;
+    private closeContextMenu: ((focus?: boolean) => void) | undefined;
     private readonly poller: PollLoop;
     private stopped = false;
     private paneVisible = typeof IntersectionObserver === "undefined";
@@ -123,18 +127,22 @@ export class NoteView {
         this.uploadWarnings.hidden = true;
         const actions = document.createElement("div");
         actions.className = "notes-editor-actions";
-        actions.append(uploadPicker({
-            filesLabel: "Upload into this note",
-            folderLabel: "Upload folder into this note",
-            upload: files => this.upload(files),
-            onError: error => this.showOperationError("Upload failed", error),
-        }));
         const exportButton = document.createElement("button");
         exportButton.type = "button";
-        exportButton.className = "notes-button";
+        exportButton.setAttribute("role", "menuitem");
         exportButton.textContent = "Export";
         exportButton.addEventListener("click", () => this.export());
-        actions.append(exportButton);
+        this.uploadControls = uploadPicker({
+            menuLabel: "More",
+            icon: "more",
+            filesLabel: "Upload files into this note",
+            folderLabel: "Upload folder into this note",
+            extraItems: [exportButton],
+            upload: files => this.upload(files),
+            onError: error => this.showOperationError("Upload failed", error),
+        });
+        actions.append(this.uploadControls.element);
+        head.append(actions);
         const tabs = document.createElement("div");
         tabs.className = "notes-tabs";
         this.noteTab = document.createElement("button");
@@ -149,7 +157,7 @@ export class NoteView {
         tabs.append(this.noteTab, this.historyTab);
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(head, chips.element, this.contextNotice, tabs, actions, this.uploadWarnings, this.notice, this.copyNotice, this.editor);
+        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
@@ -205,6 +213,21 @@ export class NoteView {
             pendingLinkClick = null;
             const mac = /^Mac/i.test(navigator.platform);
             if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
+            if (event.target instanceof Element && event.target.tagName === "INPUT" && event.target.classList.contains("cm-note-table-input")) {
+                const input = event.target as HTMLInputElement;
+                const position = input.selectionStart ?? 0;
+                for (const match of input.value.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
+                    if (position >= match.index! && position <= match.index! + match[0].length && match[1]) {
+                        let slashes = 0;
+                        for (let index = match.index! - 1; index >= 0 && input.value[index] === "\\"; index--) slashes++;
+                        if (slashes % 2 !== 0) return;
+                        event.preventDefault();
+                        this.links.follow(match[1]);
+                        return;
+                    }
+                }
+                return;
+            }
             const position = pending?.doc === this.buffer.view.state.doc
                 ? pending.position
                 : this.eventPosition(event);
@@ -214,14 +237,19 @@ export class NoteView {
                 const start = line.from + match.index!;
                 if (position >= start && position <= start + match[0].length && match[1]) {
                     let node = syntaxTree(this.buffer.view.state).resolveInner(start, 1);
-                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) node = node.parent;
+                    let inTableCell = false;
+                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) {
+                        if (node.name === "TableCell") inTableCell = true;
+                        node = node.parent;
+                    }
                     if (["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) return;
                     if (line.text[match.index! + match[0].length] === "(") return;
                     let slashes = 0;
                     for (let index = match.index! - 1; index >= 0 && line.text[index] === "\\"; index--) slashes++;
                     if (slashes % 2 !== 0) return;
                     event.preventDefault();
-                    this.links.follow(match[1]);
+                    this.links.follow(inTableCell || (event.target instanceof Element && event.target.closest(".cm-note-table-grid"))
+                        ? decodeTablePipes(match[1]) : match[1]);
                     break;
                 }
             }
@@ -243,30 +271,14 @@ export class NoteView {
         });
         this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
             event.preventDefault();
-            this.menu?.remove();
+            this.closeContextMenu?.(false);
             const position = this.eventPosition(event) ?? this.buffer.view.state.selection.main.head;
             const line = this.buffer.view.state.doc.lineAt(position);
             const originalDocument = this.buffer.getText();
-            const menu = document.createElement("div");
-            menu.className = "notes-context-menu";
-            menu.style.left = `${event.clientX}px`;
-            menu.style.top = `${event.clientY}px`;
-            menu.setAttribute("role", "menu");
-            menu.addEventListener("keydown", event => {
-                if (event.key === "Escape") { event.preventDefault(); menu.remove(); this.buffer.view.focus(); }
-            });
-            const copy = document.createElement("button");
-            copy.type = "button";
-            copy.setAttribute("role", "menuitem");
-            copy.textContent = "Copy link to paragraph";
-            copy.addEventListener("click", () => {
-                menu.remove();
-                void this.copyParagraph(line.number - 1, originalDocument);
-            });
-            menu.append(copy);
-            this.element.append(menu);
-            this.menu = menu;
-            copy.focus();
+            this.closeContextMenu = showContextMenu(this.element, event.clientX, event.clientY, [{
+                label: "Copy link to paragraph",
+                run: () => void this.copyParagraph(line.number - 1, originalDocument),
+            }], () => this.buffer.view.focus());
         });
         this.poller = new PollLoop({
             ...options.pollTiming,
@@ -339,6 +351,11 @@ export class NoteView {
 
     text(): string {
         return this.buffer.getText();
+    }
+
+    scrollToHeading(heading: string): void {
+        this.buffer.scrollToParagraph(headingLine(this.buffer.getText(), heading), true);
+        this.buffer.view.focus();
     }
 
     async scrollToParagraph(paragraph: number, blockId?: string | null, rev?: number): Promise<void> {
@@ -437,7 +454,8 @@ export class NoteView {
     }
 
     addEditorPicker(element: HTMLElement): void {
-        this.element.querySelector(".notes-editor-head")?.append(element);
+        const actions = this.element.querySelector(".notes-editor-actions");
+        actions?.prepend(element);
     }
 
     focusTitle(): void {
@@ -465,7 +483,8 @@ export class NoteView {
     destroy(): void {
         this.stopped = true;
         this.destroyed = true;
-        this.menu?.remove();
+        this.closeContextMenu?.(false);
+        this.uploadControls.destroy();
         this.links.destroy();
         this.poller.stop();
         this.saver.stop();

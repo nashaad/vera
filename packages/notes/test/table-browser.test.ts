@@ -87,6 +87,26 @@ async function cell(page: Page, row: number, column: number) {
         expect(await page.evaluate(() => window.tableTest.text())).toBe(table);
 
         await page.evaluate(text => window.tableTest.mount(text), table);
+        input = await cell(page, 1, 0);
+        await input.fill("");
+        for (const character of "[[Crow\\|Map]]") {
+            await page.keyboard.type(character);
+            expect(await page.evaluate(() => window.tableTest.text())).toContain("gold");
+            expect(await page.locator(".cm-note-table-grid tr").nth(1).locator("th, td").count()).toBe(2);
+        }
+        expect(await input.inputValue()).toBe("[[Crow\\|Map]]");
+        expect(await page.evaluate(() => window.tableTest.text())).toContain("[[Crow\\\\\\|Map]] | gold |");
+        expect(await page.locator(".cm-note-table-grid tr").nth(1).locator("th, td").count()).toBe(2);
+        await page.keyboard.press("Escape");
+        input = await cell(page, 1, 0);
+        expect(await input.inputValue()).toBe("[[Crow\\|Map]]");
+        await input.fill("");
+        await page.keyboard.type("[[Crow|label]]");
+        expect(await page.evaluate(() => window.tableTest.text())).toContain("[[Crow\\|label]]");
+        expect(await page.evaluate(() => window.tableTest.text())).toContain("gold");
+        expect(await page.locator(".cm-note-table-grid tr").nth(1).locator("th, td").count()).toBe(2);
+
+        await page.evaluate(text => window.tableTest.mount(text), table);
         await cell(page, 1, 0);
         for (const label of ["Add row", "Add column", "Delete row", "Delete column", "Align left", "Align center", "Align right", "Edit source"]) {
             expect(await page.getByRole("button", { name: label, exact: true }).count()).toBe(1);

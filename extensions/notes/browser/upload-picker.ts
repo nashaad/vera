@@ -1,13 +1,22 @@
 import { markdownFiles, prepareImport, relativePath, type ImportFiles } from "./import-files.ts";
+import { AccessibleMenu } from "./menu.ts";
 
 export interface UploadPickerOptions {
+    readonly menuLabel: string;
+    readonly icon?: "more" | "upload";
     readonly filesLabel: string;
     readonly folderLabel: string;
+    readonly extraItems?: readonly HTMLButtonElement[];
     readonly upload: (files: ImportFiles) => Promise<void>;
     readonly onError: (error: unknown) => void;
 }
 
-export function uploadPicker(options: UploadPickerOptions): HTMLElement {
+export interface UploadPicker {
+    readonly element: HTMLElement;
+    destroy(): void;
+}
+
+export function uploadPicker(options: UploadPickerOptions): UploadPicker {
     const element = document.createElement("div");
     element.className = "notes-upload-tools";
     const files = document.createElement("input");
@@ -22,10 +31,14 @@ export function uploadPicker(options: UploadPickerOptions): HTMLElement {
     folder.hidden = true;
     const pickFiles = button(options.filesLabel, () => files.click());
     const pickFolder = button(options.folderLabel, () => folder.click());
+    pickFiles.setAttribute("role", "menuitem");
+    pickFolder.setAttribute("role", "menuitem");
+    const menu = new AccessibleMenu(options.menuLabel, { icon: options.icon });
+    menu.menu.append(pickFiles, pickFolder, ...(options.extraItems ?? []));
     const choose = document.createElement("div");
     choose.className = "notes-upload-choice";
     choose.hidden = true;
-    element.append(pickFiles, pickFolder, files, folder, choose);
+    element.append(menu.element, files, folder, choose);
 
     const run = async (markdown: File, selected: readonly File[], fromFolder: boolean): Promise<void> => {
         choose.hidden = true;
@@ -81,7 +94,7 @@ export function uploadPicker(options: UploadPickerOptions): HTMLElement {
     };
     files.addEventListener("change", () => picked(files, false));
     folder.addEventListener("change", () => picked(folder, true));
-    return element;
+    return { element, destroy: () => menu.destroy() };
 }
 
 function button(label: string, click: () => void): HTMLButtonElement {

@@ -279,7 +279,8 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
-results. Choose New note to create a note, then edit its title and text.
+results. Choose New note in the page header to create a note, then edit its title
+and text. Notes and Markdown source follow the desktop theme and Appearance settings.
 
 The Vera editor previews Markdown as you edit. A wiki link shows its title or
 label; place the cursor on its line to see its source. Callouts show their title
@@ -314,11 +315,17 @@ page asks for a smaller selection.
 In the Vera editor, top-level GFM tables appear as grids. Select a cell to
 edit it, use the table controls to change rows, columns and alignment, or choose
 Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
-leaves the grid, and Alt+F10 focuses the table toolbar.
+leaves the grid, and Alt+F10 focuses the table toolbar. When editing a cell, type
+`[[Crow|label]]` to link with a label or `[[Crow\|Map]]` to link to a title
+containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
+`[[Crow\\\|Map]]` respectively.
 
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+If the list cannot load because the connection is unavailable, check the connection
+and try again. If a selected note is no longer available, choose another note or
+create one. The current editor stays open.
 
 The Vera editor, Markdown source and read-only embeds color code in closed fences
 for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
@@ -326,10 +333,11 @@ SQL, Go, Rust and diff. Put the language name or its usual abbreviation after
 the opening fence. Unknown languages and unclosed fences stay plain. Coloring
 does not change the saved Markdown.
 
-Choose Upload files to select a Markdown `.md` file and its images, or Upload
-folder to select a folder. If the selection contains multiple Markdown files,
-choose which one to upload. A new note is created from that file. To update an
-open note instead, use Upload into this note or Upload folder into this note.
+In the Notes page header, choose Upload > Files to select a Markdown `.md` file
+and its images, or Upload > Folder to select a folder. If the selection contains
+multiple Markdown files, choose which one to upload. A new note is created from
+that file. To update an open note instead, use More > Upload files into this note
+or More > Upload folder into this note in its header.
 Resolve open conflicts before uploading into an existing note. If conflicts are
 open, the upload is refused before writing and the page says `Resolve open
 conflicts before uploading into this note.` Other text can still be saved. If
@@ -362,8 +370,8 @@ Once the retention purge removes an unlinked item, its path shows a missing-imag
 placeholder. Image-only changes do not create a text revision; they increment a
 separate image-change counter for live refresh.
 
-Choose Export on an open note and select a destination in the save dialog. Vera
-saves a ZIP containing the Markdown text and linked images at their relative
+Choose More > Export on an open note and select a destination in the save
+dialog. Vera saves a ZIP containing the Markdown text and linked images at their relative
 paths. The exported Markdown carries block aliases and still-referenced deleted
 IDs in Vera-specific frontmatter, not Obsidian aliases. Resolved links to aliases
 are rewritten to the kept IDs. Other frontmatter and body bytes are preserved,
@@ -419,14 +427,26 @@ saved note and its open conflicts. After a desktop restart, reopen the note and
 its external editor. Generic page tabs are not restored, and an editor page with
 its own pane returns to its list. The saved default remains.
 
-In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
-paragraph, right-click it and choose Copy link to paragraph, then paste the link into
-another note. If copying fails, Notes shows the link so you can select and copy it.
-The copied title escapes `\`, `#`, `]` and `|`; when typing a link
-by hand, add a backslash before those characters in the title. Cmd-click a link
-(Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
-that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
-paragraph link with `!` to embed its text read-only.
+In the Vera editor, type `[[Crow's nest]]` to link to a note, or
+`[[Crow's nest|the lookout]]` to show a label. `[[Crow's nest#Lookout]]` opens
+at a heading, and `[[Crow's nest#Lookout|the lookout]]` adds a label. The first
+unescaped `|` starts the label; if headings are chained with `#`, the last one
+is used. Heading matching ignores case, surrounding whitespace and inline
+formatting. The first matching heading opens near the top with the caret on its
+line; if none matches, the note opens at the top.
+
+To link to a paragraph, right-click it and choose Copy link to paragraph, then
+paste the link into another note. Add a label after the paragraph ID, as in
+`[[Crow's nest#^abc123|the lookout]]`. If copying fails, Notes shows the link so
+you can select and copy it. The copied title escapes `\`, `#`, `]` and `|`;
+when typing a link by hand, add a backslash before those characters in the
+title. Without the escape, `#` and `|` are delimiters, not title characters.
+Cmd-click any part of a link (Ctrl-click on Windows and Linux), including in a
+table cell, to open its target. On macOS, Control-click opens the context menu
+instead. Prefix a paragraph link with `!` to embed its text read-only. A heading
+or label alone does not make a paragraph embed: `![[Crow's nest#Lookout]]` and
+`![[Crow's nest|the lookout]]` remain unresolved. Sized image embeds such as
+`![[image.png|300]]` continue to show the image.
 
 Backlinks at the bottom of a note show the linking note and paragraph, newest
 first, 50 at a time. When the open note receives a remote revision, its embeds
@@ -442,7 +462,9 @@ link resolves only when its ID identifies one of those notes.
 
 After upgrading an existing Notes store, the link index builds in the background.
 Backlinks and reports of broken links can be incomplete until indexing finishes.
-Exporting a note with deleted paragraph IDs waits for the link index to finish;
+A note saved before label and heading links were supported is re-indexed for
+those links when it is next saved. Exporting a note with deleted paragraph IDs
+waits for the link index to finish;
 other notes can still be exported.
 
 The Suggest keeping notes setting is separate from this page and does not direct

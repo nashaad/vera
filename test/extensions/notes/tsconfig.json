@@ -17,6 +17,8 @@
         "remote-marks.test.ts",
         "page-context.test.ts",
         "page-links.test.ts",
+        "page-table.test.ts",
+        "page-table-marks.test.ts",
         "page-open-with.test.ts",
         "editor-page-url.test.ts",
         "editor-conformance.test.ts",
@@ -26,6 +28,9 @@
         "page-upload-warnings.test.ts",
         "source-open-with.test.ts",
         "source-conflict-integration.test.ts",
+        "source-ux.test.ts",
+        "menu.test.ts",
+        "page-ux.test.ts",
         "source-*.test.tsx",
         "../../../extensions/notes/browser/**/*.ts",
         "../../../extensions/notes-source/browser/**/*.ts"

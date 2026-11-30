@@ -763,7 +763,7 @@ test("live revisions preserve link following, embeds, backlinks and Copy link", 
         expect(opened).toEqual([[targetId, 0], [referenceId, 0]]);
         editor.posAtCoords = () => 0;
         editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 60; i++) await Promise.resolve();
         const match = /^\[\[Chart#\^([a-z0-9]{6})\]\]$/.exec(copied[0] ?? "");
         expect(match).not.toBeNull();
@@ -803,7 +803,7 @@ test("Copy link maps the selected paragraph across a live revision", async () =>
         store.save({ id, baseRev: 1, text: "New\nFirst\nSecond\nThird", author: "person" });
         await clock.tick();
         expect(editor.state.doc.toString()).toBe("New\nFirst\nSecond\nThird");
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 60; i++) await Promise.resolve();
         const match = /^\[\[Chart#\^([a-z0-9]{6})\]\]$/.exec(copied[0] ?? "");
         expect(match).not.toBeNull();
@@ -821,7 +821,7 @@ test("Copy link uses a remotely renamed title after a live revision", async () =
         await clock.tick();
         editor.posAtCoords = () => 6;
         editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 60; i++) await Promise.resolve();
         const match = /^\[\[New Chart#\^([a-z0-9]{6})\]\]$/.exec(copied[0] ?? "");
         expect(match).not.toBeNull();
@@ -840,7 +840,7 @@ test("@core Copy link preserves typing while a remote revision arrives", async (
             Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
             editor.posAtCoords = () => 6;
             editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
             for (let i = 0; i < 30; i++) await Promise.resolve();
             expect(started).toBe(true);
             store.save({ id, baseRev: 1, text: "New\nFirst\nSecond\nThird", author: "person" });
@@ -865,7 +865,7 @@ test("Copy link refuses when a live revision changed the chosen paragraph", asyn
         editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
         store.save({ id, baseRev: 1, text: "First\nChanged\nThird", author: "person" });
         await clock.tick();
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 30; i++) await Promise.resolve();
         expect(copied).toEqual([]);
         expect(note.element.querySelector(".notes-status")?.textContent).toContain("paragraph changed");
@@ -884,7 +884,7 @@ test("Copy link refuses to proceed while a live conflict is unresolved", async (
         expect(note.element.querySelector(".notes-conflict-box")).not.toBeNull();
         editor.posAtCoords = () => 3;
         editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 40; i++) await Promise.resolve();
         expect(blockRequests).toBe(0);
         expect(copied).toEqual([]);
@@ -1079,7 +1079,7 @@ test("Copy link escapes titles and the copied link follows", async () => {
         Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
         editor.posAtCoords = () => 0;
         editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 60; i++) await Promise.resolve();
         expect(copied[0]).toMatch(/^\[\[C\\#\\\] chart#\^[a-z0-9]{6}\]\]$/);
         editor.dispatch({ changes: { from: editor.state.doc.length, insert: `\n${copied[0]}` } });

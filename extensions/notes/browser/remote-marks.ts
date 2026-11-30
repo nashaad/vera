@@ -108,15 +108,15 @@ const field = StateField.define<MarkState>({
 
 export const remoteMarks: Extension = [field, EditorView.baseTheme({
     ".notes-remote-line": {
-        backgroundColor: "rgba(120, 140, 160, 0.12)",
-        borderLeft: "3px solid #2f7fd8",
+        backgroundColor: "var(--vera-surface-hover)",
+        borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)",
     },
     ".notes-remote-label": {
         float: "right",
-        color: "#2f7fd8",
-        fontSize: "0.75em",
-        fontWeight: "bold",
-        paddingLeft: "0.75em",
+        color: "var(--vera-focus)",
+        fontSize: "var(--vera-font-size-label)",
+        fontWeight: "500",
+        paddingLeft: "calc(var(--vera-space) * 2)",
         userSelect: "none",
     },
 })];
