@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chromium } from "playwright-core";
+import { notesPageFixture } from "./page-fixture";
 
 const browserPath = process.env.NOTES_TEST_BROWSER;
 
@@ -8,6 +9,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
     if (!result.success || !result.outputs[0]) throw new Error(`Browser bundle failed: ${result.logs.join("\n")}`);
     const bundle = await result.outputs[0].text();
     const css = await Bun.file("clients/annex/styles.css").text();
+    const fixture = await notesPageFixture();
     const text = "Opening line\n\n![map|300](./crow.svg)\n\n![[./crow.svg|300]]\n\nLast paragraph.";
     const imagePaths: string[] = [];
     const server = Bun.serve({
@@ -18,7 +20,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
             const path = url.pathname.split("/").pop();
             if (path === "bundle.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
             if (path === "styles.css") return new Response(css, { headers: { "content-type": "text/css" } });
-            if (path === "") return new Response(`<!doctype html><link rel="stylesheet" href="/styles.css"><div id="root"></div><script type="module">import {mount} from '/bundle.js'; mount(document.querySelector('#root'),{api:'/api/',desktop:{setContextProvider(){},subscribeDraftAvailability(cb){cb(false);return ()=>{}},offerDraft(){},openPage(){},saveFile(){}}});</script>`, { headers: { "content-type": "text/html" } });
+            if (path === "") return new Response(fixture, { headers: { "content-type": "text/html" } });
             if (path === "image") {
                 imagePaths.push(url.searchParams.get("path") ?? "");
                 return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"></svg>', { headers: { "content-type": "image/svg+xml" } });

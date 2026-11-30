@@ -29,7 +29,10 @@
         "source-conflict-integration.test.ts",
         "source-ux.test.ts",
         "menu.test.ts",
+        "menu-bounds.test.ts",
         "page-ux.test.ts",
+        "page-f11b-ux2.test.ts",
+        "revision-display-f11b.test.ts",
         "source-*.test.tsx",
         "../../../extensions/notes/browser/**/*.ts",
         "../../../extensions/notes-source/browser/**/*.ts"

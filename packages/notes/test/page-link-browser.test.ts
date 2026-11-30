@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chromium } from "playwright-core";
+import { notesPageFixture } from "./page-fixture";
 
 interface ClipboardTestGlobal {
     copiedText: string;
@@ -14,6 +15,7 @@ const destination = "Destination text\n\n## **Café**\n\nFurther text";
     if (!result.success || !result.outputs[0]) throw new Error(`Browser bundle failed: ${result.logs.join("\n")}`);
     const bundle = await result.outputs[0].text();
     const css = await Bun.file("clients/annex/styles.css").text();
+    const fixture = await notesPageFixture();
     const resolutions: string[] = [];
     const paragraphs: unknown[] = [];
     const server = Bun.serve({
@@ -23,7 +25,7 @@ const destination = "Destination text\n\n## **Café**\n\nFurther text";
             const path = new URL(request.url).pathname.split("/").pop();
             if (path === "bundle.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
             if (path === "styles.css") return new Response(css, { headers: { "content-type": "text/css" } });
-            if (path === "") return new Response(`<!doctype html><link rel="stylesheet" href="/styles.css"><div id="root"></div><script type="module">import {mount} from '/bundle.js'; mount(document.querySelector('#root'),{api:'/api/',desktop:{setContextProvider(){},subscribeDraftAvailability(cb){cb(false);return ()=>{}},offerDraft(){},openPage(){},saveFile(){}}});</script>`, { headers: { "content-type": "text/html" } });
+            if (path === "") return new Response(fixture, { headers: { "content-type": "text/html" } });
             const body = request.method === "POST" ? await request.json() as Record<string, unknown> : {};
             if (path === "resolve-link") {
                 resolutions.push(String(body.target));
