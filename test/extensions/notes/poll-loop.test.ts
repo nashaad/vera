@@ -1,0 +1,190 @@
+import { describe, expect, test } from "bun:test";
+import { PollLoop } from "../../../extensions/notes/browser/poll-loop.ts";
+
+class Clock {
+    time = 0;
+    private nextId = 1;
+    private timers = new Map<number, { at: number; callback: () => void }>();
+
+    setTimer = (callback: () => void, delay: number): ReturnType<typeof setTimeout> => {
+        const id = this.nextId++;
+        this.timers.set(id, { at: this.time + delay, callback });
+        return id as unknown as ReturnType<typeof setTimeout>;
+    };
+
+    clearTimer = (timer: ReturnType<typeof setTimeout>): void => {
+        this.timers.delete(timer as unknown as number);
+    };
+
+    get count(): number { return this.timers.size; }
+
+    async advance(milliseconds: number): Promise<void> {
+        const end = this.time + milliseconds;
+        while (true) {
+            const next = [...this.timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+            if (!next || next[1].at > end) break;
+            this.time = next[1].at;
+            this.timers.delete(next[0]);
+            next[1].callback();
+            await Promise.resolve();
+            await Promise.resolve();
+        }
+        this.time = end;
+        await Promise.resolve();
+        await Promise.resolve();
+    }
+}
+
+function setup(poll?: () => Promise<void>, onError?: (error: unknown) => void) {
+    const clock = new Clock();
+    const calls: number[] = [];
+    let visible = true;
+    let saving = false;
+    let listener: (() => void) | undefined;
+    const loop = new PollLoop({
+        poll: poll ?? (async () => { calls.push(clock.time); }),
+        isSaving: () => saving,
+        isVisible: () => visible,
+        subscribeVisibility: callback => {
+            listener = callback;
+            return () => { listener = undefined; };
+        },
+        now: () => clock.time,
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+        onError,
+    });
+    return {
+        clock, loop, calls,
+        visible(value: boolean) { visible = value; listener?.(); },
+        saving(value: boolean) { saving = value; },
+        subscribed: () => listener !== undefined,
+    };
+}
+
+describe("PollLoop", () => {
+    test("starts after one second and polls at one second intervals", async () => {
+        const s = setup();
+        s.loop.start();
+        await s.clock.advance(999);
+        expect(s.calls).toEqual([]);
+        await s.clock.advance(3001);
+        expect(s.calls).toEqual([1000, 2000, 3000, 4000]);
+        s.loop.stop();
+        expect(s.clock.count).toBe(0);
+    });
+
+    test("hides without a timer and resumes at the earliest permitted time", async () => {
+        const s = setup();
+        s.loop.start();
+        await s.clock.advance(1000);
+        s.visible(false);
+        expect(s.clock.count).toBe(0);
+        await s.clock.advance(300);
+        s.visible(true);
+        await s.clock.advance(200);
+        s.visible(false);
+        s.visible(true);
+        await s.clock.advance(499);
+        expect(s.calls).toEqual([1000]);
+        await s.clock.advance(1);
+        expect(s.calls).toEqual([1000, 2000]);
+        s.visible(false);
+        await s.clock.advance(3000);
+        s.visible(true);
+        await s.clock.advance(0);
+        expect(s.calls).toEqual([1000, 2000, 5000]);
+        s.loop.stop();
+    });
+
+    test("skips saving ticks", async () => {
+        const s = setup();
+        s.saving(true);
+        s.loop.start();
+        await s.clock.advance(2000);
+        expect(s.calls).toEqual([]);
+        s.saving(false);
+        await s.clock.advance(1000);
+        expect(s.calls).toEqual([3000]);
+        s.loop.stop();
+    });
+
+    test("does not overlap slow polls, even across stop and restart", async () => {
+        let finish: (() => void) | undefined;
+        let count = 0;
+        const s = setup(() => { count++; return new Promise<void>(resolve => { finish = resolve; }); });
+        s.loop.start();
+        await s.clock.advance(1000);
+        await s.clock.advance(3000);
+        expect(count).toBe(1);
+        s.loop.stop();
+        s.loop.start();
+        await s.clock.advance(2000);
+        expect(count).toBe(1);
+        finish?.();
+        await Promise.resolve();
+        await s.clock.advance(999);
+        expect(count).toBe(1);
+        await s.clock.advance(1);
+        expect(count).toBe(2);
+        s.loop.stop();
+        finish?.();
+        await s.clock.advance(10000);
+        expect(count).toBe(2);
+        expect(s.clock.count).toBe(0);
+    });
+
+    test("@core leaves a full request interval after a slow poll", async () => {
+        let finish!: () => void;
+        const gate = new Promise<void>((resolve) => { finish = resolve; });
+        const requests: number[] = [];
+        let cycle = 0;
+        const s = setup(async () => {
+            requests.push(s.clock.time);
+            if (cycle++ === 0) await gate;
+            requests.push(s.clock.time);
+        });
+        s.loop.start();
+        await s.clock.advance(1000);
+        await s.clock.advance(1500);
+        finish();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(requests).toEqual([1000, 2500]);
+        await s.clock.advance(999);
+        expect(requests).toEqual([1000, 2500]);
+        await s.clock.advance(1);
+        expect(requests).toEqual([1000, 2500, 3500, 3500]);
+        s.loop.stop();
+    });
+
+    test("start and stop are idempotent and unsubscribe", async () => {
+        const s = setup();
+        s.loop.stop();
+        s.loop.start();
+        s.loop.start();
+        expect(s.clock.count).toBe(1);
+        expect(s.subscribed()).toBe(true);
+        s.loop.stop();
+        s.loop.stop();
+        expect(s.subscribed()).toBe(false);
+        await s.clock.advance(5000);
+        expect(s.calls).toEqual([]);
+        s.loop.start();
+        await s.clock.advance(1000);
+        expect(s.calls).toEqual([6000]);
+        s.loop.stop();
+    });
+
+    test("reports errors and continues even if the error handler throws", async () => {
+        const errors: unknown[] = [];
+        const error = new Error("poll failed");
+        let count = 0;
+        const s = setup(async () => { count++; throw error; }, value => { errors.push(value); throw error; });
+        s.loop.start();
+        await s.clock.advance(3000);
+        expect(count).toBe(3);
+        expect(errors).toEqual([error, error, error]);
+        s.loop.stop();
+    });
+});

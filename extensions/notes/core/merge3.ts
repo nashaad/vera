@@ -261,11 +261,28 @@ function commonLineEnding(values: string[]): string {
     for (const value of values) {
         if (!value) continue;
         const match = value.match(/\r?\n$/);
-        if (!match) return "";
+        if (!match) continue;
         if (ending !== undefined && ending !== match[0]) return "";
         ending = match[0];
     }
     return ending ?? "";
+}
+
+function joinedMergeText(
+    merged: TokenMerge<MergeLine>, sources: { base: MergeLine[]; head: MergeLine[]; incoming: MergeLine[] },
+): string {
+    return merged.values.map((line, index) => {
+        if (!line.text || line.text.endsWith("\n") || !merged.values[index + 1]?.text) return line.text;
+        const next = merged.origins[index + 1]!;
+        for (const source of ["incoming", "head", "base"] as const) {
+            const position = next[source];
+            if (position === undefined || position === 0) continue;
+            const ending = sources[source][position - 1]?.text.match(/\r?\n$/)?.[0];
+            if (ending) return line.text + ending;
+        }
+        const previous = merged.values[index - 1]?.text.match(/\r?\n$/)?.[0];
+        return line.text + (previous ?? "\n");
+    }).join("");
 }
 
 function wordSuggestion(base: string, mine: string, head: string): string | null {
@@ -414,10 +431,16 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
                 head: aligned.head, mine: mineHunks,
             });
     const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
-    const ambiguous = [...correspondence.conflicts, ...correspondence.noSuggestions].sort((left, right) => left.start - right.start);
+    const ambiguous = [...correspondence.conflicts, ...correspondence.noSuggestions, ...(anchored?.ambiguous ?? [])]
+        .sort((left, right) => left.start - right.start);
     const baseIdsByOwner = merged.conflicts.length ? idsByOwner(liftedBase, tokens.base) : new Map<number, string>();
     const mineIdsByOwner = merged.conflicts.length ? idsByOwner(liftedMine, tokens.incoming) : new Map<number, string>();
+    const unmarkedAmbiguities = anchored?.ambiguous ?? [];
+    const trimmedBoundaries = unmarkedAmbiguities.filter((range) => range.trimBoundary);
+    const excludedIncoming: IdLineSpan[] = [];
     let ambiguousIndex = 0;
+    let unmarkedIndex = 0;
+    let boundaryIndex = 0;
     const conflicts = merged.conflicts.map((conflict): MergeConflict => {
         const kept = headLines.slice(conflict.headStart, conflict.headStart + conflict.kept.length).join("");
         const original = baseLines.slice(conflict.start, conflict.start + conflict.base.length).join("");
@@ -425,6 +448,11 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         while (ambiguousIndex < ambiguous.length && ambiguous[ambiguousIndex]!.end <= conflict.start) ambiguousIndex++;
         const overlapsAmbiguity = ambiguous[ambiguousIndex] !== undefined
             && ambiguous[ambiguousIndex]!.start < conflict.start + conflict.base.length;
+        while (unmarkedIndex < unmarkedAmbiguities.length && unmarkedAmbiguities[unmarkedIndex]!.end <= conflict.start) unmarkedIndex++;
+        if (unmarkedAmbiguities[unmarkedIndex] !== undefined
+            && unmarkedAmbiguities[unmarkedIndex]!.start < conflict.start + conflict.base.length) {
+            excludedIncoming.push({ start: conflict.mineStart, end: conflict.mineStart + conflict.mine.length });
+        }
         const suggestion = overlapsAmbiguity ? null : wordSuggestion(textOf(conflict.base), textOf(conflict.mine), textOf(conflict.kept));
         let restoredSuggestion: string | null = null;
         if (suggestion !== null) {
@@ -435,9 +463,12 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
             }
         }
         const ending = commonLineEnding([kept, original, incoming]);
-        const trimEnding = (value: string) => ending && value.endsWith(ending)
-            ? value.slice(0, -ending.length)
-            : value;
+        while (boundaryIndex < trimmedBoundaries.length && trimmedBoundaries[boundaryIndex]!.end <= conflict.start) boundaryIndex++;
+        const boundary = trimmedBoundaries[boundaryIndex];
+        const trimBoundary = boundary !== undefined && boundary.start < conflict.start + conflict.base.length;
+        const trimEnding = (value: string) => trimBoundary
+            ? value.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "")
+            : ending && value.endsWith(ending) ? value.slice(0, -ending.length) : value;
         const firstKept = conflict.kept.findIndex((line) => line.text.trim());
         return {
             at: conflict.outputStart + Math.max(firstKept, 0),
@@ -467,7 +498,22 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
             if (output !== undefined) incomingProvenance.set(line, [{ start: output, end: output + 1 }]);
         }
     }
-    const restored = restoreIdsForMerge(base, head, normalized.text, textOf(merged.values), provenance, {
+    if (excludedIncoming.length) {
+        excludedIncoming.sort((left, right) => left.start - right.start);
+        for (const marker of liftedMine.ids) {
+            const owner = identityLine(tokens.incoming, marker);
+            let low = 0;
+            let high = excludedIncoming.length;
+            while (low < high) {
+                const middle = Math.floor((low + high) / 2);
+                if (excludedIncoming[middle]!.start <= owner) low = middle + 1;
+                else high = middle;
+            }
+            if (low > 0 && owner < excludedIncoming[low - 1]!.end) incomingProvenance.delete(marker.line);
+        }
+    }
+    const mergedText = anchored ? joinedMergeText(merged, tokens) : textOf(merged.values);
+    const restored = restoreIdsForMerge(base, head, normalized.text, mergedText, provenance, {
         base: liftedBase, head: liftedHead, incoming: liftedMine,
     }, conflicts.map((conflict) => conflict.at));
     for (const [index, conflict] of conflicts.entries()) conflict.at = restored.linePositions[index]!;

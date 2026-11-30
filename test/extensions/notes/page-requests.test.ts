@@ -25,7 +25,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
-            "list", "read", "save", "create", "rename", "delete",
+            "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle"].sort());
@@ -100,7 +100,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
                 doc: contested.id, rev: 2, at: 1, blockId: "plan",
                 kept: "Launch on Monday ^plan", base: "Launch on Friday ^plan",
                 mine: "Launch on Friday with toast ^plan", suggested: "Launch on Monday with toast ^plan",
-                author: "user", state: "open",
+                author: "person", state: "open",
             });
             expect(saved.patch).not.toBeNull();
             expect(await api.read(contested.id)).toEqual({ rev: 2, title: "Conflict", text: head });
@@ -108,6 +108,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             expect(open.conflicts).toEqual(saved.conflicts);
             expect(await post("resolve", { conflict: savedConflict.id, choice: "mine" })).toEqual({ rev: 3 });
             expect(await api.read(contested.id)).toEqual({ rev: 3, title: "Conflict", text: incoming });
+            expect((await post("history", { id: contested.id })).revisions[0]).toMatchObject({ rev: 3, author: "person" });
         } finally {
             globalThis.fetch = fetchBefore;
         }
@@ -133,7 +134,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const database = new Database(join(root, "notes.db"), { readonly: true });
         try {
             const authors = database.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id);
-            expect(authors.map((row) => row.author)).toEqual(["user", "user", "user"]);
+            expect(authors.map((row) => row.author)).toEqual(["person", "person", "person"]);
         } finally {
             database.close();
         }

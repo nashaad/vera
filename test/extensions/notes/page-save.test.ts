@@ -54,7 +54,7 @@ function success(rev: number, patch: readonly NoteTextChange[] | null = null, co
     };
 }
 
-function setup(buffer: SaveBuffer, initialText = buffer.getText()) {
+function setup(buffer: SaveBuffer, initialText = buffer.getText(), blockedReason?: () => string | undefined) {
     const clock = new Clock();
     const calls: PendingSave[] = [];
     const statuses: Array<{ status: SaveStatus; message?: string }> = [];
@@ -63,6 +63,7 @@ function setup(buffer: SaveBuffer, initialText = buffer.getText()) {
         rev: 1,
         text: initialText,
         buffer,
+        blockedReason,
         setTimer: clock.set,
         clearTimer: clock.clear,
         save: (rev, text) => new Promise((resolve, reject) => calls.push({ rev, text, resolve, reject })),
@@ -198,5 +199,37 @@ describe("Notes page save loop", () => {
         calls[1]!.resolve(success(2));
         expect(await retry).toBe(true);
         expect(statuses.at(-1)?.status).toBe("saved");
+    });
+
+    test("@core pausing during a save preserves the draft and stops later saves", async () => {
+        const buffer = new Buffer("crow");
+        let blocked = false;
+        const { clock, calls, statuses, loop } = setup(buffer, buffer.text, () => blocked ? "Copy your draft." : undefined);
+        buffer.text = "crow sails";
+        const saving = loop.saveNow();
+        buffer.text = "crow sails north";
+        blocked = true;
+        loop.changed();
+        calls[0]!.resolve(success(2, [{ from: 0, to: 4, insert: "raven" }]));
+        expect(await saving).toBe(false);
+        expect(buffer.text).toBe("crow sails north");
+        expect(loop.snapshot()).toEqual({ rev: 2, text: "raven sails" });
+        expect(statuses.at(-1)).toEqual({ status: "error", message: "Copy your draft." });
+        clock.tick(1000);
+        expect(calls).toHaveLength(1);
+        expect(await loop.saveNow()).toBe(false);
+        expect(calls).toHaveLength(1);
+    });
+
+    test("@core stopping during a save does not update the closed editor", async () => {
+        const buffer = new Buffer("crow");
+        const { calls, statuses, loop } = setup(buffer);
+        buffer.text = "crow sails";
+        const saving = loop.saveNow();
+        loop.stop();
+        calls[0]!.resolve(success(2, [{ from: 0, to: 4, insert: "raven" }]));
+        expect(await saving).toBe(false);
+        expect(buffer.text).toBe("crow sails");
+        expect(statuses.at(-1)?.status).toBe("saving");
     });
 });
