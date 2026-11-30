@@ -197,7 +197,9 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
     expect(columns).toContain("block_id");
     const id = insert(db, note.id, 1);
     db.exec(`DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state;
-        ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1`);
+        DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path;
+        ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at;
+        ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1`);
     db.close(); store.close();
     const reopened = NotesStore.open(path);
     try {
@@ -225,7 +227,9 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
 test("@core a failed migration rolls back its earlier schema step", () => {
     const { store, note, db, path } = setup();
     const id = insert(db, note.id, 1);
-    db.exec("ALTER TABLE conflicts DROP COLUMN at; PRAGMA user_version = 1");
+    db.exec(`DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state;
+        DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path;
+        ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; PRAGMA user_version = 1`);
     db.close(); store.close();
     expect(() => NotesStore.open(path)).toThrow("duplicate column name: block_id");
     const current = new Database(path);

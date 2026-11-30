@@ -2,7 +2,7 @@ import { Lexer } from "marked";
 import { blocks, type Block } from "../blocks.ts";
 import { liftIds } from "../core/ids.ts";
 import { parseLinks } from "../core/parse.ts";
-import { parseWikiTarget } from "../link-target.ts";
+import { parseWikiTarget, wikiImageTarget } from "../link-target.ts";
 
 export interface ParsedWikiLink {
     readonly title: string;
@@ -31,7 +31,9 @@ export function parseWikiLinks(text: string): ParsedWikiLink[] {
             if (text[position] === "\n") line++;
             position++;
         }
-        const target = parseWikiTarget(text.slice(link.start + prefix.length, link.start + prefix.length + link.target.length));
+        const rawTarget = text.slice(link.start + prefix.length, link.start + prefix.length + link.target.length);
+        if (link.embed && wikiImageTarget(rawTarget)) continue;
+        const target = parseWikiTarget(rawTarget);
         if (!target) continue;
         while (nextBlock < sourceBlocks.length && sourceBlocks[nextBlock]!.start <= line) {
             const block = sourceBlocks[nextBlock++]!;

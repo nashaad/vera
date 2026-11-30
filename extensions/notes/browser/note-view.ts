@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import { ChangeSet } from "@codemirror/state";
+import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
@@ -13,9 +14,12 @@ import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
 import { NoteLinks, type OpenLink } from "./links.ts";
+import { imageEmbed, imageResolver } from "./image-view.ts";
+import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { uploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
@@ -43,6 +47,9 @@ export class NoteView {
     private applyingRemote = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
+    private imageVersion = 0;
+    private observedImageVersion = 0;
+    private busy = false;
     private readonly editor: HTMLElement;
     private readonly noteTab: HTMLButtonElement;
     private readonly historyTab: HTMLButtonElement;
@@ -55,7 +62,7 @@ export class NoteView {
         readonly id: string,
         note: NoteContent,
         private readonly onRename: () => void,
-        desktop: VeraAnnexDesktopContext,
+        private readonly desktop: VeraAnnexDesktopContext,
         options: NoteViewOptions = {},
     ) {
         this.savedTitle = note.title;
@@ -77,7 +84,7 @@ export class NoteView {
         this.status.setAttribute("aria-live", "polite");
         this.status.textContent = "Saved";
         head.append(this.title, this.status);
-        const chips = createDraftChips(desktop, () => this.currentTitle());
+        const chips = createDraftChips(this.desktop, () => this.currentTitle());
         this.stopDraftChips = chips.destroy;
         this.contextNotice = document.createElement("p");
         this.contextNotice.className = "notes-context-notice";
@@ -87,6 +94,20 @@ export class NoteView {
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
+        const actions = document.createElement("div");
+        actions.className = "notes-editor-actions";
+        actions.append(uploadPicker({
+            filesLabel: "Upload into this note",
+            folderLabel: "Upload folder into this note",
+            upload: files => this.upload(files),
+            onError: error => this.showOperationError("Upload failed", error),
+        }));
+        const exportButton = document.createElement("button");
+        exportButton.type = "button";
+        exportButton.className = "notes-button";
+        exportButton.textContent = "Export";
+        exportButton.addEventListener("click", () => this.export());
+        actions.append(exportButton);
         const tabs = document.createElement("div");
         tabs.className = "notes-tabs";
         this.noteTab = document.createElement("button");
@@ -101,11 +122,13 @@ export class NoteView {
         tabs.append(this.noteTab, this.historyTab);
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(head, chips.element, this.contextNotice, tabs, this.notice, this.editor);
+        this.element.append(head, chips.element, this.contextNotice, tabs, actions, this.notice, this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
         this.element.append(this.links.backlinks);
+        const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
+        const resolveImageEmbed = imageEmbed(resolve);
         this.buffer = new EditorBuffer(
             this.editor,
             note.text,
@@ -123,7 +146,7 @@ export class NoteView {
                 }
             },
             [remoteMarks],
-            target => this.links.embed(target),
+            { imageResolver: resolve, resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target) },
         );
         this.buffer.view.contentDOM.addEventListener("click", (event) => {
             const mac = /^Mac/i.test(navigator.platform);
@@ -197,7 +220,7 @@ export class NoteView {
         this.poller = new PollLoop({
             ...options.pollTiming,
             poll: () => this.poll(),
-            isSaving: () => this.saver.isSaving() || this.conflicts.isPaused(),
+            isSaving: () => this.busy || this.saver.isSaving() || this.conflicts.isPaused(),
             isVisible: () => this.isVisible(),
             subscribeVisibility: (listener) => {
                 document.addEventListener("visibilitychange", listener);
@@ -237,6 +260,11 @@ export class NoteView {
     }
 
     async flush(): Promise<boolean> {
+        if (this.busy) return false;
+        return this.flushContent();
+    }
+
+    private async flushContent(): Promise<boolean> {
         if (this.transition !== undefined) await this.transition;
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
@@ -275,6 +303,55 @@ export class NoteView {
         } catch (error) {
             if (!this.destroyed) this.showMessage(error instanceof Error ? error.message : "Could not find the paragraph.", true);
         }
+    }
+
+    private async upload(files: ImportFiles): Promise<void> {
+        if (this.busy || this.destroyed) throw new Error("A note operation is already in progress.");
+        this.busy = true;
+        this.buffer.setReadOnly(true);
+        this.title.readOnly = true;
+        try {
+            if (!await this.flushContent()) return;
+            const saved = await this.saver.upload(files.text, async (baseRev) => {
+                const response = await this.api.upload(files, { doc: this.id, baseRev });
+                if (response.result === undefined) throw new Error("The upload did not return a save result.");
+                return response.result;
+            });
+            if (saved) {
+                this.imageVersion++;
+                refreshImageSources(this.buffer.view);
+                this.onRename();
+            }
+        } finally {
+            if (!this.destroyed) {
+                this.title.readOnly = false;
+                this.buffer.setReadOnly(false);
+            }
+            this.busy = false;
+        }
+    }
+
+    private export(): void {
+        if (this.busy || this.destroyed) return;
+        const name = `${this.title.value.trim().replace(/[\\/\\\\\x00-\x1f]/g, "_") || "Untitled note"}.zip`;
+        void this.desktop.saveFile(name, async () => {
+            if (this.destroyed || this.busy) throw new Error("The note is no longer open.");
+            this.busy = true;
+            this.buffer.setReadOnly(true);
+            this.title.readOnly = true;
+            try {
+                if (!await this.flushContent()) throw new Error("Save the note before exporting.");
+                return this.api.exportUrl(this.id);
+            } finally {
+                if (!this.destroyed) {
+                    this.title.readOnly = false;
+                    this.buffer.setReadOnly(false);
+                }
+                this.busy = false;
+            }
+        }).catch(() => {
+            if (!this.destroyed) this.showExportError();
+        });
     }
 
     addEditorPicker(element: HTMLElement): void {
@@ -369,7 +446,7 @@ export class NoteView {
     }
 
     private async showHistory(): Promise<void> {
-        if (this.history !== undefined || this.transition !== undefined) return;
+        if (this.busy || this.history !== undefined || this.transition !== undefined) return;
         this.editor.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
@@ -398,7 +475,7 @@ export class NoteView {
     }
 
     private async restoreRevision(rev: number): Promise<void> {
-        if (this.transition !== undefined) return;
+        if (this.busy || this.transition !== undefined) return;
         const pending = (async () => {
             await this.api.restore(this.id, rev);
             const note = await this.api.read(this.id);
@@ -450,13 +527,30 @@ export class NoteView {
         else if (status === "saving") this.status.textContent = "Saving";
         else if (status === "saved") this.status.textContent = "Saved";
         else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
+        else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
         else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
+    }
+
+    private showExportError(): void {
+        this.status.textContent = "This file could not be saved.";
+        this.status.classList.add("notes-error");
+    }
+
+    private showOperationError(label: string, error: unknown): void {
+        const message = error instanceof Error && error.message ? error.message : "Please try again.";
+        this.status.textContent = `${label}: ${message}`;
+        this.status.classList.add("notes-error");
     }
 
     private async poll(): Promise<void> {
         const base = this.saver.snapshot();
         const head = await this.api.head(this.id);
         if (!this.canApply(base.rev)) return;
+        if (head.image_version !== this.observedImageVersion) {
+            this.observedImageVersion = head.image_version;
+            this.imageVersion++;
+            refreshImageSources(this.buffer.view);
+        }
         if (head.rev <= base.rev) {
             await this.links.pollTarget();
             this.clearLiveError();
@@ -472,6 +566,8 @@ export class NoteView {
         if (applied) {
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
+            this.imageVersion++;
+            refreshImageSources(this.buffer.view);
         }
         this.clearLiveError();
     }
@@ -485,6 +581,7 @@ export class NoteView {
 
     private canApply(rev: number): boolean {
         return !this.stopped
+            && !this.busy
             && this.transition === undefined
             && this.history === undefined
             && this.isVisible()

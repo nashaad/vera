@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { recordRecent, RECENT_TITLE_LIMIT } from "../browser/recents.ts";
 import { useAnnexPaneContext } from "./useAnnexPaneContext.ts";
+import { useAnnexFileSave } from "./useAnnexFileSave.ts";
 
 interface AnnexFrameProps {
     readonly annex: AnnexPagesAnswer;
@@ -19,6 +20,7 @@ interface AnnexFrameProps {
 export function AnnexFrame({ annex, entry, title, round, path, visible, eligible }: AnnexFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
     const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex);
+    const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);
     return (
         <iframe
             key={`${annex.url}${entry}:${round}`}
@@ -29,6 +31,7 @@ export function AnnexFrame({ annex, entry, title, round, path, visible, eligible
             src={`${annex.url}${entry.slice(1)}`}
             onLoad={() => {
                 recordRecent({ kind: "annex", target: entry, title: title.slice(0, RECENT_TITLE_LIMIT) });
+                save.loaded();
                 context.loaded();
             }}
             sandbox="allow-scripts allow-same-origin allow-forms"

@@ -14,7 +14,7 @@ test("references migrate, resolve duplicates by block, and follow writes", () =>
     const source = store.create({ title: "Map", text: "[[crow#^first]] ^source", author: "person", now: 10 });
     store.close();
     const raw = new Database(path);
-    raw.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
+    raw.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 3");
     raw.close();
     store = NotesStore.open(path);
     const inspect = new Database(path);

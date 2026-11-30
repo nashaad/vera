@@ -24,7 +24,7 @@ test("disk indexing resumes in batches, skips a failing note, and sees edits", (
         }));
         store.close();
         database = new Database(path);
-        database.exec("PRAGMA foreign_keys = ON; DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
+        database.exec("PRAGMA foreign_keys = ON; DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 3");
         database.close();
         store = NotesStore.open(path);
         database = new Database(path);
@@ -69,7 +69,7 @@ test("live title resolution and reference reconciliation survive skipped titles 
         const source = store.create({ title: "Map", text: "empty", author: "person" });
         store.close();
         database = new Database(path);
-        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
+        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 3");
         database.close();
         store = NotesStore.open(path);
         database = new Database(path);
@@ -106,7 +106,7 @@ test("opening a store schedules backlog indexing", async () => {
         const source = store.create({ title: "Map", text: "[[Lantern]]", author: "person" });
         store.close();
         database = new Database(path);
-        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
+        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 3");
         database.close();
         store = NotesStore.open(path);
         database = new Database(path);
@@ -134,7 +134,7 @@ test("skipped notes retry after reopening without spinning on a persistent failu
         const source = store.create({ title: "Map", text: "[[Lantern]]", author: "person" });
         store.close();
         database = new Database(path);
-        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
+        database.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 3");
         database.close();
         store = NotesStore.open(path);
         database = new Database(path);

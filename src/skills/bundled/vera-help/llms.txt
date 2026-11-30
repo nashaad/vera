@@ -33,8 +33,9 @@ Escape stops a running turn from the desktop composer or transcript, after any o
 In the desktop, open Notes from the sidebar or right pane to create, search, rename and edit notes stored locally; edits save automatically or with Cmd+S (Ctrl+S on Windows and Linux). Manual: `docs/desktop.md`.
 In Notes, link or embed a note paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted. Manual: `docs/desktop.md`.
 An embedded paragraph refreshes when its target note is edited. Manual: `docs/desktop.md`.
+In Notes, upload a Markdown file with its local images from selected files or a folder, either as a new note or into an open note, and export a note with its linked images as a ZIP. Manual: `docs/desktop.md`.
 Open with lets you choose an installed Notes editor and make it the default. Manual: `docs/desktop.md`.
-An open Notes page shows changes made elsewhere, and offers Keep theirs or Use mine when a remote edit conflicts with your draft. If saving and live updates pause, copy your draft before reopening the note. Save drafts and resolve conflicts before a host restart, since the page can reload. Manual: `docs/desktop.md`.
+An open Notes page shows changes made elsewhere while visible, and offers Keep theirs or Use mine when a remote edit conflicts with your draft. If saving and live updates pause, copy your draft before reopening the note. Save drafts and resolve conflicts before a host restart, since the page can reload. Manual: `docs/desktop.md`.
 In the right pane, add an open note or selection to context and offer note-specific drafts to an open composer. Manual: `docs/desktop.md`.
 When a Notes save meets changes made elsewhere, Vera merges them and shows the kept text and your text for conflicts. Manual: `docs/desktop.md`.
 In Notes, History shows a note's revisions and lets the user restore an earlier one. Manual: `docs/desktop.md`.

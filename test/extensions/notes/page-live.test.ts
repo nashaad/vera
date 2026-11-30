@@ -53,7 +53,7 @@ async function withPage(text: string, run: (page: {
         const created = db.create({ title: "Chart", text, author: "person" });
         options.beforeOpen?.(db, created.id);
         const api = {
-            head: async (id: string) => ({ rev: db.head(id) }),
+            head: async (id: string) => db.headState(id),
             changes: async (id: string, from: number) => {
                 const result = db.changes(id, from);
                 return delayChanges ? delayChanges(result) : result;
@@ -77,6 +77,7 @@ async function withPage(text: string, run: (page: {
                 return { block_id: result.blockId, rev: result.rev, patch: result.patch };
             },
             restoreBlock: async (id: string, blockId: string, baseRev?: number) => db.restoreBlock({ id, blockId, baseRev, author: "person" }),
+            imageUrl: (id: string, path: string, version: number) => `https://example.test/image?${new URLSearchParams({ id, path, version: String(version) })}`,
             rename: async (id: string, title: string) => db.rename(id, title),
             history: async (id: string, before?: number) => {
                 const page = db.history(id, { before });
@@ -216,8 +217,8 @@ test("@core a hidden Notes pane stops polling until it is shown", async () => {
                 height: geometryVisible ? 600 : 0,
             }) as DOMRect;
             let heads = 0;
-            const head = store.head.bind(store);
-            store.head = (noteId) => { heads++; return head(noteId); };
+            const head = store.headState.bind(store);
+            store.headState = (noteId) => { heads++; return head(noteId); };
             observer!.show(true);
             geometryVisible = false;
             store.save({ id, baseRev: 1, text: "raven\n", author: "agent:deck" });
@@ -242,6 +243,41 @@ test("@core a hidden Notes pane stops polling until it is shown", async () => {
         if (original === undefined) delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
         else Object.defineProperty(globalThis, "IntersectionObserver", original);
     }
+});
+
+test("live polling refreshes image links when only the image changes", async () => {
+    const text = "Chart\n\n![map](map.png)\n";
+    await withPage(text, async ({ store, id, note, clock }) => {
+        const before = note.element.querySelector<HTMLImageElement>(".notes-image img");
+        expect(before?.src).toContain("version=0");
+        const item = { id: "img_map", hash: "map-hash", mime: "image/png", size: 1 };
+        const result = store.saveWithImages(
+            { id, baseRev: 1, text, author: "person" },
+            [{ path: "map.png", item: item.id }],
+            "chart.md",
+            [item],
+        );
+        expect(result.rev).toBe(1);
+        expect(store.headState(id)).toEqual({ rev: 1, image_version: 1 });
+        await clock.tick();
+        expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
+        expect(store.read(id)?.text).toBe(text);
+    });
+});
+
+test("wiki images refresh beside paragraph embeds for image-like note titles", async () => {
+    const text = "Chart\n\n![[map.png]]\n\n![[Map.png#^anchor]]\n";
+    await withPage(text, async ({ store, id, note, clock }) => {
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=0");
+        expect(note.element.querySelector(".notes-embed .cm-content")?.textContent).toContain("North ^anchor");
+        expect(store.brokenLinks(id).broken_links).toEqual([]);
+        const item = { id: "img_map", hash: "map-hash", mime: "image/png", size: 1 };
+        store.saveWithImages({ id, baseRev: 1, text, author: "person" }, [{ path: "map.png", item: item.id }], "chart.md", [item]);
+        await clock.tick();
+        expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
+        expect(note.element.querySelector(".notes-embed .cm-content")?.textContent).toContain("North ^anchor");
+    }, undefined, { beforeOpen: store => { store.create({ title: "Map.png", text: "North ^anchor", author: "person" }); } });
 });
 
 test("@core delayed polling result does not overwrite a completed save", async () => {

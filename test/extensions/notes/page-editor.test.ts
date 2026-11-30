@@ -43,6 +43,23 @@ describe("Notes page editor saves", () => {
         restoreDOM();
     });
 
+    test("export failures show only the existing save error", async () => {
+        const api = {} as NotesApi;
+        const desktop = new FakeDesktop();
+        desktop.saveFile = async () => { throw new Error("private transfer reason"); };
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, desktop);
+        document.body.append(note.element);
+        try {
+            const button = [...note.element.querySelectorAll("button")].find(element => element.textContent === "Export");
+            expect(button).toBeDefined();
+            button!.click();
+            await settle();
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("This file could not be saved.");
+        } finally {
+            note.destroy();
+        }
+    });
+
     test("@core Cmd+S saves immediately and shows returned conflict text", async () => {
         const calls: Array<{ rev: number; text: string }> = [];
         const conflict: NoteConflict = {

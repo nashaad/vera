@@ -7,8 +7,12 @@ export function installStyle(): void {
     style.textContent = `
         .notes-page { padding: 24px; max-width: 1200px; margin: 0 auto; }
         .notes-header, .notes-tools, .notes-paging, .notes-editor-head { display: flex; align-items: center; gap: 12px; }
-        .notes-header { justify-content: space-between; margin-bottom: 18px; }
+        .notes-header { justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; }
         .notes-header h1 { margin: 0; font-size: var(--vera-font-size-title); font-weight: 600; }
+        .notes-header-actions, .notes-editor-actions, .notes-upload-tools, .notes-upload-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .notes-upload-choice[hidden] { display: none; }
+        .notes-upload-choice label { display: flex; align-items: center; gap: 8px; }
+        .notes-upload-choice select { max-width: 240px; font: inherit; }
         .notes-tools { justify-content: flex-end; margin-bottom: 16px; }
         .notes-page button, .notes-page input { font: inherit; }
         .notes-button, .notes-search { border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-sm); padding: 6px 10px; background: var(--vera-surface-panel); color: var(--vera-text); }
@@ -25,6 +29,9 @@ export function installStyle(): void {
         .notes-paging { justify-content: space-between; margin-top: 8px; }
         .notes-editor { min-height: 490px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius); background: var(--vera-surface-panel); }
         .notes-editor-head { justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-editor-actions { padding: 10px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-image-missing { display: inline-block; padding: 8px; color: var(--vera-text-muted); border: 1px dashed var(--vera-border-input); overflow-wrap: anywhere; }
+        .notes-image-missing[hidden], .notes-image img[hidden] { display: none; }
         .notes-editor-picker { position: relative; flex: none; }
         .notes-editor-menu { position: absolute; z-index: 2; right: 0; min-width: 200px; padding: 4px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius-sm); background: var(--vera-surface-panel); }
         .notes-editor-menu[hidden] { display: none; }

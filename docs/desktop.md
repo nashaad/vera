@@ -301,6 +301,41 @@ Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 
+Choose Upload files to select a Markdown `.md` file and its images, or Upload
+folder to select a folder. If the selection contains multiple Markdown files,
+choose which one to upload. A new note is created from that file. To update an
+open note instead, use Upload into this note or Upload folder into this note.
+If the note changed since the upload's base revision, the upload is refused
+before writing and the page says `This note changed. Upload again.`
+The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
+images in the selection are matched by path relative to the Markdown file.
+Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
+paragraph embed instead, even when the note title ends in an image extension.
+Use the folder picker for images in subfolders. Each image may be up to 10 MiB;
+its content must match its file type and its filename must have a recognized
+image extension. An upload refuses an image path if any directory component ends
+in `.md`, regardless of case. An upload can include up to 200 images and
+128 MiB of image data. A note can hold up to 500 image items and 120 MiB of stored
+image data, including retained unlinked items. A note can have up to 1,000
+linked paths, each at most 1,024 UTF-8 bytes. Linked output is limited to 120 MiB,
+summed over linked paths, including aliases. An image linked at two paths counts
+twice, even if the paths normalize to the same export filename. References without
+an uploaded image stay in the text and show a missing-image placeholder.
+
+When an image path leaves the Markdown, its link is retained for 30 days.
+Restoring or adding that path again within retention can show the image. A later
+upload with different bytes at the same path replaces its current mapping, so
+restoring older text shows the current image at that path, not the older bytes.
+Once the retention purge removes an unlinked item, its path shows a missing-image
+placeholder. Image-only changes do not create a text revision; they increment a
+separate image-change counter for live refresh.
+
+Choose Export on an open note and select a destination in the save dialog. Vera
+saves a ZIP containing the Markdown text and linked images at their relative
+paths. Export saves the note first and transfers the ZIP in a separate process.
+Cancel the dialog to leave without exporting. If saving or exporting fails, the
+page shows an error. An incomplete export fails without replacing the destination.
+
 While the page is visible, changes made elsewhere appear in the open note.
 Changed paragraphs have a margin mark naming the author and revision; editing a
 marked paragraph clears its mark. Incoming changes preserve the cursor and undo.

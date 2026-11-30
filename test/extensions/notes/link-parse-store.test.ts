@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { parseWikiLinks } from "../../../extensions/notes/store/link-parse.ts";
-import { escapeWikiTitle, parseWikiTarget } from "../../../extensions/notes/link-target.ts";
+import { escapeWikiTitle, parseWikiTarget, wikiImageTarget } from "../../../extensions/notes/link-target.ts";
+import { imageReferences } from "../../../extensions/notes/image-references.ts";
 
 test("indexes wiki links and their source paragraphs", () => {
     expect(parseWikiLinks([
@@ -26,6 +27,17 @@ test("escaped titles round trip through target parsing and indexing", () => {
         ]);
     }
     expect(parseWikiTarget("C#")).toBeNull();
+});
+
+test("wiki images and paragraph embeds remain distinct", () => {
+    const text = "![[map.png]] ![[map.png|Chart]] ![[Map.png#^anchor]] [[map.png]]";
+    expect(wikiImageTarget("map.png")).toEqual({ path: "map.png", alt: "map.png" });
+    expect(wikiImageTarget("Map.png#^anchor")).toBeNull();
+    expect(parseWikiLinks(text)).toEqual([
+        { title: "Map.png", blockId: "anchor", fromId: null, line: 0, embed: true },
+        { title: "map.png", blockId: null, fromId: null, line: 0, embed: false },
+    ]);
+    expect(imageReferences(text)).toEqual(["map.png"]);
 });
 
 test("indexes links inside list items and standalone identified blocks", () => {

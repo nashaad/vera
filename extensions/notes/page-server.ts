@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
+import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 
 const MAX_PREFERENCE_BYTES = 4096;
@@ -35,6 +36,7 @@ async function preferenceBody(request: Request): Promise<unknown> {
 }
 
 export function activatePage(page: VeraAnnexPageApi): void {
+    installImageRoutes(page);
     page.route("editors", (request, url) => {
         if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
         const offset = url.searchParams.get("offset") ?? "0";
@@ -69,7 +71,7 @@ export function activatePage(page: VeraAnnexPageApi): void {
         }
     });
     for (const name of [
-        "list", "read", "head", "changes", "save", "create", "rename", "delete",
+        "list", "head", "changes", "save", "create", "rename", "delete",
         "history", "revision", "restore", "conflicts", "resolve",
         "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
     ]) {

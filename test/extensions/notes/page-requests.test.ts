@@ -11,6 +11,37 @@ import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
+test("image uploads attribute creates and text changes to authenticated origins", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-image-author-"));
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+    try {
+        const signal = AbortSignal.timeout(10_000);
+        const page = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });
+        const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" });
+        const upload = async (call: typeof page, text: string, doc?: string, baseRev?: number) => {
+            const manifest = { name: "map.md", sourcePath: "map.md", textSize: Buffer.byteLength(text), images: [], ...(doc === undefined ? {} : { doc, baseRev }) };
+            const start = await call("image-upload-start", { manifest }) as { uploadId: string };
+            return await call("image-upload-finish", { uploadId: start.uploadId, text, author: "spoofed", caller: "spoofed" }) as { note: { id: string } };
+        };
+        const person = await upload(page, "person one");
+        await upload(editor, "editor two", person.note.id, 1);
+        const external = await upload(editor, "editor one");
+        await upload(page, "person two", external.note.id, 1);
+        const db = new Database(join(root, "notes.db"), { readonly: true });
+        try {
+            const authors = (id: string) => db.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id).map(row => row.author);
+            expect(authors(person.note.id)).toEqual(["person", "editor:acme.editor"]);
+            expect(authors(external.note.id)).toEqual(["editor:acme.editor", "person"]);
+        } finally { db.close(); }
+    } finally {
+        await dispose?.();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("notes page routes forward to host handlers backed by SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
@@ -23,6 +54,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
         activatePage({
+            storage: { profile: root, machine: root },
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
         } as never);
@@ -30,8 +62,15 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
+            "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
         ].sort());
-        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle", "editors", "editor-default"].sort());
+        expect([...routes.keys()].sort()).toEqual([
+            "list", "read", "head", "changes", "save", "create", "rename", "delete",
+            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default",
+            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "upload-start", "upload-image", "upload-abort", "upload-finish", "image", "export",
+        ].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));
@@ -191,7 +230,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const missing = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(missing, new URL(missing.url));
             expect(response.status).toBe(500);
-            expect(await response.json()).toEqual({ error: "note not found" });
+            expect(await response.json()).toEqual({ error: name === "read" ? "Notes request failed." : "note not found" });
         }
         const request = new Request("http://localhost/read");
         expect((await routes.get("read")!(request, new URL(request.url))).status).toBe(405);

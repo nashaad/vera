@@ -7,3 +7,11 @@ export function parseWikiTarget(target: string): { title: string; blockId: strin
     if (!match) return null;
     return { title: match[1]!.replace(/\\([\\#\]|])/g, "$1"), blockId: match[2] ?? null };
 }
+
+export function wikiImageTarget(target: string): { path: string; alt: string } | null {
+    if (parseWikiTarget(target)?.blockId) return null;
+    const [rawPath, alias] = target.split("|", 2);
+    const path = rawPath?.trim();
+    if (!path || !/\.(?:png|jpe?g|gif|webp|svg)(?:[?#].*)?$/i.test(path)) return null;
+    return { path, alt: alias?.trim() || path };
+}

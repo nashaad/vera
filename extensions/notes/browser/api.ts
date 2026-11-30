@@ -1,4 +1,5 @@
 import type { BrokenLinkCursor, BrokenLinkPage, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, SaveNoteResult } from "../types.ts";
+import type { ImportFiles } from "./import-files.ts";
 
 export interface HistoryPage {
     readonly revisions: readonly NoteRevision[];
@@ -48,6 +49,11 @@ export class NotesRequestError extends Error {
         super(code === "paragraph_changed" ? "The paragraph changed. Review the current text and try again." : code);
         this.name = "NotesRequestError";
     }
+}
+
+export interface UploadResult {
+    readonly note: { readonly id: string };
+    readonly result?: SaveNoteResult;
 }
 
 export interface EditorIdentity {
@@ -111,6 +117,41 @@ export class NotesApi {
         return this.request("block-id", { id, base_rev: baseRev, paragraph });
     }
 
+    imageUrl(id: string, path: string, version: number): string {
+        return `${this.prefix}image?${new URLSearchParams({ doc: id, path, version: String(version) })}`;
+    }
+
+    exportUrl(id: string): string {
+        return `${this.prefix}export?${new URLSearchParams({ doc: id })}`;
+    }
+
+    async upload(files: ImportFiles, target?: { readonly doc: string; readonly baseRev: number }): Promise<UploadResult> {
+        const started = await this.request<{ uploadId: string }>("upload-start", {
+            ...target,
+            name: files.name,
+            sourcePath: files.sourcePath,
+            textSize: files.textSize,
+            images: files.images.map(({ path, file }) => ({ path, name: file.name, size: file.size })),
+        });
+        let finished = false;
+        try {
+            for (const { path, file } of files.images) {
+                const query = new URLSearchParams({ upload: started.uploadId, path });
+                const response = await fetch(`${this.prefix}upload-image?${query}`, {
+                    method: "POST",
+                    headers: { "content-type": "application/octet-stream" },
+                    body: file,
+                });
+                await this.check(response);
+            }
+            const result = await this.request<UploadResult>("upload-finish", { uploadId: started.uploadId, text: files.text });
+            finished = true;
+            return result;
+        } finally {
+            if (!finished) await this.request("upload-abort", { uploadId: started.uploadId }).catch(() => {});
+        }
+    }
+
     async editors(): Promise<readonly EditorPage[]> {
         const pages: EditorPage[] = [];
         let offset = 0;
@@ -153,7 +194,7 @@ export class NotesApi {
         if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
-    head(id: string): Promise<{ rev: number }> {
+    head(id: string): Promise<{ rev: number; image_version: number }> {
         return this.request("head", { id });
     }
 
@@ -179,6 +220,10 @@ export class NotesApi {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
         });
+        return await this.check(response) as T;
+    }
+
+    private async check(response: Response): Promise<unknown> {
         const result: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
             const error = result !== null && typeof result === "object" && "error" in result ? result.error : undefined;
@@ -186,6 +231,6 @@ export class NotesApi {
                 ? result.current_text : undefined;
             throw new NotesRequestError(typeof error === "string" && error ? error : `Notes request failed (${response.status}).`, currentText);
         }
-        return result as T;
+        return result;
     }
 }

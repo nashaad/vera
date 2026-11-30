@@ -130,8 +130,8 @@ test("rename updates search and soft delete hides a note until purge", () => {
         expect(store.rename(note.id, "No", 5)).toBeUndefined();
         expect(store.list().notes).toEqual([]);
         expect(store.search("treasure").notes).toEqual([]);
-        expect(store.purgeDeleted(DELETED_RETENTION_MS + 2)).toBe(0);
-        expect(store.purgeDeleted(DELETED_RETENTION_MS + 3)).toBe(1);
+        expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 2).count).toBe(0);
+        expect(store.purgeDeletedImages(DELETED_RETENTION_MS + 3).count).toBe(1);
         expect(store.read(note.id, { includeDeleted: true })).toBeUndefined();
         expect(store.history(note.id).revisions).toEqual([]);
     });
