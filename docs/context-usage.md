@@ -56,9 +56,10 @@ Everything in the INSTRUCTIONS section is sent with every request:
 instructions, and the skill catalog. Memory files are not loaded, so they add
 nothing to it. When that total reaches 8,000 estimated tokens, `/context` shows
 a red line under INSTRUCTIONS with the total and the biggest source. In the
-TUI, Vera shows one short notice after a measured reply, plus the same sentence
-as a brief overlay that types on quickly, then a tick. Press Escape to close it
-when no dialog is open; otherwise it clears after a few seconds. The numbers
+TUI, Vera shows one short notice naming the biggest source after a measured
+reply, plus the same sentence as a brief overlay that types on quickly, then a
+tick. Press Escape to close it when no dialog is open; otherwise it clears
+after a few seconds. The numbers
 match the Instructions row and the section heading. While the red line shows,
 the per-file size warnings are hidden. Trim or split the biggest source to
 clear it. The TUI notice does not repeat when you reattach, resume, or restart

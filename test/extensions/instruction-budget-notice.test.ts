@@ -103,7 +103,7 @@ test("@core instruction budget warns once after reattaching to the same conversa
     expect(first.notices).toHaveLength(0);
     first.fire("agent_event", { type: "turn_finished" });
     expect(first.notices).toEqual([{
-        text: "Starting instructions are 9.0k tokens, over the 8.0k budget. See /context to trim.",
+        text: "Starting instructions are 9.0k tokens, over the 8.0k budget. See /context to trim. Biggest: User rules (9.0k).",
         tone: "soft",
     }]);
     expect(first.targets).toEqual([{ agentId: "conversation-1" }]);

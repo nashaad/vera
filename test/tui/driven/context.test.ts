@@ -270,6 +270,8 @@ test("resuming a session with large instructions warns once and /context repeats
         expect(shown).toBeGreaterThanOrEqual(1);
         expect(shown).toBeLessThanOrEqual(2);
         expect(pane).toContain("Starting instructions are 8,018 tokens, over the 8,000 budget. See /context to trim.");
+        expect(pane).toContain("Biggest:");
+        expect(pane).toContain("global.md (8.0k).");
         session.sendText("/context");
         session.sendKey("Enter");
         const report = await session.waitForVisiblePane("INSTRUCTIONS");
