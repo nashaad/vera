@@ -3,7 +3,7 @@ import type { ImportFiles } from "./import-files.ts";
 
 
 export class NotesApiError extends Error {
-    constructor(message: string, readonly code?: string, readonly currentText?: string) {
+    constructor(message: string, readonly code?: string, readonly currentText?: string, readonly status?: number) {
         super(message);
         this.name = "NotesApiError";
     }
@@ -263,7 +263,7 @@ export class NotesApi {
             if ((name === "block-id" || name === "restore-block") && error === "paragraph_changed") {
                 throw new NotesRequestError(message, currentText);
             }
-            if (response.status === 409 || response.status === 404) throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);
+            if (response.status === 409 || response.status === 404) throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText, response.status);
             throw new NotesRequestError(message, currentText);
         }
         return result;

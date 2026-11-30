@@ -71,7 +71,7 @@ test("@core table link and context menu use the cell source position", async () 
         editor.contentDOM.append(cell);
         link.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
         cell.remove();
-        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         for (let i = 0; i < 80; i++) await Promise.resolve();
         expect({ requested, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ requested: [2], status: "Link copied." });
     } finally {

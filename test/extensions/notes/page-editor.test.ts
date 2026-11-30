@@ -149,7 +149,7 @@ describe("Notes page editor saves", () => {
             const menu = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, ctrlKey: true });
             editor.contentDOM.dispatchEvent(menu);
             expect(menu.defaultPrevented).toBe(true);
-            expect(note.element.querySelector('[role="menuitem"]')?.textContent).toBe("Copy link to paragraph");
+            expect(note.element.querySelector('.notes-context-menu [role="menuitem"]')?.textContent).toBe("Copy link to paragraph");
         } finally { note.destroy(); }
     });
 
@@ -173,7 +173,7 @@ describe("Notes page editor saves", () => {
             editor.dispatch({ changes: { from: 4, insert: "s" } });
             editor.posAtCoords = () => 0;
             editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
             for (let attempt = 0; attempt < 100 && finish === undefined; attempt++) await settle();
             expect(finish).toBeDefined();
             editor.dispatch({ changes: { from: 0, insert: "The " } });
@@ -212,7 +212,7 @@ describe("Notes page editor saves", () => {
             editor.dispatch({ changes: { from: editor.state.doc.length, insert: "!" } });
             editor.posAtCoords = () => 1;
             editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
             await settle();
             expect(finish).toBeDefined();
             editor.dispatch({ changes: { from: 0, insert: "Intro\n" } });
@@ -334,7 +334,7 @@ test("copied paragraph links escape titles and resolve against the store", async
                 const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
                 editor.posAtCoords = () => 0;
                 editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-                (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+                (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
                 for (let attempt = 0; attempt < 100 && copied.length === 0; attempt++) await settle();
                 const link = copied.shift();
                 expect(link?.startsWith(`[[${escaped}#^`)).toBe(true);
