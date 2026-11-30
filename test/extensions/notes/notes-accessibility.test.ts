@@ -70,8 +70,11 @@ test("Note stays selected when the History transition is interrupted", async () 
         second!.focus(); second!.click();
         await tick();
         expect(first!.getAttribute("aria-selected")).toBe("true");
-        expect((note.element.querySelector('.notes-note-body') as HTMLElement).hidden).toBe(false);
+        expect((note.element.querySelector('.notes-note-body') as HTMLElement).hidden).toBe(true);
+        expect((note.element.querySelector('.notes-editor-content') as HTMLElement).hidden).toBe(true);
         first!.focus(); first!.click();
+        expect((note.element.querySelector('.notes-note-body') as HTMLElement).hidden).toBe(false);
+        expect((note.element.querySelector('.notes-editor-content') as HTMLElement).hidden).toBe(false);
         release({ rev: 2, patch: null, conflicts: [], ids: {}, merged: false });
         await tick();
         expect(first!.getAttribute("aria-selected")).toBe("true");
@@ -92,6 +95,8 @@ test("focus returns to Note when saving before History fails", async () => {
         second!.focus(); second!.click(); await tick();
         expect(first!.getAttribute("aria-selected")).toBe("true");
         expect(document.activeElement).toBe(first!);
+        expect((note.element.querySelector('.notes-note-body') as HTMLElement).hidden).toBe(false);
+        expect((note.element.querySelector('.notes-editor-content') as HTMLElement).hidden).toBe(false);
         expect(note.text()).toBe("Sails north");
     } finally { note.destroy(); restore(); }
 });

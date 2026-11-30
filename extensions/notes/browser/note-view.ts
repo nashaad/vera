@@ -717,13 +717,18 @@ export class NoteView {
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
         const generation = ++this.historyGeneration;
+        this.editor.hidden = true;
+        this.noteBody.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
                 || this.conflicts.isPaused() || this.rows.size > 0 || generation !== this.historyGeneration) {
-                if (!this.destroyed && generation === this.historyGeneration && document.activeElement === this.historyTab) this.noteTab.focus();
+                if (!this.destroyed) {
+                    this.editor.hidden = false;
+                    this.noteBody.hidden = false;
+                    if (generation === this.historyGeneration && document.activeElement === this.historyTab) this.noteTab.focus();
+                }
                 return;
             }
-            this.noteBody.hidden = true;
             this.historyPanel.hidden = false;
             this.selectTab(true);
             this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
@@ -736,7 +741,13 @@ export class NoteView {
 
     private showNote(): void {
         this.historyGeneration++;
-        if (this.transition !== undefined) return;
+        if (this.transition !== undefined) {
+            if (this.history === undefined) {
+                this.editor.hidden = false;
+                this.noteBody.hidden = false;
+            }
+            return;
+        }
         this.history?.destroy();
         this.history?.element.remove();
         this.history = undefined;
