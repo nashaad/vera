@@ -730,7 +730,7 @@ export class NoteView {
 
     private receiveTitle(title: string, epoch: number): void {
         if (this.stopped || this.suspended || epoch !== this.titleEpoch || this.renaming !== undefined
-            || this.leavingTitle !== undefined || typeof title !== "string" || title === this.savedTitle) return;
+            || this.leavingTitle !== undefined || title === this.savedTitle) return;
         const editing = document.activeElement === this.title && this.title.value !== this.savedTitle;
         if (!editing) this.title.value = title;
         this.savedTitle = title;
