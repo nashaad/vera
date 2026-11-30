@@ -16,6 +16,10 @@ export interface SaveLoopOptions {
     readonly save: (baseRev: number, text: string) => Promise<SaveNoteResult>;
     readonly onStatus: (status: SaveStatus, message?: string) => void;
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
+    readonly prepareText?: () => string;
+    readonly blockedReason?: () => string | undefined;
+    readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null) => void;
+    readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
 }
@@ -29,6 +33,7 @@ export class SaveLoop {
     private running: Promise<boolean> | undefined;
     private readonly setTimer: NonNullable<SaveLoopOptions["setTimer"]>;
     private readonly clearTimer: NonNullable<SaveLoopOptions["clearTimer"]>;
+    private stopped = false;
 
     constructor(private readonly options: SaveLoopOptions) {
         this.rev = options.rev;
@@ -37,8 +42,17 @@ export class SaveLoop {
         this.clearTimer = options.clearTimer ?? (timer => globalThis.clearTimeout(timer));
     }
 
+    reset(rev: number, text: string): void {
+        this.rev = rev;
+        this.savedText = text;
+        this.options.onStatus("saved");
+    }
+
     changed(): void {
+        if (this.stopped) return;
         if (this.timer !== undefined) this.clearTimer(this.timer);
+        this.timer = undefined;
+        if (this.showBlocked()) return;
         this.options.onStatus("waiting");
         this.timer = this.setTimer(() => {
             this.timer = undefined;
@@ -47,8 +61,10 @@ export class SaveLoop {
     }
 
     saveNow(): Promise<boolean> {
+        if (this.stopped) return Promise.resolve(false);
         if (this.timer !== undefined) this.clearTimer(this.timer);
         this.timer = undefined;
+        if (this.showBlocked()) return Promise.resolve(false);
         if (this.running !== undefined) return this.running;
         const running = this.drain();
         this.running = running;
@@ -58,19 +74,62 @@ export class SaveLoop {
         return running;
     }
 
+    snapshot(): { rev: number; text: string } {
+        return { rev: this.rev, text: this.savedText };
+    }
+
+    isSaving(): boolean {
+        return this.running !== undefined;
+    }
+
+    receive(expectedRev: number, rev: number, text: string, apply: () => void): boolean {
+        if (this.stopped || this.running !== undefined || this.rev !== expectedRev || rev <= expectedRev) return false;
+        apply();
+        this.rev = rev;
+        this.savedText = text;
+        if (this.preparedText() !== text) this.changed();
+        else this.options.onStatus(this.options.buffer.getText() === text ? "saved" : "waiting");
+        return true;
+    }
+
+    stop(): void {
+        this.stopped = true;
+        if (this.timer !== undefined) this.clearTimer(this.timer);
+        this.timer = undefined;
+    }
+
+    private preparedText(): string {
+        return this.options.prepareText?.() ?? this.options.buffer.getText();
+    }
+
     private async drain(): Promise<boolean> {
-        while (this.options.buffer.getText() !== this.savedText) {
-            const text = this.options.buffer.getText();
+        while (!this.stopped) {
+            if (this.showBlocked()) return false;
+            const text = this.preparedText();
+            if (text === this.savedText) break;
+            const baseRev = this.rev;
             this.options.buffer.beginSave();
             this.options.onStatus("saving");
             try {
-                const result = await this.options.save(this.rev, text);
+                const result = await this.options.save(baseRev, text);
+                if (this.stopped) return false;
                 const savedText = applyPatch(text, result.patch ?? []);
-                if (result.patch !== null) this.options.buffer.applyPatch(result.patch);
+                if (this.showBlocked()) {
+                    this.rev = result.rev;
+                    this.savedText = savedText;
+                    return false;
+                }
+                if (this.options.applySaveResult !== undefined) {
+                    this.options.applySaveResult(text, savedText, result.patch);
+                } else if (result.patch !== null) {
+                    this.options.buffer.applyPatch(result.patch);
+                }
                 this.rev = result.rev;
                 this.savedText = savedText;
+                this.options.onSaved?.(baseRev, result.rev);
                 if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
             } catch (error) {
+                if (this.stopped || this.showBlocked()) return false;
                 const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
                 this.options.onStatus("error", message);
                 return false;
@@ -78,12 +137,19 @@ export class SaveLoop {
                 this.options.buffer.endSave();
             }
         }
-        this.options.onStatus("saved");
+        if (!this.stopped) this.options.onStatus(this.options.buffer.getText() === this.savedText ? "saved" : "waiting");
+        return !this.stopped;
+    }
+
+    private showBlocked(): boolean {
+        const message = this.options.blockedReason?.();
+        if (message === undefined) return false;
+        this.options.onStatus("error", message);
         return true;
     }
 }
 
-function applyPatch(text: string, patch: readonly NoteTextChange[]): string {
+export function applyPatch(text: string, patch: readonly NoteTextChange[]): string {
     let position = 0;
     let result = "";
     for (const change of patch) {

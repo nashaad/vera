@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
+import type { NoteLiveChanges, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { includedExtensions } from "../../../src/extensions/included.ts";
 import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
 import { examples } from "../../fixtures/notes/examples.ts";
@@ -50,6 +50,10 @@ test("@core Notes editor requests enforce permissions and preserve merge results
         const created = await direct("create", { title: "Merge", text: fixture.base }) as { id: string };
         expect(await relay("acme.editor", "read", { id: created.id }))
             .toEqual({ title: "Merge", rev: 1, text: fixture.base });
+        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 1 });
+        expect(await relay("acme.editor", "changes", { id: created.id, from: 1 })).toEqual({
+            rev: 1, patch: [], revisions: [], marks: [],
+        });
         await direct("save", { id: created.id, base_rev: 1, text: fixture.head });
         const merged = await relay("acme.editor", "save", {
             id: created.id, base_rev: 1, text: fixture.mine,
@@ -58,6 +62,22 @@ test("@core Notes editor requests enforce permissions and preserve merge results
         expect(applyPatch(fixture.mine, merged.patch)).toBe(fixture.expected);
         expect(await relay("acme.editor", "read", { id: created.id }))
             .toEqual({ title: "Merge", rev: 3, text: fixture.expected });
+        expect(await relay("acme.editor", "head", { id: created.id })).toEqual({ rev: 3 });
+        const changes = await relay("acme.editor", "changes", { id: created.id, from: 1 }) as unknown as NoteLiveChanges;
+        expect(changes.rev).toBe(3);
+        expect(changes.revisions).toEqual([{ rev: 3, author: "editor:acme.editor" }, { rev: 2, author: "person" }]);
+        expect(changes.marks.some((mark) => mark.author === "editor:acme.editor" && mark.rev === 3)).toBe(true);
+        expect("patch" in changes).toBe(true);
+        if ("patch" in changes) expect(applyPatch(fixture.base, changes.patch)).toBe(fixture.expected);
+        const short = await direct("create", { title: "Short", text: "a" }) as { id: string };
+        await relay("acme.editor", "save", { id: short.id, base_rev: 1, text: "b" });
+        expect(await relay("acme.editor", "changes", { id: short.id, from: 1 })).toEqual({
+            rev: 2, text: "b", revisions: [{ rev: 2, author: "editor:acme.editor" }],
+            marks: [{ start: 0, end: 1, author: "editor:acme.editor", rev: 2 }],
+        });
+        await expect(relay("acme.editor", "head", { id: "missing" })).rejects.toThrow("note not found");
+        await expect(relay("acme.editor", "changes", { id: "missing", from: 1 })).rejects.toThrow("note not found");
+        await expect(relay("acme.editor", "changes", { id: created.id, from: 0 })).rejects.toThrow();
 
         const conflictFixture = examples.H;
         const conflictNote = await direct("create", { title: "Conflict", text: conflictFixture.base }) as { id: string };

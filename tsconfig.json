@@ -41,5 +41,16 @@
     "scripts/**/*.ts",
     "dev/model/**/*.ts"
   ],
-  "exclude": ["python/vera/_bun", "test/desktop", "test/extensions/notes/page-editor.test.ts", "test/extensions/notes/page-context.test.ts", "test/extensions/notes/page-open-with.test.ts", "test/extensions/notes/editor-conformance.test.ts", "test/extensions/notes/editor-conformance-adapter.ts"]
+  "exclude": [
+    "python/vera/_bun",
+    "test/desktop",
+    "test/extensions/notes/page-editor.test.ts",
+    "test/extensions/notes/page-live.test.ts",
+    "test/extensions/notes/live-history-integration.test.ts",
+    "test/extensions/notes/remote-marks.test.ts",
+    "test/extensions/notes/page-context.test.ts",
+    "test/extensions/notes/page-open-with.test.ts",
+    "test/extensions/notes/editor-conformance.test.ts",
+    "test/extensions/notes/editor-conformance-adapter.ts"
+  ]
 }

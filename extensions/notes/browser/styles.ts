@@ -38,7 +38,20 @@ export function installStyle(): void {
         .notes-draft-chips button:focus-visible { outline: 2px solid var(--vera-focus); outline-offset: 2px; }
         .notes-context-notice { margin: 12px 18px 0; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-title { width: 100%; min-width: 0; border: 0; padding: 0; color: var(--vera-text); background: transparent; font-size: var(--vera-font-size-title) !important; font-weight: 600 !important; }
+        .notes-tabs { display: flex; gap: 16px; padding: 8px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-tabs button { border: 0; padding: 6px 0; background: transparent; color: var(--vera-text-muted); }
+        .notes-tabs button[aria-current] { color: var(--vera-text); border-bottom: 2px solid var(--vera-focus); }
         .notes-editor-content { padding: 16px 18px; }
+        .notes-history { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); gap: 12px; padding: 16px 18px; }
+        .notes-history-row { display: block; width: 100%; text-align: left; padding: 8px; border: 0; background: transparent; color: var(--vera-text); overflow-wrap: anywhere; }
+        .notes-history-row[aria-current] { background: var(--vera-surface-hover); }
+        .notes-history-paging { display: flex; flex-direction: column; gap: 8px; }
+        .notes-history-detail { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 360px; border-left: 1px solid var(--vera-border); padding-left: 12px; }
+        .notes-history-detail > .notes-button { margin-top: auto; align-self: flex-end; }
+        .notes-history-diff { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+        .notes-history-diff ins { background: var(--vera-surface-hover); color: var(--vera-focus); text-decoration: none; }
+        .notes-history-diff del { color: var(--vera-danger); }
+        .notes-editor-content[hidden] { display: none; }
         .notes-editor-content .cm-editor { min-height: 360px; font-family: var(--vera-font-ui); font-size: var(--vera-font-size-body); background: transparent; }
         .notes-editor-content .cm-editor.cm-focused { outline: none; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
@@ -46,6 +59,7 @@ export function installStyle(): void {
         .notes-notice p { margin: 0 0 6px; }
         .notes-conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
         .notes-conflict-label { font-weight: 600; }
+        .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
         .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }

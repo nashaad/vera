@@ -1,13 +1,14 @@
 import type { Database } from "bun:sqlite";
 
-export const NOTES_SCHEMA_VERSION = 1;
+export const NOTES_SCHEMA_VERSION = 2;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
     const migrate = database.transaction(() => {
-        if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
+        const version = schemaVersion(database);
+        if (version === NOTES_SCHEMA_VERSION) return;
 
-        database.exec(`
+        if (version === 0) database.exec(`
             CREATE TABLE documents (
                 seq INTEGER PRIMARY KEY,
                 id TEXT NOT NULL UNIQUE,
@@ -74,6 +75,10 @@ export function migrateNotes(database: Database): void {
                 INSERT INTO notes_fts(rowid, title, text) VALUES (new.seq, new.title, new.text);
             END;
         `);
+        if (version < 2) {
+            database.exec("ALTER TABLE conflicts ADD COLUMN at INTEGER");
+            database.exec("ALTER TABLE conflicts ADD COLUMN block_id TEXT");
+        }
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });
     migrate.immediate();

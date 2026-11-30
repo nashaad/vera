@@ -1,4 +1,5 @@
 import { diffHunks, lines } from "./diff.ts";
+import type { DiffHunk } from "./diff.ts";
 import type { IdLineSpan, IdProvenance, LiftedId, LiftedIds } from "./ids.ts";
 
 type MergeSource = "base" | "head" | "incoming";
@@ -17,12 +18,30 @@ export interface MergeOrigin {
     incoming?: number;
 }
 
-interface SideAlignment {
-    baseToSide: Map<number, readonly IdLineSpan[]>;
-    sideToBase: Map<number, readonly IdLineSpan[]>;
+interface SpanLookup {
+    get(index: number): readonly IdLineSpan[] | undefined;
 }
 
-function identityLine(tokens: readonly MergeLine[], marker: LiftedId): number {
+interface SideAlignment {
+    baseToSide: SpanLookup;
+    sideToBase: SpanLookup;
+}
+
+function identityAlignment(length: number): SideAlignment {
+    const lookup: SpanLookup = {
+        get(index) {
+            return index >= 0 && index < length ? [{ start: index, end: index + 1 }] : undefined;
+        },
+    };
+    return { baseToSide: lookup, sideToBase: lookup };
+}
+
+function sameLines(left: readonly MergeLine[], right: readonly MergeLine[]): boolean {
+    return left.length === right.length && left.every((line, index) =>
+        line.text === right[index]!.text && line.id === right[index]!.id);
+}
+
+export function identityLine(tokens: readonly MergeLine[], marker: LiftedId): number {
     return marker.standalone ? tokens[marker.line]?.identityOwner ?? marker.line : marker.line;
 }
 
@@ -53,14 +72,14 @@ export function mergeLines(lifted: LiftedIds, source: MergeSource): MergeLine[] 
     return result;
 }
 
-export function hasAmbiguousIdentity(base: readonly MergeLine[], side: readonly MergeLine[]): boolean {
-    const groups = new Map<string, MergeLine[]>();
+export function ambiguousIdentityRanges(base: readonly MergeLine[], side: readonly MergeLine[]): IdLineSpan[] {
+    const groups = new Map<string, Array<{ line: MergeLine; index: number }>>();
     const targetGroups = new Map<string, MergeLine[]>();
     const sideIds = new Set<string>();
-    for (const line of base) {
+    for (const [index, line] of base.entries()) {
         if (!line.text.trim()) continue;
         const group = groups.get(line.text) ?? [];
-        group.push(line);
+        group.push({ line, index });
         groups.set(line.text, group);
     }
     for (const line of side) {
@@ -69,24 +88,28 @@ export function hasAmbiguousIdentity(base: readonly MergeLine[], side: readonly 
         targetGroups.set(line.text, group);
         if (line.id !== undefined) sideIds.add(line.id);
     }
+    const ranges: IdLineSpan[] = [];
     for (const [text, group] of groups) {
-        if (group.length < 2 || !group.some((line) => line.id !== undefined)) continue;
+        if (group.length < 2 || !group.some(({ line }) => line.id !== undefined)) continue;
         const target = targetGroups.get(text) ?? [];
         if (target.length === 0) continue;
-        const originalIds = new Set(group.flatMap((line) => line.id === undefined ? [] : [line.id]));
-        const unanchoredSource = group.filter((line) => line.id === undefined || !sideIds.has(line.id)).length;
+        const originalIds = new Set(group.flatMap(({ line }) => line.id === undefined ? [] : [line.id]));
+        const unanchoredSource = group.filter(({ line }) => line.id === undefined || !sideIds.has(line.id)).length;
         const unanchoredTarget = target.some((line) => line.id === undefined || !originalIds.has(line.id));
-        if (unanchoredSource > 1 && unanchoredTarget) return true;
+        if (unanchoredSource > 1 && unanchoredTarget) {
+            for (const { index } of group) ranges.push({ start: index, end: index + 1 });
+        }
     }
-    return false;
+    return ranges;
 }
 
-export function hasAmbiguousStandaloneEdit(
+export function ambiguousStandaloneRanges(
     base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean,
-): boolean {
-    if (!base.some((line) => line.standaloneIds?.length)) return false;
+): IdLineSpan[] {
+    if (!base.some((line) => line.standaloneIds?.length)) return [];
     const sideIds = new Set<string>();
     for (const line of side) if (line.id !== undefined) sideIds.add(line.id);
+    const ranges: IdLineSpan[] = [];
     for (const hunk of diffHunks(base, side, equal)) {
         if (!hunk.replacement.some((line) => line.text.trim())) continue;
         let blocks = 0;
@@ -102,9 +125,9 @@ export function hasAmbiguousStandaloneEdit(
             inBlock = true;
             if (line.standaloneIds?.some((id) => !sideIds.has(id))) missing = true;
         }
-        if (blocks > 1 && missing) return true;
+        if (blocks > 1 && missing) ranges.push({ start: hunk.start, end: hunk.end });
     }
-    return false;
+    return ranges;
 }
 
 export function lineComparator(sources: readonly MergeLine[][]): (left: MergeLine, right: MergeLine) => boolean {
@@ -129,12 +152,15 @@ export function lineComparator(sources: readonly MergeLine[][]): (left: MergeLin
     };
 }
 
-function align(base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean): SideAlignment {
+export function align(
+    base: MergeLine[], side: MergeLine[], equal: (left: MergeLine, right: MergeLine) => boolean,
+    hunks: readonly DiffHunk<MergeLine>[] = diffHunks(base, side, equal),
+): SideAlignment {
     const baseToSide = new Map<number, readonly IdLineSpan[]>();
     const sideToBase = new Map<number, readonly IdLineSpan[]>();
     let baseIndex = 0;
     let sideIndex = 0;
-    for (const hunk of diffHunks(base, side, equal)) {
+    for (const hunk of hunks) {
         while (baseIndex < hunk.start) {
             baseToSide.set(baseIndex, [{ start: sideIndex, end: sideIndex + 1 }]);
             sideToBase.set(sideIndex, [{ start: baseIndex, end: baseIndex + 1 }]);
@@ -214,17 +240,29 @@ function containsPosition(positions: readonly number[], spans: readonly IdLineSp
     return false;
 }
 
+export function oneSidedProvenance(lifted: LiftedIds, tokens: MergeLine[]): IdProvenance {
+    const incoming = new Map<number, readonly IdLineSpan[]>();
+    for (const marker of lifted.ids) {
+        const line = identityLine(tokens, marker);
+        incoming.set(marker.line, [{ start: line, end: line + 1 }]);
+    }
+    return { base: new Map(), head: new Map(), incoming };
+}
+
 export function mergeProvenance(
     sources: { base: LiftedIds; head: LiftedIds; incoming: LiftedIds },
     tokens: { base: MergeLine[]; head: MergeLine[]; incoming: MergeLine[] },
     origins: readonly MergeOrigin[],
     equal: (left: MergeLine, right: MergeLine) => boolean,
+    hunks?: { head: readonly DiffHunk<MergeLine>[]; incoming: readonly DiffHunk<MergeLine>[] },
 ): IdProvenance {
     if (sources.base.ids.length === 0 && sources.head.ids.length === 0 && sources.incoming.ids.length === 0) {
         return { base: new Map(), head: new Map(), incoming: new Map() };
     }
-    const headAlignment = align(tokens.base, tokens.head, equal);
-    const incomingAlignment = align(tokens.base, tokens.incoming, equal);
+    const headAlignment = sameLines(tokens.base, tokens.head)
+        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.head, equal, hunks?.head);
+    const incomingAlignment = sameLines(tokens.base, tokens.incoming)
+        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.incoming, equal, hunks?.incoming);
     const direct = {
         base: new Map<number, number>(),
         head: new Map<number, number>(),

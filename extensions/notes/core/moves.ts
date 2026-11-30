@@ -1,7 +1,9 @@
-import { diffHunks } from "./diff.ts";
+import { diffHunks, lines } from "./diff.ts";
 import type { DiffHunk } from "./diff.ts";
+import { liftIds } from "./ids.ts";
 import type { LiftedId, LiftedIds } from "./ids.ts";
 import type { MergeConflict } from "./merge3.ts";
+import { mergeLines } from "./provenance.ts";
 import type { MergeLine } from "./provenance.ts";
 
 interface MoveSource {
@@ -260,6 +262,8 @@ export function resolveDivergentMoves(
         moves.push({ id, headOrder: headPositions.get(id)!, head: headRange, incoming: incomingRange });
         if (differs) {
             result.conflicts.push({
+                at: headRange.start,
+                id,
                 kept: paragraphText(head, headRange),
                 base: paragraphText(base, paragraphRange(base, baseMarker)),
                 mine: paragraphText(incoming, incomingRange),
@@ -270,4 +274,16 @@ export function resolveDivergentMoves(
     if (moves.length === 0) return result;
     result.incoming = moveToHeadPositions(head, incoming, headOrder, incomingMarkers, moves);
     return result;
+}
+
+export function locateMoveConflicts(text: string, conflicts: readonly MergeConflict[]): MergeConflict[] {
+    if (conflicts.length === 0) return [];
+    const lifted = liftIds(text);
+    const markers = uniqueMarkers(lifted);
+    const source: MoveSource = { rawLines: lines(text), lifted, tokens: mergeLines(lifted, "head") };
+    return conflicts.map((conflict) => {
+        const marker = conflict.id === null ? undefined : markers.get(conflict.id);
+        if (!marker) throw new Error("Moved paragraph ID is missing from the merged text");
+        return { ...conflict, at: paragraphRange(source, marker).start };
+    });
 }

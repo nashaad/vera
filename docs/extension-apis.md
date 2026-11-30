@@ -653,7 +653,9 @@ query is a string-to-string object with up to 32 entries, keys up to 128 UTF-8
 bytes, values up to 4096 UTF-8 bytes, and 8192 encoded bytes in total. It
 returns `false` when the page is unavailable, the query is invalid, the tab
 limit would close an existing tab, or the desktop does not answer. It returns
-`true` when the page opens or an existing tab is reused.
+`true` when the page opens or an existing tab is reused. An older desktop
+without this API does not answer; update and restart the desktop to use it.
+The discovery and Notes request handlers also require a host that has them.
 
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
@@ -671,7 +673,7 @@ through routes it registers:
 
 ```ts
 export function activatePage(page) {
-    for (const name of ["read", "save"]) {
+    for (const name of ["read", "head", "changes", "save"]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return new Response("Use POST", { status: 405 });
             const payload = await request.json();
@@ -681,9 +683,16 @@ export function activatePage(page) {
 }
 ```
 
-`read` takes `{ id }` and returns `{ rev, title, text }`. `save` takes
-`{ id, base_rev, text }`, with the revision from the last read or save and the
-complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
+`read` takes `{ id }` and returns `{ rev, title, text }`. `head` takes
+`{ id }` and returns `{ rev }`. `changes` takes `{ id, from }`, where `from`
+is the revision the editor holds. It returns the current `rev`, `revisions`
+with author and revision, and `marks` with changed ranges, authors and
+revisions. It also returns either `patch`, an array of UTF-16 text changes
+relative to `from`, or `text` with the full current note when a patch is not
+available. `head` and `changes` fail if the note does not exist.
+
+`save` takes `{ id, base_rev, text }`, with the revision from the last read or
+save and the complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
 The store merges an older base with the current text. `patch` is `null` when
 no change to the submitted text is needed; otherwise its ordered
 `{ from, to, insert }` changes use UTF-16 offsets in that submitted text.

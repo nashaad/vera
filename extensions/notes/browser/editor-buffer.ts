@@ -1,5 +1,6 @@
-import { ChangeSet, EditorState, type Transaction } from "@codemirror/state";
+import { ChangeSet, EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
 import { liftIds } from "../core/ids.ts";
 import type { NoteTextChange } from "../types.ts";
@@ -9,29 +10,43 @@ export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
     private localChanges: ChangeSet | undefined;
 
-    constructor(parent: HTMLElement, text: string, onChange: () => void) {
+    constructor(
+        parent: HTMLElement,
+        text: string,
+        onChange: () => void,
+        onTransaction?: (changes: readonly NoteTextChange[], oldText: string) => void,
+        extensions: readonly Extension[] = [],
+    ) {
         this.view = mountEditor(parent, {
             text,
-            onChange,
-            extensions: [EditorState.transactionFilter.of((transaction) => {
-                if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
-                const inserted: Array<{ from: number; to: number }> = [];
-                transaction.changes.iterChanges((_from, _to, from, to) => inserted.push({ from, to }));
-                const ids = liftIds(transaction.newDoc.toString()).ids;
-                const rangeFor = (start: number, end: number) => inserted.find(range => start >= range.from && end <= range.to);
-                const markerStart = (id: (typeof ids)[number]) => id.end - id.id.length - 1;
-                const existing = new Set(ids.filter(id => !rangeFor(markerStart(id), id.end)).map(id => id.id));
-                const changes = ids.flatMap(id => {
-                    const range = rangeFor(markerStart(id), id.end);
-                    return range && existing.has(id.id) ? [{ from: Math.max(id.start, range.from), to: id.end }] : [];
-                });
-                return changes.length ? [transaction, { changes, sequential: true }] : transaction;
-            }), EditorView.updateListener.of((update) => {
-                if (this.localChanges === undefined) return;
-                for (const transaction of update.transactions) {
-                    if (transaction.docChanged) this.record(transaction);
-                }
-            })],
+            extensions: [
+                ...extensions,
+                EditorState.transactionFilter.of((transaction) => {
+                    if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
+                    const inserted: Array<{ from: number; to: number }> = [];
+                    transaction.changes.iterChanges((_from, _to, from, to) => inserted.push({ from, to }));
+                    const ids = liftIds(transaction.newDoc.toString()).ids;
+                    const rangeFor = (start: number, end: number) => inserted.find(range => start >= range.from && end <= range.to);
+                    const markerStart = (id: (typeof ids)[number]) => id.end - id.id.length - 1;
+                    const existing = new Set(ids.filter(id => !rangeFor(markerStart(id), id.end)).map(id => id.id));
+                    const changes = ids.flatMap(id => {
+                        const range = rangeFor(markerStart(id), id.end);
+                        return range && existing.has(id.id) ? [{ from: Math.max(id.start, range.from), to: id.end }] : [];
+                    });
+                    return changes.length ? [transaction, { changes, sequential: true }] : transaction;
+                }),
+                EditorView.updateListener.of((update) => {
+                    let changed = false;
+                    for (const transaction of update.transactions) {
+                        if (!transaction.docChanged) continue;
+                        const changes = sourceChanges(transaction);
+                        onTransaction?.(changes, transaction.startState.sliceDoc());
+                        this.record(transaction, changes);
+                        if (!transaction.annotation(remoteChange)) changed = true;
+                    }
+                    if (changed) onChange();
+                }),
+            ],
         });
     }
 
@@ -66,24 +81,36 @@ export class EditorBuffer implements SaveBuffer {
         this.localChanges = undefined;
     }
 
+    applyRemote(changes: readonly NoteTextChange[]): void {
+        applyRemoteChange(this.view, changes);
+    }
+
+    applyReplacement(text: string): void {
+        applyRemoteChange(this.view, [{ from: 0, to: this.getText().length, insert: text }]);
+    }
+
     destroy(): void {
         this.view.destroy();
     }
 
-    private record(transaction: Transaction): void {
+    private record(_transaction: Transaction, changes: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) return;
-        const state = transaction.startState;
-        const changes: NoteTextChange[] = [];
-        transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
-            changes.push({
-                from: sourceOffset(state, from),
-                to: sourceOffset(state, to),
-                insert: inserted.sliceString(0, inserted.length, state.lineBreak),
-            });
-        });
         this.localChanges = local.compose(ChangeSet.of(changes, local.newLength));
     }
+}
+
+function sourceChanges(transaction: Transaction): NoteTextChange[] {
+    const state = transaction.startState;
+    const changes: NoteTextChange[] = [];
+    transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+        changes.push({
+            from: sourceOffset(state, from),
+            to: sourceOffset(state, to),
+            insert: inserted.sliceString(0, inserted.length, state.lineBreak),
+        });
+    });
+    return changes;
 }
 
 function sourceOffset(state: EditorState, position: number): number {
