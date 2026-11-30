@@ -73,9 +73,12 @@ function inlineCodeCursor(text: string): (position: number) => boolean {
 }
 
 export function liftIds(text: string, knownIds: readonly string[] = []): LiftedIds {
+    return liftIdsWithKnown(text, new Set(knownIds));
+}
+
+export function liftIdsWithKnown(text: string, known: ReadonlySet<string>): LiftedIds {
     const scanned = scan(text);
     const ids: LiftedId[] = [];
-    const known = new Set(knownIds);
     for (let index = 0; index < scanned.length; index++) {
         const line = scanned[index]!;
         if (line.code || /^(?: {4}|\t)/.test(line.body) && !/^\s*(?:[-+*]|\d+[.)])\s/.test(line.body)) continue;
@@ -170,8 +173,11 @@ function bestLine(source: string, candidates: readonly IdLineSpan[] | undefined,
 }
 
 export function normalizePastedIds(head: string, incoming: string): { text: string; strippedIds: string[]; duplicates: string[] } {
-    const existing = liftIds(head);
     const pasted = liftIds(incoming);
+    if (new Set(pasted.ids.map((item) => item.id)).size === pasted.ids.length) {
+        return { text: incoming, strippedIds: [], duplicates: [] };
+    }
+    const existing = liftIds(head);
     const headCounts = new Map<string, number>();
     for (const item of existing.ids) headCounts.set(item.id, (headCounts.get(item.id) ?? 0) + 1);
     const positions = alignment(lines(existing.text), lines(pasted.text));
@@ -294,26 +300,60 @@ function standaloneInsertion(scanned: readonly ScannedLine[], ownerIndex: number
 }
 
 export function restoreIds(base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance): RestoredIds {
-    const { strippedIds: _, ...restored } = restoreIdsForMerge(base, head, incoming, merged, provenance);
+    const { strippedIds: _, linePositions: __, ...restored } = restoreIdsForMerge(base, head, incoming, merged, provenance);
     return restored;
+}
+
+interface RestorationSources {
+    base: LiftedIds;
+    head: LiftedIds;
+    incoming: LiftedIds;
+}
+
+interface MergeRestoredIds extends RestoredIds {
+    strippedIds: string[];
+    linePositions: number[];
+}
+
+function restoredLinePositions(
+    anchors: readonly number[], scanned: readonly ScannedLine[], insertions: readonly IdInsertion[],
+    original: string, restored: string, originalLineCount: number,
+): number[] {
+    const ordered = anchors.map((line, index) => ({ line, index, offset: scanned[line]?.start ?? original.length }))
+        .sort((left, right) => left.offset - right.offset);
+    const result = new Array<number>(anchors.length);
+    const endsInLine = (text: string) => text.length > 0 && !text.endsWith("\n") ? 1 : 0;
+    const trailingAdjustment = endsInLine(restored) - endsInLine(original);
+    let insertionIndex = 0;
+    let addedLines = 0;
+    for (const anchor of ordered) {
+        while (insertionIndex < insertions.length && insertions[insertionIndex]!.position <= anchor.offset) {
+            const text = insertions[insertionIndex++]!.text;
+            for (let index = 0; index < text.length; index++) if (text[index] === "\n") addedLines++;
+        }
+        result[anchor.index] = anchor.line + addedLines
+            + (anchor.line >= originalLineCount ? trailingAdjustment : 0);
+    }
+    return result;
 }
 
 export function restoreIdsForMerge(
     base: string, head: string, incoming: string, merged: string, provenance?: IdProvenance,
-): RestoredIds & { strippedIds: string[] } {
-    const original = liftIds(base);
+    lifted?: RestorationSources, anchors: readonly number[] = [],
+): MergeRestoredIds {
+    const original = lifted?.base ?? liftIds(base);
     const originalIds = new Set(original.ids.map((item) => item.id));
     const strippedIds: string[] = [];
     const known = original.ids.map((item) => item.id);
-    const sources = [liftIds(head, known), liftIds(incoming, known), original];
-    const output = liftIds(merged, known);
+    const sources = [lifted?.head ?? liftIds(head, known), lifted?.incoming ?? liftIds(incoming, known), original];
+    const output = merged.includes("^") ? liftIds(merged, known) : { text: merged, ids: [] };
     if (sources.every((source) => source.ids.length === 0) && output.ids.length === 0) {
-        return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds };
+        return { text: merged, aliases: [], deletedIds: [], duplicates: [], strippedIds, linePositions: [...anchors] };
     }
     if (head === incoming && output.text === sources[0]!.text && new Set(sources[0]!.ids.map((item) => item.line)).size === sources[0]!.ids.length) {
         const counts = new Map<string, number>();
         for (const item of sources[0]!.ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
+        return { text: head, aliases: [], deletedIds: [...new Set(original.ids.map((item) => item.id))].filter((id) => !counts.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds, linePositions: [...anchors] };
     }
     if (!provenance && sources.some(hasRepeatedIdText)) throw new MissingIdProvenanceError();
     const target = lines(output.text);
@@ -421,9 +461,10 @@ export function restoreIdsForMerge(
     }
     pieces.push(output.text.slice(cursor));
     const text = pieces.join("");
+    const linePositions = restoredLinePositions(anchors, scanned, insertions, output.text, text, target.length);
     const counts = new Map<string, number>();
     for (const item of liftIds(text).ids) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds };
+    return { text, aliases, deletedIds: [...all].filter((id) => !placed.has(id)), duplicates: [...counts].filter(([, count]) => count > 1).map(([id]) => id), strippedIds, linePositions };
 }
 
 export interface TextRange {
