@@ -1,0 +1,52 @@
+.session-icon-picker {
+    position: fixed;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    width: min(calc(var(--vera-space) * 88), calc(100% - var(--vera-space) * 4));
+    height: min(calc(var(--vera-space) * 110), calc(100% - var(--vera-space) * 4));
+    color: var(--vera-text);
+    background: var(--vera-surface-menu);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    box-shadow: var(--vera-shadow);
+    overflow: hidden;
+}
+.session-icon-picker button, .session-icon-picker select, .session-icon-picker input {
+    color: inherit;
+    font: inherit;
+}
+.session-icon-picker button {
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+}
+.session-icon-picker button:hover, .session-icon-picker button:focus-visible {
+    background: var(--vera-surface-hover);
+}
+.session-icon-picker button:focus-visible, .session-icon-picker select:focus-visible, .session-icon-picker input:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / -2);
+}
+.session-icon-picker-header, .session-icon-picker-controls, .session-icon-picker-categories {
+    display: flex;
+    align-items: center;
+    gap: var(--vera-space);
+    padding: calc(var(--vera-space) * 2);
+}
+.session-icon-picker-header { justify-content: space-between; border-bottom: thin solid var(--vera-border); }
+.session-icon-picker-header button { padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5); }
+.session-icon-picker-header [aria-selected="true"], .session-icon-picker-categories [aria-pressed="true"] { background: var(--vera-surface-selected); }
+.session-icon-picker-controls input { min-width: 0; flex: 1; padding: calc(var(--vera-space) * 1.5); background: var(--vera-surface); border: thin solid var(--vera-border); border-radius: var(--vera-radius-sm); }
+.session-icon-picker-controls select { max-width: calc(var(--vera-space) * 22.5); background: var(--vera-surface); border: thin solid var(--vera-border); border-radius: var(--vera-radius-sm); padding: var(--vera-space) calc(var(--vera-space) / 2); }
+.session-icon-picker-controls button { padding: var(--vera-space); }
+.session-icon-picker-color { display: flex; align-items: center; gap: var(--vera-space); }
+.session-icon-picker-color > span { width: calc(var(--vera-space) * 3); height: calc(var(--vera-space) * 3); border-radius: 50%; }
+.session-icon-picker-scroll { overflow-y: auto; flex: 1; min-height: 0; padding: 0 calc(var(--vera-space) * 2) calc(var(--vera-space) * 2); }
+.session-icon-picker h3 { margin: calc(var(--vera-space) * 2.5) var(--vera-space) var(--vera-space); font-size: var(--vera-font-size-label); font-weight: 500; color: var(--vera-text-muted); }
+.session-icon-picker-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.session-icon-picker-grid button { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font-size: calc(var(--vera-font-size) * 1.6); }
+.session-icon-picker-grid svg[data-session-icon="glyph"] { width: calc(var(--vera-font-size) * 1.7); height: calc(var(--vera-font-size) * 1.7); }
+.session-icon-picker-categories { border-top: thin solid var(--vera-border); justify-content: space-between; }
+.session-icon-picker-categories button { flex: 1; padding: var(--vera-space) 0; }

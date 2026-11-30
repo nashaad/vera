@@ -7,6 +7,7 @@ export class JsonFileStore<T> {
         private readonly path: string,
         private readonly maxBytes: number,
         private readonly parse: (value: unknown) => T | undefined,
+        private readonly measure: (text: string) => number = (text) => text.length,
     ) {}
 
     // An unreadable or invalid file reads as undefined; the file is kept aside with a .bad suffix.
@@ -19,7 +20,7 @@ export class JsonFileStore<T> {
             return undefined;
         }
         let value: T | undefined;
-        if (text.length <= this.maxBytes) {
+        if (this.measure(text) <= this.maxBytes) {
             try {
                 value = this.parse(JSON.parse(text));
             } catch {
@@ -35,7 +36,7 @@ export class JsonFileStore<T> {
         const value = this.parse(input);
         if (value === undefined) return false;
         const text = `${JSON.stringify(value)}\n`;
-        if (text.length > this.maxBytes) return false;
+        if (this.measure(text) > this.maxBytes) return false;
         const temp = `${this.path}.${process.pid}.tmp`;
         try {
             mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });

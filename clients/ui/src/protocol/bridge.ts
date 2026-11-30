@@ -5,6 +5,7 @@ import type { IncludedExtensionsResult } from "./included-extensions.ts";
 import type { DesktopFlags, FlagPatch } from "../state/desktopFlags.ts";
 import type { SessionPane } from "./panes.ts";
 import type { SavedPins } from "./pins.ts";
+import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
 import type { ImportedThemeSummary } from "../theme/imported.ts";
@@ -511,6 +512,9 @@ export interface DesktopBridge {
     // Pinned sessions from the desktop's own directory under the home; none when there is no file.
     loadPins(): Promise<SavedPins>;
     savePins(pins: SavedPins): void;
+    loadSessionTags(): Promise<SavedSessionTags>;
+    updateSessionTag(id: string, field: "color" | "icon", value: SessionTagColor | SessionIcon | undefined): Promise<SavedSessionTags>;
+    showEmojiPanel(): void;
     // The sidebar's own settings, beside pins and the layout; the build's default when there is no file.
     loadSidebarSettings(): Promise<SidebarSettings>;
     saveSidebarSettings(settings: SidebarSettings): void;
