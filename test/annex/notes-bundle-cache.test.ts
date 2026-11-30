@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,14 +23,14 @@ function cacheFiles(): string[] {
         .map(entry => join(entry.parentPath, entry.name));
 }
 
-function activate(activatePage: typeof activateNotes): {
+function activate(activatePage: typeof activateNotes, storage = veraRuntimeDirectory()): {
     readonly routes: Map<string, VeraAnnexRouteHandler>;
     readonly dispose: (() => Promise<void>) | undefined;
 } {
     const routes = new Map<string, VeraAnnexRouteHandler>();
     const page = {
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        storage: { profile: veraRuntimeDirectory(), machine: veraRuntimeDirectory() },
+        storage: { profile: storage, machine: storage },
     } as unknown as VeraAnnexPageApi;
     return { routes, dispose: activatePage(page) as unknown as (() => Promise<void>) | undefined };
 }
@@ -41,6 +41,27 @@ function request(routes: Map<string, VeraAnnexRouteHandler>, etag?: string): Pro
         ...(etag === undefined ? {} : { headers: { "if-none-match": etag } }),
     }), url));
 }
+
+interface SweepFixture {
+    readonly storage: string;
+    readonly root: string;
+    readonly routes: Map<string, VeraAnnexRouteHandler>;
+    readonly dispose: (() => Promise<void>) | undefined;
+}
+
+function sweepFixture(activatePage: typeof activateNotes): SweepFixture {
+    const storage = mkdtempSync(join(tmpdir(), "vera-bundle-sweep-"));
+    const root = join(storage, "bundle-cache");
+    mkdirSync(root);
+    return { storage, root, ...activate(activatePage, storage) };
+}
+
+async function closeSweepFixture(fixture: SweepFixture): Promise<void> {
+    await fixture.dispose?.();
+    rmSync(fixture.storage, { recursive: true, force: true });
+}
+
+const absentPid = 2_000_000_000;
 
 for (const editor of editors) {
     test(`@core ${editor.name} page activation has no static extension imports`, async () => {
@@ -182,17 +203,156 @@ for (const editor of editors) {
         }
     });
 
-    test(`@core ${editor.name} bundle does not scan cache directories`, async () => {
-        const open = spyOn(fs, "opendirSync");
-        const { routes, dispose } = activate(editor.activate);
+    test(`@core ${editor.name} bundle removes an abandoned cache directory`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        const abandoned = join(fixture.root, `annex-${editor.name}-${absentPid}-stale`);
+        mkdirSync(abandoned);
+        writeFileSync(join(abandoned, "bundle.js"), "old bundle");
+        const probe = spyOn(process, "kill").mockImplementation((pid, signal) => {
+            expect(pid).toBe(absentPid);
+            expect(signal).toBe(0);
+            throw Object.assign(new Error("missing process"), { code: "ESRCH" });
+        });
         try {
-            const response = await request(routes);
+            const response = await request(fixture.routes);
             expect(response.status).toBe(200);
             await response.arrayBuffer();
-            expect(open).not.toHaveBeenCalled();
+            expect(probe).toHaveBeenCalledWith(absentPid, 0);
+            expect(existsSync(abandoned)).toBe(false);
         } finally {
-            await dispose?.();
-            open.mockRestore();
+            probe.mockRestore();
+            await closeSweepFixture(fixture);
+        }
+    });
+
+    test(`@core ${editor.name} bundle keeps a live process cache directory`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        const live = join(fixture.root, `annex-${editor.name}-${process.pid}-live`);
+        mkdirSync(live);
+        const probe = spyOn(process, "kill").mockReturnValue(true);
+        try {
+            const response = await request(fixture.routes);
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+            expect(probe).toHaveBeenCalledWith(process.pid, 0);
+            expect(existsSync(live)).toBe(true);
+        } finally {
+            probe.mockRestore();
+            await closeSweepFixture(fixture);
+        }
+    });
+
+    for (const code of ["EPERM", "EIO"]) {
+        test(`@core ${editor.name} bundle keeps a cache when the pid probe returns ${code}`, async () => {
+            const fixture = sweepFixture(editor.activate);
+            const retained = join(fixture.root, `annex-${editor.name}-${absentPid}-retained`);
+            mkdirSync(retained);
+            const probe = spyOn(process, "kill").mockImplementation(() => {
+                throw Object.assign(new Error("probe failed"), { code });
+            });
+            try {
+                const response = await request(fixture.routes);
+                expect(response.status).toBe(200);
+                await response.arrayBuffer();
+                expect(probe).toHaveBeenCalledWith(absentPid, 0);
+                expect(existsSync(retained)).toBe(true);
+            } finally {
+                probe.mockRestore();
+                await closeSweepFixture(fixture);
+            }
+        });
+    }
+
+    test(`@core ${editor.name} bundle keeps another page's cache directory`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        const otherName = editor.name === "notes" ? "source" : "notes";
+        const other = join(fixture.root, `annex-${otherName}-${absentPid}-stale`);
+        mkdirSync(other);
+        const probe = spyOn(process, "kill").mockImplementation(() => {
+            throw Object.assign(new Error("missing process"), { code: "ESRCH" });
+        });
+        try {
+            const response = await request(fixture.routes);
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+            expect(probe).not.toHaveBeenCalled();
+            expect(existsSync(other)).toBe(true);
+        } finally {
+            probe.mockRestore();
+            await closeSweepFixture(fixture);
+        }
+    });
+
+    test(`@core ${editor.name} bundle keeps unrelated cache entries`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        const names = [
+            `unrelated-${absentPid}-stale`,
+            `annex-${editor.name}-notapid-stale`,
+            `annex-${editor.name}-${absentPid}`,
+            `annex-${editor.name}-0-stale`,
+        ];
+        for (const name of names) mkdirSync(join(fixture.root, name));
+        const file = join(fixture.root, `annex-${editor.name}-${absentPid}-file`);
+        writeFileSync(file, "not a directory");
+        const probe = spyOn(process, "kill").mockImplementation(() => {
+            throw Object.assign(new Error("missing process"), { code: "ESRCH" });
+        });
+        try {
+            const response = await request(fixture.routes);
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+            expect(probe).not.toHaveBeenCalled();
+            for (const name of names) expect(existsSync(join(fixture.root, name))).toBe(true);
+            expect(existsSync(file)).toBe(true);
+        } finally {
+            probe.mockRestore();
+            await closeSweepFixture(fixture);
+        }
+    });
+
+    test(`@core ${editor.name} bundle builds when cache listing fails`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        if (editor.name === "notes") await import("../../extensions/notes/page-routes.ts");
+        else await import("../../extensions/notes-source/page-routes.ts");
+        const listing = spyOn(fs, "readdirSync").mockImplementationOnce(() => {
+            throw Object.assign(new Error("listing failed"), { code: "EACCES" });
+        });
+        try {
+            const response = await request(fixture.routes);
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+            expect(listing).toHaveBeenCalledWith(fixture.root, { withFileTypes: true });
+        } finally {
+            listing.mockRestore();
+            await closeSweepFixture(fixture);
+        }
+    });
+
+    test(`@core ${editor.name} bundle builds and continues when cache removal fails`, async () => {
+        const fixture = sweepFixture(editor.activate);
+        const blocked = join(fixture.root, `annex-${editor.name}-${absentPid}-blocked`);
+        const abandoned = join(fixture.root, `annex-${editor.name}-${absentPid}-other`);
+        mkdirSync(blocked);
+        mkdirSync(abandoned);
+        const probe = spyOn(process, "kill").mockImplementation(() => {
+            throw Object.assign(new Error("missing process"), { code: "ESRCH" });
+        });
+        const realRemove = fs.rmSync;
+        const remove = spyOn(fs, "rmSync").mockImplementation((path, options) => {
+            if (path === blocked) throw new Error("removal failed");
+            return realRemove(path, options);
+        });
+        try {
+            const response = await request(fixture.routes);
+            expect(response.status).toBe(200);
+            await response.arrayBuffer();
+            expect(remove).toHaveBeenCalledWith(blocked, { recursive: true, force: true });
+            expect(existsSync(blocked)).toBe(true);
+            expect(existsSync(abandoned)).toBe(false);
+        } finally {
+            remove.mockRestore();
+            probe.mockRestore();
+            await closeSweepFixture(fixture);
         }
     });
 
