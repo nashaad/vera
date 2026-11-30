@@ -13,6 +13,7 @@ interface EmbedSlot {
 
 interface CachedTarget {
     readonly promise: Promise<LinkResolution>;
+    readonly controller: AbortController;
     result?: LinkResolution;
     observedRev?: number;
 }
@@ -30,6 +31,8 @@ export class NoteLinks {
     private previousPageCursor: BacklinkCursor | null = null;
     private disposed = false;
     private followGeneration = 0;
+    private followRequest: AbortController | undefined;
+    private readonly disposal = new AbortController();
     private noticeGeneration = 0;
     private pendingEmbeds = 0;
     private readonly embeds = new Map<HTMLElement, EmbedSlot>();
@@ -54,9 +57,12 @@ export class NoteLinks {
     destroy(): void {
         this.disposed = true;
         this.generation++;
+        this.disposal.abort();
+        this.followRequest?.abort();
         this.followNotice.remove();
         for (const slot of this.embeds.values()) slot.editor?.destroy();
         this.embeds.clear();
+        for (const entry of this.cache.values()) entry.controller.abort();
         this.cache.clear();
     }
 
@@ -96,6 +102,7 @@ export class NoteLinks {
             if (targetId === undefined || !entry.result || ("id" in entry.result && entry.result.id === targetId)) {
                 targets.add(target);
                 this.cache.delete(target);
+                entry.controller.abort();
             }
         }
         for (const [element, slot] of this.embeds) {
@@ -115,7 +122,7 @@ export class NoteLinks {
         const result = entry.result;
         if (!result || !("id" in result)) return;
         try {
-            const head = await this.api.head(result.id);
+            const head = await this.api.head(result.id, this.disposal.signal);
             if (this.disposed || ![...this.cache.values()].includes(entry)) return;
             const known = entry.observedRev ?? result.rev;
             if (known === null || head.rev > known) {
@@ -128,14 +135,19 @@ export class NoteLinks {
 
     clearFollowNotice(): void {
         this.noticeGeneration++;
+        this.followRequest?.abort();
+        this.followRequest = undefined;
         this.followNotice.replaceChildren();
     }
 
     follow(target: string): void {
+        if (this.disposed) return;
         this.clearFollowNotice();
         const generation = ++this.followGeneration;
         const notice = this.noticeGeneration;
-        void this.api.resolveLink(target).then(result => {
+        const request = new AbortController();
+        this.followRequest = request;
+        void this.api.resolveLink(target, request.signal).then(result => {
             if (this.disposed || generation !== this.followGeneration || notice !== this.noticeGeneration) return;
             if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);
             else this.describe(this.followNotice, result);
@@ -159,9 +171,12 @@ export class NoteLinks {
         while (this.cache.size >= MAX_EMBEDS) {
             const active = new Set([...this.embeds.values()].map(slot => slot.target));
             const unused = [...this.cache.keys()].find(key => !active.has(key));
-            this.cache.delete(unused ?? this.cache.keys().next().value!);
+            const evicted = unused ?? this.cache.keys().next().value!;
+            this.cache.get(evicted)?.controller.abort();
+            this.cache.delete(evicted);
         }
-        const entry: CachedTarget = { promise: this.api.resolveLink(target) };
+        const controller = new AbortController();
+        const entry: CachedTarget = { controller, promise: this.api.resolveLink(target, controller.signal) };
         this.cache.set(target, entry);
         void entry.promise.then(result => {
             if (this.cache.get(target) === entry) entry.result = result;
@@ -211,7 +226,7 @@ export class NoteLinks {
                     if (!await this.beforeRestore(result.id)) throw new Error("Save the open note before restoring.");
                     await this.restoreBlock(result.id, result.block_id);
                     this.refreshEmbeds(result.id);
-                    const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`);
+                    const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`, this.disposal.signal);
                     if (active() && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
                     else if (active() && (element !== this.followNotice || notice === this.noticeGeneration)) this.describe(element, refreshed);
                 })().catch(error => {
@@ -236,7 +251,7 @@ export class NoteLinks {
                 this.reloadBacklinks = false;
                 const generation = ++this.generation;
                 try {
-                    const page = await this.api.backlinks(this.id, this.cursor);
+                    const page = await this.api.backlinks(this.id, this.cursor, this.disposal.signal);
                     if (this.disposed || generation !== this.generation) return;
                     if (this.reloadBacklinks) continue;
                     const pressed = this.pressedPage;
