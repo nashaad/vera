@@ -37,12 +37,7 @@ window.notesTest = {
             } : undefined,
             resolveImageEmbed: wrappedImages ? target => {
                 if (target !== "crow.png") return null;
-                const wrapper = document.createElement("span");
-                const image = document.createElement("img");
-                image.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
-                image.alt = target;
-                wrapper.append(image);
-                return { element: wrapper, image };
+                return { src: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", alt: target };
             } : undefined,
             widgets: {
                 demo: ({ source, replace }) => {

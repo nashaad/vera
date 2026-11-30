@@ -448,7 +448,7 @@ class TableController {
         input.addEventListener("keydown", event => handleTableKey(event, input, {
             row: this.row, column: this.column, rows: this.table.rows.length, columns: this.table.alignments.length,
             move: (r, c, position) => this.focus(r, c, position),
-            addRow: () => this.addRow(),
+            addRow: () => this.addRow(0),
             leave: direction => this.leave(direction),
             history: reverse => {
                 const target = {
@@ -541,8 +541,8 @@ class TableController {
         } finally { this.local = false; }
     }
 
-    private addRow(): void {
-        this.pending = { row: this.row + 1, column: this.column };
+    private addRow(column = this.column): void {
+        this.pending = { row: this.row + 1, column };
         const changes = insertRow(this.table, this.row);
         if (!changes.length) { this.pending = undefined; return; }
         this.apply(changes);

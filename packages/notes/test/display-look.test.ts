@@ -105,6 +105,20 @@ test("@core callout titles and aliases use five tones without editing source", (
     expect(getText(view)).toBe(text);
 });
 
+test("nested quotes retain their depth up to three bars", () => {
+    const text = "intro\n> one\n> > two\n> > > three\n> > > > four\n>\n> one again\n\nafter";
+    const view = editor(text);
+    for (const [number, two, three] of [
+        [2, false, false], [3, true, false], [4, true, true],
+        [5, true, true], [7, false, false],
+    ] as const) {
+        expect(line(view, number).classList.contains("cm-note-quote")).toBe(true);
+        expect(line(view, number).classList.contains("cm-note-quote-depth-2")).toBe(two);
+        expect(line(view, number).classList.contains("cm-note-quote-depth-3")).toBe(three);
+    }
+    expect(getText(view)).toBe(text);
+});
+
 test("@core source mode retains raw task, link and callout text", () => {
     const text = "intro\n- [ ] task\n[[Crow#^nest|sail]]\n> [!warning] Reef";
     const view = editor(text, { source: true });

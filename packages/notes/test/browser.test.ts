@@ -116,6 +116,22 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         }
         expect(await page.evaluate(() => window.notesTest.text())).toBe(wiki);
 
+        const quotes = "intro\n> one\n> > two\n> > > three\n> > > > four";
+        await page.evaluate(value => {
+            document.documentElement.style.setProperty("--notes-border", "rgb(12, 34, 56)");
+            window.notesTest.mount(value);
+        }, quotes);
+        const quoteStyles = await page.locator(".cm-line.cm-note-quote").evaluateAll(lines => lines.map(line => {
+            const style = getComputedStyle(line);
+            return { color: style.borderLeftColor, image: style.backgroundImage, padding: style.paddingLeft };
+        }));
+        expect(quoteStyles).toHaveLength(4);
+        expect(quoteStyles.map(style => (style.image.match(/linear-gradient/g) ?? []).length)).toEqual([0, 1, 2, 2]);
+        expect(quoteStyles.every(style => style.color === "rgb(12, 34, 56)")).toBe(true);
+        expect(quoteStyles.slice(1).every(style => style.image.includes("rgb(12, 34, 56)"))).toBe(true);
+        expect(parseFloat(quoteStyles[1]!.padding)).toBeGreaterThan(parseFloat(quoteStyles[0]!.padding));
+        expect(parseFloat(quoteStyles[2]!.padding)).toBeGreaterThan(parseFloat(quoteStyles[1]!.padding));
+
         const layout = "intro\n> [!warning] Reef\n> Watch\nafter quote\n\n![map](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)\nafter image";
         await page.evaluate(value => window.notesTest.mount(value), layout);
         await page.locator(".cm-note-image").waitFor();

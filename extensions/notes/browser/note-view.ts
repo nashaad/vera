@@ -34,6 +34,7 @@ import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
     readonly initialConflicts?: readonly LoadedConflict[];
+    readonly initialImageVersion?: number;
     readonly open?: OpenLink;
     readonly restored?: OpenLink;
 }
@@ -48,6 +49,8 @@ interface ConflictRecovery {
     readonly newIds: readonly number[];
     readonly excludeId?: number;
 }
+
+let tabInstance = 0;
 
 export class NoteView {
     readonly element: HTMLElement;
@@ -91,6 +94,7 @@ export class NoteView {
     private oversizedDraft = false;
     private savedTitle: string;
     private titleEpoch = 0;
+    private titleEditVersion = 0;
     private leavingTitle: string | undefined;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
@@ -105,6 +109,8 @@ export class NoteView {
     private readonly historyTab: HTMLButtonElement;
     private readonly revision: HTMLElement;
     private readonly noteBody: HTMLElement;
+    private readonly historyPanel: HTMLElement;
+    private historyGeneration = 0;
     private history: HistoryView | undefined;
     private transition: Promise<void> | undefined;
     private destroyed = false;
@@ -118,6 +124,8 @@ export class NoteView {
         options: NoteViewOptions = {},
     ) {
         this.savedTitle = note.title;
+        this.imageVersion = options.initialImageVersion ?? 0;
+        this.observedImageVersion = this.imageVersion;
         this.element = document.createElement("section");
         this.element.className = "notes-editor";
         this.element.setAttribute("aria-label", "Open note");
@@ -128,6 +136,7 @@ export class NoteView {
         this.title.setAttribute("aria-label", "Note title");
         this.title.value = note.title;
         this.titleFocus = new TitleFocus(this.title);
+        this.title.addEventListener("input", () => { this.titleEditVersion++; });
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
             if (event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
@@ -183,6 +192,9 @@ export class NoteView {
         head.append(actions);
         const tabs = document.createElement("div");
         tabs.className = "notes-tabs";
+        tabs.setAttribute("role", "tablist");
+        tabs.setAttribute("aria-label", "Note views");
+        const tabId = `notes-view-${++tabInstance}`;
         this.noteTab = document.createElement("button");
         this.noteTab.type = "button";
         this.noteTab.textContent = "Note";
@@ -190,6 +202,26 @@ export class NoteView {
         this.historyTab = document.createElement("button");
         this.historyTab.type = "button";
         this.historyTab.textContent = "History";
+        this.noteTab.id = `${tabId}-note-tab`;
+        this.historyTab.id = `${tabId}-history-tab`;
+        for (const [tab, panel] of [[this.noteTab, `${tabId}-note-panel`], [this.historyTab, `${tabId}-history-panel`]] as const) {
+            tab.setAttribute("role", "tab");
+            tab.setAttribute("aria-controls", panel);
+        }
+        this.noteTab.setAttribute("aria-selected", "true");
+        this.historyTab.setAttribute("aria-selected", "false");
+        this.historyTab.tabIndex = -1;
+        tabs.addEventListener("keydown", event => {
+            if (event.target !== this.noteTab && event.target !== this.historyTab) return;
+            let target: HTMLButtonElement;
+            if (event.key === "Home") target = this.noteTab;
+            else if (event.key === "End") target = this.historyTab;
+            else if (event.key === "ArrowLeft" || event.key === "ArrowRight") target = event.target === this.noteTab ? this.historyTab : this.noteTab;
+            else return;
+            event.preventDefault();
+            target.focus();
+            target.click();
+        });
         this.noteTab.addEventListener("click", () => this.showNote());
         this.historyTab.addEventListener("click", () => void this.showHistory());
         this.revision = document.createElement("span");
@@ -198,20 +230,47 @@ export class NoteView {
         tabs.append(this.noteTab, this.historyTab, this.revision);
         this.noteBody = document.createElement("div");
         this.noteBody.className = "notes-note-body";
+        this.noteBody.id = `${tabId}-note-panel`;
+        this.noteBody.setAttribute("role", "tabpanel");
+        this.noteBody.setAttribute("aria-labelledby", this.noteTab.id);
+        this.historyPanel = document.createElement("div");
+        this.historyPanel.className = "notes-history-panel";
+        this.historyPanel.id = `${tabId}-history-panel`;
+        this.historyPanel.setAttribute("role", "tabpanel");
+        this.historyPanel.setAttribute("aria-labelledby", this.historyTab.id);
+        this.historyPanel.hidden = true;
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody);
+        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody, this.historyPanel);
         this.noteBody.append(this.editor);
+        this.editor.addEventListener("paste", event => {
+            const clipboard = event.clipboardData;
+            if (!clipboard || clipboard.getData("text/plain")) return;
+            const hasImage = Array.from(clipboard.items).some(item => item.kind === "file" && item.type.startsWith("image/"))
+                || Array.from(clipboard.files).some(file => file.type.startsWith("image/"));
+            if (!hasImage) return;
+            const html = clipboard.getData("text/html");
+            if (html) {
+                const template = document.createElement("template");
+                template.innerHTML = html;
+                if (template.content.textContent?.trim()) return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            this.showMessage("Images can't be pasted yet. Use Upload to add an image.");
+        }, { capture: true });
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
+        this.noteBody.before(this.links.followNotice);
         this.noteBody.append(this.links.backlinks);
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
-        const resolveImageEmbed = imageEmbed(resolve);
+        const resolveImageEmbed = imageEmbed();
         this.buffer = new EditorBuffer(
             this.editor,
             note.text,
             () => {
+                this.links.clearFollowNotice();
                 if (!this.recovering) this.saver.changed();
                 if (this.rows.size > 0) this.renderConflicts();
             },
@@ -243,7 +302,8 @@ export class NoteView {
                 },
                 imageResolver: resolve,
                 resolveImageEmbed,
-                resolveEmbed: target => resolveImageEmbed(target)?.element ?? this.links.embed(target),
+                imageVersion: () => this.imageVersion,
+                resolveEmbed: target => this.links.embed(target),
                 keepSource: (from, to) => {
                     const view = this.buffer?.view;
                     if (view === undefined) return false;
@@ -253,6 +313,7 @@ export class NoteView {
                 },
             },
         );
+        this.buffer.view.contentDOM.setAttribute("aria-label", "Note text");
         let pendingLinkClick: PendingLinkClick | null = null;
         this.buffer.view.contentDOM.addEventListener("mousedown", (event) => {
             pendingLinkClick = null;
@@ -461,7 +522,6 @@ export class NoteView {
                 if (this.saver.receive(held.rev, head.rev, head.text, () => this.reconcile(held.text, head.text))) {
                     this.links.refreshEmbeds();
                     this.links.refreshBacklinks();
-                    this.imageVersion++;
                     refreshImageSources(this.buffer.view);
                 }
                 return;
@@ -542,11 +602,7 @@ export class NoteView {
                 return response.result;
             });
             if (!this.destroyed && warnings !== undefined) this.showUploadWarnings(warnings);
-            if (saved) {
-                this.imageVersion++;
-                refreshImageSources(this.buffer.view);
-                this.onRename();
-            }
+            if (saved) this.onRename();
         } finally {
             if (!this.destroyed) {
                 this.title.readOnly = false;
@@ -740,21 +796,23 @@ export class NoteView {
 
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
+        const generation = ++this.historyGeneration;
         this.editor.hidden = true;
         this.noteBody.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
-                || this.conflicts.isPaused() || this.rows.size > 0) {
+                || this.conflicts.isPaused() || this.rows.size > 0 || generation !== this.historyGeneration) {
                 if (!this.destroyed) {
                     this.editor.hidden = false;
                     this.noteBody.hidden = false;
+                    if (generation === this.historyGeneration && document.activeElement === this.historyTab) this.noteTab.focus();
                 }
                 return;
             }
-            this.noteTab.removeAttribute("aria-current");
-            this.historyTab.setAttribute("aria-current", "true");
+            this.historyPanel.hidden = false;
+            this.selectTab(true);
             this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
-            this.element.append(this.history.element);
+            this.historyPanel.append(this.history.element);
             this.history.open();
         })();
         this.transition = pending;
@@ -762,14 +820,35 @@ export class NoteView {
     }
 
     private showNote(): void {
-        if (this.transition !== undefined) return;
+        this.historyGeneration++;
+        if (this.transition !== undefined) {
+            if (this.history === undefined) {
+                this.editor.hidden = false;
+                this.noteBody.hidden = false;
+            }
+            return;
+        }
         this.history?.destroy();
         this.history?.element.remove();
         this.history = undefined;
         this.editor.hidden = false;
         this.noteBody.hidden = false;
-        this.historyTab.removeAttribute("aria-current");
-        this.noteTab.setAttribute("aria-current", "true");
+        this.historyPanel.hidden = true;
+        this.selectTab(false);
+    }
+
+    private selectTab(history: boolean): void {
+        this.noteTab.setAttribute("aria-selected", String(!history));
+        this.historyTab.setAttribute("aria-selected", String(history));
+        this.noteTab.tabIndex = history ? -1 : 0;
+        this.historyTab.tabIndex = history ? 0 : -1;
+        if (history) {
+            this.noteTab.removeAttribute("aria-current");
+            this.historyTab.setAttribute("aria-current", "true");
+        } else {
+            this.historyTab.removeAttribute("aria-current");
+            this.noteTab.setAttribute("aria-current", "true");
+        }
     }
 
     private async restoreRevision(rev: number): Promise<void> {
@@ -792,7 +871,7 @@ export class NoteView {
     }
 
     private saveTitle(): Promise<boolean> {
-        if (this.renaming !== undefined) return this.renaming;
+        if (this.renaming !== undefined) return this.renaming.then(saved => saved ? this.saveTitle() : false);
         const pending = this.renameUntilCurrent();
         this.renaming = pending;
         void pending.then(() => {
@@ -802,14 +881,18 @@ export class NoteView {
     }
 
     private async renameUntilCurrent(): Promise<boolean> {
-        while (this.title.value.trim() !== this.savedTitle) {
-            const title = this.title.value.trim() || "Untitled note";
+        let renamed = false;
+        let editedDuringRename = false;
+        while (this.currentTitle() !== this.savedTitle) {
+            const title = this.currentTitle();
+            const version = this.titleEditVersion;
             try {
                 this.titleEpoch++;
                 await this.api.rename(this.id, title);
                 this.titleEpoch++;
                 this.savedTitle = title;
-                if (!this.title.value.trim()) this.title.value = title;
+                renamed = true;
+                editedDuringRename ||= this.titleEditVersion !== version;
                 this.onRename();
             } catch (error) {
                 this.titleEpoch++;
@@ -819,7 +902,13 @@ export class NoteView {
                 return false;
             }
         }
+        if (document.activeElement !== this.title || (renamed && !editedDuringRename)) this.title.value = this.savedTitle;
         return true;
+    }
+
+    saveFailureMessage(): string | undefined {
+        const message = this.status.textContent;
+        return this.status.classList.contains("notes-error") && message?.startsWith("Save failed:") ? message : undefined;
     }
 
     private showStatus(status: SaveStatus, message?: string): void {
@@ -863,7 +952,7 @@ export class NoteView {
         }
         if (head.image_version !== this.observedImageVersion) {
             this.observedImageVersion = head.image_version;
-            this.imageVersion++;
+            this.imageVersion = head.image_version;
             refreshImageSources(this.buffer.view);
         }
         if (head.rev <= base.rev) {
@@ -894,7 +983,6 @@ export class NoteView {
             void this.refreshRefusals();
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
-            this.imageVersion++;
             refreshImageSources(this.buffer.view);
         }
         this.clearLiveError();

@@ -22,7 +22,7 @@ export function AnnexFrame({ annex, entry, title, round, path, visible, eligible
     const ref = useRef<HTMLIFrameElement>(null);
     const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex);
     const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);
-    const theme = useAnnexTheme(ref, annex.url, visible, round);
+    const theme = useAnnexTheme(ref, annex.url, entry, visible, round);
     return (
         <iframe
             key={`${annex.url}${entry}:${round}`}

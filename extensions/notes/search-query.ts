@@ -1,5 +1,5 @@
 export const SEARCH_MAX_CHARACTERS = 1000;
-export const SEARCH_MAX_WORDS = 6;
+export const SEARCH_MAX_WORDS = 16;
 export const SEARCH_LIMIT_MESSAGE = `Search is limited to 1,000 characters and ${SEARCH_MAX_WORDS} words.`;
 
 export function searchWords(query: string): readonly string[] | undefined {

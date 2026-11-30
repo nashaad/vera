@@ -21,13 +21,16 @@ const MAX_EMBEDS = 50;
 
 export class NoteLinks {
     readonly backlinks = document.createElement("section");
+    readonly followNotice = document.createElement("div");
     private cursor: BacklinkCursor | null = null;
     private generation = 0;
     private loadingBacklinks = false;
     private reloadBacklinks = false;
+    private pressedPage: HTMLButtonElement | undefined;
+    private previousPageCursor: BacklinkCursor | null = null;
     private disposed = false;
     private followGeneration = 0;
-    private notice: HTMLElement | undefined;
+    private noticeGeneration = 0;
     private pendingEmbeds = 0;
     private readonly embeds = new Map<HTMLElement, EmbedSlot>();
     private readonly cache = new Map<string, CachedTarget>();
@@ -43,13 +46,15 @@ export class NoteLinks {
         private readonly restoreBlock: (id: string, blockId: string) => Promise<unknown> = (target, blockId) => api.restoreBlock(target, blockId),
     ) {
         this.backlinks.className = "notes-backlinks";
+        this.followNotice.className = "notes-notice notes-link-notice";
+        this.followNotice.setAttribute("role", "status");
         void this.loadBacklinks();
     }
 
     destroy(): void {
         this.disposed = true;
         this.generation++;
-        this.notice?.remove();
+        this.followNotice.remove();
         for (const slot of this.embeds.values()) slot.editor?.destroy();
         this.embeds.clear();
         this.cache.clear();
@@ -121,18 +126,21 @@ export class NoteLinks {
         }
     }
 
+    clearFollowNotice(): void {
+        this.noticeGeneration++;
+        this.followNotice.replaceChildren();
+    }
+
     follow(target: string): void {
+        this.clearFollowNotice();
         const generation = ++this.followGeneration;
+        const notice = this.noticeGeneration;
         void this.api.resolveLink(target).then(result => {
-            if (this.disposed || generation !== this.followGeneration) return;
+            if (this.disposed || generation !== this.followGeneration || notice !== this.noticeGeneration) return;
             if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);
-            else {
-                const notice = document.createElement("div");
-                this.describe(notice, result);
-                this.reportElement(notice);
-            }
+            else this.describe(this.followNotice, result);
         }).catch(error => {
-            if (!this.disposed && generation === this.followGeneration) this.report(message(error));
+            if (!this.disposed && generation === this.followGeneration && notice === this.noticeGeneration) this.followNotice.textContent = message(error);
         });
     }
 
@@ -194,6 +202,9 @@ export class NoteLinks {
             const restore = document.createElement("button");
             restore.type = "button";
             restore.textContent = "Restore";
+            const generation = this.followGeneration;
+            const notice = this.noticeGeneration;
+            const active = () => !this.disposed && (element !== this.followNotice || generation === this.followGeneration);
             restore.addEventListener("click", () => {
                 restore.disabled = true;
                 void (async () => {
@@ -201,10 +212,10 @@ export class NoteLinks {
                     await this.restoreBlock(result.id, result.block_id);
                     this.refreshEmbeds(result.id);
                     const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`);
-                    if (!this.disposed && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
-                    else if (!this.disposed) this.describe(element, refreshed);
+                    if (active() && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
+                    else if (active() && (element !== this.followNotice || notice === this.noticeGeneration)) this.describe(element, refreshed);
                 })().catch(error => {
-                    if (!this.disposed) {
+                    if (active()) {
                         restore.disabled = false;
                         this.report(message(error));
                     }
@@ -212,12 +223,6 @@ export class NoteLinks {
             });
             element.append(restore);
         }
-    }
-
-    private reportElement(element: HTMLElement): void {
-        this.notice?.remove();
-        this.notice = element;
-        this.backlinks.before(element);
     }
 
     private async loadBacklinks(): Promise<void> {
@@ -234,6 +239,10 @@ export class NoteLinks {
                     const page = await this.api.backlinks(this.id, this.cursor);
                     if (this.disposed || generation !== this.generation) return;
                     if (this.reloadBacklinks) continue;
+                    const pressed = this.pressedPage;
+                    this.pressedPage = undefined;
+                    const pagerFocused = pressed !== undefined && document.activeElement === pressed;
+                    const focused = this.backlinks.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
                     this.backlinks.replaceChildren();
                     const heading = document.createElement("h2");
                     heading.textContent = "Backlinks";
@@ -256,10 +265,20 @@ export class NoteLinks {
                         empty.textContent = this.cursor === null && page.next_cursor === null ? "No backlinks." : "No backlinks on this page.";
                         this.backlinks.append(empty);
                     }
-                    if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));
-                    if (page.next_cursor !== null) this.backlinks.append(this.button("Next page", () => { this.cursor = page.next_cursor; void this.loadBacklinks(); }));
+                    const first = this.button("First page", () => { this.previousPageCursor = this.cursor; this.cursor = null; this.pressedPage = first; void this.loadBacklinks(); });
+                    const next = this.button("Next page", () => { this.previousPageCursor = this.cursor; this.cursor = page.next_cursor; this.pressedPage = next; void this.loadBacklinks(); });
+                    if (this.cursor !== null) this.backlinks.append(first);
+                    if (page.next_cursor !== null) this.backlinks.append(next);
+                    if (pagerFocused) (pressed?.textContent === "First page" ? next : page.next_cursor !== null ? next : first).focus();
+                    else if (focused?.textContent === "First page" && this.cursor !== null) first.focus();
+                    else if (focused?.textContent === "Next page" && page.next_cursor !== null) next.focus();
                 } catch (error) {
-                    if (!this.disposed && !this.reloadBacklinks && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
+                    const failedPage = this.pressedPage !== undefined;
+                    if (failedPage) {
+                        this.cursor = this.previousPageCursor;
+                        this.pressedPage = undefined;
+                    }
+                    if (!this.disposed && (failedPage || !this.reloadBacklinks) && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
                 }
             } while (this.reloadBacklinks && !this.disposed);
         } finally {

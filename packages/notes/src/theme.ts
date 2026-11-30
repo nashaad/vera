@@ -12,6 +12,8 @@ export const previewTheme = EditorView.baseTheme({
     ".cm-note-link": { color: "var(--notes-link, #4189bd)", textDecoration: "underline" },
     ".cm-note-inline-code, .cm-note-code-block": { fontFamily: "monospace", backgroundColor: "var(--notes-code-background, rgba(128,128,128,.12))" },
     ".cm-note-quote, .cm-note-callout": { borderLeft: "3px solid var(--notes-border, #888)", paddingLeft: "0.75em" },
+    ".cm-note-quote-depth-2": { backgroundImage: "linear-gradient(var(--notes-border, #888), var(--notes-border, #888))", backgroundSize: "3px 100%", backgroundPosition: "0.75em 0", backgroundRepeat: "no-repeat", paddingLeft: "1.5em" },
+    ".cm-note-quote-depth-3": { backgroundImage: "linear-gradient(var(--notes-border, #888), var(--notes-border, #888)), linear-gradient(var(--notes-border, #888), var(--notes-border, #888))", backgroundSize: "3px 100%, 3px 100%", backgroundPosition: "0.75em 0, 1.5em 0", backgroundRepeat: "no-repeat", paddingLeft: "2.25em" },
     ".cm-note-callout": { borderLeftColor: "var(--notes-callout-color, var(--notes-callout-note, #4189bd))", backgroundColor: "color-mix(in srgb, var(--notes-callout-color, var(--notes-callout-note, #4189bd)) 10%, transparent)" },
     ".cm-note-callout-note": { "--notes-callout-color": "var(--notes-callout-note, #4189bd)" },
     ".cm-note-callout-tip": { "--notes-callout-color": "var(--notes-callout-tip, #23876b)" },

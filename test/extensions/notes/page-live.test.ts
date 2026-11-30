@@ -1200,7 +1200,8 @@ for (const fails of [false, true]) {
                 store.rename(id, "Remote chart");
                 const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
                 title.focus();
-                title.value = "My chart";
+                title.value = "  My chart  ";
+                title.dispatchEvent(new window.Event("input", { bubbles: true }));
                 title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
                 await settle();
                 expect(renameStarted).toBe(true);
@@ -1212,7 +1213,7 @@ for (const fails of [false, true]) {
                 if (fails) expect(note.element.querySelector(".notes-status")?.textContent).toContain("Could not rename");
                 releaseHead();
                 await settle();
-                expect(title.value).toBe("My chart");
+                expect(title.value).toBe(fails ? "  My chart  " : "My chart");
             }, undefined, {
                 beforeRename: async () => { renameStarted = true; await renameGate; if (fails) throw new Error("Rename failed"); },
                 delayHead: async head => { headStarted = true; await headGate; return head; },

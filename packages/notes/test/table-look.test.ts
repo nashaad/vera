@@ -9,10 +9,7 @@ test("table styles retain note typography and block images align with text", () 
     document.body.append(parent);
     const view = mountEditor(parent, {
         text: "Text\n\n| Bird | Code |\n| --- | ---: |\n| Crow | `sail` |\n\n![[crow.png]]\n",
-        resolveImageEmbed: () => {
-            const image = document.createElement("img");
-            return { element: image, image };
-        },
+        resolveImageEmbed: target => ({ src: target, alt: "" }),
     });
     try {
         expect(forceParsing(view, view.state.doc.length, 2000)).toBe(true);
@@ -27,6 +24,7 @@ test("table styles retain note typography and block images align with text", () 
         expect(getComputedStyle(code).fontFamily).toBe("monospace");
         const line = view.dom.querySelector<HTMLElement>(".cm-line")!;
         expect(block.classList.contains("cm-line")).toBe(false);
+        expect(block.querySelector("img")?.getAttribute("src")).toBe("crow.png");
         expect(getComputedStyle(block).paddingLeft).toBe(getComputedStyle(line).paddingLeft);
     } finally {
         view.destroy();

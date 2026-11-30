@@ -77,9 +77,7 @@ describe("image sizes in live preview", () => {
             const targets: string[] = [];
             const view = editor(`intro\n![[maps/crow.png|${suffix}]]\n`, { resolveEmbed: () => null, resolveImageEmbed: target => {
                 targets.push(target);
-                const result = document.createElement("img");
-                result.alt = "crow";
-                return { element: result, image: result };
+                return { src: target, alt: "crow" };
             } });
             expect(targets).toContain("maps/crow.png");
             expect(image(view).style.width).toBe("300px");
@@ -92,8 +90,7 @@ describe("image sizes in live preview", () => {
             const targets: string[] = [];
             const view = editor(`intro\n${text}\n`, { resolveImageEmbed: target => {
                 targets.push(target);
-                const img = document.createElement("img");
-                return { element: img, image: img };
+                return { src: target, alt: target };
             } });
             expect(targets).toContain("maps/crow.png");
             expect(image(view).style.width).toBe("250px");
@@ -111,7 +108,7 @@ describe("image sizes in live preview", () => {
         const resolve = imageResolver(new NotesApi("http://notes.test/api/"), "source", () => 0);
         const view = editor("intro\n![[./crow.svg|300]]\nend", {
             imageResolver: resolve,
-            resolveImageEmbed: imageEmbed(resolve),
+            resolveImageEmbed: imageEmbed(),
         });
         const img = image(view);
         expect(new URL(img.src).searchParams.get("path")).toBe("./crow.svg");
@@ -126,10 +123,7 @@ describe("image sizes in live preview", () => {
 
     test("a standalone wiki image keeps its edit-source control", () => {
         const source = "intro\n![[maps/crow.png|250]]\nend";
-        const view = editor(source, { resolveImageEmbed: () => {
-            const img = document.createElement("img");
-            return { element: img, image: img };
-        } });
+        const view = editor(source, { resolveImageEmbed: target => ({ src: target, alt: target }) });
         const edit = view.dom.querySelector<HTMLButtonElement>(".cm-note-block-widget .cm-note-edit-source");
         expect(edit).not.toBeNull();
         edit!.click();
@@ -140,10 +134,7 @@ describe("image sizes in live preview", () => {
 
     test("wiki image drag edits only the size in block and inline forms", () => {
         for (const text of ["![[maps/crow.png|300x200]]", "before ![[maps/crow.png|300x200]] after"]) {
-            const view = editor(`intro\n${text}\n`, { resolveImageEmbed: () => {
-                const img = document.createElement("img");
-                return { element: img, image: img };
-            } });
+            const view = editor(`intro\n${text}\n`, { resolveImageEmbed: target => ({ src: target, alt: target }) });
             geometry(image(view), 300);
             pointer(handle(view), "pointerdown", 300);
             pointer(window, "pointermove", 340);

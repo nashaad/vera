@@ -61,10 +61,7 @@ window.tableTyping = {
             widget.textContent = source;
             return widget;
         } };
-        const resolveImageEmbed = (_target: string) => {
-            const image = imageResolver("", "Bird");
-            return { element: image, image };
-        };
+        const resolveImageEmbed = (target: string) => ({ src: target, alt: "Bird" });
         const options = { imageResolver, resolveEmbed, resolveImageEmbed, widgets };
         buffer = surface === "buffer" ? new EditorBuffer(parent, text, () => {}, undefined, [watchSource], options) : undefined;
         view = buffer?.view ?? mountEditor(parent, { text, ...options, extensions: [watchSource] });

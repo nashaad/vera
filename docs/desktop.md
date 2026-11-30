@@ -281,9 +281,11 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
-and six different words; repeated words count once. If it exceeds either limit,
+and 16 different words; repeated words count once. If it exceeds either limit,
 the list shows the limit and keeps the search text so you can shorten it.
-Use Next page or First page to browse the results.
+Use Next page or First page to browse the results. When a focused paging
+button loads a page, focus stays on an available paging button; if loading
+fails, it stays on the button you pressed.
 Choose New note in the page header to create a note, then edit its title and text.
 Notes and Markdown source follow the desktop theme and Appearance settings.
 The list and open note scroll separately. Tab to a note in the list, then use Up,
@@ -291,9 +293,10 @@ Down, Home and End to move between notes and Enter or Space to open one. While a
 note is opening, New note and the open title are unavailable.
 
 The Vera editor previews Markdown as you edit. A wiki link shows its title or
-label; place the cursor on its line to see its source. Callouts show their title
-and color, and task checkboxes can be toggled. A rendered block's Edit source
-button appears on hover, keyboard focus, or a touch device.
+label; place the cursor on its line to see its source. Nested quotes show a bar
+for each level, up to three. Callouts show their title and color, and task
+checkboxes can be toggled. A rendered block's Edit source button appears on
+hover, keyboard focus, or a touch device.
 
 Size an image with `![alt|300](path)`, `![alt|300x200](path)`, or
 `![[image.png|300]]`. Hover over or focus the image and drag its right handle to
@@ -325,8 +328,9 @@ edit it, use the table controls to change rows, columns and alignment, or choose
 Edit source to edit the Markdown. A table being written as Markdown stays in
 source while you work on it. Typing on the blank line below a pipe-led grid
 starts a paragraph; begin with `|` to add a row. Tab and Shift+Tab move between
-cells, Escape leaves the grid, and Alt+F10 focuses the table toolbar. When a
-table ends the note, Cmd+Down, Ctrl+End, clicking below it or Down from the last
+cells. Tab in the last cell adds a row and moves to its first cell. Escape leaves
+the grid, and Alt+F10 focuses the table toolbar. When a table ends the note,
+Cmd+Down, Ctrl+End, clicking below it or Down from the last
 row lets you type after it. With focus in the note text, Cmd+A selects the whole
 note; in a cell it selects the cell's text. Replacing the whole note and undoing
 restores an eligible final table as a grid. When editing a cell, type
@@ -339,14 +343,16 @@ starts within five seconds of an unsaved edit unless an earlier save is waiting
 for an answer. When that save finishes, later edits start a new five-second
 window. Each save that changes the stored text creates a revision. A save with
 no answer is retried after ten seconds. Press Cmd+S (Ctrl+S on Windows and
-Linux) to save without waiting. The title saves when you finish editing it.
-In the title field, Enter saves and moves the caret to the start of the note text;
-Escape restores the stored title and moves focus to the text. When History is
-open, either key moves focus to the current revision row, or to the Note tab if
-there is no row. Enter during text composition does not do this. Tab keeps its
-usual behavior. A rename made elsewhere updates the list and open title, unless
-you are editing a different title; your edit is kept and wins if you save it.
-After choosing an editor, changing the default or uploading, Notes restores the
+Linux) to save without waiting. The title saves when you finish editing it. After
+the page saves a rename, the title shows its saved, trimmed form unless you are
+still typing in it. In the title field, Enter saves and moves the caret to the
+start of the note text; Escape restores the stored title and moves focus to the
+text. When History is open, either key moves focus to the current revision row,
+or to the Note tab if there is no row. Enter during text composition does not do
+this. Tab keeps its usual behavior. A rename made elsewhere updates the list and
+open title, unless you are editing a different title; your edit is kept and wins
+if you save it. After choosing an editor, changing the default or uploading,
+Notes restores the
 cursor to the title if you started there, the note remains open, Notes still has
 focus and you have not moved focus elsewhere. Leaving the page sends unsaved text and the changed title. On
 desktop quit, open extension pages have up to 500 ms to finish their requests.
@@ -381,7 +387,10 @@ conflicts with a local ID, the local ID is kept and the conflicting key remains
 in the text with a warning. Imported deleted IDs have no restorable revision.
 The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
 images in the selection are matched by path relative to the Markdown file.
-Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
+Images cannot be pasted by themselves; the editor asks you to use Upload. To add
+an image, upload the Markdown file that references it along with the image.
+Pasting text with an image still pastes the text. Images can use
+`![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
 paragraph embed instead, even when the note title ends in an image extension.
 Use the folder picker for images in subfolders. Each image may be up to 10 MiB;
 its content must match its file type and its filename must have a recognized
@@ -392,7 +401,10 @@ image data, including retained unlinked items. A note can have up to 1,000
 linked paths, each at most 1,024 UTF-8 bytes. Linked output is limited to 120 MiB,
 summed over linked paths, including aliases. An image linked at two paths counts
 twice, even if the paths normalize to the same export filename. References without
-an uploaded image stay in the text and show a missing-image placeholder.
+an uploaded image stay in the text and show a missing-image placeholder. A remote
+image that fails to load shows the same placeholder. Notes retries a failed image
+when its source changes, when the note is reopened, or when an upload changes the
+note's images.
 
 When an image path leaves the Markdown, its link is retained for 30 days.
 Restoring or adding that path again within retention can show the image. A later
@@ -460,23 +472,27 @@ conflicts before opening History or restoring a revision.
 Markdown source shows: "This note has conflicts. The stored text was kept. Open
 it in the Vera editor to resolve them."
 
-The revision beside the Note and History tabs shows the saved revision. Choose
-History to see the note's revisions, newest first, and select a revision to see
-its changes. Each row shows the revision, author and kind, with the relative
-time underneath. Load more lists earlier revisions. The list holds up to 200
-rows; loading more then drops the newest page, and Back to latest returns to the
-first page. Restore makes the selected revision the current text as a new
-revision, so the later history stays available.
+The revision beside the Note and History tabs shows the saved revision. With a
+tab focused, Left and Right switch tabs, Home selects Note and End selects
+History. Choose History to see the note's revisions, newest first, and select a
+revision to see its changes. Selecting a row keeps the list in place. If the
+first change is out of view, the diff scrolls to it with some preceding context. Each row shows the revision, author and
+kind, with the relative time underneath. Load more lists earlier revisions. The
+list holds up to 200 rows; loading more then drops the newest page, and Back to
+latest returns to the first page. Restore makes the selected revision the current
+text as a new revision, so the later history stays available.
 
 If a save or live update cannot reach Vera, Notes says `Offline. Changes are
 kept here and saved when Vera is back.` and retries automatically while the
 editor stays open. The draft remains in the open editor, not on disk, until a
 save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
-over the 1 MiB limit. Shorten it to save.` If another save fails, the page shows
-its reason and keeps the typed text; press Cmd+S (Ctrl+S on Windows and Linux) to
-retry. If Notes cannot safely merge concurrent edits or track a conflict while
-there is unsaved text or an unsaved conflict draft, saving and live updates
-pause. Copy your draft before reopening the note.
+over the 1 MiB limit. Shorten it to save.` If you try New note or another note
+while that save is refused, Notes repeats the reason and keeps the current note
+open. If another save fails, the page shows its reason and keeps the typed text;
+press Cmd+S (Ctrl+S on Windows and Linux) to retry. If Notes cannot safely merge
+concurrent edits or track a conflict while there is unsaved text or an unsaved
+conflict draft, saving and live updates pause. Copy your draft before reopening
+the note.
 
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing
@@ -514,7 +530,8 @@ note receives a remote revision, its embeds and current backlinks page refresh.
 A resolved embed also refreshes when its
 target receives a revision. Reopen the note to refresh backlinks after changes
 only to another note, or to recheck an unresolved embed or a target rename. A
-missing link stays unresolved, and a missing embed shows a placeholder. If a
+missing link stays unresolved, and a missing embed shows a placeholder. When a
+followed link cannot be resolved, Notes shows its notice by the note header. If a
 linked paragraph was deleted locally, the link shows the revision where it was
 deleted and offers Restore. An imported deleted ID shows as deleted without a
 revision or Restore. Renaming a note does not change links in other notes. If

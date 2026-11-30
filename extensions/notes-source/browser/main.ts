@@ -67,6 +67,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
     let paneVisible = typeof IntersectionObserver === "undefined";
     let liveError = false;
     const buffer = new EditorBuffer(editor, note.text, () => saver.changed(), undefined, [], { source: true });
+    buffer.view.contentDOM.setAttribute("aria-label", "Markdown source");
     const saver = new SaveLoop({
         rev: note.rev, text: note.text, buffer,
         save: (rev, text, updates, editor, signal) => api.save(id, rev, text, updates, editor, signal),
