@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { redo, undo } from "@codemirror/commands";
-import { forceParsing } from "@codemirror/language";
+import { forceParsing, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { applyRemoteChange, getText, mountEditor, notesExtensions, refreshImageSources, type EditorOptions } from "../src";
@@ -311,6 +311,35 @@ describe("notes editor", () => {
         view.dispatch({ selection: { anchor: view.state.doc.line(2).from + 8 } });
         expect(view.dom.querySelectorAll(".embed-widget")).toHaveLength(0);
         expect(getText(view)).toBe(raw);
+    });
+
+    test("@core resolves syntax only for block embed candidates", () => {
+        const raw = `${Array.from({ length: 64 }, (_, index) => `line ${index}`).join("\n")}\n![[crow]]\n`;
+        const positions: number[] = [];
+        const targets: string[] = [];
+        const initial = EditorState.create({ doc: "", extensions: notesExtensions({ text: "" }) });
+        const prototype = Object.getPrototypeOf(syntaxTree(initial)) as ReturnType<typeof syntaxTree>;
+        const resolveInner = prototype.resolveInner;
+        prototype.resolveInner = function (position, side) {
+            positions.push(position);
+            return resolveInner.call(this, position, side);
+        };
+        try {
+            EditorState.create({
+                doc: raw,
+                extensions: notesExtensions({
+                    text: raw,
+                    resolveEmbed: target => {
+                        targets.push(target);
+                        return null;
+                    },
+                }),
+            });
+        } finally {
+            prototype.resolveInner = resolveInner;
+        }
+        expect(positions).toEqual([raw.indexOf("![[crow]]")]);
+        expect(targets).toEqual(["crow"]);
     });
 
     test("@core embed resolvers do not render fenced code as embeds", () => {

@@ -180,11 +180,12 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
     if (options.resolveEmbed) {
         for (let number = 1; number <= doc.lines; number++) {
             const line = doc.line(number);
+            const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
+            if (!match?.[1]) continue;
             let node = syntaxTree(state).resolveInner(line.from, 1);
             while (node.parent && node.name !== "FencedCode" && node.name !== "CodeBlock") node = node.parent;
             if (node.name === "FencedCode" || node.name === "CodeBlock") continue;
-            const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
-            if (!match?.[1] || active(state, line.from, line.to)) continue;
+            if (active(state, line.from, line.to)) continue;
             const target = match[1];
             const element = options.resolveEmbed(target);
             if (!element) continue;
