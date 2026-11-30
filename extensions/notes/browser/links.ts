@@ -25,6 +25,8 @@ export class NoteLinks {
     private generation = 0;
     private loadingBacklinks = false;
     private reloadBacklinks = false;
+    private pressedPage: HTMLButtonElement | undefined;
+    private previousPageCursor: BacklinkCursor | null = null;
     private disposed = false;
     private followGeneration = 0;
     private notice: HTMLElement | undefined;
@@ -234,6 +236,10 @@ export class NoteLinks {
                     const page = await this.api.backlinks(this.id, this.cursor);
                     if (this.disposed || generation !== this.generation) return;
                     if (this.reloadBacklinks) continue;
+                    const pressed = this.pressedPage;
+                    this.pressedPage = undefined;
+                    const pagerFocused = pressed !== undefined && document.activeElement === pressed;
+                    const focused = this.backlinks.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
                     this.backlinks.replaceChildren();
                     const heading = document.createElement("h2");
                     heading.textContent = "Backlinks";
@@ -256,9 +262,18 @@ export class NoteLinks {
                         empty.textContent = this.cursor === null && page.next_cursor === null ? "No backlinks." : "No backlinks on this page.";
                         this.backlinks.append(empty);
                     }
-                    if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));
-                    if (page.next_cursor !== null) this.backlinks.append(this.button("Next page", () => { this.cursor = page.next_cursor; void this.loadBacklinks(); }));
+                    const first = this.button("First page", () => { this.previousPageCursor = this.cursor; this.cursor = null; this.pressedPage = first; void this.loadBacklinks(); });
+                    const next = this.button("Next page", () => { this.previousPageCursor = this.cursor; this.cursor = page.next_cursor; this.pressedPage = next; void this.loadBacklinks(); });
+                    if (this.cursor !== null) this.backlinks.append(first);
+                    if (page.next_cursor !== null) this.backlinks.append(next);
+                    if (pagerFocused) (pressed?.textContent === "First page" ? next : page.next_cursor !== null ? next : first).focus();
+                    else if (focused?.textContent === "First page" && this.cursor !== null) first.focus();
+                    else if (focused?.textContent === "Next page" && page.next_cursor !== null) next.focus();
                 } catch (error) {
+                    if (!this.reloadBacklinks && this.pressedPage) {
+                        this.cursor = this.previousPageCursor;
+                        this.pressedPage = undefined;
+                    }
                     if (!this.disposed && !this.reloadBacklinks && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
                 }
             } while (this.reloadBacklinks && !this.disposed);
