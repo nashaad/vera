@@ -1,3 +1,5 @@
+import { parseWikiTarget } from "./wiki-target";
+
 export interface WikiDisplay {
     from: number;
     to: number;
@@ -16,26 +18,10 @@ export function* wikiDisplays(line: string): Iterable<WikiDisplay> {
         for (let index = from - 1; index >= 0 && line[index] === "\\"; index--) slashes++;
         if (slashes % 2 !== 0) continue;
         const target = match[1]!;
-        let pipe = -1;
-        let block = -1;
-        let valid = true;
-        for (let index = 0; index < target.length; index++) {
-            const character = target[index];
-            if (character === "\\") {
-                if (!"\\#]|".includes(target[index + 1] ?? "")) { valid = false; break; }
-                index++;
-            } else if (character === "[") {
-                valid = false;
-                break;
-            } else if (character === "|" && pipe < 0) {
-                pipe = index;
-            } else if (character === "#" && pipe < 0 && /^\^[A-Za-z0-9-]+$/.test(target.slice(index + 1))) {
-                block = index;
-            }
-        }
-        if (!valid || pipe === 0 || pipe === target.length - 1) continue;
-        const labelStart = pipe < 0 ? 0 : pipe + 1;
-        const labelEnd = pipe < 0 && block >= 0 ? block : target.length;
+        const parsed = parseWikiTarget(target);
+        if (!parsed) continue;
+        const labelStart = parsed.labelStart ?? 0;
+        const labelEnd = parsed.labelStart === null && parsed.blockId !== null ? parsed.titleEnd : target.length;
         if (labelStart >= labelEnd) continue;
         const labelFrom = from + 2 + labelStart;
         const labelTo = from + 2 + labelEnd;

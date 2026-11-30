@@ -5,9 +5,12 @@ import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "..
 import { liftIds } from "../../../src/sdk/notes-core.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
+import type { ConflictText } from "./conflict-buffer.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
 
 interface EditorBufferOptions extends PreviewOptions {
     source?: boolean;
+    onSourceTransaction?: (changes: readonly NoteTextChange[], oldText: ConflictText) => void;
 }
 
 export class EditorBuffer implements SaveBuffer {
@@ -49,6 +52,7 @@ export class EditorBuffer implements SaveBuffer {
                         if (!transaction.docChanged) continue;
                         const changes = sourceChanges(transaction);
                         onTransaction?.(changes, transaction.startState.sliceDoc());
+                        options.onSourceTransaction?.(changes, sourceText(transaction.startState));
                         this.record(transaction, changes);
                         if (!transaction.annotation(remoteChange)) changed = true;
                     }
@@ -60,6 +64,17 @@ export class EditorBuffer implements SaveBuffer {
 
     getText(): string {
         return getText(this.view);
+    }
+
+    sourceText(): ConflictText {
+        return sourceText(this.view.state);
+    }
+
+    documentOffset(offset: number): number {
+        const state = this.view.state;
+        const length = state.doc.length + (state.doc.lines - 1) * (state.lineBreak.length - 1);
+        const position = sourcePosition(state, offset < 0 ? Math.max(0, length + offset) : Math.min(offset, length));
+        return position.position + (position.split ? 1 : 0);
     }
 
     setReadOnly(readOnly: boolean): void {
@@ -76,19 +91,19 @@ export class EditorBuffer implements SaveBuffer {
         return this.view.state.doc.lineAt(position).number - 1;
     }
 
-    scrollToParagraph(paragraph: number): void {
+    scrollToParagraph(paragraph: number, nearTop = false): void {
         const line = this.view.state.doc.line(Math.min(Math.max(paragraph + 1, 1), this.view.state.doc.lines));
-        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: nearTop ? "start" : "center" }) });
     }
 
     beginSave(): void {
-        this.localChanges = ChangeSet.empty(this.getText().length);
+        this.localChanges = ChangeSet.empty(this.sourceText().length);
     }
 
     applyPatch(patch: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) throw new Error("No save is in progress.");
-        const remote = ChangeSet.of(patch.map((change) => ({ ...change })), local.length);
+        const remote = sourceChangeSet(patch, local.length);
         const mapped = remote.map(local);
         const changes: NoteTextChange[] = [];
         mapped.iterChanges((from, to, _fromB, _toB, inserted) => {
@@ -117,7 +132,7 @@ export class EditorBuffer implements SaveBuffer {
     private record(_transaction: Transaction, changes: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) return;
-        this.localChanges = local.compose(ChangeSet.of(changes, local.newLength));
+        this.localChanges = local.compose(sourceChangeSet(changes, local.newLength));
     }
 }
 
@@ -132,6 +147,40 @@ function sourceChanges(transaction: Transaction): NoteTextChange[] {
         });
     });
     return changes;
+}
+
+function sourceText(state: EditorState): ConflictText {
+    const extra = state.lineBreak.length - 1;
+    const length = state.doc.length + (state.doc.lines - 1) * extra;
+    return {
+        length,
+        slice(from, to) {
+            const startOffset = from < 0 ? Math.max(0, length + from) : Math.min(from, length);
+            const endOffset = to < 0 ? Math.max(0, length + to) : Math.min(to, length);
+            if (startOffset >= endOffset) return "";
+            const start = sourcePosition(state, startOffset);
+            const end = sourcePosition(state, endOffset);
+            if (start.split && end.split && start.position === end.position) return "";
+            return (start.split ? state.lineBreak.slice(1) : "")
+                + state.doc.sliceString(start.position + (start.split ? 1 : 0), end.position, state.lineBreak)
+                + (end.split ? state.lineBreak.slice(0, 1) : "");
+        },
+    };
+}
+
+function sourcePosition(state: EditorState, offset: number): { position: number; split: boolean } {
+    const extra = state.lineBreak.length - 1;
+    let low = 1;
+    let high = state.doc.lines;
+    while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        const line = state.doc.line(mid);
+        if (line.from + (mid - 1) * extra <= offset) low = mid;
+        else high = mid - 1;
+    }
+    const line = state.doc.line(low);
+    const within = offset - (line.from + (low - 1) * extra);
+    return { position: line.from + Math.min(within, line.length), split: within > line.length };
 }
 
 function sourceOffset(state: EditorState, position: number): number {

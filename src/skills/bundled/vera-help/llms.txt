@@ -30,11 +30,12 @@ The desktop app requires an installed `vera` command and runs `vera boot --json`
 While the desktop waits for its first session list, it can show the home's last saved rows dimmed until the host answers; see `docs/desktop.md`.
 Installed desktop extensions can add worker commands and keybindings: their code starts in a sandboxed worker only when a command first runs. Their tasks, page scripts and menu entries are not loaded; those of included extensions are. Manual: `docs/desktop.md`.
 Escape stops a running turn from the desktop composer or transcript, after any open card or menu has handled it. The desktop composer accepts files from the picker, a drop or a paste; sending copies non-image files into a chat's folder or refers to them in place in a folder session. Images go to the model as images.
+Annex pages, including Notes, Usage and Artifacts, follow the desktop theme and Appearance settings. Manual: `docs/desktop.md`.
 In the desktop, open Notes from the sidebar or right pane to create, search by word prefixes, rename and edit notes stored locally; edits save automatically, on leaving or with Cmd+S (Ctrl+S on Windows and Linux). Manual: `docs/desktop.md`.
 In the Vera Notes editor, edit Markdown with a live preview. If a note is too large to save, shorten it and save again. Manual: `docs/desktop.md`.
 In the Vera Notes editor, resize images in the preview or in Markdown. Manual: `docs/desktop.md`.
 In the Vera editor, edit Markdown tables in place or as source. Manual: docs/desktop.md.
-In Notes, link or embed a note paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
+In Notes, link to a note, heading or paragraph with an optional label, embed a paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
 If copying a paragraph link fails, Notes shows the link for manual copying. Manual: `docs/desktop.md`.
 An embedded paragraph refreshes when its target note is edited. Manual: `docs/desktop.md`.
 In Notes, upload a Markdown file with its local images from selected files or a folder, either as a new note or into an open note, and export a note with its linked images as a ZIP. A new file or folder pick clears the missing Markdown file message. Resolve open conflicts before uploading into an existing note. Manual: `docs/desktop.md`.

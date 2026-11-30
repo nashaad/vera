@@ -3,6 +3,7 @@ import { Transaction, type ChangeSpec } from "@codemirror/state";
 import { EditorView, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import { alignColumn, deleteColumn, deleteRow, editCell, insertColumn, insertRow } from "./table-edits";
 import { renderTableInline } from "./table-inline";
+import { decodeTablePipes } from "./table-escaping";
 import { handleTableKey, type TableEdge } from "./table-keys";
 import { editTableSource } from "./table-state";
 import type { Table } from "./table-parse";
@@ -23,7 +24,7 @@ export const tableUpdates = ViewPlugin.fromClass(class {
 });
 
 function shown(value: string): string {
-    return value.replace(/\\\|/g, "|");
+    return decodeTablePipes(value);
 }
 
 function mapCaret(before: string, after: string, position: number): number {
@@ -172,7 +173,7 @@ class TableController {
                 const display = td.querySelector<HTMLElement>(".cm-note-table-display")!;
                 if (display.dataset.source !== cell.content) {
                     display.replaceChildren();
-                    renderTableInline(display, cell.content, cell.from);
+                    renderTableInline(display, cell.content, cell.from, true);
                     display.dataset.source = cell.content;
                 } else if (display.dataset.offset !== String(cell.from)) {
                     const delta = cell.from - Number(display.dataset.offset);

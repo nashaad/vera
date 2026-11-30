@@ -48,7 +48,7 @@ test("@core copy failure shows a selectable link and keeps its saved block ID", 
         editor.posAtCoords = () => 0;
         const copy = () => {
             editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            (note.element.querySelector('.notes-context-menu [role="menuitem"]') as HTMLButtonElement).click();
         };
         copy();
         const notice = note.element.querySelector(".notes-copy-notice") as HTMLElement;

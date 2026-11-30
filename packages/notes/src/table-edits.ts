@@ -1,4 +1,5 @@
 import type { Alignment, Table, TableCell, TableRow } from "./table-parse";
+import { encodeTablePipes } from "./table-escaping";
 
 export interface TextChange {
     from: number;
@@ -14,8 +15,12 @@ export function editCell(table: Table, row: number, column: number, text: string
     if (!valid(row, table.rows.length) || !valid(column, table.alignments.length)) return [];
     const source = table.rows[row]!;
     const cell = source.cells[column]!;
-    const content = text.replace(/\r\n|\r|\n/g, " ").replace(/(^|[^\\])(\\\\)*\|/g, "$1$2\\|");
-    if (!cell.missing) return [{ from: cell.from, to: cell.to, insert: content }];
+    const content = encodeTablePipes(text.replace(/\r\n|\r|\n/g, " "));
+    if (!cell.missing) {
+        const trailingSlashes = /\\+$/.exec(content)?.[0].length ?? 0;
+        const pad = trailingSlashes % 2 === 1 && cell.to === cell.segmentTo && cell.segmentTo < source.to ? " " : "";
+        return [{ from: cell.from, to: cell.to, insert: content + pad }];
+    }
     const existing = source.cells.findIndex(item => item.missing);
     const fill = column - existing;
     const insert = source.trailingPipe ? `${"  |".repeat(fill)} ${content} |` : `${" |".repeat(fill + 1)} ${content}`;

@@ -139,15 +139,15 @@ export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
     });
     return {
         extension: [field, EditorView.baseTheme({
-            ".notes-conflict-line": { borderLeft: "3px solid #2f7fd8" },
-            ".notes-conflict-box": { border: "2px solid #2f7fd8", borderRadius: "5px", padding: "12px", margin: "6px 0", whiteSpace: "normal" },
-            ".notes-conflict-header": { fontWeight: "bold", marginBottom: "10px" },
-            ".notes-conflict-row": { display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "8px", margin: "6px 0" },
-            ".notes-conflict-label": { color: "#6b7280" },
+            ".notes-conflict-line": { borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)" },
+            ".notes-conflict-box": { border: "thin solid var(--vera-focus)", borderRadius: "var(--vera-radius)", padding: "calc(var(--vera-space) * 3)", margin: "calc(var(--vera-space) * 1.5) 0", whiteSpace: "normal" },
+            ".notes-conflict-header": { fontWeight: "500", marginBottom: "calc(var(--vera-space) * 2.5)" },
+            ".notes-conflict-row": { display: "grid", gridTemplateColumns: "minmax(0, calc(var(--vera-space) * 19)) minmax(0, 1fr)", gap: "calc(var(--vera-space) * 2)", margin: "calc(var(--vera-space) * 1.5) 0" },
+            ".notes-conflict-label": { color: "var(--vera-text-muted)" },
             ".notes-conflict-text": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
-            ".notes-conflict-added": { color: "#2f7fd8", fontWeight: "bold" },
-            ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px" },
-            ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "5em" },
+            ".notes-conflict-added": { color: "var(--vera-diff-added)", fontWeight: "500" },
+            ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "calc(var(--vera-space) * 2)", marginTop: "calc(var(--vera-space) * 2.5)" },
+            ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "calc(var(--vera-row-height) * 3)", color: "var(--vera-text)", backgroundColor: "var(--vera-surface-input)", border: "thin solid var(--vera-border-input)", borderRadius: "var(--vera-radius)", font: "inherit" },
         })],
         update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
         intersects(view, from, to) {

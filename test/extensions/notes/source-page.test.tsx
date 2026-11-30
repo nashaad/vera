@@ -16,7 +16,7 @@ test("@core source page validates query and sends no request for a bad ID", asyn
         window.history.replaceState(null, "", "?note=bad");
         const close = mount(root, { api: "/api/" });
         await settle();
-        expect(root.textContent).toBe("No valid note was selected.");
+        expect(root.textContent).toBe("No valid note was selected. Open a note from Notes.");
         expect(calls).toBe(0);
         close();
     } finally { globalThis.fetch = original; restore(); }

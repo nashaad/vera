@@ -1,4 +1,5 @@
 import type { EditorIdentity, EditorPage } from "./api.ts";
+import { AccessibleMenu } from "./menu.ts";
 
 export function sameEditor(a: EditorIdentity | null, b: EditorIdentity | null): boolean {
     return a === null ? b === null : b !== null && a.extensionId === b.extensionId && a.pageId === b.pageId;
@@ -8,33 +9,18 @@ export class EditorPicker {
     readonly element: HTMLElement;
     private readonly trigger: HTMLButtonElement;
     private readonly menu: HTMLElement;
+    private readonly controls: AccessibleMenu;
     private pages: readonly EditorPage[] = [];
     private selected: EditorIdentity | null = null;
     private busy = false;
 
     constructor(private readonly select: (editor: EditorIdentity | null) => void, private readonly makeDefault: () => void) {
-        this.element = document.createElement("div");
-        this.element.className = "notes-editor-picker";
-        this.trigger = document.createElement("button");
-        this.trigger.type = "button";
-        this.trigger.className = "notes-button";
-        this.trigger.textContent = "Open with";
-        this.trigger.setAttribute("aria-haspopup", "menu");
-        this.trigger.setAttribute("aria-expanded", "false");
-        this.menu = document.createElement("div");
-        this.menu.className = "notes-editor-menu";
-        this.menu.setAttribute("role", "menu");
-        this.menu.hidden = true;
-        this.trigger.addEventListener("click", () => this.setOpen(this.menu.hidden));
-        this.element.addEventListener("keydown", event => {
-            if (event.key === "Escape" && !this.menu.hidden) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.setOpen(false);
-                this.trigger.focus();
-            }
-        });
-        this.element.append(this.trigger, this.menu);
+        this.controls = new AccessibleMenu("Open with", { className: "notes-editor-picker" });
+        this.element = this.controls.element;
+        this.trigger = this.controls.trigger;
+        this.trigger.classList.add("notes-button");
+        this.menu = this.controls.menu;
+        this.menu.classList.add("notes-editor-menu");
         this.render();
     }
 
@@ -45,13 +31,13 @@ export class EditorPicker {
         this.render();
     }
 
-    private setOpen(open: boolean): void {
-        this.menu.hidden = !open;
-        this.trigger.setAttribute("aria-expanded", String(open));
+    destroy(): void {
+        this.controls.destroy();
     }
 
     private render(): void {
         this.trigger.disabled = this.busy;
+        if (this.busy) this.controls.close(false);
         this.menu.replaceChildren();
         const add = (label: string, editor: EditorIdentity | null): void => {
             const button = document.createElement("button");
@@ -60,7 +46,7 @@ export class EditorPicker {
             button.setAttribute("aria-checked", String(sameEditor(this.selected, editor)));
             button.textContent = label;
             button.disabled = this.busy;
-            button.addEventListener("click", () => { this.setOpen(false); this.select(editor); });
+            button.addEventListener("click", () => this.select(editor));
             this.menu.append(button);
         };
         const addPage = (page: EditorPage): void => {
@@ -78,7 +64,7 @@ export class EditorPicker {
         makeDefault.setAttribute("role", "menuitem");
         makeDefault.textContent = "Make this the default";
         makeDefault.disabled = this.busy;
-        makeDefault.addEventListener("click", () => { this.setOpen(false); this.makeDefault(); });
+        makeDefault.addEventListener("click", () => this.makeDefault());
         this.menu.append(makeDefault);
     }
 }

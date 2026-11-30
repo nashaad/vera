@@ -28,11 +28,15 @@ test("@core a new file or folder pick clears a stale missing Markdown error", as
             expect(error.hidden).toBe(false);
             expect(error.textContent).toBe("Notes: Choose a .md file to upload.");
         };
+        const startPick = (label: string) => {
+            root.querySelector<HTMLButtonElement>('button[aria-label="Upload"]')!.click();
+            ([...root.querySelectorAll("button")].find(button => button.textContent === label) as HTMLButtonElement).click();
+        };
         invalidPick();
-        ([...root.querySelectorAll("button")].find(button => button.textContent === "Upload files") as HTMLButtonElement).click();
+        startPick("Files");
         expect(error.hidden).toBe(true);
         invalidPick();
-        ([...root.querySelectorAll("button")].find(button => button.textContent === "Upload folder") as HTMLButtonElement).click();
+        startPick("Folder");
         expect(error.hidden).toBe(true);
     } finally {
         stop();
@@ -86,7 +90,8 @@ test("upload warnings remain visible for new and open notes and clear on navigat
         Object.defineProperty(input, "files", { configurable: true, value: [new File(["image"], "chart.png")] });
         input.dispatchEvent(new window.Event("change"));
         expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
-        ([...root.querySelectorAll("button")].find(button => button.textContent === "Upload files") as HTMLButtonElement).click();
+        root.querySelector<HTMLButtonElement>('button[aria-label="Upload"]')!.click();
+        ([...root.querySelectorAll("button")].find(button => button.textContent === "Files") as HTMLButtonElement).click();
         await pick(0);
         expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(true);
         expect(root.textContent).toContain("Warning 1");
