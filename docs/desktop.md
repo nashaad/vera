@@ -340,6 +340,12 @@ for an answer. When that save finishes, later edits start a new five-second
 window. Each save that changes the stored text creates a revision. A save with
 no answer is retried after ten seconds. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
+In the title field, Enter saves and moves the caret to the start of the note text;
+Escape restores the stored title and moves focus to the text. When History is
+open, either key moves focus to the current revision row, or to the Note tab if
+there is no row. Enter during text composition does not do this. Tab keeps its
+usual behavior. A rename made elsewhere updates the list and open title, unless
+you are editing a different title; your edit is kept and wins if you save it.
 After choosing an editor, changing the default or uploading, Notes restores the
 cursor to the title if you started there, the note remains open, Notes still has
 focus and you have not moved focus elsewhere. Leaving the page sends unsaved text and the changed title. On

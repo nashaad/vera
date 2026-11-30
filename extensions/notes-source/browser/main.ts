@@ -88,6 +88,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
         const base = saver.snapshot();
         const head = await api.head(id);
         if (stopped || !visible() || saver.isSaving() || saver.snapshot().rev !== base.rev) return;
+        title.textContent = head.title;
         if (liveError && !saver.isOffline()) {
             liveError = false;
             status.classList.remove("notes-source-error");

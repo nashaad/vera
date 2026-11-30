@@ -32,7 +32,7 @@ test("search refuses in the list without forwarding and recovers on valid input"
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });
         if (name === "backlinks") return Response.json({ backlinks: [], next_cursor: null });
-        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev: 1, title: renames === 0 ? "Chart" : renames === 1 ? "New title" : "Another title", image_version: 0, conflict_version: "0" });
         throw new Error(`Unexpected route ${name}`);
     }) as typeof fetch;
     const root = document.createElement("div");

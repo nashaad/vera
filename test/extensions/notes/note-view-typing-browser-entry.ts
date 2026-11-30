@@ -48,7 +48,7 @@ async function storeRequest<T>(path: string, body: object): Promise<T> {
 const api = {
     backlinks: async () => ({ backlinks: [], next_cursor: null }),
     imageUrl: () => "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-    head: async () => ({ rev, image_version: 0 }),
+    head: async () => ({ rev, title: "Crow", image_version: 0, conflict_version: "0" }),
     changes: async (_id: string, from: number) => {
         if (from >= rev) throw new Error("Expected a newer revision");
         return { rev, text: saved, revisions: [{ rev, author: "agent:crow" }], marks };

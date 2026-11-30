@@ -33,7 +33,7 @@ for (const source of [false, true]) {
                 if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
                 if (name === "head") {
                     if (!headOnline) throw new TypeError("Failed to fetch");
-                    return Response.json({ rev: saved === "crow" ? 1 : 2, image_version: 0, conflict_version: "0" });
+                    return Response.json({ rev: saved === "crow" ? 1 : 2, title: "Crow", image_version: 0, conflict_version: "0" });
                 }
                 if (name === "save") {
                     if (!online) throw new TypeError("Failed to fetch");

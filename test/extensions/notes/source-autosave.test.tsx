@@ -16,7 +16,7 @@ test("@core source shows clear save errors without discarding its draft", async 
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
         if (name === "save") return Response.json({ error: message }, { status: 413 });
-        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev: 1, title: "Crow", image_version: 0, conflict_version: "0" });
         throw new Error("unexpected request");
     }) as typeof fetch;
     let close: (() => void) | undefined;
@@ -54,7 +54,7 @@ test("source autosaves after the 800ms idle delay", async () => {
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
-        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev: 1, title: "Crow", image_version: 0, conflict_version: "0" });
         if (name === "save") {
             saves.push(JSON.parse(String(init?.body)));
             return Response.json({ rev: 2, patch: null, conflicts: [], ids: {}, merged: false });

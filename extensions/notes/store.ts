@@ -200,9 +200,9 @@ export class NotesStore {
         return row.headRev;
     }
 
-    headState(id: string): { rev: number; image_version: number; conflict_version: string } {
-        const row = this.database.query<{ rev: number; image_version: number; conflict_version: string }, [string]>(
-            `SELECT head_rev AS rev, image_version,
+    headState(id: string): { rev: number; title: string; image_version: number; conflict_version: string } {
+        const row = this.database.query<{ rev: number; title: string; image_version: number; conflict_version: string }, [string]>(
+            `SELECT head_rev AS rev, title, image_version,
                     CAST(coalesce((SELECT max(membership_generation) FROM conflicts WHERE doc = documents.id), 0) AS TEXT) AS conflict_version
              FROM documents WHERE id = ? AND deleted_at IS NULL`,
         ).get(id);

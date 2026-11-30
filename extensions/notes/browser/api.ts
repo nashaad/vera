@@ -255,7 +255,7 @@ export class NotesApi {
         if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
-    head(id: string): Promise<{ rev: number; image_version: number; conflict_version: string }> {
+    head(id: string): Promise<{ rev: number; title: string; image_version: number; conflict_version: string }> {
         return this.request("head", { id }, false, undefined, true);
     }
 

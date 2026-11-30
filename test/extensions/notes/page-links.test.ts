@@ -58,7 +58,7 @@ describe("Notes links", () => {
                     ? { status: "resolved", id: "target", title: "Crow", rev, block_id: "abc123", paragraph: 0, text: "Restored elsewhere" }
                     : { status: "deleted", id: "target", title: "Crow", block_id: "abc123", rev: null };
             },
-            head: async () => ({ rev, image_version: 0, conflict_version: "0" }),
+            head: async () => ({ rev, title: "Crow", image_version: 0, conflict_version: "0" }),
         } as unknown as NotesApi;
         links = new NoteLinks(api, "source", () => {}, () => {});
         document.body.append(links.backlinks);
@@ -114,7 +114,7 @@ describe("Notes links", () => {
                 requests++;
                 return { status: "resolved", id: "target", title: "Crow", rev, block_id: null, paragraph: 0, text: `Revision ${rev}` };
             },
-            head: async () => ({ rev, image_version: 0, conflict_version: "0" }),
+            head: async () => ({ rev, title: "Crow", image_version: 0, conflict_version: "0" }),
         } as unknown as NotesApi;
         links = new NoteLinks(api, "source", () => {}, () => {});
         const first = links.embed("Crow");

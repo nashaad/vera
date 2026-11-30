@@ -68,7 +68,7 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
                 conflicts: { conflicts: [], next_before: null },
                 backlinks: { backlinks: [{ id: "other", title: "Harbor backlink", paragraph: 0, block_id: null, rev: 1, text: "Linked to the crow", updated_at: 1 }], next_cursor: null },
                 "broken-links": { links: [], next_cursor: null },
-                head: { rev: 2, image_version: 0, conflict_version: "0" },
+                head: { rev: 2, title: notes.find(note => note.id === body.id)?.title ?? "Crow note", image_version: 0, conflict_version: "0" },
                 editors: { pages: [], nextOffset: null },
                 "editor-default": { editor: null },
                 history: { revisions: [{ rev: 2, author: "Crow", kind: "save", createdAt: 1 }, { rev: 1, author: "Crow", kind: "create", createdAt: 1 }], next_before: null },

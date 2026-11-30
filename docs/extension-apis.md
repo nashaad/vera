@@ -737,9 +737,11 @@ export function activatePage(page) {
 
 `read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text
 rather than export frontmatter. `head` takes
-`{ id }` and returns `{ rev, image_version }`. The image version changes when
-active image path-to-item mappings change, including when the text revision
-stays the same. `changes` takes `{ id, from }`, where `from` is the revision
+`{ id }` and returns `{ rev, title, image_version, conflict_version }`, without
+note text. The image version changes when active image path-to-item mappings
+change, including when the text revision stays the same. The opaque conflict
+version changes when the set of open conflicts changes, including without a text
+revision. `changes` takes `{ id, from }`, where `from` is the revision
 the editor holds. It returns the current `rev`, `revisions` with author and
 revision, and `marks` with changed ranges, authors and revisions. It also
 returns either `patch`, an array of UTF-16 text changes relative to `from`,

@@ -64,7 +64,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
         list: { notes: [{ id: "source", title: "Voyage notes", updatedAt: 1 }], next_cursor: null },
         read: body.id === "source" ? { rev, title: "Voyage notes", text } : { rev: 1, title: "Harbor", text: "Harbor text" },
         conflicts: { conflicts: [], next_before: null }, backlinks: { backlinks: [], next_cursor: null },
-        "broken-links": { links: [], next_cursor: null }, head: { rev, image_version: 0, conflict_version: "0" },
+        "broken-links": { links: [], next_cursor: null }, head: { rev, title: body.id === "source" ? "Voyage notes" : "Harbor", image_version: 0, conflict_version: "0" },
         editors: { pages: [], nextOffset: null }, "editor-default": { editor: null },
         "resolve-link": { status: "resolved", id: "target", title: "Harbor", rev: 1, block_id: null, paragraph: null, text: "Harbor text" },
     };

@@ -86,7 +86,7 @@ test("a remote head poll updates the displayed saved revision", async () => {
     const calls: Array<[string, number]> = [];
     const api = {
         backlinks: async () => ({ backlinks: [], next_cursor: null }),
-        head: async () => ({ rev: 9, image_version: 0, conflict_version: "0" }),
+        head: async () => ({ rev: 9, title: "Chart", image_version: 0, conflict_version: "0" }),
         conflicts: async () => ({ conflicts: [], next_before: null }),
         changes: async (id: string, from: number) => {
             calls.push([id, from]);

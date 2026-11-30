@@ -68,7 +68,7 @@ test("upload warnings remain visible for new and open notes and clear on navigat
         else if (name === "backlinks") result = { backlinks: [], next_cursor: null };
         else if (name === "editors") result = { pages: [], nextOffset: null };
         else if (name === "editor-default") result = { editor: null };
-        else if (name === "head") result = { rev: 2, image_version: 0, conflict_version: "0" };
+        else if (name === "head") result = { rev: 2, title: body.id === "other" ? "Other" : "Crow", image_version: 0, conflict_version: "0" };
         else if (name === "changes") result = { rev: 2, text: "Crow sails", marks: [] };
         else if (name === "save") result = { rev: 3, merged: false, patch: null, conflicts: [] };
         else throw new Error(`Unexpected request: ${name}`);

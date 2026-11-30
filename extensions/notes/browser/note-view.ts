@@ -90,6 +90,7 @@ export class NoteView {
     private recoveryFailed: ConflictRecovery | undefined;
     private oversizedDraft = false;
     private savedTitle: string;
+    private titleEpoch = 0;
     private leavingTitle: string | undefined;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
@@ -129,7 +130,11 @@ export class NoteView {
         this.titleFocus = new TitleFocus(this.title);
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
-            if (event.key === "Enter") this.title.blur();
+            if (event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+            event.preventDefault();
+            if (event.key === "Escape") this.title.value = this.savedTitle;
+            else void this.saveTitle();
+            this.focusNoteContent();
         });
         this.status = document.createElement("span");
         this.status.className = "notes-status";
@@ -406,13 +411,16 @@ export class NoteView {
         const title = this.currentTitle();
         if ((title !== this.savedTitle || this.renaming !== undefined) && title !== this.leavingTitle) {
             this.leavingTitle = title;
+            this.titleEpoch++;
             void this.api.rename(this.id, title, true).then(() => {
                 if (this.leavingTitle === title) this.leavingTitle = undefined;
                 if (!this.destroyed) {
+                    this.titleEpoch++;
                     this.savedTitle = title;
                     this.onRename();
                 }
             }).catch(() => {
+                this.titleEpoch++;
                 if (this.leavingTitle === title) this.leavingTitle = undefined;
             });
         }
@@ -608,6 +616,17 @@ export class NoteView {
         this.title.select();
     }
 
+    private focusNoteContent(): void {
+        if (this.history !== undefined || this.noteBody.hidden) {
+            const row = this.history?.element.querySelector<HTMLButtonElement>(".notes-history-row[tabindex='0']")
+                ?? this.history?.element.querySelector<HTMLButtonElement>(".notes-history-row[aria-current='true']");
+            (row ?? this.noteTab).focus();
+            return;
+        }
+        this.buffer.view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true });
+        this.buffer.view.focus();
+    }
+
     contextItem(): VeraAnnexContextItem | undefined {
         const label = this.currentTitle();
         const selection = this.buffer.getSelection();
@@ -660,13 +679,10 @@ export class NoteView {
             const id = await this.saver.blockId(() => target.start, (rev, index) => this.api.blockId(this.id, rev, index));
             this.updateRevision(this.saver.snapshot().rev);
             if (this.destroyed) return;
+            const titleEpoch = this.titleEpoch;
             const current = await this.api.read(this.id);
             if (this.destroyed) return;
-            if (current.title !== this.savedTitle) {
-                if (this.title.value.trim() === this.savedTitle) this.title.value = current.title;
-                this.savedTitle = current.title;
-                this.onRename();
-            }
+            this.receiveTitle(current.title, titleEpoch);
             const link = `[[${escapeWikiTitle(current.title)}#^${id}]]`;
             try {
                 await navigator.clipboard.writeText(link);
@@ -710,6 +726,16 @@ export class NoteView {
 
     private currentTitle(): string {
         return this.title.value.trim() || "Untitled note";
+    }
+
+    private receiveTitle(title: string, epoch: number): void {
+        if (this.stopped || this.suspended || epoch !== this.titleEpoch || this.renaming !== undefined
+            || this.leavingTitle !== undefined || typeof title !== "string" || title === this.savedTitle) return;
+        const editing = document.activeElement === this.title && this.title.value !== this.savedTitle;
+        if (!editing) this.title.value = title;
+        this.savedTitle = title;
+        this.titleEpoch++;
+        this.onRename();
     }
 
     private async showHistory(): Promise<void> {
@@ -779,11 +805,14 @@ export class NoteView {
         while (this.title.value.trim() !== this.savedTitle) {
             const title = this.title.value.trim() || "Untitled note";
             try {
+                this.titleEpoch++;
                 await this.api.rename(this.id, title);
+                this.titleEpoch++;
                 this.savedTitle = title;
                 if (!this.title.value.trim()) this.title.value = title;
                 this.onRename();
             } catch (error) {
+                this.titleEpoch++;
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
                 this.status.textContent = `Could not rename: ${message}`;
                 this.status.classList.add("notes-error");
@@ -823,7 +852,9 @@ export class NoteView {
         }
         const base = this.saver.snapshot();
         const epoch = this.conflictEpoch;
+        const titleEpoch = this.titleEpoch;
         const head = await this.api.head(this.id);
+        this.receiveTitle(head.title, titleEpoch);
         if (!this.canApply(base.rev) || this.conflictEpoch !== epoch) return;
         if (this.rows.size > 0 && head.conflict_version !== this.observedConflictVersion) {
             const refreshed = await this.refreshConflictMetadata(() => this.canApply(base.rev) && this.conflictEpoch === epoch);

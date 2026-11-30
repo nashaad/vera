@@ -35,7 +35,9 @@ test("head and changes routes forward to the real store", async () => {
         };
         const note = await post("create", { title: "Map", text: "old" });
         await post("save", { id: note.id, base_rev: 1, text: "new" });
-        expect(await post("head", { id: note.id })).toEqual({ rev: 2, image_version: 0, conflict_version: "0" });
+        expect(await post("head", { id: note.id })).toEqual({ rev: 2, title: "Map", image_version: 0, conflict_version: "0" });
+        await post("rename", { id: note.id, title: "New map" });
+        expect(await post("head", { id: note.id })).toEqual({ rev: 2, title: "New map", image_version: 0, conflict_version: "0" });
         expect(await post("changes", { id: note.id, from: 1 })).toEqual({ rev: 2, text: "new", revisions: [{ rev: 2, author: "person" }], marks: [{ start: 0, end: 3, author: "person", rev: 2 }] });
     } finally {
         dispose?.();
@@ -43,7 +45,7 @@ test("head and changes routes forward to the real store", async () => {
     }
 });
 
-test("@core head reads only the revision and image version, not note text", () => withStore((store) => {
+test("@core head reads lightweight metadata, not note text", () => withStore((store) => {
     const note = store.create({ title: "Large", text: "crow".repeat(200_000), author: "person" });
     const database = (store as unknown as { database: Database }).database;
     const query = database.query.bind(database);
@@ -52,7 +54,7 @@ test("@core head reads only the revision and image version, not note text", () =
         statements.push(sql);
         return query(sql);
     }) as typeof database.query;
-    expect(store.headState(note.id)).toEqual({ rev: 1, image_version: 0, conflict_version: "0" });
+    expect(store.headState(note.id)).toEqual({ rev: 1, title: "Large", image_version: 0, conflict_version: "0" });
     expect(statements).toHaveLength(1);
     expect(statements[0]).not.toContain("text");
 }));

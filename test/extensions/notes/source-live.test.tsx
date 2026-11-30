@@ -28,7 +28,7 @@ test("@core source resumes a delayed leaving save without replacing later text",
         const name = String(url).split("/").pop();
         const body = JSON.parse(String(init?.body));
         if (name === "read") { reads++; return Response.json({ rev, title: "Crow", text }); }
-        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev, title: "Crow", image_version: 0, conflict_version: "0" });
         if (name === "changes") return Response.json({ rev, text, marks: [], revisions: [] });
         if (name === "save") {
             saves.push(body);
@@ -80,7 +80,7 @@ test("@core source retries a failed leaving save after persisted pageshow", asyn
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
-        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev: 1, title: "Crow", image_version: 0, conflict_version: "0" });
         if (name === "save") {
             saves.push(JSON.parse(String(init?.body)));
             if (saves.length === 1) return Response.json({ error: "disk full" }, { status: 500 });
@@ -111,6 +111,39 @@ test("@core source retries a failed leaving save after persisted pageshow", asyn
     }
 });
 
+test("source heading follows a rename without a text revision", async () => {
+    const restore = installDOM();
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
+    Object.defineProperty(globalThis, "Window", { configurable: true, value: window.Window });
+    const previousFetch = globalThis.fetch;
+    let title = "Crow";
+    const requests: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+        const name = String(url).split("/").pop()!;
+        requests.push(name);
+        if (name === "read") return Response.json({ rev: 1, title, text: "crow" });
+        if (name === "head") return Response.json({ rev: 1, title, image_version: 0, conflict_version: "0" });
+        throw new Error(`Unexpected request: ${name}`);
+    }) as typeof fetch;
+    let close: (() => void) | undefined;
+    try {
+        window.history.replaceState(null, "", "?note=note_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        const root = document.createElement("div"); document.body.append(root);
+        close = mount(root, { api: "/api/" });
+        await wait(20);
+        expect(root.querySelector(".notes-source-title")?.textContent).toBe("Crow");
+        title = "Chart";
+        await wait(1100);
+        expect(root.querySelector(".notes-source-title")?.textContent).toBe("Chart");
+        expect(requests.filter(name => name === "read")).toHaveLength(1);
+        expect(requests).not.toContain("changes");
+    } finally {
+        close?.(); await wait(10); globalThis.fetch = previousFetch;
+        if (previousWindow) Object.defineProperty(globalThis, "Window", previousWindow); else Reflect.deleteProperty(globalThis, "Window");
+        restore();
+    }
+});
+
 test("source applies a save patch across typing and follows live changes", async () => {
     const restore = installDOM();
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
@@ -127,7 +160,7 @@ test("source applies a save patch across typing and follows live changes", async
         const body = JSON.parse(String(init?.body));
         requests.push({ name, body });
         if (name === "read") return Response.json({ rev, text, title: "Crow" });
-        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: conflictVersion });
+        if (name === "head") return Response.json({ rev, title: "Crow", image_version: 0, conflict_version: conflictVersion });
         if (name === "changes") return Response.json({ rev, text, marks: [], revisions: [] });
         if (name === "save") {
             calls++;
@@ -180,7 +213,7 @@ test("source reconciles a dirty draft when another writer changes the same text"
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow\n" });
-        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev, title: "Crow", image_version: 0, conflict_version: "0" });
         if (name === "save") {
             saves.push(JSON.parse(String(init?.body)));
             return Response.json({ rev: 2, patch: [{ from: 0, to: 4, insert: "theirs" }], conflicts: [{ id: 1 }], merged: true, ids: {} });
@@ -223,7 +256,7 @@ test("source maps the cursor through live patches and full-text fallbacks", asyn
     globalThis.fetch = (async (url: string | URL | Request) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev, title: "Crow", text });
-        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
+        if (name === "head") return Response.json({ rev, title: "Crow", image_version: 0, conflict_version: "0" });
         if (name === "changes" && rev === 2) {
             return Response.json({ rev, patch: [{ from: 0, to: 0, insert: "safe\n" }], marks: [], revisions: [] });
         }

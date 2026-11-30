@@ -41,7 +41,7 @@ test("opening a note caches interleaved revisions and leaves failed revisions un
             if (body.rev === 3) return Response.json({ error: "missing revision" }, { status: 404 });
             return Response.json({ text });
         }
-        if (action === "head") return Response.json({ rev: 4, image_version: 0, conflict_version: "0" });
+        if (action === "head") return Response.json({ rev: 4, title: "Chart", image_version: 0, conflict_version: "0" });
         throw new Error(`Unexpected request: ${action}`);
     }) as typeof fetch;
     const stop = mount(root, { api: "/notes/", desktop: new FakeDesktop() });

@@ -31,7 +31,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
                 list: { notes: [{ id: "source", title: "Voyage notes", updatedAt: 1 }], next_cursor: null },
                 read: { rev: 1, title: "Voyage notes", text },
                 conflicts: { conflicts: [], next_before: null }, backlinks: { backlinks: [], next_cursor: null },
-                "broken-links": { links: [], next_cursor: null }, head: { rev: 1, image_version: 0, conflict_version: "0" },
+                "broken-links": { links: [], next_cursor: null }, head: { rev: 1, title: "Voyage notes", image_version: 0, conflict_version: "0" },
                 editors: { pages: [], nextOffset: null }, "editor-default": { editor: null },
             };
             return path && path in data ? Response.json(data[path]) : Response.json({ error: path, body }, { status: 404 });

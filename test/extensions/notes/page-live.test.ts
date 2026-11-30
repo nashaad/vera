@@ -72,6 +72,8 @@ interface PageOptions {
     readonly beforeBlockId?: () => Promise<void>;
     readonly upload?: () => Promise<never>;
     readonly delayHead?: (head: ReturnType<NotesStore["headState"]>) => Promise<ReturnType<NotesStore["headState"]>>;
+    readonly beforeRename?: () => Promise<void>;
+    readonly onRename?: () => void;
 }
 
 async function withPage(text: string, run: (page: {
@@ -149,7 +151,10 @@ async function withPage(text: string, run: (page: {
                 if (options.upload) return options.upload();
                 throw new Error("Unexpected upload");
             },
-            rename: async (id: string, title: string) => db.rename(id, title),
+            rename: async (id: string, title: string) => {
+                if (options.beforeRename) await options.beforeRename();
+                return db.rename(id, title);
+            },
             history: async (id: string, before?: number) => {
                 const page = db.history(id, { before });
                 return { revisions: page.revisions, next_before: page.nextBefore };
@@ -162,7 +167,7 @@ async function withPage(text: string, run: (page: {
             },
         } as unknown as NotesApi;
         const clock = new Clock();
-        note = new NoteView(api, created.id, { title: created.title, text, rev: created.headRev }, () => {}, new FakeDesktop(), { pollTiming: clock, open: options.open });
+        note = new NoteView(api, created.id, { title: created.title, text, rev: created.headRev }, options.onRename ?? (() => {}), new FakeDesktop(), { pollTiming: clock, open: options.open });
         document.body.append(note.element);
         const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!);
         if (!editor) throw new Error("Editor not found");
@@ -1102,6 +1107,151 @@ test("@core recovery does not reveal an unknown conflict from another page", asy
     });
 });
 
+test("@core a remote rename updates the open title without renaming it back on body save", async () => {
+    let listRefreshes = 0;
+    await withPage("crow\n", async ({ store, id, note, editor, clock }) => {
+        const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+        title.focus();
+        store.rename(id, "Remote chart");
+        await clock.tick();
+        expect(title.value).toBe("Remote chart");
+        expect(listRefreshes).toBe(1);
+        editor.dispatch({ changes: { from: 4, insert: " sails" } });
+        expect(await note.flush()).toBe(true);
+        note.leave();
+        await settle();
+        expect(store.read(id)?.title).toBe("Remote chart");
+        expect(store.read(id)?.text).toBe("crow sails\n");
+    }, undefined, { onRename: () => { listRefreshes++; } });
+});
+
+test("@core a remote rename preserves a focused draft and Escape restores the latest title", async () => {
+    await withPage("crow\n", async ({ store, id, note, editor, clock }) => {
+        const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+        title.focus();
+        title.value = "My chart";
+        store.rename(id, "Remote chart");
+        await clock.tick();
+        expect(title.value).toBe("My chart");
+        title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        await settle();
+        expect(title.value).toBe("Remote chart");
+        expect(store.read(id)?.title).toBe("Remote chart");
+        expect(editor.state.selection.main.head).toBe(0);
+        expect(document.activeElement).toBe(editor.contentDOM);
+        title.focus();
+        title.value = "My chart";
+        title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        await settle();
+        expect(store.read(id)?.title).toBe("My chart");
+        expect(editor.state.selection.main.head).toBe(0);
+        expect(document.activeElement).toBe(editor.contentDOM);
+    });
+});
+
+test("@core a remote rename preserves a focused title with trailing spaces", async () => {
+    await withPage("crow\n", async ({ store, id, note, clock }) => {
+        const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+        title.focus();
+        title.value = "Chart ";
+        store.rename(id, "Remote chart");
+        await clock.tick();
+        expect(title.value).toBe("Chart ");
+        title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        await settle();
+        expect(title.value).toBe("Remote chart");
+    });
+});
+
+test("@core a head reply sent before this page renames cannot restore the old title", async () => {
+    let release!: () => void;
+    let held = true;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPage("crow\n", async ({ store, id, note, clock }) => {
+            await clock.tick();
+            const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+            title.focus();
+            title.value = "New chart";
+            title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            await settle();
+            expect(store.read(id)?.title).toBe("New chart");
+            held = false;
+            release();
+            await settle();
+            expect(title.value).toBe("New chart");
+            note.leave();
+            await settle();
+            expect(store.read(id)?.title).toBe("New chart");
+        }, undefined, { delayHead: async head => { if (held) await gate; return head; } });
+    } finally { release(); }
+});
+
+for (const fails of [false, true]) {
+    test(`@core a head sent during a ${fails ? "failed" : "successful"} rename cannot overwrite the title`, async () => {
+        let releaseRename!: () => void;
+        let releaseHead!: () => void;
+        let renameStarted = false;
+        let headStarted = false;
+        const renameGate = new Promise<void>(resolve => { releaseRename = resolve; });
+        const headGate = new Promise<void>(resolve => { releaseHead = resolve; });
+        try {
+            await withPage("crow\n", async ({ store, id, note, clock }) => {
+                store.rename(id, "Remote chart");
+                const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+                title.focus();
+                title.value = "My chart";
+                title.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+                await settle();
+                expect(renameStarted).toBe(true);
+                await clock.tick();
+                expect(headStarted).toBe(true);
+                releaseRename();
+                await settle();
+                expect(store.read(id)?.title).toBe(fails ? "Remote chart" : "My chart");
+                if (fails) expect(note.element.querySelector(".notes-status")?.textContent).toContain("Could not rename");
+                releaseHead();
+                await settle();
+                expect(title.value).toBe("My chart");
+            }, undefined, {
+                beforeRename: async () => { renameStarted = true; await renameGate; if (fails) throw new Error("Rename failed"); },
+                delayHead: async head => { headStarted = true; await headGate; return head; },
+            });
+        } finally { releaseRename(); releaseHead(); }
+    });
+}
+
+test("@core a head sent during a failed leaving rename cannot overwrite the title", async () => {
+    let releaseRename!: () => void;
+    let releaseHead!: () => void;
+    let renameStarted = false;
+    let headStarted = false;
+    const renameGate = new Promise<void>(resolve => { releaseRename = resolve; });
+    const headGate = new Promise<void>(resolve => { releaseHead = resolve; });
+    try {
+        await withPage("crow\n", async ({ store, id, note, clock }) => {
+            store.rename(id, "Remote chart");
+            const title = note.element.querySelector<HTMLInputElement>(".notes-title")!;
+            title.value = "My chart";
+            note.leave();
+            await settle();
+            expect(renameStarted).toBe(true);
+            note.resume();
+            await clock.tick();
+            expect(headStarted).toBe(true);
+            releaseRename();
+            await settle();
+            releaseHead();
+            await settle();
+            expect(title.value).toBe("My chart");
+            expect(store.read(id)?.title).toBe("Remote chart");
+        }, undefined, {
+            beforeRename: async () => { renameStarted = true; await renameGate; throw new Error("Rename failed"); },
+            delayHead: async head => { headStarted = true; await headGate; return head; },
+        });
+    } finally { releaseRename(); releaseHead(); }
+});
+
 test("live polling refreshes image links when only the image changes", async () => {
     const text = "Chart\n\n![map](map.png)\n";
     await withPage(text, async ({ store, id, note, clock }) => {
@@ -1115,7 +1265,7 @@ test("live polling refreshes image links when only the image changes", async () 
             [item],
         );
         expect(result.rev).toBe(1);
-        expect(store.headState(id)).toEqual({ rev: 1, image_version: 1, conflict_version: "0" });
+        expect(store.headState(id)).toEqual({ rev: 1, title: "Chart", image_version: 1, conflict_version: "0" });
         await clock.tick();
         expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
         expect(store.read(id)?.text).toBe(text);
