@@ -4,6 +4,7 @@ import { handleTuiAdmissionDialogKey } from "../admission-dialog.ts";
 import { reanchorTranscriptWindowAboveView, settleTranscriptScrollState } from "./transcript-nodes.ts";
 import { handleTuiCommandPaletteKey } from "../command-palette.ts";
 import { handleTuiModelSwitcherKey } from "../model-switcher.ts";
+import { startCatalogRefreshSweep } from "./pool-admission.ts";
 import { applyModelSwitcherSelection, openBrowseFromSwitcher, openModelSwitcher, switcherNeedsProviders, toggleModelSwitcherFavorite } from "../main/model-switcher-ops.ts";
 import { tuiArgumentCompletion, tuiWithArgument } from "../commands.ts";
 import { composeSuggesterDismissalKey } from "../compose-suggester.ts";
@@ -1011,7 +1012,9 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.preventDefault();
             key.stopPropagation();
             rt.modelSwitcher = transition.state;
-            if (transition.providers === true) {
+            if (transition.refreshCatalogs === true) {
+                startCatalogRefreshSweep(rt, focusedAgentState(rt).modelSettings?.refreshableProviders ?? []);
+            } else if (transition.providers === true) {
                 switcherNeedsProviders(rt);
             } else if (transition.browse === true) {
                 openBrowseFromSwitcher(rt);

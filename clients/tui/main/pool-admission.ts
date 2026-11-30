@@ -147,12 +147,15 @@ export function advanceCatalogRefreshSweep(rt: TuiRuntime): void {
 export function catalogRefreshSweepResult(rt: TuiRuntime, 
     requestId: string,
     refreshed: boolean,
+    reason?: string,
 ): boolean {
     const sweep = rt.catalogRefreshSweep;
     if (sweep === undefined || sweep.requestId !== requestId) return false;
     const result = sweep.results.at(-1);
     if (result !== undefined && refreshed) {
         result.after = catalogSizeOf(rt, result.provider);
+    } else if (result !== undefined && reason !== undefined) {
+        result.reason = reason;
     }
     sweep.index += 1;
     advanceCatalogRefreshSweep(rt);
@@ -164,11 +167,13 @@ export function catalogRefreshSummary(rt: TuiRuntime,
         readonly provider: string;
         readonly before: number;
         readonly after?: number;
+        readonly reason?: string;
     }[],
 ): string {
     const passed = results.filter((row) => row.after !== undefined);
     const added = passed.reduce((sum, row) => sum + Math.max(0, row.after! - row.before), 0);
-    const failed = results.filter((row) => row.after === undefined).map((row) => row.provider);
+    const failed = results.filter((row) => row.after === undefined)
+        .map((row) => row.reason === undefined ? row.provider : `${row.provider}: ${row.reason}`);
     return `Refreshed ${passed.length} catalogs, ${added} new models.`
         + (failed.length ? ` Could not refresh: ${failed.join(", ")}.` : "");
 }

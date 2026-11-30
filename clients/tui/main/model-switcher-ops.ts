@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { catalogRefreshNotice } from "../../shared/catalog-freshness.ts";
+import { providerCatalogsOf } from "../../../src/host/model-catalog-settings.ts";
 import { findConfiguredProvider } from "../../../src/providers/registry.ts";
 import { isHomeClient } from "../home-client.ts";
 import { modelSwitchCommand } from "../model-switch-command.ts";
@@ -135,6 +137,7 @@ export function openModelSwitcher(rt: TuiRuntime): void {
         recents: switcherRecents(rt),
         scope: loadSwitcherScopePreference(),
     });
+    rt.modelSwitcher = { ...rt.modelSwitcher, catalogNotice: switcherCatalogNotice(rt) };
     rt.modelSwitcherView.onScopeChange = (scope) => {
         persistModelSwitcherScope(rt, scope);
     };
@@ -184,7 +187,16 @@ export function refreshModelSwitcher(
     );
     // A favorite notice shares the line, so the config notice comes back once it settles.
     const fallback = refreshed.notice === undefined ? lastGoodConfigNotice(readLastGoodConfig(rt)) : undefined;
-    rt.modelSwitcher = fallback === undefined ? refreshed : { ...refreshed, notice: fallback };
+    rt.modelSwitcher = {
+        ...refreshed,
+        ...(fallback === undefined ? {} : { notice: fallback }),
+        catalogNotice: switcherCatalogNotice(rt),
+    };
+}
+
+function switcherCatalogNotice(rt: TuiRuntime): string | undefined {
+    const settings = focusedAgentState(rt).modelSettings;
+    return catalogRefreshNotice(providerCatalogsOf(settings), settings?.refreshableProviders);
 }
 
 export function toggleModelSwitcherFavorite(

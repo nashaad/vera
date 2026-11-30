@@ -339,6 +339,7 @@ export interface TuiRuntime {
             provider: string;
             before: number;
             after?: number;
+            reason?: string;
         }[];
         requestId?: string;
     } | undefined;
