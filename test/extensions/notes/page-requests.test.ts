@@ -8,21 +8,22 @@ import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 test("notes page routes forward to host handlers backed by SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
-    const handlers = new Map<string, (payload: JsonValue) => JsonValue | Promise<JsonValue>>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     try {
         activate({
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-            requests: { handle: (name: string, handler: (payload: JsonValue) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
+            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000) }) },
         } as never);
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
@@ -103,7 +104,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const database = new Database(join(root, "notes.db"), { readonly: true });
         try {
             const authors = database.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id);
-            expect(authors.map((row) => row.author)).toEqual(["user", "user", "user"]);
+            expect(authors.map((row) => row.author)).toEqual(["person", "person", "person"]);
         } finally {
             database.close();
         }
