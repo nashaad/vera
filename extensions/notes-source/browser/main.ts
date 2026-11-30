@@ -3,46 +3,70 @@ import { EditorBuffer } from "../../notes/browser/editor-buffer.ts";
 import { NotesApi, type NoteContent } from "../../notes/browser/api.ts";
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
 import { applyPatch, SaveLoop } from "../../notes/browser/save-loop.ts";
+import { installStyle } from "./styles.ts";
 
 export const CONFLICT_NOTICE = "This note has conflicts. The stored text was kept. Open it in the Vera editor to resolve them.";
 
 interface Context { readonly api: string }
 
 export function mount(root: HTMLElement, context: Context): () => void {
+    installStyle(root.ownerDocument);
     const id = new URL(root.ownerDocument.defaultView!.location.href).searchParams.get("note");
     if (id === null || !/^note_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
-        root.textContent = "No valid note was selected.";
+        showMessage(root, "No valid note was selected. Open a note from Notes.", true);
         return () => {};
     }
     let disposed = false;
     let close: (() => void) | undefined;
-    root.textContent = "Loading";
+    showMessage(root, "Loading note...");
     const api = new NotesApi(context.api);
     void api.read(id).then(note => {
         if (!disposed) close = open(root, api, id, note);
-    }).catch(() => { if (!disposed) root.textContent = "Notes request failed."; });
+    }).catch(() => { if (!disposed) showMessage(root, "Notes request failed. Try reopening the note.", true); });
     return () => { disposed = true; close?.(); };
+}
+
+function showMessage(root: HTMLElement, text: string, error = false): void {
+    const message = root.ownerDocument.createElement("p");
+    message.className = error ? "notes-source-empty notes-source-error" : "notes-source-empty";
+    message.setAttribute("role", error ? "alert" : "status");
+    message.textContent = text;
+    root.replaceChildren(message);
 }
 
 function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): () => void {
     const doc = root.ownerDocument;
+    const page = doc.createElement("section");
+    page.className = "notes-source";
+    page.setAttribute("aria-label", "Open note");
+    const head = doc.createElement("div");
+    head.className = "notes-source-head";
     const title = doc.createElement("h1");
+    title.className = "notes-source-title";
     title.textContent = note.title;
-    const status = doc.createElement("p");
+    const status = doc.createElement("span");
+    status.className = "notes-source-status";
     status.setAttribute("role", "status");
     status.textContent = "Saved";
     const notice = doc.createElement("p");
     notice.setAttribute("role", "status");
+    notice.className = "notes-source-notice";
     notice.hidden = true;
     const editor = doc.createElement("div");
-    root.replaceChildren(title, status, notice, editor);
+    editor.className = "notes-source-content";
+    head.append(title, status);
+    page.append(head, notice, editor);
+    root.replaceChildren(page);
     let stopped = false;
     let paneVisible = typeof IntersectionObserver === "undefined";
     const buffer = new EditorBuffer(editor, note.text, () => saver.changed(), undefined, [], { source: true });
     const saver = new SaveLoop({
         rev: note.rev, text: note.text, buffer,
         save: (rev, text) => api.save(id, rev, text),
-        onStatus: (state, message) => { status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`; },
+        onStatus: (state, message) => {
+            status.classList.toggle("notes-source-error", state === "error");
+            status.textContent = state === "saved" ? "Saved" : state === "waiting" ? "Unsaved" : state === "saving" ? "Saving" : `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
+        },
         onConflicts: () => { notice.textContent = CONFLICT_NOTICE; notice.hidden = false; },
     });
     const visible = () => doc.visibilityState === "visible" && paneVisible && (typeof IntersectionObserver === "undefined" || (doc.documentElement.getBoundingClientRect().width > 0 && doc.documentElement.getBoundingClientRect().height > 0));
@@ -70,7 +94,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
             const text = "text" in changes ? changes.text : applyPatch(base.text, patch);
             saver.receive(base.rev, changes.rev, text, () => buffer.applyRemote(patch));
         },
-        onError: error => { status.textContent = `Live update failed: ${error instanceof Error ? error.message : "Please try again."}`; },
+        onError: error => { status.classList.add("notes-source-error"); status.textContent = `Live update failed: ${error instanceof Error ? error.message : "Please try again."}`; },
     });
     const keydown = (event: KeyboardEvent) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {

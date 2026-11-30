@@ -1,0 +1,71 @@
+export interface ContextMenuItem {
+    readonly label: string;
+    readonly run: () => void;
+}
+
+export function showContextMenu(
+    container: HTMLElement,
+    x: number,
+    y: number,
+    items: readonly ContextMenuItem[],
+    returnFocus: () => void,
+): (focus?: boolean) => void {
+    const doc = container.ownerDocument;
+    const view = doc.defaultView!;
+    const menu = doc.createElement("div");
+    menu.className = "notes-context-menu";
+    menu.setAttribute("role", "menu");
+    let closed = false;
+    const close = (focus = true): void => {
+        if (closed) return;
+        closed = true;
+        doc.removeEventListener("pointerdown", outside, true);
+        view.removeEventListener("resize", place);
+        menu.remove();
+        if (focus) returnFocus();
+    };
+    const outside = (event: Event): void => {
+        if (!menu.contains(event.target as Node)) close();
+    };
+    const place = (): void => {
+        const bounds = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(0, Math.min(x, view.innerWidth - bounds.width))}px`;
+        menu.style.top = `${Math.max(0, Math.min(y, view.innerHeight - bounds.height))}px`;
+    };
+    const buttons = items.map(item => {
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "menuitem");
+        button.textContent = item.label;
+        button.addEventListener("click", () => { close(); item.run(); });
+        menu.append(button);
+        return button;
+    });
+    menu.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            return;
+        }
+        const current = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+        let next: number;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = buttons.length - 1;
+        else if (event.key === "ArrowDown") next = (current + 1) % buttons.length;
+        else if (event.key === "ArrowUp") next = (current - 1 + buttons.length) % buttons.length;
+        else if ((event.key === "Enter" || event.key === " ") && current >= 0) {
+            event.preventDefault();
+            buttons[current]?.click();
+            return;
+        } else return;
+        event.preventDefault();
+        buttons[next]?.focus();
+    });
+    container.append(menu);
+    place();
+    doc.addEventListener("pointerdown", outside, true);
+    view.addEventListener("resize", place);
+    buttons[0]?.focus();
+    return close;
+}

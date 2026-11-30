@@ -21,6 +21,9 @@
         "page-upload-warnings.test.ts",
         "source-open-with.test.ts",
         "source-conflict-integration.test.ts",
+        "source-ux.test.ts",
+        "menu.test.ts",
+        "page-ux.test.ts",
         "source-*.test.tsx",
         "../../../extensions/notes/browser/**/*.ts",
         "../../../extensions/notes-source/browser/**/*.ts"

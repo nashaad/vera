@@ -279,7 +279,8 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
-results. Choose New note to create a note, then edit its title and text.
+results. Choose New note in the page header to create a note, then edit its title
+and text. Notes and Markdown source follow the desktop theme and Appearance settings.
 
 In a note's header, Open with lists the Vera editor, Markdown source, and
 other available editor extensions in that order. Markdown source shows the raw
@@ -304,10 +305,11 @@ Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 
-Choose Upload files to select a Markdown `.md` file and its images, or Upload
-folder to select a folder. If the selection contains multiple Markdown files,
-choose which one to upload. A new note is created from that file. To update an
-open note instead, use Upload into this note or Upload folder into this note.
+In the Notes page header, choose Upload > Files to select a Markdown `.md` file
+and its images, or Upload > Folder to select a folder. If the selection contains
+multiple Markdown files, choose which one to upload. A new note is created from
+that file. To update an open note instead, use More > Upload files into this note
+or More > Upload folder into this note in its header.
 Resolve open conflicts before uploading into an existing note. If conflicts are
 open, the upload is refused before writing and the page says `Resolve open
 conflicts before uploading into this note.` Other text can still be saved. If
@@ -340,8 +342,8 @@ Once the retention purge removes an unlinked item, its path shows a missing-imag
 placeholder. Image-only changes do not create a text revision; they increment a
 separate image-change counter for live refresh.
 
-Choose Export on an open note and select a destination in the save dialog. Vera
-saves a ZIP containing the Markdown text and linked images at their relative
+Choose More > Export on an open note and select a destination in the save
+dialog. Vera saves a ZIP containing the Markdown text and linked images at their relative
 paths. The exported Markdown carries block aliases and still-referenced deleted
 IDs in Vera-specific frontmatter, not Obsidian aliases. Resolved links to aliases
 are rewritten to the kept IDs. Other frontmatter and body bytes are preserved,
