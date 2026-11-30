@@ -30,6 +30,7 @@ export class NoteLinks {
     private previousPageCursor: BacklinkCursor | null = null;
     private disposed = false;
     private followGeneration = 0;
+    private noticeGeneration = 0;
     private pendingEmbeds = 0;
     private readonly embeds = new Map<HTMLElement, EmbedSlot>();
     private readonly cache = new Map<string, CachedTarget>();
@@ -126,19 +127,20 @@ export class NoteLinks {
     }
 
     clearFollowNotice(): void {
-        this.followGeneration++;
+        this.noticeGeneration++;
         this.followNotice.replaceChildren();
     }
 
     follow(target: string): void {
         this.clearFollowNotice();
-        const generation = this.followGeneration;
+        const generation = ++this.followGeneration;
+        const notice = this.noticeGeneration;
         void this.api.resolveLink(target).then(result => {
-            if (this.disposed || generation !== this.followGeneration) return;
+            if (this.disposed || generation !== this.followGeneration || notice !== this.noticeGeneration) return;
             if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);
             else this.describe(this.followNotice, result);
         }).catch(error => {
-            if (!this.disposed && generation === this.followGeneration) this.followNotice.textContent = message(error);
+            if (!this.disposed && generation === this.followGeneration && notice === this.noticeGeneration) this.followNotice.textContent = message(error);
         });
     }
 
@@ -201,6 +203,7 @@ export class NoteLinks {
             restore.type = "button";
             restore.textContent = "Restore";
             const generation = this.followGeneration;
+            const notice = this.noticeGeneration;
             const active = () => !this.disposed && (element !== this.followNotice || generation === this.followGeneration);
             restore.addEventListener("click", () => {
                 restore.disabled = true;
@@ -210,7 +213,7 @@ export class NoteLinks {
                     this.refreshEmbeds(result.id);
                     const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`);
                     if (active() && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
-                    else if (active()) this.describe(element, refreshed);
+                    else if (active() && (element !== this.followNotice || notice === this.noticeGeneration)) this.describe(element, refreshed);
                 })().catch(error => {
                     if (active()) {
                         restore.disabled = false;

@@ -133,6 +133,31 @@ test("a restored link updates the visible notice when resolution changes", async
     }
 });
 
+test("an edit during restore does not recreate a cleared notice", async () => {
+    const restoreDOM = installDOM();
+    let finish!: () => void;
+    let restored = false;
+    const api = {
+        backlinks: async () => ({ backlinks: [], next_cursor: null }),
+        resolveLink: async () => restored
+            ? { status: "missing" }
+            : { status: "deleted", id: "other", title: "Crow", block_id: "abc123", rev: 5 },
+        restoreBlock: () => new Promise<void>(resolve => { finish = () => { restored = true; resolve(); }; }),
+    } as unknown as NotesApi;
+    const links = new NoteLinks(api, "source", () => {}, () => {});
+    document.body.append(links.followNotice, links.backlinks);
+    try {
+        links.follow("Crow#^abc123");
+        await settle();
+        links.followNotice.querySelector("button")!.click();
+        await settle();
+        links.clearFollowNotice();
+        finish();
+        await settle();
+        expect(links.followNotice.textContent).toBe("");
+    } finally { links.destroy(); restoreDOM(); }
+});
+
 test("a late link result cannot replace the most recent notice or survive disposal", async () => {
     const restoreDOM = installDOM();
     const pending: Array<(value: LinkResolution) => void> = [];
