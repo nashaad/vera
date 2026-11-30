@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { packRunnableRelease } from "../../scripts/pack-release.ts";
+import { startAnnexServer } from "../../src/annex/server.ts";
+import { packedAnnexRoot } from "../../src/release/layout.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -30,5 +32,30 @@ test("source and packed Notes browser and server bundles build", async () => {
                 expect(result.success, result.logs.map(String).join("\n")).toBe(true);
             }
         }
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+}, 120000);
+
+test("packed Notes page servers build and serve both editor bundles", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "notes-packed-servers-"));
+    try {
+        const { releaseRoot } = await packRunnableRelease({ prefix: scratch, cwd: root, sourceRoot: root });
+        const server = await startAnnexServer({
+            webRoot: packedAnnexRoot(releaseRoot),
+            sessionDirectory: join(scratch, "sessions"),
+            extensionDirectories: [join(releaseRoot, "extensions/notes"), join(releaseRoot, "extensions/notes-source")],
+        });
+        try {
+            for (const key of ["vera.notes/notes", "vera.notes-source/source"]) {
+                const url = `${server.url}x/${key}/api/bundle`;
+                const first = await fetch(url);
+                expect(first.status).toBe(200);
+                const content = await first.text();
+                expect(content.length).toBeGreaterThan(10_000);
+                const etag = first.headers.get("etag");
+                expect(etag).toBeTruthy();
+                const cached = await fetch(url, { headers: { "if-none-match": etag! } });
+                expect(cached.status).toBe(304);
+            }
+        } finally { await server.close(); }
     } finally { rmSync(scratch, { recursive: true, force: true }); }
 }, 120000);

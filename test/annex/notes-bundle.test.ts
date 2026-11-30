@@ -31,9 +31,14 @@ test("the Notes page serves a self-contained browser bundle through the annex", 
         const [first, second] = await Promise.all([fetch(route), fetch(route)]);
         expect(first.status).toBe(200);
         expect(first.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
-        expect(first.headers.get("cache-control")).toBe("no-store");
+        expect(first.headers.get("cache-control")).toBe("no-cache");
+        const etag = first.headers.get("etag");
+        expect(etag).toBeTruthy();
         const source = await first.text();
         expect(await second.text()).toBe(source);
+        const unchanged = await fetch(route, { headers: { "if-none-match": etag! } });
+        expect(unchanged.status).toBe(304);
+        expect(unchanged.headers.get("etag")).toBe(etag);
         expect(source).toContain("Search notes");
         expect(source).toContain("New note");
         expect(new Bun.Transpiler({ loader: "js" }).scanImports(source)).toEqual([]);
