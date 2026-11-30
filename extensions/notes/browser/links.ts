@@ -270,11 +270,12 @@ export class NoteLinks {
                     else if (focused?.textContent === "First page" && this.cursor !== null) first.focus();
                     else if (focused?.textContent === "Next page" && page.next_cursor !== null) next.focus();
                 } catch (error) {
-                    if (!this.reloadBacklinks && this.pressedPage) {
+                    const failedPage = this.pressedPage !== undefined;
+                    if (failedPage) {
                         this.cursor = this.previousPageCursor;
                         this.pressedPage = undefined;
                     }
-                    if (!this.disposed && !this.reloadBacklinks && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
+                    if (!this.disposed && (failedPage || !this.reloadBacklinks) && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
                 }
             } while (this.reloadBacklinks && !this.disposed);
         } finally {
