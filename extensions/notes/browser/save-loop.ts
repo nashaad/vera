@@ -74,6 +74,17 @@ export class SaveLoop {
         return running;
     }
 
+    async upload(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        if (!await this.saveNow() || this.stopped || this.showBlocked()) return false;
+        const running = this.uploadSaved(text, save);
+        this.running = running;
+        try {
+            return await running;
+        } finally {
+            if (this.running === running) this.running = undefined;
+        }
+    }
+
     snapshot(): { rev: number; text: string } {
         return { rev: this.rev, text: this.savedText };
     }
@@ -100,6 +111,45 @@ export class SaveLoop {
 
     private preparedText(): string {
         return this.options.prepareText?.() ?? this.options.buffer.getText();
+    }
+
+    private async uploadSaved(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        const previous = this.options.buffer.getText();
+        const baseRev = this.rev;
+        this.options.buffer.beginSave();
+        this.options.onStatus("saving");
+        try {
+            const result = await save(baseRev, text);
+            if (this.stopped) return false;
+            const savedText = applyPatch(text, result.patch ?? []);
+            if (this.showBlocked()) {
+                this.rev = result.rev;
+                this.savedText = savedText;
+                return false;
+            }
+            const patch = previous === text
+                ? result.patch
+                : previous === savedText ? null : [{ from: 0, to: previous.length, insert: savedText }];
+            if (this.options.applySaveResult !== undefined) {
+                this.options.applySaveResult(previous, savedText, patch);
+            } else if (patch !== null) {
+                this.options.buffer.applyPatch(patch);
+            }
+            this.rev = result.rev;
+            this.savedText = savedText;
+            this.options.onSaved?.(baseRev, result.rev);
+            if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
+            if (this.preparedText() !== savedText) this.changed();
+            else this.options.onStatus(this.options.buffer.getText() === savedText ? "saved" : "waiting");
+            return true;
+        } catch (error) {
+            if (this.stopped || this.showBlocked()) return false;
+            const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+            this.options.onStatus("error", message);
+            return false;
+        } finally {
+            this.options.buffer.endSave();
+        }
     }
 
     private async drain(): Promise<boolean> {

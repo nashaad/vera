@@ -6,7 +6,7 @@ import { redo, undo } from "@codemirror/commands";
 import { forceParsing } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
-import { applyRemoteChange, getText, mountEditor, notesExtensions, type EditorOptions } from "../src";
+import { applyRemoteChange, getText, mountEditor, notesExtensions, refreshImageSources, type EditorOptions } from "../src";
 import { installDOM } from "./dom";
 
 let restoreDOM: () => void;
@@ -183,6 +183,96 @@ describe("notes editor", () => {
         expect(view.dom.querySelector(".cm-note-table")).not.toBeNull();
         expect(view.dom.querySelector(".cm-note-rule")).not.toBeNull();
         expect(view.dom.querySelector(".cm-note-code-block")).not.toBeNull();
+        expect(getText(view)).toBe(raw);
+    });
+
+    test("@core image resolver handles markdown paths and preserves the default fallback", () => {
+        const raw = 'intro\n![crow\\] map](<maps/crow map.png> "title")\n![nest](maps/nest.png)\n![fallback](fallback.png)\n';
+        const calls: string[][] = [];
+        const view = editor(raw, {
+            imageResolver: (src, alt) => {
+                calls.push([src, alt]);
+                if (src === "fallback.png") return null;
+                const element = document.createElement("span");
+                element.className = "resolved-image";
+                element.textContent = `${alt}: ${src}`;
+                return element;
+            },
+        });
+        expect(calls).toContainEqual(["maps/crow map.png", "crow] map"]);
+        expect(calls).toContainEqual(["maps/nest.png", "nest"]);
+        expect(view.dom.querySelectorAll(".resolved-image")).toHaveLength(2);
+        expect(view.dom.querySelector<HTMLImageElement>(".cm-note-image")?.getAttribute("src")).toBe("fallback.png");
+        expect(getText(view)).toBe(raw);
+        const defaultView = editor("intro\n![crow](crow.png)");
+        expect(defaultView.dom.querySelector<HTMLImageElement>(".cm-note-image")?.getAttribute("src")).toBe("crow.png");
+    });
+
+    test("@core image resolver handles Markdown reference definitions", () => {
+        const raw = "intro\n![Crow][map]\n![Coast][]\n![Nest]\n\n[map]: <images/crow map.png>\n[coast]: ./coast.png\n[nest]: nest.png\n";
+        const view = editor(raw, {
+            imageResolver: (src, alt) => {
+                const element = document.createElement("span");
+                element.className = "resolved-image";
+                element.textContent = `${alt}: ${src}`;
+                return element;
+            },
+        });
+        expect(forceParsing(view, view.state.doc.length, 2000)).toBe(true);
+        expect(Array.from(view.dom.querySelectorAll(".resolved-image"), element => element.textContent)).toEqual([
+            "Crow: images/crow map.png", "Coast: ./coast.png", "Nest: nest.png",
+        ]);
+        expect(getText(view)).toBe(raw);
+    });
+
+    test("@core image refresh updates placeholders without changing text, selection or undo", () => {
+        const raw = "intro\r\n![crow](maps/crow.png)\r\n";
+        let linked = false;
+        let changes = 0;
+        const view = editor(raw, {
+            onChange: () => changes++,
+            imageResolver: (src, alt) => {
+                const element = document.createElement(linked ? "img" : "span");
+                element.className = linked ? "linked-image" : "missing-image";
+                if (element instanceof window.HTMLImageElement) {
+                    element.src = `/images/${src}`;
+                    element.alt = alt;
+                } else element.textContent = `Missing: ${src}`;
+                return element;
+            },
+        });
+        expect(view.dom.querySelector(".missing-image")?.textContent).toBe("Missing: maps/crow.png");
+        view.dispatch({ changes: { from: 0, to: 5, insert: "notes" }, selection: { anchor: 2 } });
+        const before = getText(view);
+        const selection = view.state.selection.main.head;
+        linked = true;
+        refreshImageSources(view);
+        expect(view.dom.querySelector<HTMLImageElement>(".linked-image")?.alt).toBe("crow");
+        expect(view.dom.querySelector(".missing-image")).toBeNull();
+        expect(getText(view)).toBe(before);
+        expect(view.state.selection.main.head).toBe(selection);
+        expect(changes).toBe(1);
+        expect(undo(view)).toBe(true);
+        expect(getText(view)).toBe(raw);
+        expect(redo(view)).toBe(true);
+        expect(getText(view)).toBe(before);
+    });
+
+    test("@core image refresh updates block embeds without changing source", () => {
+        const raw = "intro\n![[maps/crow.png]]\n";
+        let linked = false;
+        const view = editor(raw, {
+            resolveEmbed: target => {
+                const element = document.createElement("span");
+                element.className = linked ? "linked-image" : "missing-image";
+                element.textContent = `${linked ? "Linked" : "Missing"}: ${target}`;
+                return element;
+            },
+        });
+        expect(view.dom.querySelector(".missing-image")?.textContent).toBe("Missing: maps/crow.png");
+        linked = true;
+        refreshImageSources(view);
+        expect(view.dom.querySelector(".linked-image")?.textContent).toBe("Linked: maps/crow.png");
         expect(getText(view)).toBe(raw);
     });
 

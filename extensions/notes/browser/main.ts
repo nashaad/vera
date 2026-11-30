@@ -2,8 +2,10 @@ import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-contex
 import type { NoteCursor, NoteSummary } from "../types.ts";
 import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
+import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { installStyle } from "./styles.ts";
+import { uploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
@@ -48,7 +50,15 @@ class NotesPage {
         const heading = document.createElement("h1");
         heading.textContent = "Notes";
         const create = button("New note", () => void this.create());
-        header.append(heading, create);
+        const actions = document.createElement("div");
+        actions.className = "notes-header-actions";
+        actions.append(uploadPicker({
+            filesLabel: "Upload files",
+            folderLabel: "Upload folder",
+            upload: files => this.upload(files),
+            onError: error => this.showError(error),
+        }), create);
+        header.append(heading, actions);
         const tools = document.createElement("div");
         tools.className = "notes-tools";
         this.search = document.createElement("input");
@@ -186,6 +196,28 @@ class NotesPage {
             await this.refresh();
         } catch (error) {
             if (!this.stopped) this.showError(error);
+        } finally {
+            this.switching = false;
+            this.updatePicker();
+        }
+    }
+
+    private async upload(files: ImportFiles): Promise<void> {
+        if (this.switching) throw new Error("Another note operation is in progress.");
+        this.switching = true;
+        try {
+            if (this.active !== undefined && !await this.active.flush()) return;
+            const uploaded = await this.api.upload(files);
+            if (this.stopped) return;
+            if (this.active !== undefined && !await this.active.flush()) {
+                await this.refresh();
+                return;
+            }
+            if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
+            this.search.value = "";
+            this.cursor = null;
+            await this.showNote(uploaded.note.id);
+            await this.refresh();
         } finally {
             this.switching = false;
             this.updatePicker();

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
+import { syncImageLinks } from "./image-links.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
 import { createReversePatch } from "./core/revs.ts";
@@ -44,7 +45,7 @@ export class InvalidNoteMergeError extends Error {
     }
 }
 
-export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResult {
+export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false): SaveNoteResult {
     noteBytes(input.text);
     const save = database.transaction(() => {
         const note = requireNote(database, input.id);
@@ -60,6 +61,7 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
         const rev = result.text === note.text
             ? note.headRev
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
+        if (!preserveImageLinks) syncImageLinks(database, input.id, result.text, now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
         const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
         return {
@@ -80,6 +82,7 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
         const rev = writeRevision(
             database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now(),
         );
+        syncImageLinks(database, input.id, text, input.now ?? Date.now());
         recordRestoredNoteIds(database, input.id, rev, note.text, text);
         return { rev };
     });

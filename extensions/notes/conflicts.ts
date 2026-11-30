@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { diffArrays } from "diff";
 import { liftIds } from "./core/ids.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
+import { syncImageLinks } from "./image-links.ts";
 import { noteBytes } from "./limits.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { requireNote, writeRevision } from "./writes.ts";
@@ -120,7 +121,9 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         raw.splice(mapped.index, kept.length, ...incoming);
         if (raw.length > 0 && !note.text.endsWith("\n") && raw[raw.length - 1]!.endsWith("\r")) raw[raw.length - 1] = raw[raw.length - 1]!.slice(0, -1);
         const text = raw.join("\n");
-        const rev = writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", input.now ?? Date.now());
+        const now = input.now ?? Date.now();
+        const rev = writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", now);
+        if (text !== note.text) syncImageLinks(database, note.id, text, now);
         recordRestoredNoteIds(database, note.id, rev, note.text, text);
         database.query("UPDATE conflicts SET state = ? WHERE id = ?").run(input.choice, conflict.id);
         return { rev };

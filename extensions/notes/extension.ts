@@ -1,7 +1,8 @@
 import { join } from "node:path";
+import { ImageHost } from "./image-host.ts";
 import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";
-import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 
@@ -9,12 +10,25 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 export function activate(vera: VeraExtensionApi): void {
     const store = NotesStore.open(join(vera.storage.profile, "notes.db"));
+    const images = new ImageHost(store, vera.storage.profile);
+    try { images.cleanupOrphans(); } catch (error) { console.error("Notes image cleanup failed:", error); }
+    try { images.cleanupResults(); } catch (error) { console.error("Notes result cleanup failed:", error); }
+    vera.requests.handle("image-upload-start", (payload) => images.start(payload) as JsonValue);
+    vera.requests.handle("image-upload-image", async (payload) => await images.image(payload) as JsonValue);
+    vera.requests.handle("image-upload-abort", (payload) => images.abort(payload) as JsonValue);
+    vera.requests.handle("image-upload-finish", async (payload, context) => await images.upload(payload, saveAuthor(context)) as JsonValue);
+    vera.requests.handle("image-upload-result", (payload) => images.result(payload) as JsonValue);
+    vera.requests.handle("image-lookup", (payload) => images.lookup(payload) as JsonValue);
+    vera.requests.handle("export-meta", (payload) => images.meta(payload) as JsonValue);
+    vera.requests.handle("export-links", (payload) => images.links(payload) as JsonValue);
+    vera.requests.handle("export-chunk", (payload) => images.chunk(payload) as JsonValue);
+    vera.requests.handle("export-close", (payload) => images.closeExport(payload) as JsonValue);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const purge = (): void => {
         let delay = PURGE_INTERVAL_MS;
         try {
-            if (store.purgeDeleted() === PURGE_BATCH_SIZE) delay = 0;
+            if (images.purgeBatch().more) delay = 0;
         } catch (error) {
             console.error("Notes cleanup failed:", error);
         }
@@ -26,6 +40,7 @@ export function activate(vera: VeraExtensionApi): void {
     vera.onDispose(() => {
         stopped = true;
         if (timer !== undefined) clearTimeout(timer);
+        try { images.dispose(); } catch (error) { console.error("Notes result cleanup failed:", error); }
         store.close();
     });
     vera.requests.handle("list", (payload) => {
@@ -48,7 +63,7 @@ export function activate(vera: VeraExtensionApi): void {
         if (note === undefined) throw new NoteNotFoundError();
         return { rev: note.headRev, title: note.title, text: note.text };
     });
-    vera.requests.handle("head", (payload) => ({ rev: store.head(stringField(record(payload), "id")) }));
+    vera.requests.handle("head", (payload) => store.headState(stringField(record(payload), "id")));
     vera.requests.handle("changes", (payload) => {
         const input = record(payload);
         if (typeof input.from !== "number") throw new Error("invalid base revision");
@@ -60,9 +75,9 @@ export function activate(vera: VeraExtensionApi): void {
         const author = saveAuthor(context);
         return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author }) as unknown as JsonValue;
     });
-    vera.requests.handle("create", (payload) => {
+    vera.requests.handle("create", (payload, context) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) }) as unknown as JsonValue;
     });
     vera.requests.handle("rename", (payload) => {
         const input = record(payload);
@@ -85,9 +100,9 @@ export function activate(vera: VeraExtensionApi): void {
         const input = record(payload);
         return { text: store.revision(stringField(input, "id"), positiveInteger(input, "rev")) };
     });
-    vera.requests.handle("restore", (payload) => {
+    vera.requests.handle("restore", (payload, context) => {
         const input = record(payload);
-        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: "person" });
+        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: saveAuthor(context) });
         return { rev: result.rev };
     });
     vera.requests.handle("conflicts", (payload) => {
@@ -101,7 +116,7 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
     });
-    vera.requests.handle("resolve", (payload): JsonValue => {
+    vera.requests.handle("resolve", (payload, context): JsonValue => {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
@@ -109,7 +124,7 @@ export function activate(vera: VeraExtensionApi): void {
         }
         const text = choice === "edited" ? stringField(input, "text") : undefined;
         try {
-            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: "person" });
+            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: saveAuthor(context) });
         } catch (error) {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };

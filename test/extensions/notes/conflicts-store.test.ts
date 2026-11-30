@@ -169,12 +169,12 @@ test("history pages at the cap", () => {
 
 test("@core migrates versions zero and one and preserves existing rows", () => {
     const { store, note, db, path } = setup();
-    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
     const columns = db.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
     expect(columns).toContain("at");
     expect(columns).toContain("block_id");
     const id = insert(db, note.id, 1);
-    db.exec("ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
+    db.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
     db.close(); store.close();
     const reopened = NotesStore.open(path);
     try {
@@ -187,7 +187,7 @@ test("@core migrates versions zero and one and preserves existing rows", () => {
     }
     const current = new Database(path);
     try {
-        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(2);
+        expect(current.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
     } finally {
         current.close();
     }

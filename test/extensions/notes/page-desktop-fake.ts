@@ -24,6 +24,10 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         this.drafts.push(text);
     }
 
+    async saveFile(_suggestedName: string, _prepare: () => Promise<string>): Promise<"saved" | "cancelled"> {
+        return "cancelled";
+    }
+
     async openPage(): Promise<boolean> {
         return false;
     }

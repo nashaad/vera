@@ -645,6 +645,25 @@ when no main conversation is open. It does not send a message. Offers from
 pages outside the active visible right pane are ignored. These APIs do not
 send to a composer when the page is open outside the desktop right pane.
 
+To save a file, call `context.desktop.saveFile(suggestedName, prepare)` directly
+from a user click. The desktop opens a native save dialog first. If the user
+cancels, it returns `"cancelled"` and does not call `prepare`. Otherwise,
+`prepare` returns a URL under this page's `context.api`, and the desktop
+streams that response to the chosen file, up to 128 MiB. The result is `"saved"`;
+preparation and save errors reject the promise. The page never receives the
+chosen path. Saving is unavailable outside the desktop.
+
+```ts
+button.addEventListener("click", () => {
+    void context.desktop.saveFile("hoard.zip", async () => {
+        const response = await fetch(`${context.api}prepare-export`, { method: "POST" });
+        if (!response.ok) throw new Error("Could not prepare the hoard.");
+        const { url } = await response.json();
+        return url;
+    });
+});
+```
+
 `subscribeDraftAvailability(listener)` immediately reports whether the page is
 in the active right pane and a conversation or New Chat composer is already
 open. It reports changes as the page or composer becomes available or
@@ -694,12 +713,14 @@ export function activatePage(page) {
 ```
 
 `read` takes `{ id }` and returns `{ rev, title, text }`. `head` takes
-`{ id }` and returns `{ rev }`. `changes` takes `{ id, from }`, where `from`
-is the revision the editor holds. It returns the current `rev`, `revisions`
-with author and revision, and `marks` with changed ranges, authors and
-revisions. It also returns either `patch`, an array of UTF-16 text changes
-relative to `from`, or `text` with the full current note when a patch is not
-available. `head` and `changes` fail if the note does not exist.
+`{ id }` and returns `{ rev, image_version }`. The image version changes when
+active image path-to-item mappings change, including when the text revision
+stays the same. `changes` takes `{ id, from }`, where `from` is the revision
+the editor holds. It returns the current `rev`, `revisions` with author and
+revision, and `marks` with changed ranges, authors and revisions. It also
+returns either `patch`, an array of UTF-16 text changes relative to `from`,
+or `text` with the full current note when a patch is not available. `head`
+and `changes` fail if the note does not exist.
 
 `save` takes `{ id, base_rev, text }`, with the revision from the last read or
 save and the complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
