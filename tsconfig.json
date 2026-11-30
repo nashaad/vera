@@ -54,6 +54,7 @@
     "test/extensions/notes/save-mapping.test.ts",
     "test/extensions/notes/source-mapping.test.ts",
     "test/extensions/notes/page-editor.test.ts",
+    "test/extensions/notes/page-small-actions.test.ts",
     "test/extensions/notes/page-copy.test.ts",
     "test/extensions/notes/page-live.test.ts",
     "test/extensions/notes/page-revision-cache.test.ts",

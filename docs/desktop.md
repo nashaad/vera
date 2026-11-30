@@ -291,9 +291,10 @@ Down, Home and End to move between notes and Enter or Space to open one. While a
 note is opening, New note and the open title are unavailable.
 
 The Vera editor previews Markdown as you edit. A wiki link shows its title or
-label; place the cursor on its line to see its source. Callouts show their title
-and color, and task checkboxes can be toggled. A rendered block's Edit source
-button appears on hover, keyboard focus, or a touch device.
+label; place the cursor on its line to see its source. Nested quotes show a bar
+for each level, up to three. Callouts show their title and color, and task
+checkboxes can be toggled. A rendered block's Edit source button appears on
+hover, keyboard focus, or a touch device.
 
 Size an image with `![alt|300](path)`, `![alt|300x200](path)`, or
 `![[image.png|300]]`. Hover over or focus the image and drag its right handle to
@@ -333,8 +334,9 @@ starts within five seconds of an unsaved edit unless an earlier save is waiting
 for an answer. When that save finishes, later edits start a new five-second
 window. Each save that changes the stored text creates a revision. A save with
 no answer is retried after ten seconds. Press Cmd+S (Ctrl+S on Windows and
-Linux) to save without waiting. The title saves when you finish editing it.
-After choosing an editor, changing the default or uploading, Notes restores the
+Linux) to save without waiting. The title saves when you finish editing it. After
+the page saves a rename, the title shows its saved, trimmed form unless you are
+still typing in it. After choosing an editor, changing the default or uploading, Notes restores the
 cursor to the title if you started there, the note remains open, Notes still has
 focus and you have not moved focus elsewhere. Leaving the page sends unsaved text and the changed title. On
 desktop quit, open extension pages have up to 500 ms to finish their requests.
@@ -369,7 +371,10 @@ conflicts with a local ID, the local ID is kept and the conflicting key remains
 in the text with a warning. Imported deleted IDs have no restorable revision.
 The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
 images in the selection are matched by path relative to the Markdown file.
-Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
+Images cannot be pasted by themselves; the editor asks you to use Upload. To add
+an image, upload the Markdown file that references it along with the image.
+Pasting text with an image still pastes the text. Images can use
+`![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
 paragraph embed instead, even when the note title ends in an image extension.
 Use the folder picker for images in subfolders. Each image may be up to 10 MiB;
 its content must match its file type and its filename must have a recognized
@@ -456,8 +461,10 @@ If a save or live update cannot reach Vera, Notes says `Offline. Changes are
 kept here and saved when Vera is back.` and retries automatically while the
 editor stays open. The draft remains in the open editor, not on disk, until a
 save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
-over the 1 MiB limit. Shorten it to save.` If another save fails, the page shows
-its reason and keeps the typed text; press Cmd+S (Ctrl+S on Windows and Linux) to
+over the 1 MiB limit. Shorten it to save.` If you try New note or another note
+while that save is refused, Notes repeats the reason and keeps the current note
+open. If another save fails, the page shows its reason and keeps the typed text;
+press Cmd+S (Ctrl+S on Windows and Linux) to
 retry. If Notes cannot safely
 merge concurrent edits or track a conflict, saving and live updates pause. Copy
 your draft before reopening the note.

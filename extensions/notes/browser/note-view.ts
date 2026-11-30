@@ -80,6 +80,7 @@ export class NoteView {
     private applyingRemote = false;
     private oversizedDraft = false;
     private savedTitle: string;
+    private titleEditVersion = 0;
     private leavingTitle: string | undefined;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
@@ -119,6 +120,7 @@ export class NoteView {
         this.title.setAttribute("aria-label", "Note title");
         this.title.value = note.title;
         this.titleFocus = new TitleFocus(this.title);
+        this.title.addEventListener("input", () => { this.titleEditVersion++; });
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
             if (event.key === "Enter") this.title.blur();
@@ -189,6 +191,21 @@ export class NoteView {
         this.editor.className = "notes-editor-content";
         this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody);
         this.noteBody.append(this.editor);
+        this.editor.addEventListener("paste", event => {
+            const clipboard = event.clipboardData;
+            if (!clipboard || clipboard.getData("text/plain")) return;
+            const hasImage = Array.from(clipboard.items).some(item => item.kind === "file" && item.type.startsWith("image/"))
+                || Array.from(clipboard.files).some(file => file.type.startsWith("image/"));
+            if (!hasImage) return;
+            const html = clipboard.getData("text/html");
+            if (html) {
+                const template = document.createElement("template");
+                template.innerHTML = html;
+                if (template.content.textContent?.trim()) return;
+            }
+            event.preventDefault();
+            this.showMessage("Images can't be pasted yet. Use Upload to add an image.");
+        }, { capture: true });
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
@@ -729,7 +746,7 @@ export class NoteView {
     }
 
     private saveTitle(): Promise<boolean> {
-        if (this.renaming !== undefined) return this.renaming;
+        if (this.renaming !== undefined) return this.renaming.then(saved => saved ? this.saveTitle() : false);
         const pending = this.renameUntilCurrent();
         this.renaming = pending;
         void pending.then(() => {
@@ -739,12 +756,16 @@ export class NoteView {
     }
 
     private async renameUntilCurrent(): Promise<boolean> {
-        while (this.title.value.trim() !== this.savedTitle) {
-            const title = this.title.value.trim() || "Untitled note";
+        let renamed = false;
+        let editedDuringRename = false;
+        while (this.currentTitle() !== this.savedTitle) {
+            const title = this.currentTitle();
+            const version = this.titleEditVersion;
             try {
                 await this.api.rename(this.id, title);
                 this.savedTitle = title;
-                if (!this.title.value.trim()) this.title.value = title;
+                renamed = true;
+                editedDuringRename ||= this.titleEditVersion !== version;
                 this.onRename();
             } catch (error) {
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
@@ -753,7 +774,13 @@ export class NoteView {
                 return false;
             }
         }
+        if (document.activeElement !== this.title || (renamed && !editedDuringRename)) this.title.value = this.savedTitle;
         return true;
+    }
+
+    saveFailureMessage(): string | undefined {
+        const message = this.status.textContent;
+        return this.status.classList.contains("notes-error") && message?.startsWith("Save failed:") ? message : undefined;
     }
 
     private showStatus(status: SaveStatus, message?: string): void {

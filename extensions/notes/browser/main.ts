@@ -305,7 +305,7 @@ class NotesPage {
         }
         this.setSwitching(true);
         try {
-            if (this.active !== undefined && !await this.active.flush()) return;
+            if (!await this.flushForNavigation()) return;
             await this.showNote(id, paragraph, blockId, rev, heading);
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -320,7 +320,7 @@ class NotesPage {
         this.setSwitching(true);
         let focusTitle = false;
         try {
-            if (this.active !== undefined && !await this.active.flush()) return;
+            if (!await this.flushForNavigation()) return;
             const created = await this.api.create();
             if (this.stopped) return;
             if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
@@ -336,6 +336,14 @@ class NotesPage {
             if (focusTitle && !this.stopped) this.active?.focusTitle();
             else if (!this.stopped && this.active === previous) previous?.restoreTitleFocus();
         }
+    }
+
+    private async flushForNavigation(): Promise<boolean> {
+        const active = this.active;
+        if (active === undefined || await active.flush()) return true;
+        const message = active.saveFailureMessage();
+        if (message !== undefined && !this.stopped) this.showError(new Error(message));
+        return false;
     }
 
     private async upload(files: ImportFiles): Promise<void> {

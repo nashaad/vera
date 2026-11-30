@@ -14,6 +14,7 @@
         "save-mapping.test.ts",
         "source-mapping.test.ts",
         "page-editor.test.ts",
+        "page-small-actions.test.ts",
         "page-copy.test.ts",
         "page-live.test.ts",
         "page-revision-cache.test.ts",

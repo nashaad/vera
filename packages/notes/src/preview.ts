@@ -327,6 +327,13 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
                     if (!selected) push(node.from, node.to, Decoration.replace({ widget: new Rule() }));
                 }
                 if (node.name === "Blockquote" || node.name === "FencedCode" || node.name === "Table") {
+                    let depth = 1;
+                    if (node.name === "Blockquote") {
+                        for (let parent = node.node.parent; parent && depth < 3; parent = parent.parent) {
+                            if (parent.name === "Blockquote") depth++;
+                        }
+                    }
+                    const quote = depth >= 3 ? "quote cm-note-quote-depth-2 cm-note-quote-depth-3" : depth === 2 ? "quote cm-note-quote-depth-2" : "quote";
                     let tone = node.name === "Blockquote" ? calloutHeader(line.text)?.tone : undefined;
                     const start = Math.max(line.number, doc.lineAt(visible.from).number);
                     const end = Math.min(last.number, doc.lineAt(visible.to).number);
@@ -334,7 +341,7 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
                         const current = doc.line(n);
                         const header = node.name === "Blockquote" ? calloutHeader(current.text) : null;
                         if (header) tone = header.tone;
-                        const className = node.name === "Blockquote" ? (tone ? `callout cm-note-callout-${tone}` : "quote") : node.name === "FencedCode" ? "code-block" : "table";
+                        const className = node.name === "Blockquote" ? (tone ? `callout cm-note-callout-${tone}` : quote) : node.name === "FencedCode" ? "code-block" : "table";
                         push(current.from, current.from, lineStyle(className));
                         if (!header) continue;
                         const markerFrom = current.from + header.markerFrom;
