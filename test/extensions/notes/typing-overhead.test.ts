@@ -4,7 +4,6 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
-import { conflictAnchor } from "../../../extensions/notes/browser/conflict-placement.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
@@ -66,6 +65,12 @@ test("@core conflict boxes update after CRLF typing without a whole snapshot", a
 });
 
 test("@core CRLF conflict mapping reads source ranges", () => {
+    const referenceAnchor = (text: string, from: number, to: number): number => {
+        let end = to;
+        if (end > from && text[end - 1] === "\n") end--;
+        if (end > from && text[end - 1] === "\r") end--;
+        return text.slice(0, end).replace(/\r\n/g, "\n").length;
+    };
     const restore = installDOM();
     const conflicts = new ConflictBuffer();
     const initial = conflicts.prepare("first\r\nold\r\nlast", "first\r\nmine\r\nlast", "first\r\ntheirs\r\nlast");
@@ -91,7 +96,7 @@ test("@core CRLF conflict mapping reads source ranges", () => {
                 let end = to;
                 if (end > from && source.slice(end - 1, end) === "\n") end--;
                 if (end > from && source.slice(end - 1, end) === "\r") end--;
-                expect(buffer.documentOffset(end)).toBe(conflictAnchor(initial.text, from, to));
+                expect(buffer.documentOffset(end)).toBe(referenceAnchor(initial.text, from, to));
             }
         }
         const pos = buffer.view.state.doc.line(2).from + 2;
