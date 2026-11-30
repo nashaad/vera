@@ -6,25 +6,22 @@ import { join } from "node:path";
 import { parseBrowserRequest } from "../../extensions/builtin-browser/arguments.ts";
 import { activate } from "../../extensions/builtin-browser/extension.ts";
 import { HANDOFF_BUSY, HANDOFF_CANCELLED, HANDOFF_TIMED_OUT } from "../../extensions/builtin-browser/handoff.ts";
-import type { VeraExtensionApi, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
+import type { VeraExtensionApi, VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
-
-type Handler = (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>;
 
 function trial() {
     const root = mkdtempSync(join(tmpdir(), "vera-handoff-"));
-    const handlers = new Map<string, Handler>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     let tool: VeraExtensionToolSpec | undefined;
     activate({
         storage: { profile: root },
-        requests: { handle: (name: string, handler: Handler) => { handlers.set(name, handler); return () => {}; } },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
         tools: { register: (spec: VeraExtensionToolSpec) => { if (spec.name === "builtin_browser") tool = spec; } },
     } as unknown as VeraExtensionApi);
     const controller = new AbortController();
-    const context = { signal: controller.signal };
     return {
         tool: tool!,
-        call: (name: string, payload: JsonValue = {}, signal = context.signal) => handlers.get(name)!(payload, { signal }),
+        call: (name: string, payload: JsonValue = {}, signal = controller.signal) => handlers.get(name)!(payload, { signal, origin: { kind: "host" } }),
         run: (input: Readonly<Record<string, unknown>>, signal = controller.signal) => Promise.resolve(tool!.run({ input, workspace: root, signal })),
         close: () => { controller.abort(); rmSync(root, { recursive: true, force: true }); },
     };

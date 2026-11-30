@@ -175,7 +175,7 @@ test('@core Notes O: preserve image path bytes through a text edit', () => {
     expect(parseLinks(expected)).toMatchObject([{ target: './chart.png', embed: true }]);
 });
 
-test('@core Notes Q: preserve bytes in a 4.3 MB text patch', () => {
+test('@core Notes Q: core preserves a 4.3 MB patch above the save limit', () => {
     const { baseUnit, byteLength, anchor, input, expected } = examples.Q;
     const prefix = baseUnit.repeat(byteLength - anchor.length);
     const base = prefix + anchor;

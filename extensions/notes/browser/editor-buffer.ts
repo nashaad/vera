@@ -1,7 +1,8 @@
-import { ChangeSet, type EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { ChangeSet, EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
+import { liftIds } from "../core/ids.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
 
@@ -20,6 +21,20 @@ export class EditorBuffer implements SaveBuffer {
             text,
             extensions: [
                 ...extensions,
+                EditorState.transactionFilter.of((transaction) => {
+                    if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
+                    const inserted: Array<{ from: number; to: number }> = [];
+                    transaction.changes.iterChanges((_from, _to, from, to) => inserted.push({ from, to }));
+                    const ids = liftIds(transaction.newDoc.toString()).ids;
+                    const rangeFor = (start: number, end: number) => inserted.find(range => start >= range.from && end <= range.to);
+                    const markerStart = (id: (typeof ids)[number]) => id.end - id.id.length - 1;
+                    const existing = new Set(ids.filter(id => !rangeFor(markerStart(id), id.end)).map(id => id.id));
+                    const changes = ids.flatMap(id => {
+                        const range = rangeFor(markerStart(id), id.end);
+                        return range && existing.has(id.id) ? [{ from: Math.max(id.start, range.from), to: id.end }] : [];
+                    });
+                    return changes.length ? [transaction, { changes, sequential: true }] : transaction;
+                }),
                 EditorView.updateListener.of((update) => {
                     let changed = false;
                     for (const transaction of update.transactions) {

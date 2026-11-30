@@ -184,6 +184,10 @@ export class NoteView {
         return saved && named;
     }
 
+    addEditorPicker(element: HTMLElement): void {
+        this.element.querySelector(".notes-editor-head")?.append(element);
+    }
+
     focusTitle(): void {
         this.title.focus();
         this.title.select();

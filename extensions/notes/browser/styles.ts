@@ -25,6 +25,12 @@ export function installStyle(): void {
         .notes-paging { justify-content: space-between; margin-top: 8px; }
         .notes-editor { min-height: 490px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius); background: var(--vera-surface-panel); }
         .notes-editor-head { justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-editor-picker { position: relative; flex: none; }
+        .notes-editor-menu { position: absolute; z-index: 2; right: 0; min-width: 200px; padding: 4px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius-sm); background: var(--vera-surface-panel); }
+        .notes-editor-menu[hidden] { display: none; }
+        .notes-editor-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; text-align: left; color: var(--vera-text); background: transparent; }
+        .notes-editor-menu button:hover, .notes-editor-menu button:focus-visible { background: var(--vera-surface-hover); }
+        .notes-editor-menu [aria-checked="true"]::before { content: '✓ '; }
         .notes-draft-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px 0; }
         .notes-draft-chips[hidden] { display: none; }
         .notes-draft-chips button { padding: 4px 8px; border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-sm); background: var(--vera-surface-panel); color: var(--vera-text); font-size: var(--vera-font-size-label); }

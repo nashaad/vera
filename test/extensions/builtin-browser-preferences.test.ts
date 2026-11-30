@@ -6,20 +6,18 @@ import { join } from "node:path";
 import { activate } from "../../extensions/builtin-browser/extension.ts";
 import { BROWSER_TOOLS_OFF_TEXT } from "../../extensions/builtin-browser/failure.ts";
 import { startExtensionRegistry } from "../../src/extensions/registry.ts";
-import type { VeraExtensionApi, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
+import type { VeraExtensionApi, VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
-
-type Handler = (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>;
 
 function trial() {
     const root = mkdtempSync(join(tmpdir(), "vera-browser-preferences-"));
-    const handlers = new Map<string, Handler>();
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const tools = new Map<string, VeraExtensionToolSpec>();
     const descriptions = new Map<string, string>();
     const descriptionCalls: Array<{ name: string; description: string }> = [];
     activate({
         storage: { profile: root },
-        requests: { handle: (name: string, handler: Handler) => { handlers.set(name, handler); return () => {}; } },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
         tools: {
             register: (tool: VeraExtensionToolSpec) => {
                 tools.set(tool.name, tool);
@@ -33,7 +31,7 @@ function trial() {
     } as unknown as VeraExtensionApi);
     const controller = new AbortController();
     return {
-        call: (name: string, payload: JsonValue = {}, signal = controller.signal) => handlers.get(name)!(payload, { signal }),
+        call: (name: string, payload: JsonValue = {}, signal = controller.signal) => handlers.get(name)!(payload, { signal, origin: { kind: "host" } }),
         run: (name: string, input: Readonly<Record<string, unknown>>, signal = controller.signal) =>
             Promise.resolve(tools.get(name)!.run({ input, workspace: root, signal })),
         description: (name: string) => descriptions.get(name),

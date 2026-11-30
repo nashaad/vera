@@ -1,7 +1,7 @@
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
-import type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";
+import type { ExtensionCall, ExtensionPageRequest, ExtensionRequest } from "./extension-request-protocol.ts";
 import type { ModelOperation, ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
@@ -57,7 +57,7 @@ export type {
 } from "./storage-protocol.ts";
 
 export type { HostRequester } from "./requester.ts";
-export type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";
+export type { ExtensionCall, ExtensionPageRequest, ExtensionRequest } from "./extension-request-protocol.ts";
 
 // Bump this only when the base wire contract changes. Additive operations use
 // negotiated capabilities and keep the compatibility floor unchanged. Host
@@ -1115,6 +1115,7 @@ export type HostRequest =
     | ModelSettingsRequest
     | CatalogRefreshRequest
     | ExtensionRequest
+    | ExtensionPageRequest
     | ExtensionCall
     | RefreshCatalogsRequest
     | ListAgentsRequest
@@ -1415,6 +1416,30 @@ export function parseHostRequest(source: string): HostRequest | undefined {
         return {
             type: "extension_request",
             extensionId: value.extensionId,
+            name: value.name,
+            payload: value.payload as JsonValue,
+        };
+    }
+    if (
+        value?.type === "extension_page_request"
+        && typeof value.extensionId === "string"
+        && value.extensionId.length > 0
+        && value.extensionId.length <= 256
+        && typeof value.pageId === "string"
+        && value.pageId.length > 0
+        && value.pageId.length <= 256
+        && typeof value.name === "string"
+        && value.name.length > 0
+        && value.name.length <= 256
+        && "payload" in value
+    ) {
+        return {
+            type: "extension_page_request",
+            ...(typeof value.credential === "string" && value.credential.length <= 256
+                ? { credential: value.credential }
+                : {}),
+            extensionId: value.extensionId,
+            pageId: value.pageId,
             name: value.name,
             payload: value.payload as JsonValue,
         };

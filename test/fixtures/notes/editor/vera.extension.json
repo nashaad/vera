@@ -1,0 +1,10 @@
+{
+    "id": "test.notes-editor",
+    "version": "1.0.0",
+    "sdk": "1",
+    "entrypoint": "extension.ts",
+    "capabilities": ["requests.call"],
+    "contributes": {
+        "pages": [{ "id": "edit", "label": "Test editor", "server": "server.ts", "browser": "page.ts", "editor_for": "vera.notes" }]
+    }
+}
