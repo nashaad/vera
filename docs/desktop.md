@@ -330,7 +330,8 @@ The Vera editor, Markdown source and read-only embeds color code in closed fence
 for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
 SQL, Go, Rust and diff. Put the language name or its usual abbreviation after
 the opening fence. Unknown languages and unclosed fences stay plain. Coloring
-does not change the saved Markdown.
+does not change the saved Markdown. Typing HTML tags in a paragraph or fenced
+code does not add closing tags.
 
 Choose Upload files to select a Markdown `.md` file and its images, or Upload
 folder to select a folder. If the selection contains multiple Markdown files,
