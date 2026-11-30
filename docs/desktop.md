@@ -335,8 +335,9 @@ does not change the saved Markdown. Typing HTML tags in a paragraph or fenced
 code does not add closing tags.
 
 Choose Upload files to select a Markdown `.md` file and its images, or Upload
-folder to select a folder. If the selection contains multiple Markdown files,
-choose which one to upload. A new note is created from that file. To update an
+folder to select a folder. If no Markdown file is selected, Notes says so; a new
+file or folder pick clears that message. If the selection contains multiple
+Markdown files, choose which one to upload. A new note is created from that file. To update an
 open note instead, use Upload into this note or Upload folder into this note.
 Resolve open conflicts before uploading into an existing note. If conflicts are
 open, the upload is refused before writing and the page says `Resolve open

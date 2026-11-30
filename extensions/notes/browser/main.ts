@@ -6,7 +6,7 @@ import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { installStyle } from "./styles.ts";
-import { uploadPicker } from "./upload-picker.ts";
+import { NO_MARKDOWN_MESSAGE, uploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
@@ -73,6 +73,7 @@ class NotesPage {
             folderLabel: "Upload folder",
             upload: files => this.upload(files),
             onError: error => this.showError(error),
+            onPickStart: () => { if (this.error.textContent === `Notes: ${NO_MARKDOWN_MESSAGE}`) this.showError(); },
         }), create);
         header.append(heading, actions);
         const tools = document.createElement("div");

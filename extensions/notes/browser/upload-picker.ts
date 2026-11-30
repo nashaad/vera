@@ -1,10 +1,13 @@
 import { markdownFiles, prepareImport, relativePath, type ImportFiles } from "./import-files.ts";
 
+export const NO_MARKDOWN_MESSAGE = "Choose a .md file to upload.";
+
 export interface UploadPickerOptions {
     readonly filesLabel: string;
     readonly folderLabel: string;
     readonly upload: (files: ImportFiles) => Promise<void>;
     readonly onError: (error: unknown) => void;
+    readonly onPickStart?: () => void;
 }
 
 export function uploadPicker(options: UploadPickerOptions): HTMLElement {
@@ -20,8 +23,9 @@ export function uploadPicker(options: UploadPickerOptions): HTMLElement {
     folder.multiple = true;
     folder.setAttribute("webkitdirectory", "");
     folder.hidden = true;
-    const pickFiles = button(options.filesLabel, () => files.click());
-    const pickFolder = button(options.folderLabel, () => folder.click());
+    const pick = (input: HTMLInputElement) => { options.onPickStart?.(); input.click(); };
+    const pickFiles = button(options.filesLabel, () => pick(files));
+    const pickFolder = button(options.folderLabel, () => pick(folder));
     const choose = document.createElement("div");
     choose.className = "notes-upload-choice";
     choose.hidden = true;
@@ -48,7 +52,7 @@ export function uploadPicker(options: UploadPickerOptions): HTMLElement {
         if (selected.length === 0) return;
         const markdown = markdownFiles(selected);
         if (markdown.length === 0) {
-            options.onError(new Error("Choose a .md file to upload."));
+            options.onError(new Error(NO_MARKDOWN_MESSAGE));
             input.value = "";
             return;
         }
