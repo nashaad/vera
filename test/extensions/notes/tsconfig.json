@@ -19,7 +19,11 @@
         "editor-conformance-suite.ts",
         "page-restore-scroll.test.ts",
         "page-upload-warnings.test.ts",
-        "../../../extensions/notes/browser/**/*.ts"
+        "source-open-with.test.ts",
+        "source-conflict-integration.test.ts",
+        "source-*.test.tsx",
+        "../../../extensions/notes/browser/**/*.ts",
+        "../../../extensions/notes-source/browser/**/*.ts"
     ],
     "exclude": []
 }

@@ -281,9 +281,12 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
-In a note's header, Open with lists the Vera editor and available editor
-extensions. Choose an extension to open the note in a right-pane tab while
-Notes stays open. Opening another note in the same editor reuses that tab.
+In a note's header, Open with lists the Vera editor, Markdown source, and
+other available editor extensions in that order. Markdown source shows the raw
+Markdown and paragraph IDs as text, including images, embeds and links. It does
+not follow paragraph links or offer Copy link to paragraph. Choose an extension
+to open the note in a right-pane tab while Notes stays open. Opening another note
+in the same editor reuses that tab.
 Choose Make this the default to use the selected editor when opening notes. If
 the default editor is missing or disabled, Notes notifies you and uses the Vera
 editor without removing your preference. An unreadable preference is treated as
@@ -354,13 +357,13 @@ Changed paragraphs have a margin mark naming the author and revision; editing a
 marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
 
 If another change overlaps your draft, Vera keeps the stored text and shows a
-conflict box at the paragraph. The box names the author of the kept text, when
-known, and compares the original text, your draft and any suggested merge. Choose
-Keep theirs, Use mine, Use suggested or Edit. A suggestion is available only when
-Vera can merge the texts. Keep theirs closes the conflict without making a
-revision; the other choices make a revision only if they change the text. If the
-paragraph changes again, those other choices are refused and the box shows its
-current text; Keep theirs still closes the conflict.
+conflict box at the paragraph in the Vera editor. The box names the author of the
+kept text, when known, and compares the original text, your draft and any
+suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. A suggestion
+is available only when Vera can merge the texts. Keep theirs closes the conflict
+without making a revision; the other choices make a revision only if they change
+the text. If the paragraph changes again, those other choices are refused and the
+box shows its current text; Keep theirs still closes the conflict.
 
 A live conflict's draft stays visible while you edit it, and saves keep the stored
 paragraph unchanged until you choose. An open conflict and its saved draft return
@@ -371,6 +374,9 @@ blocking the rest of the text from saving. A conflict draft over 1 MiB stays
 visible but is not saved; shorten it to save it. Other text can still save and
 live updates can continue. Resolve the note's conflicts before opening History
 or restoring a revision.
+
+Markdown source shows: "This note has conflicts. The stored text was kept. Open
+it in the Vera editor to resolve them."
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200
@@ -391,8 +397,8 @@ saved note and its open conflicts. After a desktop restart, reopen the note and
 its external editor. Generic page tabs are not restored, and an editor page with
 its own pane returns to its list. The saved default remains.
 
-To link to a note, type `[[Crow's nest]]`. To link to a paragraph, right-click
-the paragraph and choose Copy link to paragraph, then paste the copied link into
+In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
+paragraph, right-click it and choose Copy link to paragraph, then paste the link into
 another note. The copied title escapes `\`, `#`, `]` and `|`; when typing a link
 by hand, add a backslash before those characters in the title. Cmd-click a link
 (Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
