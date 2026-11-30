@@ -367,7 +367,7 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                 if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode" || parent.name === "Link") continue;
                 const labelFrom = line.from + link.labelFrom;
                 const labelTo = line.from + link.labelTo;
-                push(labelFrom, labelTo, mark("link cm-note-wiki"));
+                if (labelFrom < labelTo) push(labelFrom, labelTo, mark("link cm-note-wiki"));
                 if (!active(state, line.from, line.to)) {
                     push(from, labelFrom, hidden);
                     push(labelTo, line.from + link.to, hidden);

@@ -1,8 +1,8 @@
 import { mountEditor } from "../../../packages/notes/src/index.ts";
-import { escapeWikiTitle } from "../link-target.ts";
+import { escapeWikiTitle, parseWikiTarget } from "../link-target.ts";
 import type { BacklinkCursor, LinkResolution, NotesApi } from "./api.ts";
 
-export type OpenLink = (id: string, paragraph: number | null, blockId?: string | null, rev?: number) => void;
+export type OpenLink = (id: string, paragraph: number | null, blockId?: string | null, rev?: number, heading?: string | null) => void;
 
 interface EmbedSlot {
     readonly target: string;
@@ -124,7 +124,7 @@ export class NoteLinks {
         const generation = ++this.followGeneration;
         void this.api.resolveLink(target).then(result => {
             if (this.disposed || generation !== this.followGeneration) return;
-            if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev);
+            if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);
             else {
                 const notice = document.createElement("div");
                 this.describe(notice, result);
@@ -169,10 +169,12 @@ export class NoteLinks {
             if (this.disposed || !element.isConnected || slot.version !== version) return;
             slot.editor?.destroy();
             slot.editor = undefined;
-            if (result.status === "resolved") {
+            const parsed = parseWikiTarget(slot.target);
+            if (result.status === "resolved" && parsed && (parsed.blockId || (parsed.heading === null && parsed.label === null))) {
                 element.replaceChildren();
                 slot.editor = mountEditor(element, { text: result.text, readOnly: true });
-            } else this.describe(element, result);
+            } else if (result.status === "resolved") this.describe(element, { status: "missing" });
+            else this.describe(element, result);
         } catch (error) {
             if (!this.disposed && element.isConnected && slot.version === version) element.textContent = `Could not resolve link: ${message(error)}`;
         }

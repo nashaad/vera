@@ -33,7 +33,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
             await page.locator(".cm-notes-syntax-keyword").first().waitFor();
             await page.locator(".cm-note-image").waitFor();
             expect(await page.locator(".cm-note-table-grid table").count()).toBe(1);
-            expect(await page.locator(".cm-note-table-grid td .cm-note-link").textContent()).toBe("[[Reef\\|harbor]]");
+            expect(await page.locator(".cm-note-table-grid td .cm-note-link").textContent()).toBe("harbor");
             expect(await page.locator(".cm-notes-syntax-keyword").allTextContents()).toContain("SELECT");
             expect(await page.locator(".cm-notes-syntax-string").allTextContents()).toContain("'sail'");
             expect(await page.locator(".cm-note-callout-warning").count()).toBeGreaterThan(0);

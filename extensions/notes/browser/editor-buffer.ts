@@ -76,9 +76,9 @@ export class EditorBuffer implements SaveBuffer {
         return this.view.state.doc.lineAt(position).number - 1;
     }
 
-    scrollToParagraph(paragraph: number): void {
+    scrollToParagraph(paragraph: number, nearTop = false): void {
         const line = this.view.state.doc.line(Math.min(Math.max(paragraph + 1, 1), this.view.state.doc.lines));
-        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: nearTop ? "start" : "center" }) });
     }
 
     beginSave(): void {

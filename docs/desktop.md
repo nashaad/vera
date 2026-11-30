@@ -314,7 +314,10 @@ page asks for a smaller selection.
 In the Vera editor, top-level GFM tables appear as grids. Select a cell to
 edit it, use the table controls to change rows, columns and alignment, or choose
 Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
-leaves the grid, and Alt+F10 focuses the table toolbar.
+leaves the grid, and Alt+F10 focuses the table toolbar. When editing a cell, type
+`[[Crow|label]]` to link with a label or `[[Crow\|Map]]` to link to a title
+containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
+`[[Crow\\\|Map]]` respectively.
 
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
@@ -419,14 +422,26 @@ saved note and its open conflicts. After a desktop restart, reopen the note and
 its external editor. Generic page tabs are not restored, and an editor page with
 its own pane returns to its list. The saved default remains.
 
-In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
-paragraph, right-click it and choose Copy link to paragraph, then paste the link into
-another note. If copying fails, Notes shows the link so you can select and copy it.
-The copied title escapes `\`, `#`, `]` and `|`; when typing a link
-by hand, add a backslash before those characters in the title. Cmd-click a link
-(Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
-that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
-paragraph link with `!` to embed its text read-only.
+In the Vera editor, type `[[Crow's nest]]` to link to a note, or
+`[[Crow's nest|the lookout]]` to show a label. `[[Crow's nest#Lookout]]` opens
+at a heading, and `[[Crow's nest#Lookout|the lookout]]` adds a label. The first
+unescaped `|` starts the label; if headings are chained with `#`, the last one
+is used. Heading matching ignores case, surrounding whitespace and inline
+formatting. The first matching heading opens near the top with the caret on its
+line; if none matches, the note opens at the top.
+
+To link to a paragraph, right-click it and choose Copy link to paragraph, then
+paste the link into another note. Add a label after the paragraph ID, as in
+`[[Crow's nest#^abc123|the lookout]]`. If copying fails, Notes shows the link so
+you can select and copy it. The copied title escapes `\`, `#`, `]` and `|`;
+when typing a link by hand, add a backslash before those characters in the
+title. Without the escape, `#` and `|` are delimiters, not title characters.
+Cmd-click any part of a link (Ctrl-click on Windows and Linux), including in a
+table cell, to open its target. On macOS, Control-click opens the context menu
+instead. Prefix a paragraph link with `!` to embed its text read-only. A heading
+or label alone does not make a paragraph embed: `![[Crow's nest#Lookout]]` and
+`![[Crow's nest|the lookout]]` remain unresolved. Sized image embeds such as
+`![[image.png|300]]` continue to show the image.
 
 Backlinks at the bottom of a note show the linking note and paragraph, newest
 first, 50 at a time. When the open note receives a remote revision, its embeds
@@ -442,7 +457,9 @@ link resolves only when its ID identifies one of those notes.
 
 After upgrading an existing Notes store, the link index builds in the background.
 Backlinks and reports of broken links can be incomplete until indexing finishes.
-Exporting a note with deleted paragraph IDs waits for the link index to finish;
+A note saved before label and heading links were supported is re-indexed for
+those links when it is next saved. Exporting a note with deleted paragraph IDs
+waits for the link index to finish;
 other notes can still be exported.
 
 The Suggest keeping notes setting is separate from this page and does not direct

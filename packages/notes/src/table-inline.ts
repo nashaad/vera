@@ -1,4 +1,6 @@
 import { GFM, parser } from "@lezer/markdown";
+import { decodeTablePipes, encodeTablePipes } from "./table-escaping";
+import { wikiDisplays } from "./inline-markup";
 
 const markdownParser = parser.configure(GFM);
 type SyntaxNode = ReturnType<typeof parser.parse>["topNode"];
@@ -14,14 +16,26 @@ function noteEnd(source: string, from: number): number {
     return -1;
 }
 
-export function renderTableInline(parent: HTMLElement, markdown: string, docOffset: number): void {
+export function renderTableInline(parent: HTMLElement, source: string, docOffset: number, tableCell = false): void {
+    const markdown = tableCell ? decodeTablePipes(source) : source;
+    const offsets = new Map<number, number>();
+    const displays = new Map([...wikiDisplays(markdown)].map(display => [display.from, display]));
+    if (tableCell) {
+        let decodedOffset = 0;
+        let sourceOffset = 0;
+        for (const display of displays.values()) {
+            sourceOffset += encodeTablePipes(markdown.slice(decodedOffset, display.from)).length;
+            offsets.set(display.from, sourceOffset);
+            decodedOffset = display.from;
+        }
+    }
     const initial = markdownParser.parse(markdown);
     const notes = new Map<number, number>();
     let masked = markdown.split("");
     for (let i = 0; i < markdown.length; i++) {
         if (markdown[i] === "\\" && i + 1 < markdown.length && punctuation.test(markdown[i + 1]!)) { i++; continue; }
         const end = noteEnd(markdown, i);
-        if (end < 0) continue;
+        if (end < 0 || !displays.has(i)) continue;
         let node: SyntaxNode | null = initial.resolveInner(i, 1);
         let blocked = false;
         while (node) {
@@ -43,11 +57,19 @@ export function renderTableInline(parent: HTMLElement, markdown: string, docOffs
                 flush();
                 const span = document.createElement("span");
                 span.className = "cm-note-link";
-                span.dataset.noteFrom = String(docOffset + i);
-                span.textContent = markdown.slice(i, end);
+                span.dataset.noteFrom = String(docOffset + (offsets.get(i) ?? i));
+                const display = displays.get(i);
+                if (display) {
+                    const hidden = new Set(display.escapes);
+                    let label = "";
+                    for (let index = display.labelFrom; index < display.labelTo; index++) {
+                        if (!hidden.has(index)) label += markdown[index];
+                    }
+                    span.textContent = label;
+                } else span.textContent = markdown.slice(i, end);
                 target.append(span);
                 i = end - 1;
-            } else if (markdown[i] === "\\" && i + 1 < to && (unescape ? punctuation.test(markdown[i + 1]!) : markdown[i + 1] === "|")) {
+            } else if (markdown[i] === "\\" && i + 1 < to && unescape && punctuation.test(markdown[i + 1]!)) {
                 text += markdown[++i];
             } else {
                 text += markdown[i];

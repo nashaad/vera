@@ -1,10 +1,14 @@
 import { GFM, parser } from "@lezer/markdown";
+import { decodeTablePipes } from "../../packages/notes/src/table-escaping.ts";
 import { parseWikiTarget } from "./link-target.ts";
+import { wikiTableCells, type WikiTableCell } from "./store/wiki-table-cells.ts";
 
 export function imageReferences(text: string): readonly string[] {
     const tree = parser.configure(GFM).parse(text);
     const definitions = new Map<string, string>();
     const refs: string[] = [];
+    let cells: Generator<WikiTableCell> | undefined;
+    let cell: WikiTableCell | undefined;
     const label = (value: string): string => unescapeMarkdown(value).trim().replace(/\s+/g, " ").toLowerCase();
     tree.iterate({
         enter(node) {
@@ -22,8 +26,15 @@ export function imageReferences(text: string): readonly string[] {
             const source = text.slice(node.from, node.to);
             const wiki = /^!\[\[([^\]\r\n]+)\]\]$/.exec(source);
             if (wiki?.[1]) {
-                const path = wiki[1].split("|")[0]?.trim();
-                if (path && !parseWikiTarget(wiki[1])?.blockId) refs.push(path);
+                if (wiki[1].includes("|") && !cells) {
+                    cells = wikiTableCells(text);
+                    cell = cells.next().value;
+                }
+                while (cell && cell.to <= node.from) cell = cells!.next().value;
+                const inTableCell = cell !== undefined && cell.from <= node.from && node.to <= cell.to;
+                const target = inTableCell ? decodeTablePipes(wiki[1]) : wiki[1];
+                const path = target.split("|")[0]?.trim();
+                if (path && !parseWikiTarget(target)?.blockId) refs.push(path);
                 return false;
             }
             const url = node.node.getChild("URL");

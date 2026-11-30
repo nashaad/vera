@@ -20,13 +20,47 @@ test("indexes wiki links and their source paragraphs", () => {
 test("escaped titles round trip through target parsing and indexing", () => {
     for (const title of ["C#", "A]B", "A|B", "A\\B", "C#] | \\ chart"]) {
         const escaped = escapeWikiTitle(title);
-        expect(parseWikiTarget(`${escaped}#^abc123`)).toEqual({ title, blockId: "abc123" });
+        expect(parseWikiTarget(`${escaped}#^abc123`)).toMatchObject({ title, blockId: "abc123", heading: null, label: null });
         expect(parseWikiLinks(`[[${escaped}]] ![[${escaped}#^abc123]]`)).toEqual([
             { title, blockId: null, fromId: null, line: 0, embed: false },
             { title, blockId: "abc123", fromId: null, line: 0, embed: true },
         ]);
     }
-    expect(parseWikiTarget("C#")).toBeNull();
+    expect(parseWikiTarget("C#")).toMatchObject({ title: "C", blockId: null, heading: "" });
+});
+
+test("parses labels, headings, escapes and empty components", () => {
+    const cases = [
+        ["Crow|chart", "Crow", null, null, "chart"],
+        ["Crow|", "Crow", null, null, ""],
+        ["Crow|chart|more", "Crow", null, null, "chart|more"],
+        ["Crow#Deck", "Crow", null, "Deck", null],
+        ["Crow#Deck|chart", "Crow", null, "Deck", "chart"],
+        ["Crow#", "Crow", null, "", null],
+        ["Crow#Deck#Rigging", "Crow", null, "Rigging", null],
+        ["Crow#Deck#^block|chart", "Crow", "block", null, "chart"],
+        ["Crow\\#Deck\\|Chart#Rigging|label", "Crow#Deck|Chart", null, "Rigging", "label"],
+        ["Crow\\|Chart|label\\|tail", "Crow|Chart", null, null, "label|tail"],
+    ] as const;
+    for (const [raw, title, blockId, heading, label] of cases) {
+        expect(parseWikiTarget(raw)).toMatchObject({ title, blockId, heading, label });
+    }
+    for (const raw of ["", "#", "|", "#Deck", "|label", "Crow\n#Deck", "Crow\r#Deck", "Crow\\q", "Crow\\"]) {
+        expect(parseWikiTarget(raw)).toBeNull();
+    }
+});
+
+test("indexes new link forms and reports block ID offsets across CRLF", () => {
+    const text = "[[Crow|chart]] [[Crow#Deck]] [[Crow#Deck|chart]]\r\n[[Crow#^old|chart]] [[Crow\\#Deck\\|Chart|label]]\r\n";
+    const offsets: (number | null)[] = [];
+    expect(parseWikiLinks(text, (_, offset) => offsets.push(offset))).toEqual([
+        { title: "Crow", blockId: null, fromId: null, line: 0, embed: false },
+        { title: "Crow", blockId: null, fromId: null, line: 0, embed: false },
+        { title: "Crow", blockId: null, fromId: null, line: 0, embed: false },
+        { title: "Crow", blockId: "old", fromId: null, line: 1, embed: false },
+        { title: "Crow#Deck|Chart", blockId: null, fromId: null, line: 1, embed: false },
+    ]);
+    expect(offsets).toEqual([null, null, null, text.indexOf("old|"), null]);
 });
 
 test("wiki images and paragraph embeds remain distinct", () => {
@@ -45,6 +79,14 @@ test("@core sized images keep image references and wiki-link indexing unchanged"
     const sized = "![map|300](./crow.svg) ![map|300x200](./crow.svg) ![[./crow.svg|400]] [[Harbor]]";
     expect(imageReferences(sized)).toEqual(imageReferences(plain));
     expect(parseWikiLinks(sized)).toEqual(parseWikiLinks(plain));
+});
+
+test("table encoding preserves sized image references", () => {
+    for (const newline of ["\n", "\r\n"]) {
+        const text = ["| Image |", "| --- |", "| ![[./crow.svg\\|400]] |"].join(newline);
+        expect(imageReferences(text)).toEqual(["./crow.svg"]);
+        expect(parseWikiLinks(text)).toEqual([]);
+    }
 });
 
 test("indexes links inside list items and standalone identified blocks", () => {

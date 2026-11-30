@@ -34,7 +34,7 @@ In the desktop, open Notes from the sidebar or right pane to create, search, ren
 In the Vera Notes editor, edit Markdown with a live preview. Manual: `docs/desktop.md`.
 In the Vera Notes editor, resize images in the preview or in Markdown. Manual: `docs/desktop.md`.
 In the Vera editor, edit Markdown tables in place or as source. Manual: docs/desktop.md.
-In Notes, link or embed a note paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
+In Notes, link to a note, heading or paragraph with an optional label, embed a paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
 If copying a paragraph link fails, Notes shows the link for manual copying. Manual: `docs/desktop.md`.
 An embedded paragraph refreshes when its target note is edited. Manual: `docs/desktop.md`.
 In Notes, upload a Markdown file with its local images from selected files or a folder, either as a new note or into an open note, and export a note with its linked images as a ZIP. Resolve open conflicts before uploading into an existing note. Manual: `docs/desktop.md`.

@@ -353,6 +353,28 @@ test("copied paragraph links escape titles and resolve against the store", async
     }
 });
 
+test("table source navigation decodes cell pipes before resolving", async () => {
+    const restoreDOM = installDOM();
+    const targets: string[] = [];
+    const api = {
+        backlinks: async () => ({ backlinks: [], next_cursor: null }),
+        resolveLink: async (target: string) => { targets.push(target); return { status: "missing" }; },
+    } as unknown as NotesApi;
+    const text = "| Link |\n| --- |\n| [[Crow\\|label]] |\n| [[Crow\\\\\\|Map]] |";
+    const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text }, () => {}, new FakeDesktop());
+    document.body.append(note.element);
+    try {
+        Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+        const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+        for (const [start, expected] of [[text.indexOf("Crow"), "Crow|label"], [text.lastIndexOf("Crow"), "Crow\\|Map"]] as const) {
+            editor.posAtCoords = () => start + 2;
+            editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+            await settle();
+            expect(targets.at(-1)).toBe(expected);
+        }
+    } finally { note.destroy(); restoreDOM(); }
+});
+
 test("Markdown links are not followed as wiki links", async () => {
     const restoreDOM = installDOM();
     let requests = 0;

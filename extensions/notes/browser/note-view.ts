@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { ChangeSet, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
+import { decodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
@@ -17,6 +18,7 @@ import { escapeWikiTitle } from "../link-target.ts";
 import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
+import { headingLine } from "./heading.ts";
 import { NoteLinks, type OpenLink } from "./links.ts";
 import { imageEmbed, imageResolver } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
@@ -204,6 +206,21 @@ export class NoteView {
             pendingLinkClick = null;
             const mac = /^Mac/i.test(navigator.platform);
             if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
+            if (event.target instanceof Element && event.target.tagName === "INPUT" && event.target.classList.contains("cm-note-table-input")) {
+                const input = event.target as HTMLInputElement;
+                const position = input.selectionStart ?? 0;
+                for (const match of input.value.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
+                    if (position >= match.index! && position <= match.index! + match[0].length && match[1]) {
+                        let slashes = 0;
+                        for (let index = match.index! - 1; index >= 0 && input.value[index] === "\\"; index--) slashes++;
+                        if (slashes % 2 !== 0) return;
+                        event.preventDefault();
+                        this.links.follow(match[1]);
+                        return;
+                    }
+                }
+                return;
+            }
             const position = pending?.doc === this.buffer.view.state.doc
                 ? pending.position
                 : this.eventPosition(event);
@@ -213,14 +230,19 @@ export class NoteView {
                 const start = line.from + match.index!;
                 if (position >= start && position <= start + match[0].length && match[1]) {
                     let node = syntaxTree(this.buffer.view.state).resolveInner(start, 1);
-                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) node = node.parent;
+                    let inTableCell = false;
+                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) {
+                        if (node.name === "TableCell") inTableCell = true;
+                        node = node.parent;
+                    }
                     if (["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) return;
                     if (line.text[match.index! + match[0].length] === "(") return;
                     let slashes = 0;
                     for (let index = match.index! - 1; index >= 0 && line.text[index] === "\\"; index--) slashes++;
                     if (slashes % 2 !== 0) return;
                     event.preventDefault();
-                    this.links.follow(match[1]);
+                    this.links.follow(inTableCell || (event.target instanceof Element && event.target.closest(".cm-note-table-grid"))
+                        ? decodeTablePipes(match[1]) : match[1]);
                     break;
                 }
             }
@@ -338,6 +360,11 @@ export class NoteView {
 
     text(): string {
         return this.buffer.getText();
+    }
+
+    scrollToHeading(heading: string): void {
+        this.buffer.scrollToParagraph(headingLine(this.buffer.getText(), heading), true);
+        this.buffer.view.focus();
     }
 
     async scrollToParagraph(paragraph: number, blockId?: string | null, rev?: number): Promise<void> {
