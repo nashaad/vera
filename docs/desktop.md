@@ -281,9 +281,28 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
+When Notes is in the right pane and a conversation or New Chat is already open,
+the note header offers four draft chips. Each appends a note-specific request
+to the composer without sending it or attaching the note. Use Add to context
+separately to include selected editor text, or the whole open note when nothing
+is selected. If the selection or note is too large, nothing is attached and the
+page asks for a smaller selection.
+
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+
+While the page is visible, changes made elsewhere appear in the open note.
+Changed paragraphs have a margin mark naming the author and revision; editing a
+marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
+
+If a remote change overlaps a paragraph you are editing, your draft stays visible
+and autosave protects the stored text until you choose. The conflict notice offers
+Keep theirs to take the stored text, or Use mine to save your draft. If you join
+two unresolved conflicted paragraphs, they become one visible conflict and the
+choice applies to the whole joined region. Resolve live conflicts before opening
+or creating another note. A save can also meet changes made elsewhere: Vera merges
+them and shows the kept text and your text for conflicts.
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200
@@ -291,12 +310,15 @@ rows; loading more then drops the newest page, and Back to latest returns to the
 first page. Restore makes the selected revision the current text as a new
 revision, so the later history stays available.
 
-If a note changed elsewhere since it was opened, a save merges the changes.
-When edits conflict, the stored text is kept for the conflicting part. A notice
-shows the kept text and your text, which you can copy back into the note.
-Changes made elsewhere do not appear live; reopen the note to read them.
 If saving fails, the page shows an error and keeps the typed text; press Cmd+S
-(or Ctrl+S) to retry.
+(or Ctrl+S) to retry. If Notes cannot safely merge concurrent edits or track a
+conflict, saving and live updates pause. Copy your draft before reopening the
+note.
+
+The live-update requests need a host restart when upgrading from a host that does
+not have them. During a restart the Notes page disconnects and can reload, losing
+unsaved drafts and margin marks. Save and resolve conflicts before restarting.
+After reconnecting, Notes returns to its list, where you can reopen the saved note.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

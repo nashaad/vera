@@ -76,6 +76,34 @@ export interface NoteTextChange {
     readonly insert: string;
 }
 
+export interface NoteMark {
+    readonly start: number;
+    readonly end: number;
+    readonly author: string;
+    readonly rev: number;
+}
+
+export interface NoteLiveRevision {
+    readonly author: string;
+    readonly rev: number;
+}
+
+export interface NoteLiveCommon {
+    readonly rev: number;
+    readonly revisions: readonly NoteLiveRevision[];
+    readonly marks: readonly NoteMark[];
+}
+
+export interface NoteLivePatch extends NoteLiveCommon {
+    readonly patch: readonly NoteTextChange[];
+}
+
+export interface NoteLiveText extends NoteLiveCommon {
+    readonly text: string;
+}
+
+export type NoteLiveChanges = NoteLivePatch | NoteLiveText;
+
 export interface NoteConflict {
     readonly id: number;
     readonly doc: string;

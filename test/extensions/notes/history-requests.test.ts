@@ -9,7 +9,7 @@ import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 
 interface HistoryResult {
-    readonly revisions: readonly { readonly rev: number }[];
+    readonly revisions: readonly { readonly rev: number; readonly author: string }[];
     readonly next_before: number | null;
 }
 
@@ -65,6 +65,7 @@ test("@core history requests page revisions and restore without deleting old rev
         expect(await json<{ rev: number; title: string; text: string }>(await post("read", { id: created.id }))).toEqual({ rev: 56, title: "Crow chart", text: "First harbor" });
         const after = await json<HistoryResult>(await post("history", { id: created.id, limit: 3 }));
         expect(after.revisions.map((revision) => revision.rev)).toEqual([56, 55, 54]);
+        expect(after.revisions[0]).toMatchObject({ rev: 56, author: "person" });
         expect((await post("revision", { id: created.id, rev: 0 })).status).toBe(500);
         expect((await post("history", { id: "missing" })).status).toBe(500);
     });

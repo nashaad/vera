@@ -1,5 +1,6 @@
-import { ChangeSet, type EditorState, type Transaction } from "@codemirror/state";
+import { ChangeSet, type EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
@@ -8,21 +9,40 @@ export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
     private localChanges: ChangeSet | undefined;
 
-    constructor(parent: HTMLElement, text: string, onChange: () => void) {
+    constructor(
+        parent: HTMLElement,
+        text: string,
+        onChange: () => void,
+        onTransaction?: (changes: readonly NoteTextChange[], oldText: string) => void,
+        extensions: readonly Extension[] = [],
+    ) {
         this.view = mountEditor(parent, {
             text,
-            onChange,
-            extensions: [EditorView.updateListener.of((update) => {
-                if (this.localChanges === undefined) return;
-                for (const transaction of update.transactions) {
-                    if (transaction.docChanged) this.record(transaction);
-                }
-            })],
+            extensions: [
+                ...extensions,
+                EditorView.updateListener.of((update) => {
+                    let changed = false;
+                    for (const transaction of update.transactions) {
+                        if (!transaction.docChanged) continue;
+                        const changes = sourceChanges(transaction);
+                        onTransaction?.(changes, transaction.startState.sliceDoc());
+                        this.record(transaction, changes);
+                        if (!transaction.annotation(remoteChange)) changed = true;
+                    }
+                    if (changed) onChange();
+                }),
+            ],
         });
     }
 
     getText(): string {
         return getText(this.view);
+    }
+
+    getSelection(): string | undefined {
+        const selection = this.view.state.selection.main;
+        if (selection.empty) return undefined;
+        return this.view.state.doc.sliceString(selection.from, selection.to, this.view.state.lineBreak);
     }
 
     beginSave(): void {
@@ -46,6 +66,10 @@ export class EditorBuffer implements SaveBuffer {
         this.localChanges = undefined;
     }
 
+    applyRemote(changes: readonly NoteTextChange[]): void {
+        applyRemoteChange(this.view, changes);
+    }
+
     applyReplacement(text: string): void {
         applyRemoteChange(this.view, [{ from: 0, to: this.getText().length, insert: text }]);
     }
@@ -54,20 +78,24 @@ export class EditorBuffer implements SaveBuffer {
         this.view.destroy();
     }
 
-    private record(transaction: Transaction): void {
+    private record(_transaction: Transaction, changes: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) return;
-        const state = transaction.startState;
-        const changes: NoteTextChange[] = [];
-        transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
-            changes.push({
-                from: sourceOffset(state, from),
-                to: sourceOffset(state, to),
-                insert: inserted.sliceString(0, inserted.length, state.lineBreak),
-            });
-        });
         this.localChanges = local.compose(ChangeSet.of(changes, local.newLength));
     }
+}
+
+function sourceChanges(transaction: Transaction): NoteTextChange[] {
+    const state = transaction.startState;
+    const changes: NoteTextChange[] = [];
+    transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+        changes.push({
+            from: sourceOffset(state, from),
+            to: sourceOffset(state, to),
+            insert: inserted.sliceString(0, inserted.length, state.lineBreak),
+        });
+    });
+    return changes;
 }
 
 function sourceOffset(state: EditorState, position: number): number {

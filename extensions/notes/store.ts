@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { listConflicts, resolveConflict } from "./conflicts.ts";
 import { newNoteId } from "./ids.ts";
 import { noteBytes } from "./limits.ts";
+import { readLiveChanges } from "./live.ts";
 import {
     FIND_DEFAULT_LIMIT,
     FIND_MAX_LIMIT,
@@ -16,7 +17,7 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { requireNote, restoreNote, saveNote } from "./writes.ts";
+import { NoteNotFoundError, requireNote, restoreNote, saveNote } from "./writes.ts";
 import type {
     ConflictPage,
     ConflictPageOptions,
@@ -24,6 +25,7 @@ import type {
     ResolveConflictResult,
     CreateNoteInput,
     NoteDocument,
+    NoteLiveChanges,
     NotePage,
     NotePageOptions,
     NoteSearchHit,
@@ -86,6 +88,18 @@ export class NotesStore {
 
     read(id: string, options: { readonly includeDeleted?: boolean } = {}): NoteDocument | undefined {
         return readNote(this.database, id, options.includeDeleted === true);
+    }
+
+    head(id: string): number {
+        const row = this.database.query<{ headRev: number }, [string]>(
+            "SELECT head_rev AS headRev FROM documents WHERE id = ? AND deleted_at IS NULL",
+        ).get(id);
+        if (row === null) throw new NoteNotFoundError();
+        return row.headRev;
+    }
+
+    changes(id: string, from: number): NoteLiveChanges {
+        return readLiveChanges(this.database, id, from);
     }
 
     save(input: SaveNoteInput): SaveNoteResult {

@@ -254,14 +254,15 @@ export function mergeProvenance(
     tokens: { base: MergeLine[]; head: MergeLine[]; incoming: MergeLine[] },
     origins: readonly MergeOrigin[],
     equal: (left: MergeLine, right: MergeLine) => boolean,
+    hunks?: { head: readonly DiffHunk<MergeLine>[]; incoming: readonly DiffHunk<MergeLine>[] },
 ): IdProvenance {
     if (sources.base.ids.length === 0 && sources.head.ids.length === 0 && sources.incoming.ids.length === 0) {
         return { base: new Map(), head: new Map(), incoming: new Map() };
     }
     const headAlignment = sameLines(tokens.base, tokens.head)
-        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.head, equal);
+        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.head, equal, hunks?.head);
     const incomingAlignment = sameLines(tokens.base, tokens.incoming)
-        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.incoming, equal);
+        ? identityAlignment(tokens.base.length) : align(tokens.base, tokens.incoming, equal, hunks?.incoming);
     const direct = {
         base: new Map<number, number>(),
         head: new Map<number, number>(),

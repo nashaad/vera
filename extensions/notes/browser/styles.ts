@@ -25,6 +25,12 @@ export function installStyle(): void {
         .notes-paging { justify-content: space-between; margin-top: 8px; }
         .notes-editor { min-height: 490px; border: 1px solid var(--vera-border); border-radius: var(--vera-radius); background: var(--vera-surface-panel); }
         .notes-editor-head { justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--vera-border); }
+        .notes-draft-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px 0; }
+        .notes-draft-chips[hidden] { display: none; }
+        .notes-draft-chips button { padding: 4px 8px; border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-sm); background: var(--vera-surface-panel); color: var(--vera-text); font-size: var(--vera-font-size-label); }
+        .notes-draft-chips button:hover { background: var(--vera-surface-hover); }
+        .notes-draft-chips button:focus-visible { outline: 2px solid var(--vera-focus); outline-offset: 2px; }
+        .notes-context-notice { margin: 12px 18px 0; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-title { width: 100%; min-width: 0; border: 0; padding: 0; color: var(--vera-text); background: transparent; font-size: var(--vera-font-size-title) !important; font-weight: 600 !important; }
         .notes-tabs { display: flex; gap: 16px; padding: 8px 18px; border-bottom: 1px solid var(--vera-border); }
         .notes-tabs button { border: 0; padding: 6px 0; background: transparent; color: var(--vera-text-muted); }
@@ -47,6 +53,7 @@ export function installStyle(): void {
         .notes-notice p { margin: 0 0 6px; }
         .notes-conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
         .notes-conflict-label { font-weight: 600; }
+        .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
         .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }
