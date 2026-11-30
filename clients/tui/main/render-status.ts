@@ -30,6 +30,7 @@ import { needsYouChipColumns, statusChunkColor, renderTuiCompactionHint, renderT
 import { VERA_TUI_THEME } from "../theme.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { StyledText, bg, fg, parseColor } from "@opentui/core";
+import { lateSubagentIndicator } from "./late-subagent-notices.ts";
 
 export function renderStatus(rt: TuiRuntime): void {
     if (rt.shuttingDown) {
@@ -479,7 +480,7 @@ export function renderStatus(rt: TuiRuntime): void {
         : `${tuiKeyHint("model_prefix_open")} · ${tuiKeyHint("model_prefix_keys")} · ${tuiKeyHint("model_prefix_sidebar")} · ${tuiKeyHint("model_prefix_detach")} · esc cancel`;
     const workerFree = isWorkerFreeClient(rt.client);
     const showStrip = !workerFree;
-    const footer = fitFooter(rt.footerLayout, footerItemContents({
+    const footerContents = footerItemContents({
         status: rt.modelPrefixPending
             ? { text: modelPrefixHint, color: TUI_ACCENT }
             : quitArmedNow(rt)
@@ -505,7 +506,14 @@ export function renderStatus(rt: TuiRuntime): void {
             : [],
         activityColumns: showStrip ? tuiActivityBarColumns(rt.animationLevel) : 0,
         panes: hostedControls,
-    }), turnRunning, cardWidth);
+    });
+    const lateIndicator = lateSubagentIndicator(rt.state.lateSubagentUpdates);
+    if (lateIndicator !== undefined && uiRequest === undefined
+        && !rt.sessionSwitchPending && !rt.connectionFailed
+        && !rt.modelPrefixPending && !quitArmedNow(rt)) {
+        footerContents.keys = { forms: [[{ text: lateIndicator, tone: "accent" }]] };
+    }
+    const footer = fitFooter(rt.footerLayout, footerContents, turnRunning, cardWidth);
     rt.footerRows.forEach((row, index) => {
         const chunks = footer.rows[index];
         row.visible = chunks !== undefined;

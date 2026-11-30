@@ -10,14 +10,6 @@ const STORAGE_READ = "extension.storage.read";
 const NO_INPUT = { type: "object", properties: {}, additionalProperties: false } as const;
 
 export function activate(vera: VeraExtensionApi): void {
-    vera.agents.register({
-        name: AGENT,
-        description: words.HELP_DESCRIPTION,
-        instructions: words.HELP_INSTRUCTIONS,
-        tools: ["help_guide", "help_providers", "help_extension_failures", "help_show"],
-        skills: [],
-    });
-
     vera.tools.register({
         name: "help_guide",
         description: words.GUIDE_DESCRIPTION,

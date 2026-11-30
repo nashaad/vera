@@ -9,7 +9,11 @@ export interface HostModelCatalogSettings extends ModelTurnSettings {
 export function providerCatalogsOf(settings: ModelTurnSettings | undefined): readonly ProviderCatalogState[] | undefined {
     if (settings === undefined || !("providerCatalogs" in settings) || !Array.isArray(settings.providerCatalogs)) return undefined;
     return settings.providerCatalogs.filter((row): row is ProviderCatalogState => typeof row?.id === "string" && typeof row.label === "string"
-        && (row.refreshedAt === undefined || typeof row.refreshedAt === "string"));
+        && (row.refreshedAt === undefined || typeof row.refreshedAt === "string")
+        && (row.lastAttempt === undefined || (row.lastAttempt !== null && typeof row.lastAttempt === "object"
+            && typeof row.lastAttempt.at === "string" && row.lastAttempt.at.length > 0
+            && (row.lastAttempt.outcome === "success" || row.lastAttempt.outcome === "failure")
+            && typeof row.lastAttempt.hasSavedList === "boolean")));
 }
 
 export function modelSelectionCleared(settings: ModelTurnSettings | undefined): boolean {

@@ -2,7 +2,7 @@
 // Customize and the agent picker read these; the session view ignores them.
 
 export type SourceCategory = "agents" | "skills" | "instructions" | "memory" | "extensions" | "plugins";
-export type AgentScope = "project" | "user" | "extension" | "plugin";
+export type AgentScope = "project" | "user" | "system" | "extension" | "plugin";
 
 export interface SkillInfo {
     readonly name: string;
@@ -63,7 +63,7 @@ export interface AgentSelectedReply {
 }
 
 const CATEGORIES: readonly SourceCategory[] = ["agents", "skills", "instructions", "memory", "extensions", "plugins"];
-const SCOPES: readonly AgentScope[] = ["project", "user", "extension", "plugin"];
+const SCOPES: readonly AgentScope[] = ["project", "user", "system", "extension", "plugin"];
 // A catalog longer than this is cut; the page says how many it holds.
 export const CATALOG_LIMIT = 500;
 // Source bodies past this are cut for display; the file on disk holds the rest.

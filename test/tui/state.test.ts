@@ -1662,6 +1662,7 @@ test("TUI renders a background completion without starting a turn", () => {
     expect(state.entries).toEqual([{
         kind: "notification",
         text: "Async subagent child-1:\nThe tests pass.",
+        delivery: { id: "completion:child-1", late: false },
     }]);
     const working = applyAgentUpdate(
         beginTuiTurn(createTuiState(), "keep working"),
@@ -1689,6 +1690,7 @@ test("TUI identifies an async subagent attention request", () => {
     expect(state.entries).toEqual([{
         kind: "notification",
         text: "Async subagent child-1 needs attention:\nWhich file should I inspect?",
+        delivery: { id: "attention:child-1:message-1", late: false },
     }]);
 });
 
@@ -1703,7 +1705,9 @@ test("TUI shows an extension's message as its own text, live and after a history
         sourceKind: "extension",
         seq: 1,
     });
-    expect(live.entries).toEqual([{ kind: "notification", text }]);
+    expect(live.entries).toEqual([{
+        kind: "notification", text, delivery: { id: "inbox:1", late: false },
+    }]);
 
     const refreshed = applyAgentUpdate(live, {
         type: "history",
@@ -1729,11 +1733,15 @@ test("TUI shows an extension's message as its own text, live and after a history
         seq: 2,
     });
     expect(refreshed.entries).toEqual([
-        { kind: "notification", text, entryId: "m1#0" },
+        {
+            kind: "notification", text, entryId: "m1#0",
+            delivery: { id: "inbox:1", late: false },
+        },
         {
             kind: "notification",
             text: "Async subagent child-1 needs attention:\nWhich file should I inspect?",
             entryId: "m2#0",
+            delivery: { id: "attention:child-1:message-1", late: false },
         },
     ]);
 });

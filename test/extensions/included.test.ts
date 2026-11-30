@@ -60,7 +60,7 @@ async function client(extensions: readonly VeraExtensionConfig[]) {
     return { registry, failures };
 }
 
-test("included host extensions start with a bounded Explorer and no command hooks", async () => {
+test("included host extensions start without command hooks", async () => {
     const failures: string[] = [];
     const registry = await startExtensionRegistry({
         extensions: includedExtensionConfigs([]),
@@ -80,17 +80,6 @@ test("included host extensions start with a bounded Explorer and no command hook
         expect(catalog.toolCatalog.filter(({ extensionId, tool }) =>
             extensionId === "vera.builtin-browser" && tool.definition.name === "builtin_browser")).toHaveLength(1);
         expect(catalog.toolCatalog.some(({ extensionId }) => extensionId === oldBrowserId)).toBe(false);
-        expect(registry.agents().find((entry) => entry.name === "explorer"))
-            .toMatchObject({
-                tools: ["read", "grep", "list"],
-                posture: "readonly",
-                forbiddenAccess: ["auto", "full_access"],
-            });
-        expect(registry.agents().find((entry) => entry.name === "chat"))
-            .toMatchObject({
-                tools: ["web_search", "web_fetch", "read", "list", "write", "edit", "builtin_browser", "builtin_browser_eval", "file_feedback"],
-                instructions: "",
-            });
         expect(registry.preToolUseHooks()).toEqual([]);
         expect(registry.postToolUseHooks()).toEqual([]);
         expect(registry.turnFinishedHooks().map((hook) => hook.extensionId))
@@ -127,11 +116,11 @@ test("each included extension can be disabled", () => {
 });
 
 test("explicit legacy paths replace included copies and retain their options", async () => {
-    const explicit = [copy("explorer", { retained: true }), copy("btw", { retained: true })];
+    const explicit = [copy("context", { retained: true }), copy("btw", { retained: true })];
     const hostEntries = mergeExtensionScopes(includedExtensionConfigs([]), explicit);
     const clientEntries = configuredTuiClientExtensions([], explicit);
     for (const entries of [hostEntries, clientEntries]) {
-        for (const [index, id] of ["vera.explorer", "vera.btw"].entries()) {
+        for (const [index, id] of ["vera.context", "vera.btw"].entries()) {
             const matching = entries.filter((entry) => loadExtensionManifest(entry.path).manifest.id === id);
             expect(matching).toEqual([explicit[index]!]);
         }
@@ -145,7 +134,6 @@ test("explicit legacy paths replace included copies and retain their options", a
     try {
         expect(hostFailures).toEqual([]);
         expect(failures).toEqual([]);
-        expect(host.agents().filter((entry) => entry.name === "explorer")).toHaveLength(1);
         expect(registry.commands().filter((entry) => entry.name === "btw")).toHaveLength(1);
     } finally {
         await registry.close();
@@ -154,7 +142,7 @@ test("explicit legacy paths replace included copies and retain their options", a
 });
 
 test("a disabled explicit copy suppresses the included copy", async () => {
-    const explicit = [copy("explorer", {}, false), copy("btw", {}, false)];
+    const explicit = [copy("context", {}, false), copy("btw", {}, false)];
     const { registry, failures } = await client(configuredTuiClientExtensions([], explicit));
     const host = await startExtensionRegistry({
         extensions: mergeExtensionScopes(includedExtensionConfigs([]), explicit),
@@ -162,7 +150,7 @@ test("a disabled explicit copy suppresses the included copy", async () => {
     try {
         expect(failures).toEqual([]);
         expect(registry.loadedExtensionIds()).not.toContain("vera.btw");
-        expect(host.agents().some((entry) => entry.name === "explorer")).toBe(false);
+        expect(host.extensionIds()).not.toContain("vera.context");
     } finally {
         await registry.close();
         await host.close();
@@ -213,7 +201,8 @@ for (const mode of ["override", "disabled-copy", "disabled-builtin"] as const) {
 test("core and shipped extensions load from their own folders", () => {
     const core = includedExtensions().filter((extension) => extension.core).map((extension) => extension.id);
     const shipped = includedExtensions().filter((extension) => !extension.core).map((extension) => extension.id);
-    expect(core).toContain("vera.chat");
+    expect(core).not.toContain("vera.chat");
+    expect(core).not.toContain("vera.explorer");
     expect(core).toContain("vera.customize");
     expect(core).toContain("vera.help");
     expect(core).toContain("vera.session-identity");

@@ -46,6 +46,7 @@ import { startTuiTimelinePicker } from "../timeline-picker.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
 import { PromptRejectedError } from "../../../src/host/attached-client.ts";
+import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 // Skill files are editable from /plugins, so closing it refreshes the catalog.
 const SKILL_CATALOG_EDITING_COMMANDS = new Set(["plugins", "customize"]);
@@ -1437,6 +1438,9 @@ export function submitPrompt(rt: TuiRuntime,
             rt.pendingImages = rt.pendingImages.filter(
                 (image) => !submittedRequestIds.has(image.requestId),
             );
+            if (rt.state.lateSubagentUpdates !== undefined) {
+                resumeLateSubagentFollow(rt);
+            }
             if (queueing && !hostOwnsPromptQueue(rt, rt.client)) {
                 rt.state = queueTuiPrompt(rt.state, prompt);
             } else if (!queueing) {
@@ -1477,6 +1481,9 @@ export function submitPrompt(rt: TuiRuntime,
         if (rt.composer.expandedText().trim() === (filePrepared?.draft ?? prompt)) {
             rt.composer.rememberSubmittedText(prompt);
             rt.composer.clearComposer();
+        }
+        if (rt.state.lateSubagentUpdates !== undefined) {
+            resumeLateSubagentFollow(rt);
         }
         if (queueing && !hostOwnsPromptQueue(rt, rt.client)) {
             rt.state = queueTuiPrompt(rt.state, prompt);

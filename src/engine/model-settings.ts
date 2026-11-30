@@ -310,9 +310,12 @@ function discoveredReasoningEfforts(
     model: string,
     options: EffectiveCatalogOptions,
 ): readonly ModelReasoningEffort[] | undefined {
-    return effectiveCatalog(provider, options).models
-        .find((candidate) => candidate.id === model)
-        ?.levels.map((level) => level.id);
+    const entry = effectiveCatalog(provider, options).models
+        .find((candidate) => candidate.id === model);
+    if (entry?.levels_known === false && entry.levels.length === 0) {
+        return undefined;
+    }
+    return entry?.levels.map((level) => level.id);
 }
 
 export function reasoningEffortForModel(

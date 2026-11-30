@@ -2,10 +2,13 @@ import { useState } from "react";
 
 import { ChevronRightIcon, PlusIcon } from "../components/Icons.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { SessionIcon as SavedSessionIcon } from "../protocol/session-tags.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
 import { buildSidebarTree, sidebarRowEntries } from "../protocol/sidebarTree.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
 import { useBranch } from "../composer/useBranch.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
+import { useSessionTags } from "../state/useSessionTags.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { deviceLabel } from "./devices.ts";
 import { EmptyState, Page } from "./Page.tsx";
@@ -56,7 +59,7 @@ function Stat({ label, value }: { readonly label: string; readonly value: string
     );
 }
 
-function WorkspaceRow({ row, nested, now }: { readonly row: SessionRow; readonly nested: boolean; readonly now: number }) {
+function WorkspaceRow({ row, nested, now, icon, desktop }: { readonly row: SessionRow; readonly nested: boolean; readonly now: number; readonly icon?: SavedSessionIcon; readonly desktop: boolean }) {
     const { navigate } = useRouter();
     const running = row.status === "working" || row.status === "waiting";
     return (
@@ -72,6 +75,7 @@ function WorkspaceRow({ row, nested, now }: { readonly row: SessionRow; readonly
                 <span className="session-dot" data-running={running} aria-hidden="true" />
                 <span className="list-row-body">
                     <span className="list-row-name">
+                        {desktop && row.parentId !== undefined ? <SessionIcon sessionId={row.id} subagent icon={icon} className="session-row-icon" /> : null}
                         <span className="list-row-title">{row.name}</span>
                     </span>
                     <span className="list-row-detail">{statusPhrase(row.status)}</span>
@@ -86,6 +90,7 @@ function WorkspaceRow({ row, nested, now }: { readonly row: SessionRow; readonly
 export function WorkspacePage({ route }: { readonly route: WorkspaceRoute }) {
     const { connection } = useViewEnvironment();
     const { navigate } = useRouter();
+    const tags = useSessionTags();
     const bridge = desktopBridge();
     const [revealFailed, setRevealFailed] = useState(false);
     const branch = useBranch(bridge, route.folder);
@@ -135,7 +140,7 @@ export function WorkspacePage({ route }: { readonly route: WorkspaceRoute }) {
             ) : (
                 <ul className="list">
                     {entries.map(({ row, nested }) => (
-                        <WorkspaceRow key={row.id} row={row} nested={nested} now={now} />
+                        <WorkspaceRow key={row.id} row={row} nested={nested} now={now} desktop={bridge !== undefined} icon={tags.sessions[row.id]?.icon} />
                     ))}
                 </ul>
             )}

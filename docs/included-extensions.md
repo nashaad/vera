@@ -31,11 +31,11 @@ it by path when it needs configuration.
 The core and optional extensions are:
 
 ```text
-core       vera.chat, vera.command-hooks, vera.context, vera.customize,
-           vera.explorer, vera.help, vera.monitor, vera.reasoning-cycle,
+core       vera.command-hooks, vera.context, vera.customize,
+           vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.mcp, vera.titles
+           vera.feedback, vera.mcp, vera.titles
 ```
 
 ## BTW and Pair

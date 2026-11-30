@@ -7,16 +7,14 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PACKAGE_ROOT = join(REPO_ROOT, "python", "vera");
 const OUTPUT_DIRECTORY = join(PACKAGE_ROOT, "_bun");
-
-// The bundle sits as deep as a src/<area>/<module>.ts source did, so the
-// repo-root-relative reads below land inside _bun instead of escaping it.
-const BUNDLE_DIRECTORY = join(OUTPUT_DIRECTORY, "src", "child");
+const BUNDLED_AGENTS_DIRECTORY = "bundled-agents";
 
 // Read through import.meta.dir, which is the bundle's own directory once the
 // sources are rolled into one file.
 const BESIDE_BUNDLE = [
     { from: join(REPO_ROOT, "src", "providers", "definitions"), to: "definitions" },
     { from: join(REPO_ROOT, "src", "skills", "bundled"), to: "bundled" },
+    { from: join(REPO_ROOT, "src", "agents", "bundled"), to: BUNDLED_AGENTS_DIRECTORY },
 ] as const;
 
 // Read through ../.. from a module under src/.
@@ -30,30 +28,39 @@ const WASM = [
     "tree-sitter-bash/tree-sitter-bash.wasm",
 ] as const;
 
-export async function buildPythonChild(): Promise<string> {
-    await rm(OUTPUT_DIRECTORY, { recursive: true, force: true });
-    await mkdir(BUNDLE_DIRECTORY, { recursive: true });
-    const built = await Bun.build({
-        entrypoints: [join(PACKAGE_ROOT, "_child.ts")],
+export function pythonChildBuildConfig(entrypoint: string, outdir: string): Bun.BuildConfig {
+    return {
+        entrypoints: [entrypoint],
         target: "bun",
-        outdir: BUNDLE_DIRECTORY,
+        outdir,
         naming: "child.js",
-    });
+        define: {
+            __VERA_BUNDLED_AGENTS_DIRECTORY__: JSON.stringify(BUNDLED_AGENTS_DIRECTORY),
+        },
+    };
+}
+
+export async function buildPythonChild(outputDirectory = OUTPUT_DIRECTORY): Promise<string> {
+    // Two levels keep repo-root-relative reads inside the output directory.
+    const bundleDirectory = join(outputDirectory, "src", "child");
+    await rm(outputDirectory, { recursive: true, force: true });
+    await mkdir(bundleDirectory, { recursive: true });
+    const built = await Bun.build(pythonChildBuildConfig(join(PACKAGE_ROOT, "_child.ts"), bundleDirectory));
     if (!built.success) {
         const reasons = built.logs.map((log) => String(log)).join("\n");
         throw new Error(`cannot bundle the Python child:\n${reasons}`);
     }
     for (const directory of BESIDE_BUNDLE) {
-        await cp(directory.from, join(BUNDLE_DIRECTORY, directory.to), { recursive: true });
+        await cp(directory.from, join(bundleDirectory, directory.to), { recursive: true });
     }
     for (const directory of BESIDE_OUTPUT) {
-        await cp(directory.from, join(OUTPUT_DIRECTORY, directory.to), { recursive: true });
+        await cp(directory.from, join(outputDirectory, directory.to), { recursive: true });
     }
     for (const specifier of WASM) {
         const source = fileURLToPath(import.meta.resolve(specifier));
-        await cp(source, join(BUNDLE_DIRECTORY, basename(source)));
+        await cp(source, join(bundleDirectory, basename(source)));
     }
-    return join(BUNDLE_DIRECTORY, "child.js");
+    return join(bundleDirectory, "child.js");
 }
 
 if (import.meta.main) {

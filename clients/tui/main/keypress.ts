@@ -4,6 +4,7 @@ import { handleTuiAdmissionDialogKey } from "../admission-dialog.ts";
 import { reanchorTranscriptWindowAboveView, settleTranscriptScrollState } from "./transcript-nodes.ts";
 import { handleTuiCommandPaletteKey } from "../command-palette.ts";
 import { handleTuiModelSwitcherKey } from "../model-switcher.ts";
+import { startCatalogRefreshSweep } from "./pool-admission.ts";
 import { applyModelSwitcherSelection, openBrowseFromSwitcher, openModelSwitcher, switcherNeedsProviders, toggleModelSwitcherFavorite } from "../main/model-switcher-ops.ts";
 import { tuiArgumentCompletion, tuiWithArgument } from "../commands.ts";
 import { composeSuggesterDismissalKey } from "../compose-suggester.ts";
@@ -49,7 +50,8 @@ import { handleWorkTabKey } from "../work-tab.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import type { KeyEvent } from "@opentui/core";
 import { randomUUID } from "node:crypto";
-import { clearTranscriptAnchorPadding } from "./transcript-nodes.ts";
+import { clearTranscriptAnchorPadding, transcriptFollowsBottom } from "./transcript-nodes.ts";
+import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 const ENTER_ROUTE_LOG_INTERVAL_MS = 250;
 
@@ -118,8 +120,13 @@ export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefine
     rt.historyPaging.anchor = undefined;
     settleTranscriptScrollState(rt);
     if (scrollLines === undefined) {
-        resumeTuiTranscriptFollow(rt.transcript);
-        renderJumpToBottom(rt, false);
+        if (rt.state.lateSubagentUpdates !== undefined) {
+            resumeLateSubagentFollow(rt);
+            renderStatus(rt);
+        } else {
+            resumeTuiTranscriptFollow(rt.transcript);
+            renderJumpToBottom(rt, false);
+        }
     } else {
         const previousTop = rt.transcript.scrollTop;
         rt.transcript.scrollBy(scrollLines);
@@ -1015,7 +1022,9 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.preventDefault();
             key.stopPropagation();
             rt.modelSwitcher = transition.state;
-            if (transition.providers === true) {
+            if (transition.refreshCatalogs === true) {
+                startCatalogRefreshSweep(rt, focusedAgentState(rt).modelSettings?.refreshableProviders ?? []);
+            } else if (transition.providers === true) {
                 switcherNeedsProviders(rt);
             } else if (transition.browse === true) {
                 openBrowseFromSwitcher(rt);
@@ -1657,8 +1666,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiThinking(rt.state);
@@ -1750,8 +1758,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiToolDetails(rt.state);

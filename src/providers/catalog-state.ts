@@ -1,8 +1,10 @@
 import { createReadCache } from "../store/read-cache.ts";
 import type { VeraConfig } from "../config.ts";
-import { readProviderCatalogSnapshot, type ProviderCatalogCacheOptions } from "../model/catalog-cache.ts";
+import { readProviderCatalogSnapshot, readSavedProviderCatalogSnapshot, type ProviderCatalogCacheOptions } from "../model/catalog-cache.ts";
+import { catalogRefreshScope, readCatalogRefreshRecord, type CatalogRefreshAttempt } from "../model/catalog-refresh-store.ts";
 import { reduceModels } from "../model/catalog-reduction.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
+import { catalogMatchesEndpoint } from "./catalog-endpoint.ts";
 import { providerEnabled } from "./provider-enabled.ts";
 import { configuredProviders, isProviderConnected, type ProviderConnectionOptions } from "./registry.ts";
 
@@ -10,6 +12,7 @@ export interface ProviderCatalogState {
     readonly id: string;
     readonly label: string;
     readonly refreshedAt?: string;
+    readonly lastAttempt?: CatalogRefreshAttempt;
 }
 
 const connectionCache = createReadCache<readonly ProviderCatalogState[]>(1);
@@ -18,14 +21,24 @@ export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" |
     options: ProviderConnectionOptions & ProviderCatalogCacheOptions = {}): readonly ProviderCatalogState[] {
     const descriptors = configuredProviders(config);
     const connected = descriptors.filter((provider) => isProviderConnected(provider, options));
-    const snapshots = connected.map((provider) => readProviderCatalogSnapshot(provider.id, options));
-    return connectionCache("connected", [descriptors, ...snapshots], () => connected.flatMap((provider, index) => {
-        const snapshot = snapshots[index]!;
-        // A shipped local endpoint is a possibility until it has answered or been configured.
+    const snapshots = connected.map((provider) => {
+        const snapshot = readSavedProviderCatalogSnapshot(provider.id, options);
+        return snapshot !== undefined && catalogMatchesEndpoint(provider, snapshot) ? snapshot : undefined;
+    });
+    const records = connected.map((provider) => readCatalogRefreshRecord(provider.id, options));
+    return connectionCache("connected", [descriptors, ...connected, ...snapshots, ...records], () => connected.flatMap((provider, index) => {
+        const snapshot = snapshots[index];
+        const candidate = records[index];
+        const record = candidate?.scope === catalogRefreshScope(provider) ? candidate : undefined;
         if ((provider.credential === "none" || provider.credential === "api_key_optional")
-            && !provider.custom && !provider.endpointOverridden && snapshot.fetched_at === undefined) return [];
+            && !provider.custom && !provider.endpointOverridden && snapshot === undefined) return [];
+        const refreshedAt = snapshot === undefined ? undefined : snapshot.fetched_at ?? record?.lastSuccessAt;
+        const lastAttempt = record === undefined ? undefined : {
+            at: record.at, outcome: record.outcome, hasSavedList: snapshot !== undefined && record.hasSavedList,
+        };
         return [{ id: provider.id, label: provider.label,
-            ...(snapshot.fetched_at === undefined ? {} : { refreshedAt: snapshot.fetched_at }) }];
+            ...(refreshedAt === undefined ? {} : { refreshedAt }),
+            ...(lastAttempt === undefined ? {} : { lastAttempt }) }];
     }));
 }
 
@@ -36,6 +49,8 @@ export function modelsFromConnectedCatalogs(config: VeraConfig, models: readonly
         .filter((provider) => providerEnabled(config, provider.id))
         .flatMap((provider) => {
             const snapshot = readProviderCatalogSnapshot(provider.id, options);
+            const descriptor = descriptors.find((row) => row.id === provider.id);
+            if (descriptor === undefined || !catalogMatchesEndpoint(descriptor, snapshot)) return [];
             if (snapshot.fetched_at === undefined) {
                 return descriptors.find((row) => row.id === provider.id)?.credential === "oauth"
                     ? models.filter((model) => model.provider === provider.id) : [];

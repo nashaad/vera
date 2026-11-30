@@ -79,6 +79,23 @@ export function useDraftModels(bridge: DesktopBridge, folder: string | undefined
             enabled: enabled && settings !== undefined,
             ...(failure === undefined ? {} : { note: failure }),
             ...(folder === undefined ? {} : { workspace: folder }),
+            catalogBridge: bridge,
+            reloadCatalog: async () => {
+                const version = operationVersion.current;
+                try {
+                    const result = await bridge.readModelSettings(folder);
+                    if (version !== operationVersion.current) return;
+                    if (!result.ok) throw new Error(result.reason);
+                    const parsed = parseModelSettings(result.settings);
+                    if (parsed === undefined) throw new Error("The host did not list its models.");
+                    dispatch({ type: "settings", settings: parsed });
+                } catch (error) {
+                    if (version === operationVersion.current) {
+                        dispatch({ type: "failed", reason: error instanceof Error ? error.message : "The host did not list its models." });
+                        throw error;
+                    }
+                }
+            },
             actions,
         },
         draft,

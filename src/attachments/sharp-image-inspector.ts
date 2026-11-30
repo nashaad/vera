@@ -4,12 +4,24 @@ import type {
 } from "./image.ts";
 
 type Sharp = typeof import("sharp").default;
+type SharpLoader = () => Promise<Sharp>;
 
+const loaderKey = Symbol.for("vera.sharp.loader");
 let sharpModule: Promise<Sharp> | undefined;
 
-async function loadSharp(): Promise<Sharp> {
+function importSharp(): Promise<Sharp> {
     sharpModule ??= import("sharp").then((module) => module.default);
     return sharpModule;
+}
+
+export function registerCompiledSharpLoader(): void {
+    // Disk-loaded extensions and compiled code have separate module instances.
+    (globalThis as unknown as Record<symbol, SharpLoader>)[loaderKey] = importSharp;
+}
+
+function loadSharp(): Promise<Sharp> {
+    const loader = (globalThis as unknown as Record<symbol, SharpLoader | undefined>)[loaderKey];
+    return (loader ?? importSharp)();
 }
 
 export async function inspectImageWithSharp(

@@ -33,6 +33,27 @@ const rows: readonly TuiModelSwitcherRow[] = [
 
 const started = (context = {}) => startTuiModelSwitcher(rows, context);
 
+test("catalog refresh chord preserves switcher state and passes unclaimed chords", () => {
+    for (const state of [started(), startTuiModelSwitcher([])]) {
+        const result = handleTuiModelSwitcherKey(state, { name: "r", ctrl: true });
+        expect(result.handled).toBe(true);
+        expect(result.refreshCatalogs).toBe(true);
+        expect(result.state).toBe(state);
+        expect(handleTuiModelSwitcherKey(state, { name: "z", ctrl: true }).handled).toBe(false);
+    }
+});
+
+test("catalog updates preserve search caret current model and highlighted row", () => {
+    const search = { ...searchedTuiModelSwitcher(started({ scope: "all", current: "openai/gpt-5.6" }), "gpt"), queryCursor: 1, selectedIndex: 1, catalogNotice: "old" };
+    const selected = modelSwitcherKey(search.rows[search.selectedIndex]!);
+    const updated = refreshedTuiModelSwitcher(search, [...rows].reverse(), []);
+    expect(updated.query).toBe("gpt");
+    expect(updated.queryCursor).toBe(1);
+    expect(updated.current).toBe("openai/gpt-5.6");
+    expect(modelSwitcherKey(updated.rows[updated.selectedIndex]!)).toBe(selected);
+    expect(updated.catalogNotice).toBe("old");
+});
+
 describe("model switcher ordering", () => {
     test("a saved scope is restored when favorites exist", () => {
         expect(startTuiModelSwitcher(rows, { scope: "favorites" }).scope).toBe("favorites");
@@ -340,6 +361,30 @@ describe("model switcher scope", () => {
 });
 
 describe("model switcher card", () => {
+    test("catalog status updates leave the card and footer in place", async () => {
+        const setup = await createTestRenderer({ width: 120, height: 36 });
+        const view = createTuiModelSwitcherView(setup.renderer);
+        setup.renderer.root.add(view.surface);
+        view.surface.visible = true;
+        try {
+            const state = started();
+            const capture = async (next: TuiModelSwitcherState) => {
+                view.update(next);
+                await setup.renderOnce();
+                return setup.captureCharFrame().split("\n");
+            };
+            const clean = await capture(state);
+            const stale = await capture({ ...state, notice: "Config notice", catalogNotice: "Provider models last refreshed 3 days ago" });
+            expect(stale.join("\n")).toContain("Ctrl+R refresh");
+            expect(stale.join("\n")).toContain("Config notice");
+            expect(stale.join("\n")).toContain("Provider models last refreshed 3 days ago");
+            for (const text of ["Switch model", "More models", "type search"]) {
+                expect(stale.findIndex((line) => line.includes(text))).toBe(clean.findIndex((line) => line.includes(text)));
+            }
+        } finally {
+            setup.renderer.destroy();
+        }
+    });
     test("the scope dropdown toggles by mouse and fits the padded header", async () => {
         const setup = await createTestRenderer({ width: 120, height: 36 });
         const view = createTuiModelSwitcherView(setup.renderer);

@@ -9,6 +9,7 @@ import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import type { ActiveSession } from "./activeSession.ts";
 import { childRows, isRunningRow, unlistedChildTitles } from "./subagents.ts";
+import { SessionIconView } from "./SessionIcon.tsx";
 import { useStopSubagent } from "./useStopSubagent.ts";
 
 export interface SheetProps {
@@ -81,6 +82,7 @@ export function SubagentList({ session, onClose }: SheetProps) {
                     <li key={row.id} className="subagent" data-status={row.status} data-running={running}>
                         <div className="subagent-line">
                             <span className="session-dot" data-running={running} aria-hidden="true" />
+                            <SessionIconView sessionId={row.id} subagent className="subagent-list-icon" />
                             <span className="subagent-name" title={row.name}>{row.name}</span>
                             <span className="session-time">{relativeTime(row.updatedAt, now)}</span>
                         </div>
