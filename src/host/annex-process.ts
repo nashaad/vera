@@ -16,6 +16,7 @@ import { saveAnnexPort, wantedAnnexPort } from "./annex-port.ts";
 
 const LISTEN_DEADLINE_MS = 10_000;
 const STOP_GRACE_MS = 2_000;
+const STARTUP_OUTPUT_LIMIT = 8_192;
 
 export interface AnnexProcess {
     readonly url: string;
@@ -161,7 +162,7 @@ export async function startAnnexProcess(
     };
 }
 
-function waitForAnnexUrl(child: ChildProcess): Promise<string> {
+export function waitForAnnexUrl(child: ChildProcess): Promise<string> {
     return new Promise((resolve, reject) => {
         let stdout = "";
         let stderr = "";
@@ -170,6 +171,12 @@ function waitForAnnexUrl(child: ChildProcess): Promise<string> {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            child.stdout?.off("data", onStdout);
+            child.stderr?.off("data", onStderr);
+            child.stdout?.resume();
+            child.stderr?.resume();
+            stdout = "";
+            stderr = "";
             if (error !== undefined) {
                 reject(error);
                 return;
@@ -186,21 +193,28 @@ function waitForAnnexUrl(child: ChildProcess): Promise<string> {
             ));
         }, LISTEN_DEADLINE_MS);
 
-        child.stdout?.setEncoding("utf8");
-        child.stdout?.on("data", (chunk: string) => {
-            stdout += chunk;
-            const line = stdout.split("\n")[0]?.trim() ?? "";
+        const onStdout = (chunk: string): void => {
+            if (stdout.length === 0) {
+                const newline = chunk.indexOf("\n");
+                const firstLine = newline < 0 ? chunk : chunk.slice(0, newline);
+                chunk = firstLine.trimStart() + (newline < 0 ? "" : "\n");
+            }
+            stdout += chunk.slice(0, STARTUP_OUTPUT_LIMIT - stdout.length);
+            const line = stdout.split("\n", 1)[0]?.trim() ?? "";
             if (line.startsWith("http://127.0.0.1:")) {
                 finish(
                     undefined,
                     line.endsWith("/") ? line : `${line}/`,
                 );
             }
-        });
+        };
+        const onStderr = (chunk: string): void => {
+            stderr = (stderr + chunk.slice(-STARTUP_OUTPUT_LIMIT)).slice(-STARTUP_OUTPUT_LIMIT);
+        };
+        child.stdout?.setEncoding("utf8");
+        child.stdout?.on("data", onStdout);
         child.stderr?.setEncoding("utf8");
-        child.stderr?.on("data", (chunk: string) => {
-            stderr += chunk;
-        });
+        child.stderr?.on("data", onStderr);
         child.once("error", (error) => {
             finish(new Error(`Annex failed to start: ${error.message}`));
         });
