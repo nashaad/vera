@@ -313,6 +313,10 @@ open, the upload is refused before writing and the page says `Resolve open
 conflicts before uploading into this note.` Other text can still be saved. If
 the note changed since the upload's base revision, the upload is refused before
 writing and the page says `This note changed. Upload again.`
+Upload consumes valid Vera block metadata from frontmatter. Malformed or
+conflicting metadata stays in the text and is reported; when an imported ID
+conflicts with a local ID, the local ID is kept and the conflicting key remains
+in the text with a warning. Imported deleted IDs have no restorable revision.
 The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
 images in the selection are matched by path relative to the Markdown file.
 Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
@@ -338,7 +342,13 @@ separate image-change counter for live refresh.
 
 Choose Export on an open note and select a destination in the save dialog. Vera
 saves a ZIP containing the Markdown text and linked images at their relative
-paths. Export saves the note first and transfers the ZIP in a separate process.
+paths. The exported Markdown carries block aliases and still-referenced deleted
+IDs in Vera-specific frontmatter, not Obsidian aliases. Resolved links to aliases
+are rewritten to the kept IDs. Other frontmatter and body bytes are preserved,
+and the editor continues to read the stored text. Imported deletion revisions
+are dropped, so a later export lists those deleted IDs without revisions. When
+records remain referenced and no source revision is lost, re-export preserves
+the Markdown bytes. Export saves the note first and transfers the ZIP in a separate process.
 Cancel the dialog to leave without exporting. If saving or exporting fails, the
 page shows an error. An incomplete export fails without replacing the destination.
 
@@ -401,13 +411,16 @@ and current backlinks page refresh. A resolved embed also refreshes when its
 target receives a revision. Reopen the note to refresh backlinks after changes
 only to another note, or to recheck an unresolved embed or a target rename. A
 missing link stays unresolved, and a missing embed shows a placeholder. If a
-linked paragraph was deleted, the link shows the revision where it was deleted
-and offers Restore. Renaming a note does not change links in other notes. If
+linked paragraph was deleted locally, the link shows the revision where it was
+deleted and offers Restore. An imported deleted ID shows as deleted without a
+revision or Restore. Renaming a note does not change links in other notes. If
 several live notes share a title, a plain title link is unresolved; a paragraph
 link resolves only when its ID identifies one of those notes.
 
 After upgrading an existing Notes store, the link index builds in the background.
 Backlinks and reports of broken links can be incomplete until indexing finishes.
+Exporting a note with deleted paragraph IDs waits for the link index to finish;
+other notes can still be exported.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

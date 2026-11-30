@@ -112,7 +112,7 @@ export class NoteLinks {
             const head = await this.api.head(result.id);
             if (this.disposed || ![...this.cache.values()].includes(entry)) return;
             const known = entry.observedRev ?? result.rev;
-            if (head.rev > known) {
+            if (known === null || head.rev > known) {
                 this.refreshEmbeds(result.id, head.rev);
             }
         } catch {
@@ -183,6 +183,10 @@ export class NoteLinks {
         if (result.status === "missing") element.textContent = "Missing link target.";
         else if (result.status === "ambiguous") element.textContent = "Several notes share the title.";
         else if (result.status === "deleted") {
+            if (result.rev === null) {
+                element.textContent = "Deleted.";
+                return;
+            }
             element.append(`Deleted in rev ${result.rev}. `);
             const restore = document.createElement("button");
             restore.type = "button";

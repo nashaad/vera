@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
+import { LINK_INDEX_EXPORT_MESSAGE } from "../../../extensions/notes/block-frontmatter.ts";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import type { ImportFiles } from "../../../extensions/notes/browser/import-files.ts";
 import { activate } from "../../../extensions/notes/extension.ts";
@@ -154,6 +155,59 @@ test("Notes HTTP upload, deduplication, safe image routes and ZIP export", async
         rmSync(root, { recursive: true, force: true });
     }
 }, 30_000);
+
+test("Notes upload and ZIP expose imported deleted IDs without restore", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-block-http-"));
+    const handlers = new Map<string, VeraExtensionRequestHandler>();
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    let dispose: (() => void | Promise<void>) | undefined;
+    activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+    activatePage({ storage: { profile: root, machine: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, pageContext) } } as never);
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+        const url = new URL(request.url);
+        return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });
+    } });
+    try {
+        const api = new NotesApi(server.url.href);
+        const source = await handlers.get("create")!({ title: "Source", text: "[[Incoming#^old]] [[Incoming#^gone]]" }, pageContext) as { id: string };
+        const text = '\uFEFF---\r\ncustom:  yes\r\nvera-block-aliases: ["old = kept"]\r\nvera-deleted-blocks: ["gone rev 12"]\r\n---\r\nBody ^kept\r\n';
+        const created = await api.upload({ ...files(text, []), name: "Incoming.md", sourcePath: "Incoming.md" });
+        expect(created.warnings).toBeUndefined();
+        const id = created.note.id;
+        const stored = '\uFEFF---\r\ncustom:  yes\r\n---\r\nBody ^kept\r\n';
+        expect((await api.read(id)).text).toBe(stored);
+        expect(await api.resolveLink("Incoming#^gone")).toMatchObject({ status: "deleted", rev: null, block_id: "gone" });
+        await expect(api.restoreBlock(id, "gone")).rejects.toThrow();
+        const response = await fetch(api.exportUrl(id));
+        expect(response.status).toBe(200);
+        const zip = contents(new Uint8Array(await response.arrayBuffer()));
+        expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(zip.get("Incoming.md"))).toBe(text.replace("gone rev 12", "gone"));
+        const database = new Database(join(root, "notes.db"));
+        try {
+            database.exec("UPDATE note_index_state SET phase = 'incomplete', failed = 1");
+            const pending = await fetch(api.exportUrl(id));
+            expect(pending.status).toBe(400);
+            expect(await pending.json()).toEqual({ error: LINK_INDEX_EXPORT_MESSAGE });
+            await expect(api.checkExport(id)).rejects.toThrow(LINK_INDEX_EXPORT_MESSAGE);
+            const unaffected = await fetch(api.exportUrl(source.id));
+            expect(unaffected.status).toBe(200);
+            await unaffected.arrayBuffer();
+        } finally {
+            database.exec("UPDATE note_index_state SET phase = 'done', failed = 0");
+            database.close();
+        }
+        const invalid = '---\nvera-deleted-blocks: invalid\n---\nBody\n';
+        const warned = await api.upload({ ...files(invalid, []), name: "Warning.md", sourcePath: "Warning.md" });
+        expect(warned.warnings?.join()).toContain("vera-deleted-blocks");
+        expect((await api.read(warned.note.id)).text).toBe(invalid);
+    } finally {
+        server.stop(true);
+        if (dispose) await dispose();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
 
 test("export keeps its starting images across an image-only upload", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-export-snapshot-"));

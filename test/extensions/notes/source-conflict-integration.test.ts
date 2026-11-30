@@ -48,7 +48,7 @@ async function waitFor(check: () => boolean): Promise<void> {
     throw new Error("Timed out waiting for page state");
 }
 
-async function checkConflictHandoff(keptWriter: "person" | "source"): Promise<void> {
+async function checkSourceIntegration(scenario: "person" | "source" | "metadata"): Promise<void> {
     // Host routes use Bun stream types that conflict with the browser test's DOM types.
     const registryPath = "../../../src/extensions/registry.ts";
     const sourcePagePath = "../../../extensions/notes-source/page-server.ts";
@@ -98,6 +98,43 @@ async function checkConflictHandoff(keptWriter: "person" | "source"): Promise<vo
             return handler(request, url);
         }) as typeof fetch;
         const direct = (name: string, payload: JsonValue) => registry.handlePageRequest("vera.notes", "notes", name, payload, signal);
+        if (scenario === "metadata") {
+            const linking = await direct("create", { title: "Links", text: "[[Target#^old]] [[Target#^gone]]" }) as { id: string };
+            const uploadedText = '---\ncustom: yes\nvera-block-aliases: ["old = kept"]\nvera-deleted-blocks: ["gone rev 12"]\n---\nBody ^kept\n';
+            const manifest = { name: "Target.md", sourcePath: "Target.md", textSize: Buffer.byteLength(uploadedText), images: [] };
+            const started = await direct("image-upload-start", { manifest }) as { uploadId: string };
+            const uploaded = await direct("image-upload-finish", { uploadId: started.uploadId, text: uploadedText }) as { note: { id: string }; warnings?: string[] };
+            expect(uploaded.warnings).toBeUndefined();
+            const id = uploaded.note.id;
+            window.history.replaceState(null, "", `?note=${id}`);
+            const sourceRoot = document.createElement("div");
+            document.body.append(sourceRoot);
+            closeSource = mountSource(sourceRoot, { api: "http://localhost/source/" });
+            await waitFor(() => sourceRoot.querySelector(".cm-editor") !== null);
+            const editor = EditorView.findFromDOM(sourceRoot.querySelector(".cm-editor")!)!;
+            const storedText = "---\ncustom: yes\n---\nBody ^kept\n";
+            expect(editor.state.doc.toString()).toBe(storedText);
+            const body = storedText.indexOf("Body");
+            editor.dispatch({ changes: { from: body, to: body + 4, insert: "Changed" }, userEvent: "input.type" });
+            sourceRoot.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true }));
+            await waitFor(() => sourceRoot.textContent!.includes("Saved"));
+            expect(await direct("read", { id })).toMatchObject({ rev: 2, text: storedText.replace("Body", "Changed") });
+            expect(await direct("resolve-link", { target: "Target#^old" })).toMatchObject({ status: "resolved", id, block_id: "kept" });
+            expect(await direct("resolve-link", { target: "Target#^gone" })).toMatchObject({ status: "deleted", id, rev: null });
+            const exported = async (doc: string): Promise<string> => {
+                const meta = await direct("export-meta", { doc, frontmatter: true }) as { token: string; rev: number };
+                try {
+                    const chunk = await direct("export-chunk", { doc, token: meta.token, rev: meta.rev, offset: 0 }) as { data: string; next: number | null };
+                    expect(chunk.next).toBeNull();
+                    return Buffer.from(chunk.data, "base64").toString("utf8");
+                } finally {
+                    await direct("export-close", { token: meta.token });
+                }
+            };
+            expect(await exported(id)).toBe(uploadedText.replace("gone rev 12", "gone").replace("Body", "Changed"));
+            expect(await exported(linking.id)).toBe("[[Target#^kept]] [[Target#^gone]]");
+            return;
+        }
         const created = await direct("create", { title: "Crow chart", text: "Original\n" }) as { id: string };
         window.history.replaceState(null, "", `?note=${created.id}`);
         const sourceRoot = document.createElement("div");
@@ -106,7 +143,7 @@ async function checkConflictHandoff(keptWriter: "person" | "source"): Promise<vo
         await waitFor(() => sourceRoot.querySelector(".cm-editor") !== null);
         const sourceEditor = EditorView.findFromDOM(sourceRoot.querySelector(".cm-editor")!)!;
         expect(sourceEditor.state.doc.toString()).toBe("Original\n");
-        if (keptWriter === "person") {
+        if (scenario === "person") {
             await direct("save", { id: created.id, base_rev: 1, text: "Theirs\n" });
         } else {
             const response = await fetch("http://localhost/source/save", {
@@ -131,7 +168,7 @@ async function checkConflictHandoff(keptWriter: "person" | "source"): Promise<vo
         (notesRoot.querySelector(".notes-row") as HTMLButtonElement).click();
         await waitFor(() => notesRoot.querySelector(".notes-conflict-box") !== null);
         const box = notesRoot.querySelector(".notes-conflict-box")!;
-        const keptAuthor = keptWriter === "person" ? "person" : "editor:vera.notes-source";
+        const keptAuthor = scenario === "person" ? "person" : "editor:vera.notes-source";
         expect(box.querySelector(".notes-conflict-header")?.textContent).toBe(`Conflict with ${keptAuthor}`);
         expect(box.textContent).toContain("Mine");
         expect(EditorView.findFromDOM(notesRoot.querySelector(".cm-editor")!)!.state.doc.toString()).toBe("Theirs\n");
@@ -152,9 +189,13 @@ async function checkConflictHandoff(keptWriter: "person" | "source"): Promise<vo
 }
 
 test("@core a source conflict against a person survives reopening in the Vera editor", async () => {
-    await checkConflictHandoff("person");
+    await checkSourceIntegration("person");
 });
 
 test("@core a source conflict against another source save shows its author", async () => {
-    await checkConflictHandoff("source");
+    await checkSourceIntegration("source");
+});
+
+test("source editing preserves uploaded paragraph-link metadata for export", async () => {
+    await checkSourceIntegration("metadata");
 });

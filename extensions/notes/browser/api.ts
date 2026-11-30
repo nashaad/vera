@@ -32,7 +32,7 @@ export interface NoteContent {
 
 export type LinkResolution =
     | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly rev: number; readonly block_id: string | null; readonly paragraph: number | null; readonly text: string }
-    | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number }
+    | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number | null }
     | { readonly status: "missing" }
     | { readonly status: "ambiguous" };
 
@@ -67,6 +67,7 @@ export class NotesRequestError extends Error {
 export interface UploadResult {
     readonly note: { readonly id: string };
     readonly result?: SaveNoteResult;
+    readonly warnings?: readonly string[];
 }
 
 export interface EditorIdentity {
@@ -147,6 +148,11 @@ export class NotesApi {
 
     exportUrl(id: string): string {
         return `${this.prefix}export?${new URLSearchParams({ doc: id })}`;
+    }
+
+    async checkExport(id: string): Promise<void> {
+        const response = await fetch(`${this.exportUrl(id)}&check=1`);
+        await this.check(response);
     }
 
     async upload(files: ImportFiles, target?: { readonly doc: string; readonly baseRev: number }): Promise<UploadResult> {
