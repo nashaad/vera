@@ -16,6 +16,7 @@ const SOURCE_FILES = [
     "ExtensionPage.tsx",
     "RunsPage.tsx",
     "SubscriptionLimits.tsx",
+    "UsageChart.tsx",
     "money.ts",
     "sessions-table.ts",
     "styles.css",
