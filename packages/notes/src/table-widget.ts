@@ -140,6 +140,12 @@ class TableController {
         this.tableDOM.className = "cm-note-table";
         this.scroll.append(this.tableDOM);
         this.dom.append(this.toolbar, this.scroll);
+        this.tableDOM.addEventListener("mousedown", event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || this.view.state.readOnly
+                || !this.input || !this.dom.contains(document.activeElement)) return;
+            const cell = event.target instanceof Element ? event.target.closest("th, td") : null;
+            if (cell && this.tableDOM.contains(cell) && !cell.contains(this.input)) event.preventDefault();
+        });
         this.dom.addEventListener("focusout", event => {
             if (event.relatedTarget instanceof Node && this.dom.contains(event.relatedTarget)) return;
             queueMicrotask(() => {
@@ -285,6 +291,8 @@ class TableController {
     update(next: Table, raw: string, update?: ViewUpdate): void {
         const old = this.table;
         const oldCell = old.rows[this.row]?.cells[this.column];
+        const inputFrom = this.inputFrom;
+        const inputTo = this.inputTo;
         const hadPending = !!this.pending;
         let row = this.row;
         let column = this.column;
@@ -341,6 +349,10 @@ class TableController {
         const nextCell = next.rows[row]?.cells[column];
         const previousValue = oldCell ? shown(oldCell.content) : "";
         const nextValue = nextCell ? shown(nextCell.content) : "";
+        if (this.input && oldCell && nextCell && !this.writingCell && previousValue === nextValue) {
+            this.inputFrom = nextCell.from + inputFrom - oldCell.from;
+            this.inputTo = nextCell.to + inputTo - oldCell.to;
+        }
         if (this.input && this.composing && !this.local && oldCell && nextCell && previousValue !== nextValue) {
             this.compositionRemote = { before: this.compositionRemote?.before ?? previousValue, after: nextValue };
         }
