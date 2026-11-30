@@ -225,6 +225,7 @@ export class NoteView {
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
+        this.noteBody.before(this.links.followNotice);
         this.noteBody.append(this.links.backlinks);
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
         const resolveImageEmbed = imageEmbed(resolve);

@@ -21,6 +21,7 @@ const MAX_EMBEDS = 50;
 
 export class NoteLinks {
     readonly backlinks = document.createElement("section");
+    readonly followNotice = document.createElement("div");
     private cursor: BacklinkCursor | null = null;
     private generation = 0;
     private loadingBacklinks = false;
@@ -29,7 +30,6 @@ export class NoteLinks {
     private previousPageCursor: BacklinkCursor | null = null;
     private disposed = false;
     private followGeneration = 0;
-    private notice: HTMLElement | undefined;
     private pendingEmbeds = 0;
     private readonly embeds = new Map<HTMLElement, EmbedSlot>();
     private readonly cache = new Map<string, CachedTarget>();
@@ -45,13 +45,15 @@ export class NoteLinks {
         private readonly restoreBlock: (id: string, blockId: string) => Promise<unknown> = (target, blockId) => api.restoreBlock(target, blockId),
     ) {
         this.backlinks.className = "notes-backlinks";
+        this.followNotice.className = "notes-notice notes-link-notice";
+        this.followNotice.setAttribute("role", "status");
         void this.loadBacklinks();
     }
 
     destroy(): void {
         this.disposed = true;
         this.generation++;
-        this.notice?.remove();
+        this.followNotice.remove();
         for (const slot of this.embeds.values()) slot.editor?.destroy();
         this.embeds.clear();
         this.cache.clear();
@@ -125,16 +127,13 @@ export class NoteLinks {
 
     follow(target: string): void {
         const generation = ++this.followGeneration;
+        this.followNotice.replaceChildren();
         void this.api.resolveLink(target).then(result => {
             if (this.disposed || generation !== this.followGeneration) return;
             if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev, parseWikiTarget(target)?.heading);
-            else {
-                const notice = document.createElement("div");
-                this.describe(notice, result);
-                this.reportElement(notice);
-            }
+            else this.describe(this.followNotice, result);
         }).catch(error => {
-            if (!this.disposed && generation === this.followGeneration) this.report(message(error));
+            if (!this.disposed && generation === this.followGeneration) this.followNotice.textContent = message(error);
         });
     }
 
@@ -196,6 +195,8 @@ export class NoteLinks {
             const restore = document.createElement("button");
             restore.type = "button";
             restore.textContent = "Restore";
+            const generation = this.followGeneration;
+            const active = () => !this.disposed && (element !== this.followNotice || generation === this.followGeneration);
             restore.addEventListener("click", () => {
                 restore.disabled = true;
                 void (async () => {
@@ -203,10 +204,10 @@ export class NoteLinks {
                     await this.restoreBlock(result.id, result.block_id);
                     this.refreshEmbeds(result.id);
                     const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`);
-                    if (!this.disposed && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
-                    else if (!this.disposed) this.describe(element, refreshed);
+                    if (active() && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
+                    else if (active()) this.describe(element, refreshed);
                 })().catch(error => {
-                    if (!this.disposed) {
+                    if (active()) {
                         restore.disabled = false;
                         this.report(message(error));
                     }
@@ -214,12 +215,6 @@ export class NoteLinks {
             });
             element.append(restore);
         }
-    }
-
-    private reportElement(element: HTMLElement): void {
-        this.notice?.remove();
-        this.notice = element;
-        this.backlinks.before(element);
     }
 
     private async loadBacklinks(): Promise<void> {

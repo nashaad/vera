@@ -26,7 +26,7 @@ describe("Notes links", () => {
             restoreBlock: async (id: string, block: string) => { restored.push(`${id}:${block}`); wasRestored = true; return { rev: 4 }; },
         } as unknown as NotesApi;
         links = new NoteLinks(api, "note_b", (id, paragraph) => opened.push([id, paragraph]), () => {});
-        document.body.append(links.backlinks);
+        document.body.append(links.followNotice, links.backlinks);
         links.follow("found");
         await settle();
         expect(opened).toEqual([["note_a", 2]]);
@@ -61,7 +61,7 @@ describe("Notes links", () => {
             head: async () => ({ rev, image_version: 0, conflict_version: "0" }),
         } as unknown as NotesApi;
         links = new NoteLinks(api, "source", () => {}, () => {});
-        document.body.append(links.backlinks);
+        document.body.append(links.followNotice, links.backlinks);
         links.follow("Crow#^abc123");
         const embed = links.embed("Crow#^abc123");
         document.body.append(embed);

@@ -59,6 +59,7 @@ export function installStyle(): void {
         .notes-draft-chips button { padding: var(--vera-space) calc(var(--vera-space) * 2); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); background: transparent; color: var(--vera-text); font-size: var(--vera-font-size-label); }
         .notes-draft-chips button:hover { background: var(--vera-surface-hover); }
         .notes-context-notice, .notes-notice, .notes-upload-warnings { margin: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4.5) 0; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
+        .notes-link-notice:empty { margin: 0; }
         .notes-title { flex: 1 1 calc(var(--vera-space) * 30); width: 100%; min-width: 0; border: 0; padding: 0; color: var(--vera-text); background: transparent; font-size: calc(var(--vera-font-size) * 22 / 13) !important; font-weight: 500 !important; }
         .notes-title:disabled { opacity: .5; }
         .notes-tabs { display: flex; gap: calc(var(--vera-space) * 4); padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 4.5) 0; border-bottom: thin solid var(--vera-border); }
