@@ -22,7 +22,7 @@ import type { RunHeadlessLoopData } from "../../engine/loop-services.ts";
 import type { RunHeadlessLoopServices } from "../../engine/loop-services.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
 import type { EngineCommand } from "../../engine/timeline-control.ts";
-import type { EngineEvent } from "../../engine/events.ts";
+import type { EngineEvent, ModelRequestEvent } from "../../engine/events.ts";
 import type { ModelReasoningEffort, StopCause } from "../../model/types.ts";
 import type { SessionStore } from "../../store/session-store.ts";
 import { sessionRecordForWire } from "../../store/session-record-projection.ts";
@@ -85,6 +85,7 @@ export interface WorkerHandle {
     send(command: EngineCommand): void;
     injectEvent(event: EngineEvent): void;
     pushState(state: LoopState): void;
+    currentModelRequest(signal: AbortSignal): Promise<ModelRequestEvent | undefined>;
     readonly outcome: Promise<WorkerOutcome>;
     // Resolves true only when the worker reports the flag seen (or the latch released) before the timeout.
     confirmBlock(timeoutMs: number): Promise<boolean>;
@@ -381,6 +382,18 @@ export async function startWorker(
         send: (command_: EngineCommand) => server.sendCommand(command_),
         injectEvent: (event: EngineEvent) => server.injectEvent(event),
         pushState: (state: LoopState) => server.pushState(state),
+        currentModelRequest: async (signal) => {
+            if (finishing || reported !== null) return undefined;
+            try {
+                const result = await pipe.request(
+                    { method: "session.currentModelRequest" },
+                    AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+                );
+                return result === null ? undefined : result as ModelRequestEvent;
+            } catch {
+                return undefined;
+            }
+        },
         outcome,
         confirmBlock: (timeoutMs: number) => askBlock("session.confirmBlock", timeoutMs),
         releaseBlock: (timeoutMs: number) => askBlock("session.release", timeoutMs),

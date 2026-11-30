@@ -136,6 +136,9 @@ function latestModelRequest(
             if (value.sessionId !== sessionId) {
                 continue;
             }
+            if (value.messages === undefined) {
+                throw new Error(`No saved model request for session ${sessionId}. One is saved when a turn ends.`);
+            }
             if (!isLoggedModelRequest(value)) {
                 throw new Error(`${path} contains an invalid model request`);
             }

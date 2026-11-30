@@ -3,6 +3,7 @@ import { createInProcessChannel } from "../../engine/message-channel.ts";
 import { runHeadlessLoop } from "../../engine/run-turn.ts";
 import { sessionScratchDir } from "../../session-scratch.ts";
 import type { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
+import type { ModelRequestEvent } from "../../engine/events.ts";
 import type { ManagedProcessRegistry } from "../../tools/process-runtime.ts";
 import { clearCutHaltWhenIdle } from "../cut-release.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
@@ -57,8 +58,14 @@ export async function runWorker(
         pendingBlockControl.push(body);
     };
     let blockLatch: SessionBlockLatch | undefined;
+    let currentModelRequest = (): ModelRequestEvent | undefined => undefined;
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
+        onRequest: async (body) => {
+            const message = body as { readonly method?: string };
+            if (message.method === "session.currentModelRequest") return currentModelRequest() ?? null;
+            throw new Error(`The worker does not answer ${message.method}`);
+        },
         onNotification(body: unknown): void {
             const message = body as { readonly method?: string };
             if (message.method === "worker.start") {
@@ -209,6 +216,7 @@ export async function runWorker(
                         if (reason !== undefined) ready.halt(reason);
                     },
                 });
+                currentModelRequest = () => remote.boundary.owned.eventBus?.currentModelRequest();
                 cleanupProcesses = remote.boundary.owned.processRegistry;
                 blockControl = (body: unknown): void => {
                     const message = body as {

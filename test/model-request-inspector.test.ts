@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { modelRequestSnapshotPath } from "../src/engine/events.ts";
 import { inspectLatestModelRequest } from "../src/model-request-inspector.ts";
 import { SessionStore } from "../src/store/session-store.ts";
 import { workspaceKey } from "../src/workspace-key.ts";
@@ -58,6 +59,54 @@ test("model request inspection returns the latest matching completed event", asy
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("model request inspection reports when only a summary is available", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-request-inspection-"));
+    const sessionPath = join(root, "session.jsonl");
+    const logPath = join(root, "events.jsonl");
+    try {
+        await SessionStore.create(sessionPath, { sessionId: "session-1", cwd: "/work/vera" });
+        await writeFile(logPath, `${JSON.stringify(requestSummary())}\n`);
+        await expect(inspectLatestModelRequest(sessionPath, logPath))
+            .rejects.toThrow("No saved model request for session session-1. One is saved when a turn ends.");
+
+        await writeFile(modelRequestSnapshotPath(logPath), JSON.stringify(requestEvent("session-1", "prior-model", "prior")));
+        const inspected = JSON.parse(await inspectLatestModelRequest(sessionPath, logPath));
+        expect(inspected.request.model).toBe("prior-model");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("model request inspection reports summaries and rejects malformed diagnostic JSON", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-request-inspection-"));
+    const sessionPath = join(root, "session.jsonl");
+    const logPath = join(root, "events.jsonl");
+    try {
+        await SessionStore.create(sessionPath, { sessionId: "session-1", cwd: "/work/vera" });
+        await writeFile(logPath, `${JSON.stringify({ ...requestSummary(), messageCount: -1 })}\n`);
+        await expect(inspectLatestModelRequest(sessionPath, logPath))
+            .rejects.toThrow("No saved model request for session session-1. One is saved when a turn ends.");
+        await writeFile(logPath, "{broken}\n");
+        await expect(inspectLatestModelRequest(sessionPath, logPath))
+            .rejects.toThrow("contains malformed diagnostic JSON");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+function requestSummary() {
+    return {
+        type: "model_request",
+        timestamp: "2026-07-21T12:00:00.000Z",
+        sessionId: "session-1",
+        model: "crow-model",
+        maxTokens: 4096,
+        systemPromptBytes: 12,
+        messageCount: 1,
+        toolNames: ["read"],
+    };
+}
 
 test("model request inspection rejects a corrupt latest request", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-request-inspection-"));

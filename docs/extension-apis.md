@@ -323,14 +323,15 @@ const { text } = await vera.sessions.ask({
 
 What you can rely on:
 
-- It resends the conversation's last saved model request with your question
-  added as one user message. The model, provider, system prompt, tools,
+- It resends the conversation's last model request with your question added
+  as one user message. The model, provider, system prompt, tools,
   messages, and reasoning effort are the same, so a provider cache can reuse
   most of the request.
 - The question is not added to the transcript. Nothing the model sees in later
   turns changes.
 - It never waits for a running turn and never blocks one. During a turn it
-  answers from the last saved request.
+  uses the latest request that turn has sent. Between turns it uses the
+  request saved when the last turn ended.
 - Tools are offered to the model but never run. A reply that calls a tool
   rejects.
 - It makes one attempt with that one model. An error rejects and names the
