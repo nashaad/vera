@@ -299,6 +299,7 @@ jobs:
           "$vera" --version
           "$vera" --help | grep -q "Run one bounded turn"
           "$vera" doctor
+          bun scripts/release-image-smoke.ts "$VERA_INSTALL_PREFIX/share/vera/current"
 
       - name: Upload release tarball
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
