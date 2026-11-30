@@ -76,10 +76,40 @@ export interface NoteTextChange {
     readonly insert: string;
 }
 
+export interface NoteMark {
+    readonly start: number;
+    readonly end: number;
+    readonly author: string;
+    readonly rev: number;
+}
+
+export interface NoteLiveRevision {
+    readonly author: string;
+    readonly rev: number;
+}
+
+export interface NoteLiveCommon {
+    readonly rev: number;
+    readonly revisions: readonly NoteLiveRevision[];
+    readonly marks: readonly NoteMark[];
+}
+
+export interface NoteLivePatch extends NoteLiveCommon {
+    readonly patch: readonly NoteTextChange[];
+}
+
+export interface NoteLiveText extends NoteLiveCommon {
+    readonly text: string;
+}
+
+export type NoteLiveChanges = NoteLivePatch | NoteLiveText;
+
 export interface NoteConflict {
     readonly id: number;
     readonly doc: string;
     readonly rev: number;
+    readonly at?: number | null;
+    readonly blockId?: string | null;
     readonly kept: string;
     readonly base: string;
     readonly mine: string;
@@ -88,6 +118,29 @@ export interface NoteConflict {
     readonly state: "open" | "theirs" | "mine" | "suggested" | "edited";
     readonly createdAt: number;
 }
+
+export type ConflictChoice = "theirs" | "mine" | "suggested" | "edited";
+
+export interface ConflictPageOptions {
+    readonly state: "open" | "resolved";
+    readonly before?: number;
+    readonly limit?: number;
+}
+
+export interface ConflictPage {
+    readonly conflicts: readonly NoteConflict[];
+    readonly nextBefore: number | null;
+}
+
+export interface ResolveConflictInput {
+    readonly conflict: number;
+    readonly choice: ConflictChoice;
+    readonly text?: string;
+    readonly author: string;
+    readonly now?: number;
+}
+
+export type ResolveConflictResult = { readonly rev: number } | Record<string, never>;
 
 export interface SaveNoteResult {
     readonly rev: number;

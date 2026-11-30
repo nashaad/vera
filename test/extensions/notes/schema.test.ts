@@ -19,7 +19,7 @@ test("a newer schema is refused without downgrading it", () => {
         const database = new Database(path);
         database.exec("PRAGMA user_version = 99");
         database.close();
-        expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 2");
+        expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 3");
         const reopened = new Database(path);
         try {
             expect(reopened.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(99);

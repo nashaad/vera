@@ -1,6 +1,6 @@
+import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteCursor, NoteSummary } from "../types.ts";
 import { NotesApi } from "./api.ts";
-import type { DesktopSave } from "./desktop-save.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { installStyle } from "./styles.ts";
@@ -8,7 +8,7 @@ import { uploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
-    readonly desktop?: DesktopSave;
+    readonly desktop: VeraAnnexDesktopContext;
 }
 
 export function mount(root: HTMLElement, context: Context): () => void {
@@ -33,7 +33,11 @@ class NotesPage {
     private switching = false;
     private stopped = false;
 
-    constructor(private readonly root: HTMLElement, private readonly api: NotesApi, private readonly desktop?: DesktopSave) {
+    constructor(
+        private readonly root: HTMLElement,
+        private readonly api: NotesApi,
+        private readonly desktop: VeraAnnexDesktopContext,
+    ) {
         const page = document.createElement("main");
         page.className = "notes-page";
         const header = document.createElement("div");
@@ -96,6 +100,7 @@ class NotesPage {
 
     stop(): void {
         this.stopped = true;
+        this.desktop.setContextProvider(undefined);
         if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
         const active = this.active;
         this.active = undefined;
@@ -212,6 +217,8 @@ class NotesPage {
         if (this.stopped) return;
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
+        const active = this.active;
+        this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);
         this.editor = this.active.element;
         this.showError();

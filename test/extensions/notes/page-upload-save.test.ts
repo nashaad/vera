@@ -42,6 +42,52 @@ describe("Notes upload save", () => {
         expect(saves.at(-1)).toEqual({ rev: 3, text: "merged and edited" });
     });
 
+    test("blocks live updates during upload and applies the result through the save callback", async () => {
+        const buffer = new Buffer("old");
+        const applied: Array<{ sent: string; saved: string; patch: readonly NoteTextChange[] | null }> = [];
+        const saved: Array<{ base: number; rev: number }> = [];
+        let release: ((result: SaveNoteResult) => void) | undefined;
+        const loop = new SaveLoop({
+            rev: 1,
+            text: "old",
+            buffer,
+            save: async rev => success(rev + 1),
+            applySaveResult: (sent, text, patch) => {
+                applied.push({ sent, saved: text, patch });
+                if (patch !== null) buffer.applyPatch(patch);
+            },
+            onSaved: (base, rev) => saved.push({ base, rev }),
+            onStatus: () => {},
+            onConflicts: () => {},
+        });
+        const pending = loop.upload("file", () => new Promise(resolve => { release = resolve; }));
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        expect(loop.isSaving()).toBe(true);
+        expect(loop.receive(1, 2, "remote", () => { buffer.text = "remote"; })).toBe(false);
+        release!(success(2, [{ from: 0, to: 4, insert: "merged" }]));
+        expect(await pending).toBe(true);
+        expect(buffer.text).toBe("merged");
+        expect(applied).toEqual([{ sent: "old", saved: "merged", patch: [{ from: 0, to: 3, insert: "merged" }] }]);
+        expect(saved).toEqual([{ base: 1, rev: 2 }]);
+        expect(loop.snapshot()).toEqual({ rev: 2, text: "merged" });
+    });
+
+    test("stopping during upload does not apply the result to the closed editor", async () => {
+        const buffer = new Buffer("old");
+        let release: ((result: SaveNoteResult) => void) | undefined;
+        const loop = new SaveLoop({
+            rev: 1, text: "old", buffer,
+            save: async rev => success(rev + 1),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        const pending = loop.upload("file", () => new Promise(resolve => { release = resolve; }));
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        loop.stop();
+        release!(success(2));
+        expect(await pending).toBe(false);
+        expect(buffer.text).toBe("old");
+    });
+
     test("uploads unchanged text for image changes and preserves text on failure", async () => {
         const buffer = new Buffer("same");
         const statuses: string[] = [];

@@ -5,6 +5,10 @@
     },
     "include": [
         "page-editor.test.ts",
+        "page-live.test.ts",
+        "live-history-integration.test.ts",
+        "remote-marks.test.ts",
+        "page-context.test.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []

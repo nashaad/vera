@@ -6,13 +6,17 @@ import { installImageRoutes } from "./page-images.ts";
 
 export function activatePage(page: VeraAnnexPageApi): void {
     installImageRoutes(page);
-    for (const name of ["list", "save", "create", "rename", "delete"]) {
+    for (const name of ["list", "head", "changes", "save", "create", "rename", "delete", "history", "revision", "restore", "conflicts", "resolve"]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {
                 const payload = await request.json() as JsonValue;
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
-                return Response.json(await page.host.request(name, payload, signal), {
+                const result = await page.host.request(name, payload, signal);
+                const refused = name === "resolve" && result !== null && typeof result === "object"
+                    && "error" in result && (result.error === "paragraph_changed" || result.error === "conflict_unanchored");
+                return Response.json(result, {
+                    status: refused ? 409 : 200,
                     headers: { "cache-control": "no-store" },
                 });
             } catch (error) {

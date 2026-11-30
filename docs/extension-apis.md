@@ -598,11 +598,15 @@ export function mount(root, context) {
     }));
     const button = document.createElement("button");
     button.textContent = "Check the hoard";
+    const stop = context.desktop.subscribeDraftAvailability((available) => {
+        button.hidden = !available;
+    });
     button.addEventListener("click", () => {
         context.desktop.offerDraft("Check the hoard for more buttons.");
     });
     root.append(button);
     return () => {
+        stop();
         context.desktop.setContextProvider(undefined);
         button.remove();
     };
@@ -637,6 +641,14 @@ button.addEventListener("click", () => {
     });
 });
 ```
+
+`subscribeDraftAvailability(listener)` immediately reports whether the page is
+in the active right pane and a conversation or New Chat composer is already
+open. It reports changes as the page or composer becomes available or
+unavailable, and returns an unsubscribe function. This read-only signal lets a
+page hide draft controls when a draft cannot be added without opening New Chat.
+It does not change `offerDraft` behavior; availability can change before an
+offer is handled.
 
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.

@@ -7,6 +7,7 @@ import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
 import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { FakeDesktop } from "./page-desktop-fake.ts";
 
 interface PendingSave {
     readonly rev: number;
@@ -42,7 +43,8 @@ describe("Notes page editor saves", () => {
 
     test("export failures show only the existing save error", async () => {
         const api = {} as NotesApi;
-        const desktop = { saveFile: async (): Promise<"saved" | "cancelled"> => { throw new Error("private transfer reason"); } };
+        const desktop = new FakeDesktop();
+        desktop.saveFile = async () => { throw new Error("private transfer reason"); };
         const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, desktop);
         document.body.append(note.element);
         try {
@@ -59,17 +61,17 @@ describe("Notes page editor saves", () => {
     test("@core Cmd+S saves immediately and shows returned conflict text", async () => {
         const calls: Array<{ rev: number; text: string }> = [];
         const conflict: NoteConflict = {
-            id: 1, doc: "note_1", rev: 2, kept: "Monday", base: "Friday", mine: "Friday with toast",
+            id: 1, doc: "note_1", rev: 2, at: 0, blockId: "paragraph", kept: "Monday", base: "Friday", mine: "Friday with toast",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
-        const nextConflict: NoteConflict = { ...conflict, id: 2, mine: "Port\nside", kept: "" };
+        const nextConflict: NoteConflict = { ...conflict, id: 2, at: 1, blockId: null, mine: "Port\nside", kept: "" };
         const api = {
             save: async (_id: string, rev: number, text: string) => {
                 calls.push({ rev, text });
                 return success(2, [{ from: 0, to: text.length, insert: "Monday" }], [conflict, nextConflict]);
             },
         } as unknown as NotesApi;
-        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {});
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, new FakeDesktop());
         document.body.append(note.element);
         try {
             const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!);
