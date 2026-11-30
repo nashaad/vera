@@ -80,7 +80,7 @@ export class NoteView {
     private readonly refusals = new Map<number, ConflictBox["refusal"]>();
     private renderQueued = false;
     private choosing = false;
-    private readonly saver: SaveLoop;
+    private readonly saver: SaveLoop<ConflictSaveSnapshot>;
     private readonly links: NoteLinks;
     private closeContextMenu: ((focus?: boolean) => void) | undefined;
     private readonly poller: PollLoop;
@@ -369,7 +369,7 @@ export class NoteView {
                 }
             }
         });
-        this.saver = new SaveLoop({
+        this.saver = new SaveLoop<ConflictSaveSnapshot>({
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
@@ -388,16 +388,21 @@ export class NoteView {
                 return { text: conflicts.length === 0 ? sent : this.buffer.getText(), conflicts };
             },
             applySaveResult: (sent, saved, patch, rows, rejected, mergeBase, mergeHead, context) =>
-                this.applySaveResult(sent, saved, patch, rows, rejected, mergeBase, mergeHead, context as ConflictSaveSnapshot | undefined),
+                this.applySaveResult(sent, saved, patch, rows, rejected, mergeBase, mergeHead, context),
             recoverSaveResult: (error, sent, rows) => error instanceof UntrackedConflictError
                 ? this.recoverStored({ expected: sent, newIds: rows.map(row => row.id) }) : Promise.resolve(false),
             onSaved: (_base, rev) => {
                 this.conflictEpoch++;
                 this.updateRevision(rev);
                 void this.refreshRefusals();
+                for (const id of this.knownConflictIds) {
+                    if (this.rows.has(id)) continue;
+                    void this.refreshConflictMetadata();
+                    break;
+                }
             },
             onStatus: (status, message) => this.showStatus(status, message),
-            onConflicts: () => {},
+            onConflicts: rows => { for (const row of rows) this.knownConflictIds.add(row.id); },
         });
         this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
             event.preventDefault();
@@ -1346,11 +1351,13 @@ export class NoteView {
                 && this.conflictRefreshSequence === sequence;
             const found = new Map<number, NoteConflict>();
             const remaining = new Set(this.rows.keys());
+            const remainingKnown = new Set(this.knownConflictIds);
             let newCount = 0;
             let incomplete = false;
             for await (const page of this.openConflictPages()) {
                 if (!stillValid()) return false;
                 for (const conflict of page) {
+                    remainingKnown.delete(conflict.id);
                     if (remaining.delete(conflict.id)) found.set(conflict.id, conflict);
                     else if (this.knownConflictIds.has(conflict.id) && !this.rows.has(conflict.id)) {
                         if (newCount < 50) { found.set(conflict.id, conflict); newCount++; }
@@ -1376,6 +1383,9 @@ export class NoteView {
             if (!stillValid()) return false;
             for (const id of remaining) {
                 if (this.removeResolvedConflict(id) === null) return false;
+            }
+            for (const id of remainingKnown) {
+                if (!this.rows.has(id)) this.knownConflictIds.delete(id);
             }
             for (const conflict of found.values()) {
                 const previous = this.rows.get(conflict.id);
@@ -1422,7 +1432,7 @@ export class NoteView {
         const current = this.buffer.getText();
         let result: { text: string; conflicts: readonly LiveConflict[] };
         let mapped: readonly LiveConflict[];
-        if (context !== undefined && mergeHead === undefined && rejected.length === 0) {
+        if (context !== undefined && rejected.length === 0) {
             const tracked = new Map(before.map(conflict => [conflict.id, conflict]));
             const conflicts = context.conflicts.flatMap(conflict => {
                 const live = tracked.get(conflict.id);
