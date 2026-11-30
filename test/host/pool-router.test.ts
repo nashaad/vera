@@ -46,6 +46,7 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         resume: async () => { throw new Error("unused"); },
         release: async () => [],
         list: async () => [],
+        indexedWorkspace: async () => null,
         workRows: async () => ({}),
         rememberStored: async () => {},
         forgetStored: async () => {},

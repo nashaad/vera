@@ -3,7 +3,33 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assembleRunnableRelease } from "../src/release/assemble.ts";
+import { ARC_RUNTIME_FILES } from "../src/release/verify.ts";
 import { tarCommand } from "../scripts/pack-release.ts";
+
+test("@core copies the Arc runtime into a Unix release without other packages", async () => {
+    if (process.platform === "win32") return;
+    const root = mkdtempSync(join(tmpdir(), "vera-unix-release-"));
+    try {
+        const source = join(root, "source");
+        const release = join(root, "release");
+        for (const name of ["clients", "config", "docs", "extensions", "src", "packages/arc/src", "packages/arc/test", "packages/other"]) {
+            mkdirSync(join(source, name), { recursive: true });
+        }
+        mkdirSync(join(release, "annex"), { recursive: true });
+        for (const name of [
+            "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
+            ...ARC_RUNTIME_FILES,
+            "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
+        ]) writeFileSync(join(source, name), "fixture");
+        await expect(assembleRunnableRelease(release, source, "linux")).rejects.toThrow("Release source has no node_modules");
+        expect(readFileSync(join(release, "packages", "arc", "src", "index.ts"), "utf8")).toBe("fixture");
+        expect(readFileSync(join(release, "packages", "arc", "package.json"), "utf8")).toBe("fixture");
+        expect(existsSync(join(release, "packages", "arc", "test"))).toBe(false);
+        expect(existsSync(join(release, "packages", "other"))).toBe(false);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
 
 describe("Windows release packing", () => {
     test("selects the archive tool without changing Unix", () => {
@@ -12,21 +38,29 @@ describe("Windows release packing", () => {
         expect(tarCommand("linux")).toBe("tar");
     });
 
-    test("assembles a Windows runtime without Unix wrappers or foreign native packages", async () => {
+    test("@core assembles a Windows runtime without Unix wrappers or foreign native packages", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-win-pack-"));
         try {
             const source = join(root, "source");
             const release = join(root, "release");
-            for (const name of ["clients/cli", "clients/desktop", "config", "docs", "extensions", "src/sdk", "node_modules/@opentui/core", "node_modules/@opentui/core-win32-x64", "node_modules/@opentui/core-darwin-arm64", "node_modules/@img/sharp-win32-x64", "node_modules/@img/sharp-linux-x64", "release/annex"]) {
+            for (const name of ["clients/cli", "clients/desktop", "config", "docs", "extensions", "src/sdk", "packages/arc/src", "packages/arc/test", "packages/other", "node_modules/@opentui/core", "node_modules/@opentui/core-win32-x64", "node_modules/@opentui/core-darwin-arm64", "node_modules/@img/sharp-win32-x64", "node_modules/@img/sharp-linux-x64", "release/annex"]) {
                 mkdirSync(join(root, name.startsWith("release/") ? name : `source/${name}`), { recursive: true });
             }
-            for (const name of ["index.ts", "package.json", "tsconfig.json", "bunfig.toml"]) writeFileSync(join(source, name), "fixture");
+            for (const name of [
+                "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
+                ...ARC_RUNTIME_FILES,
+                "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
+            ]) writeFileSync(join(source, name), "fixture");
             writeFileSync(join(source, "src", "sdk", "index.ts"), "sdk");
             writeFileSync(join(source, "node_modules", "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
             const bun = join(root, "bun.exe");
             writeFileSync(bun, "runtime");
             await assembleRunnableRelease(release, source, "win32", bun, "x64");
             expect(readFileSync(join(release, "bun.exe"), "utf8")).toBe("runtime");
+            expect(readFileSync(join(release, "packages", "arc", "src", "index.ts"), "utf8")).toBe("fixture");
+            expect(readFileSync(join(release, "packages", "arc", "package.json"), "utf8")).toBe("fixture");
+            expect(existsSync(join(release, "packages", "arc", "test"))).toBe(false);
+            expect(existsSync(join(release, "packages", "other"))).toBe(false);
             expect(existsSync(join(release, "node_modules", "@opentui", "core-win32-x64"))).toBe(true);
             expect(existsSync(join(release, "node_modules", "@opentui", "core-darwin-arm64"))).toBe(false);
             expect(existsSync(join(release, "node_modules", "@img", "sharp-win32-x64"))).toBe(true);

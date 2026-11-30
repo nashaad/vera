@@ -23,6 +23,7 @@ import {
     assertDistinctSockets,
     cloneVeraHome,
     hashedInstanceRoot,
+    scrubClonedArcIdentity,
     scrubLiveIdentity,
 } from "../src/host/home-clone.ts";
 import {
@@ -461,6 +462,7 @@ async function startPoolHost(home: string, env: NodeJS.ProcessEnv, noDiscovery: 
 /** Lift a cloned profiles/ tree in place. Never touches the daily home. */
 export function liftCloneHome(home: string): boolean {
     if (!existsSync(join(home, "profiles"))) return false;
+    scrubClonedArcIdentity(home);
     migrateHome(home);
     return true;
 }

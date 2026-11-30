@@ -60,6 +60,7 @@ import {
     VERA_HOME_ENV,
     veraBlockedDirectory,
     veraMachineDirectoryIn,
+    veraArcDatabasePathIn,
 } from "../profile-paths.ts";
 import { sessionScratchRoot } from "../session-scratch.ts";
 import { defaultReviewLogPath } from "../engine/review-log.ts";
@@ -76,6 +77,7 @@ import {
 } from "../store/restart-records.ts";
 import {
     HOST_CAPABILITIES,
+    HOST_CAPABILITY_ARC,
 } from "./capabilities.ts";
 import { createAsyncHostLogger, createHostLogger, defaultHostLogPath, type HostLog, type HostLogEntry } from "./host-log.ts";
 import {
@@ -203,6 +205,9 @@ import type { WatchConnector } from "../watch/source.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import { startAnnexProcess, type AnnexProcess } from "./annex-process.ts";
 import { readArcNodeId, readArcToken } from "./arc-identity.ts";
+import { createHostArcOwner } from "./arc-lifecycle.ts";
+import { executeArcTool } from "./arc-tool-handler.ts";
+import { openHostArcStore } from "./arc-store.ts";
 import { createConsumerRegistry } from "./consumers.ts";
 import { InboxAdmissionPolicy } from "./inbox-admission.ts";
 import { InboxDeliveryCoordinator } from "./inbox-delivery.ts";
@@ -787,6 +792,12 @@ async function startHostRuntime(
     };
     let stopWaitNotifications = Promise.resolve();
     const hostStarted = Promise.withResolvers<boolean>();
+    const arcOwner = workerReservations === undefined
+        ? createHostArcOwner(veraArcDatabasePathIn(home), hostStarted.promise, (path) => openHostArcStore(path, undefined, hostLog), (error) => hostLog({
+            type: "arc_store_close_failed",
+            message: (error instanceof Error ? error.message : String(error)).slice(0, 1_024),
+        }), (message) => hostLog({ type: "arc_store_record_failed", message }))
+        : undefined;
     const stopWhenIdle: StopWhenIdle = new StopWhenIdle({
         waitingOn: (): readonly StopWaitTarget[] => registry.stopWaitTargets(),
         ...(options.processWorker === true ? {
@@ -837,8 +848,12 @@ async function startHostRuntime(
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
     let annexUrl: string | undefined;
+    const arcTool: StartSessionHostOptions["arcTool"] = arcOwner === undefined
+        ? undefined
+        : (name, input, sessionId, signal) => executeArcTool(arcOwner, name, input, sessionId, signal);
     const sessionOptions: StartSessionHostOptions = {
         sessions: "all",
+        ...(arcTool === undefined ? {} : { arcTool }),
         ...(workerReservations === undefined ? {} : { sessionWorker: true }),
         ...(workerReservations === undefined || options.pluginWorkerExtensions === undefined
             ? {}
@@ -1373,6 +1388,7 @@ async function startHostRuntime(
         announceShutdown = resolve;
     });
     const closeHost = (cause?: HostShutdownCause): Promise<void> => {
+        arcOwner?.close();
         scratchPruneStopped = true;
         // A worker lost while the host closes must not be replaced.
         inProcessWorker?.stopSupervising?.();
@@ -1533,7 +1549,8 @@ async function startHostRuntime(
                     previewStorageCleanup(area, maxAgeDays, storageCleanupOptions()),
                 storageCleanup: (area, maxAgeDays) =>
                     runStorageCleanup(area, maxAgeDays, storageCleanupOptions()),
-                capabilities: HOST_CAPABILITIES,
+                capabilities: [...HOST_CAPABILITIES, HOST_CAPABILITY_ARC],
+                ...(arcOwner === undefined ? {} : { arcOwner }),
                 socketPath,
                 home,
                 lockPath,
@@ -1861,6 +1878,7 @@ async function startHostRuntime(
         });
     } catch (error) {
         hostStarted.resolve(false);
+        arcOwner?.close();
         try {
             await closeSidecars();
         } catch {

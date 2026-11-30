@@ -27,7 +27,7 @@ import type { ModelReasoningEffort, StopCause } from "../../model/types.ts";
 import type { SessionStore } from "../../store/session-store.ts";
 import type { ActiveQueueResult } from "../message-sessions.ts";
 import { sessionRecordForWire } from "../../store/session-record-projection.ts";
-import type { RegisteredTool } from "../../tools/types.ts";
+import type { RegisteredTool, RegisteredToolDefinition } from "../../tools/types.ts";
 import type { ToolRuntime } from "../../tools/runtime.ts";
 import type { ManagedProcessObservationHandlers } from "../../tools/process-runtime.ts";
 import { createChildObservationTracker } from "./process-observations.ts";
@@ -357,20 +357,7 @@ export async function startWorker(
         ...(options.extensionTools === undefined
             ? {}
             : {
-                extensionToolDefinitions: options.extensionTools.map(
-                    (tool) => ({
-                        definition: tool.definition,
-                        ...(tool.invocation === undefined
-                            ? {}
-                            : { invocation: tool.invocation }),
-                        ...(tool.agents === undefined
-                            ? {}
-                            : { agents: tool.agents }),
-                        ...(tool.commandInput === undefined
-                            ? {}
-                            : { commandInput: tool.commandInput }),
-                    }),
-                ),
+                extensionToolDefinitions: options.extensionTools.map(workerToolDefinition),
             }),
     });
 
@@ -430,6 +417,17 @@ export async function startWorker(
                 }
             }
         },
+    };
+}
+
+export function workerToolDefinition(tool: RegisteredTool): RegisteredToolDefinition {
+    return {
+        definition: tool.definition,
+        ...(tool.invocation === undefined ? {} : { invocation: tool.invocation }),
+        ...(tool.agents === undefined ? {} : { agents: tool.agents }),
+        ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
+        ...(tool.permissionOperation === undefined ? {} : { permissionOperation: tool.permissionOperation }),
+        ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),
     };
 }
 

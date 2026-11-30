@@ -155,6 +155,12 @@ export function createRemoteHostBoundary(
             ...(registered.commandInput === undefined
                 ? {}
                 : { commandInput: registered.commandInput }),
+            ...(registered.permissionOperation === undefined
+                ? {}
+                : { permissionOperation: registered.permissionOperation }),
+            ...(registered.permissionInputs === undefined
+                ? {}
+                : { permissionInputs: registered.permissionInputs }),
             async execute(
                 input: Readonly<Record<string, unknown>>,
                 context: ToolRuntime,

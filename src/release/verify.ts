@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
     packedAnnexRoot,
@@ -14,6 +14,15 @@ import {
     veraShareRoot,
 } from "./layout.ts";
 import { readStampedRelease } from "./stamp.ts";
+
+export const ARC_RUNTIME_FILES = [
+    "packages/arc/package.json",
+    "packages/arc/src/index.ts",
+    "packages/arc/src/due.ts",
+    "packages/arc/src/operation-names.ts",
+    "packages/arc/src/operations.ts",
+    "packages/arc/src/value-validation.ts",
+] as const;
 
 export const ANNEX_ASSET_FILES = [
     "index.html",
@@ -72,6 +81,19 @@ function requireEntry(releaseRoot: string, relative: string): void {
     }
 }
 
+function requireDirectory(releaseRoot: string, relative: string): void {
+    const path = join(releaseRoot, relative);
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+        stat = lstatSync(path);
+    } catch {
+        fail(releaseRoot, `missing ${relative}`);
+    }
+    if (!stat.isDirectory()) {
+        fail(releaseRoot, `${relative} is not a directory`);
+    }
+}
+
 function requireRegularFile(releaseRoot: string, relative: string): void {
     const path = join(releaseRoot, relative);
     let stat: ReturnType<typeof lstatSync>;
@@ -82,6 +104,40 @@ function requireRegularFile(releaseRoot: string, relative: string): void {
     }
     if (!stat.isFile()) {
         fail(releaseRoot, `${relative} is not a file`);
+    }
+}
+
+export function verifyArcRuntime(releaseRoot: string): void {
+    requireDirectory(releaseRoot, "packages");
+    requireDirectory(releaseRoot, "packages/arc");
+    requireDirectory(releaseRoot, "packages/arc/src");
+    for (const path of ARC_RUNTIME_FILES) {
+        requireRegularFile(releaseRoot, path);
+    }
+    for (const entry of readdirSync(join(releaseRoot, "packages"))) {
+        if (entry !== "arc") fail(releaseRoot, `unexpected package ${entry}`);
+    }
+    for (const entry of readdirSync(join(releaseRoot, "packages", "arc"))) {
+        if (entry !== "src" && entry !== "package.json") {
+            fail(releaseRoot, `unexpected Arc package entry ${entry}`);
+        }
+    }
+}
+
+function verifyOptionalArcDirectory(releaseRoot: string): void {
+    const path = join(releaseRoot, "packages", "arc");
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+        stat = lstatSync(path);
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") return;
+        throw error;
+    }
+    if (!stat.isDirectory()) fail(releaseRoot, "packages/arc is not a directory");
+    const location = relative(realpathSync(releaseRoot), realpathSync(path));
+    if (location === "" || location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location)) {
+        fail(releaseRoot, "packages/arc is outside the release");
     }
 }
 
@@ -142,6 +198,7 @@ export function verifyPackedRelease(
     for (const entry of RUNTIME_ENTRIES) {
         requireEntry(releaseRoot, entry);
     }
+    verifyOptionalArcDirectory(releaseRoot);
     requireRegularFile(releaseRoot, join("clients", "cli", "main.ts"));
     requireRegularFile(releaseRoot, join("clients", "host", "main.ts"));
     requireRegularFile(releaseRoot, join("clients", "host", "session-worker.ts"));

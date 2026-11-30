@@ -11,6 +11,8 @@ import { HostRouter, SessionTransferReservationsChanged, type RouterWorker } fro
 import type { SessionEndpoint } from "./session-endpoint.ts";
 import type { SessionOwner } from "./roster.ts";
 import { RoutedSnapshots } from "./snapshots.ts";
+import { titlesFromSortedSummaries } from "../session-titles.ts";
+import { workspaceFromSessionWorkers } from "../session-workspaces.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
 
 export interface RoutedHostOptions {
@@ -238,6 +240,11 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         };
     const hostHandlers: Partial<StartHostServerOptions> = {
         ...common,
+        readSessionTitles: async (ids) => {
+            await snapshots.wait();
+            return titlesFromSortedSummaries(ids, snapshots.list());
+        },
+        readSessionWorkspace: (id) => workspaceFromSessionWorkers(id, hostEndpoint, workers),
         readWorkersReady: () => readyWorkers().length,
         ...(options.keepResidentOwner === true ? {
             readUnavailableWorkers: () => workers.filter((worker) => !worker.ready()).map((worker) => worker.id),

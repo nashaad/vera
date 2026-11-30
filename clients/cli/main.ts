@@ -143,6 +143,8 @@ import type { TuiStartOptions, TuiStartTarget } from "../tui/main.ts";
 import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } from "./help.ts";
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
+import { runArcCli } from "./arc.ts";
+import type { ArcHostClient } from "../../src/host/arc-client.ts";
 import type { ScheduleOperation } from "../../src/scheduler/types.ts";
 import { runScheduleOperationThroughHost } from "../../src/host/schedule-client.ts";
 import {
@@ -302,6 +304,7 @@ export interface CliDependencies {
     readonly closeAgent?: (agentId: string) => Promise<CloseAgentResult>;
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
     readonly listAgentPage?: () => Promise<ListedAgentsPage>;
+    readonly arcClient?: (onStoreRecreated?: () => void) => Promise<ArcHostClient>;
     readonly scheduleOperation?: (
         operation: ScheduleOperation,
     ) => Promise<Record<string, unknown>>;
@@ -457,7 +460,8 @@ export async function runCli(
         return 0;
     }
 
-    if (args.length > 1 && args.slice(1).some(isHelpFlag)) {
+    const arcFlagEnd = args[0] === "arc" ? args.indexOf("--") : -1;
+    if (args.length > 1 && args.slice(1, arcFlagEnd < 0 ? undefined : arcFlagEnd).some(isHelpFlag)) {
         const commandHelp = renderCommandHelp(args[0]!, helpColumns(output));
         if (commandHelp !== undefined) {
             output.write(commandHelp);
@@ -1046,6 +1050,10 @@ export async function runCli(
         );
     }
 
+    if (args[0] === "arc") {
+        return runArcCli(args.slice(1), dependencies.arcClient ?? arcClientOnResidentHost, output, errorOutput);
+    }
+
     if (args[0] === "schedule") {
         const code = await runScheduleCli(
             args.slice(1),
@@ -1424,6 +1432,13 @@ export async function runHostlessPrint(request: {
                 : `effort ${substitution.requested} -> ${substitution.using ?? "default"}`
         ),
     };
+}
+
+async function arcClientOnResidentHost(onStoreRecreated?: () => void): Promise<ArcHostClient> {
+    const { findOrStartResidentHost } = await import("../host/launch.ts");
+    const { createArcHostClient } = await import("../../src/host/arc-client.ts");
+    const host = await findOrStartResidentHost();
+    return createArcHostClient(host.socket_path, { onStoreRecreated });
 }
 
 async function scheduleOperationOnResidentHost(
@@ -2428,6 +2443,10 @@ export function cliRequiresMigratedHome(args: readonly string[]): boolean {
 
 export async function runCliEntrypoint(): Promise<void> {
     const args = process.argv.slice(2);
+    if (args[0] === "arc") {
+        const { handleArcPipeErrors } = await import("./arc-format.ts");
+        handleArcPipeErrors();
+    }
     if (args[0] === RELAUNCH_RESTORE_ARG) {
         const launcherKey = args[1];
         if (args.length !== 2 || launcherKey !== String(process.ppid) || !/^[0-9]+$/.test(launcherKey)) {

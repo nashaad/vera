@@ -1,3 +1,5 @@
+export const HOST_CAPABILITY_ARC = "arc.v1";
+
 const MAX_HOST_CAPABILITIES = 64;
 const HOST_CAPABILITY_NAME = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*\.v[1-9][0-9]*$/;
 

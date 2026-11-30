@@ -26,6 +26,7 @@ import type {
 import { isApprovalMode } from "../sdk/permissions.ts";
 import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
+import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
 import type {
     SessionSearchQuery,
@@ -77,6 +78,7 @@ export interface HostIdentity {
     readonly worker_index?: number;
     readonly worker_count?: number;
     readonly workers_ready?: number;
+    readonly capabilities?: readonly string[];
 }
 
 export interface HostIdentityRequest {
@@ -1153,6 +1155,7 @@ export interface ProviderForgetRequest { readonly type: "provider_forget"; reado
 export interface ProviderSetEnabledRequest { readonly type: "provider_set_enabled"; readonly provider: string; readonly enabled: boolean; readonly workspace?: string; }
 
 export type HostRequest =
+    | ArcRequest
     | MessageSessionsRequest
     | ProviderListRequest
     | ProviderSaveRequest
@@ -1209,6 +1212,8 @@ export type AttachedClientMessage =
     | RunExtensionCommandRequest
     | HistoryPageRequest;
 export type HostResponse =
+    | ArcResult
+    | ArcFailed
     | MessageSessionsResultResponse
     | ProviderListResult
     | ProviderSaveResult
@@ -1364,8 +1369,18 @@ function validProviderId(value: unknown): value is string {
     return typeof value === "string" && value.length <= 128 && /^[a-z0-9][a-z0-9._-]*$/.test(value);
 }
 
+export const INVALID_ARC_ENVELOPE = Symbol("invalid Arc envelope");
+
 export function parseHostRequest(source: string): HostRequest | undefined {
+    const request = parseHostRequestFrame(source);
+    return request === INVALID_ARC_ENVELOPE ? undefined : request;
+}
+
+export function parseHostRequestFrame(source: string): HostRequest | typeof INVALID_ARC_ENVELOPE | undefined {
     const value = parseJsonObject(source);
+    if (value && typeof value.type === "string" && value.type.startsWith("arc_")) {
+        return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
+    }
     if (value?.type === "message_sessions") {
         if (!validProviderRequestId(value.request_id)
             || !Array.isArray(value.session_ids)
@@ -2404,6 +2419,7 @@ function parseHostIdentity(source: string): HostIdentity | undefined {
     ) {
         return undefined;
     }
+    const capabilities = parseHostCapabilities(response.capabilities);
     return {
         pid: response.pid as number,
         started_at: response.started_at,
@@ -2427,6 +2443,7 @@ function parseHostIdentity(source: string): HostIdentity | undefined {
             && response.build_id.length > 0
             ? { build_id: response.build_id }
             : {}),
+        ...(capabilities === undefined ? {} : { capabilities }),
         role: response.role === "worker" ? "worker" : "host",
         ...(typeof response.worker_id === "string"
             && response.worker_id.length > 0

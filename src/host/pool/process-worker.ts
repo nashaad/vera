@@ -18,7 +18,7 @@ import { startWorkerControlServer, type WorkerControlServer } from "./control-se
 import type { createCredentialBroker } from "./credentials.ts";
 import { createHostGlobals, type GlobalChange } from "./global-services.ts";
 import { applyConfigDefaults } from "./config-defaults.ts";
-import { buildExtensionCatalog, serveExtensionRequest, setCatalogToolDescription } from "./extension-catalog.ts";
+import { buildExtensionCatalog, serveWorkerExtensionRequest, setCatalogToolDescription } from "./extension-catalog.ts";
 import { stopWorkerProcess, type WorkerStopIdentity } from "./stop-worker.ts";
 import { checkRecordIdentity, processIsAlive } from "../process-identity.ts";
 import type { StopWaitEvent } from "../stop-when-idle.ts";
@@ -412,7 +412,13 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                     }
                     if (method.startsWith("globals.")) return await globals.handle(method, args);
                     if (method.startsWith("extension.")) {
-                        return await serveExtensionRequest(options.host.extensions, method, args, signal);
+                        return await serveWorkerExtensionRequest(
+                            options.host.extensions, method, args, signal,
+                            (id) => routed.router.waitForWorkerSession(id, slot.id, signal, async (residentSignal) => {
+                                if (slot.peer === undefined || slot.generation !== generation || slot.closed) return undefined;
+                                return await slot.peer.request("session.resident", [id], residentSignal);
+                            }),
+                        );
                     }
                     if (method.startsWith("inbox.")) return await slot.inbox.handle(method.slice(6), args, signal);
                     if (method === "public.request") {

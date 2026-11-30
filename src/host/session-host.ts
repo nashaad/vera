@@ -51,10 +51,11 @@ import { createExtensionHostServices } from "./extension-host-services.ts";
 import { createSessionShowHub } from "./session-show.ts";
 import { ProcessObservationCoordinator } from "./process-observations.ts";
 import { orderByExtension } from "./pool/extension-catalog.ts";
+import { bindArcSessionTools } from "./arc-session-tools.ts";
 import { SessionImportNotes } from "./session-import-note.ts";
 
 import { SandboxManager } from "../sandbox/manager.ts";
-import { startSessionExtensions, withoutHostExtensions } from "./session-host/extensions.ts";
+import { startSessionExtensions, withoutArcExtension, withoutHostExtensions } from "./session-host/extensions.ts";
 import { createSessionHandlers } from "./session-host/handlers.ts";
 import { createSessionHooks } from "./session-host/hooks.ts";
 import { indexClosedMembers, indexStoredSessions } from "./session-host/storage.ts";
@@ -215,11 +216,12 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                 : join(eventLogDirectory, `${agentId}.jsonl`)
         : undefined;
     const storedSessionIndex = new Map<string, RegisteredAgentSummary>();
-    const extensionTools = options.remoteExtensions === undefined
-        ? extensions.tools()
+    const extensionEntries = options.remoteExtensions === undefined
+        ? extensions.toolsByExtension()
         : orderByExtension(options.remoteExtensions.catalog.extensionOrder,
-            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId)
-            .map((entry) => entry.tool);
+            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId);
+    const extensionTools = [...extensionEntries.map((entry) => entry.tool), skillScriptTool];
+    const arcTools = new Set(extensionEntries.filter((entry) => entry.extensionId === "vera.arc").map((entry) => entry.tool));
     const sandbox = new SandboxManager({
         config: () => sandboxConfigOf(currentConfig()),
         permissionRules: () => currentConfig().permission_rules ?? [],
@@ -328,7 +330,9 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             return currentConfig().permission_rules;
         },
         permissionPreferences,
-        extensionTools: [...extensionTools, skillScriptTool],
+        extensionTools,
+        extensionToolsForSession: (sessionId, isActive) =>
+            bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
         ...(extensionConfigWatch === undefined
             ? {}
             : { readExtensionConfigDrift: () => extensionConfigWatch.drift() }),
@@ -338,7 +342,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         },
         workerExtensions: () => options.poolHost === true
             ? withoutHostExtensions(workerExtensionConfigs(currentConfig(), pluginSnapshot))
-            : workerExtensionConfigs(currentConfig(), pluginSnapshot),
+            : withoutArcExtension(workerExtensionConfigs(currentConfig(), pluginSnapshot)),
         registeredAgents: extensions.agents(),
         sessionIdentity,
         reserveSessionIdentity: (sessionId, key) =>
@@ -379,6 +383,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     let extensionSessions: ExtensionSessionServices = localExtensionSessions;
     extensions.bindHost({
         ...localExtensionSessions,
+        ...(options.arcTool === undefined ? {} : { arcTool: options.arcTool }),
         setSessionTitle: (id, title) => extensionSessions.setSessionTitle(id, title),
         showInSession: (id, target) => extensionSessions.showInSession(id, target),
         sendToSession: (extensionId, id, text) => extensionSessions.sendToSession(extensionId, id, text),

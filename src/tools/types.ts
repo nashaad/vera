@@ -229,9 +229,7 @@ export interface RegisteredTool {
 }
 
 /** Plain metadata for carrying an extension tool across a worker boundary. */
-export interface RegisteredToolDefinition {
-    readonly definition: ModelTool;
-    readonly invocation?: "top_level";
-    readonly agents?: readonly string[];
-    readonly commandInput?: string;
-}
+export type RegisteredToolDefinition = Pick<RegisteredTool,
+    "definition" | "invocation" | "agents" | "commandInput"
+    | "permissionOperation" | "permissionInputs"
+>;

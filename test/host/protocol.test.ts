@@ -875,6 +875,17 @@ socketTest("host identity round trips role and worker fields", async () => {
     });
 });
 
+socketTest("@core host identity retains valid capabilities and ignores malformed lists", async () => {
+    const base = { type: "host_identity", pid: 202, started_at: "2026-07-17T12:00:00.000Z" };
+    expect((await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities: ["arc.v1", "annex.v1"] })}\n`))?.capabilities)
+        .toEqual(["arc.v1", "annex.v1"]);
+    for (const capabilities of [undefined, ["arc.v1", "arc.v1"], ["invalid"]]) {
+        const identity = await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities })}\n`);
+        expect(identity).toMatchObject({ pid: 202, role: "host" });
+        expect(identity).not.toHaveProperty("capabilities");
+    }
+});
+
 socketTest("a worker identity rejects an invalid generation", async () => {
     const identity = {
         type: "host_identity", pid: 202, started_at: "2026-07-17T12:00:00.000Z",

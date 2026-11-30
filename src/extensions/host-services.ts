@@ -62,6 +62,12 @@ export interface ExtensionInvestigateCall {
 
 /** What the host lends extensions once its sessions exist. */
 export interface ExtensionHostServices {
+    arcTool?(
+        name: string,
+        input: Readonly<Record<string, unknown>>,
+        sessionId: string | undefined,
+        signal: AbortSignal,
+    ): Promise<{ output: string; isError?: boolean }>;
     oneshot(
         call: ExtensionOneshotCall,
         signal: AbortSignal,
@@ -142,6 +148,17 @@ export class ExtensionHostSlot {
     close(): void {
         this.services = undefined;
         this.closed.abort(new Error("Extension registry is closing"));
+    }
+
+    async arcTool(
+        name: string,
+        input: Readonly<Record<string, unknown>>,
+        sessionId: string | undefined,
+        signal: AbortSignal,
+    ): Promise<{ output: string; isError?: boolean }> {
+        const execute = this.require().arcTool;
+        if (execute === undefined) throw new Error("Arc is unavailable");
+        return execute(name, input, sessionId, AbortSignal.any([signal, this.closed.signal]));
     }
 
     async oneshot(request: unknown): Promise<VeraExtensionOneshotResult> {

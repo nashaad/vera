@@ -40,6 +40,8 @@ export type { RoutedSession, SessionEndpoint, SessionResumeOptions, SessionSnaps
 export class SessionTransferReservationsChanged extends Error {}
 
 export const ROSTER_ENDPOINT_DEADLINE_MS = 500;
+export const ARC_OWNERSHIP_DEADLINE_MS = 2_000;
+const ARC_OWNERSHIP_POLL_MS = 25;
 
 export interface RoutedAgentList {
     readonly agents: RegisteredAgentSummary[];
@@ -1341,6 +1343,52 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
 
     inboxOwner(id: string): SessionOwner {
         return this.owners.get(id) ?? this.hashOwner(id);
+    }
+
+    ownsWorkerSession(id: string, owner: WorkerOwner): boolean {
+        return this.owners.get(id) === owner && (
+            this.residents.get(id) === owner
+            || this.workerOpenings.get(id) === owner
+            || (this.recoveryOpens.get(id)?.owner === owner && this.recoveryOpens.get(id)?.opening === true)
+        );
+    }
+
+    async waitForWorkerSession(
+        id: string,
+        owner: WorkerOwner,
+        signal: AbortSignal,
+        resident: (signal: AbortSignal) => Promise<RoutedSession | undefined>,
+    ): Promise<boolean> {
+        const worker = this.workers.find((candidate) => candidate.id === owner);
+        if (worker === undefined || this.owners.get(id) !== owner || !worker.ready()) return false;
+        const generation = worker.generation();
+        const deadline = AbortSignal.timeout(ARC_OWNERSHIP_DEADLINE_MS);
+        const combined = AbortSignal.any([signal, deadline]);
+        const assigned = () => this.owners.get(id) === owner && worker.ready()
+            && worker.generation() === generation && !this.closing.has(id) && !this.trashing.has(id);
+        try {
+            while (!combined.aborted && assigned()) {
+                if (!this.hostOpening.has(id) && this.recoveryOpens.get(id)?.opening !== true) {
+                    const current = await resident(combined);
+                    if (combined.aborted || !assigned()) return false;
+                    if (this.hostOpening.has(id) || this.recoveryOpens.get(id)?.opening === true) continue;
+                    if (current?.id === id && current.closed !== true && current.failed !== true) return true;
+                }
+                await new Promise<void>((resolve) => {
+                    const finish = () => {
+                        clearTimeout(timer);
+                        combined.removeEventListener("abort", finish);
+                        resolve();
+                    };
+                    const timer = setTimeout(finish, ARC_OWNERSHIP_POLL_MS);
+                    combined.addEventListener("abort", finish, { once: true });
+                    if (combined.aborted) finish();
+                });
+            }
+        } catch (error) {
+            if (!combined.aborted) throw error;
+        }
+        return false;
     }
 
     private activeEndpoints(): Array<[SessionOwner, SessionEndpoint]> {

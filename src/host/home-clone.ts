@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import {
     chmodSync,
     existsSync,
+    lstatSync,
     mkdirSync,
+    readdirSync,
     renameSync,
     rmSync,
     statSync,
@@ -12,7 +14,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { checkpointOpenStores } from "./store-checkpoint.ts";
-import { hostLifecyclePathIn } from "../profile-paths.ts";
+import { hostLifecyclePathIn, veraArcDatabasePathIn, veraArcStoreRecordPathIn } from "../profile-paths.ts";
 
 const LIVE_RUNTIME_NAMES = ["host.sock", "host.json"] as const;
 
@@ -21,6 +23,7 @@ export interface CloneVeraHomeOptions {
     readonly destinationHome: string;
     readonly inbox?: { backupTo(path: string): void } | null;
     readonly schedules?: { backupTo(path: string): void } | null;
+    readonly copyTree?: (source: string, destination: string) => Promise<void>;
 }
 
 export interface ClonedVeraHome {
@@ -59,7 +62,8 @@ export async function cloneVeraHome(
 
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     try {
-        await copyHomeTree(source, staging);
+        await (options.copyTree ?? copyHomeTree)(source, staging);
+        scrubClonedArcIdentity(staging);
         const databases = overlaySqliteBackups(staging, options);
         scrubLiveIdentity(staging);
         preserveSecretModes(source, staging);
@@ -68,6 +72,38 @@ export async function cloneVeraHome(
     } catch (error) {
         rmSync(staging, { recursive: true, force: true });
         throw error;
+    }
+}
+
+function assertNotSymlink(path: string, name: string): void {
+    try {
+        if (lstatSync(path).isSymbolicLink()) {
+            throw new Error(`Clone ${name} cannot be a symbolic link.`);
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+}
+
+export function scrubClonedArcIdentity(home: string): void {
+    const profiles = join(home, "profiles");
+    assertNotSymlink(profiles, "profiles");
+    const homes = [home];
+    if (existsSync(profiles)) {
+        for (const name of readdirSync(profiles)) {
+            const profile = join(profiles, name);
+            assertNotSymlink(profile, "profile");
+            if (lstatSync(profile).isDirectory()) homes.push(profile);
+        }
+    }
+    for (const entry of homes) {
+        assertNotSymlink(join(entry, "runtime"), "runtime");
+    }
+    for (const entry of homes) {
+        rmSync(veraArcStoreRecordPathIn(entry), { force: true });
+        for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+            rmSync(`${veraArcDatabasePathIn(entry)}${suffix}`, { force: true });
+        }
     }
 }
 

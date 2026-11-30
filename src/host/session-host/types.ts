@@ -64,6 +64,7 @@ export interface StartSessionHostOptions {
     ) => void;
     readonly poolHost?: boolean;
     readonly remoteExtensions?: WorkerExtensionServices;
+    readonly arcTool?: NonNullable<ExtensionHostServices["arcTool"]>;
     readonly pluginWorkerExtensions?: PluginWorkerExtensions;
     readonly availableExtensionIds?: readonly string[];
     readonly processObservations?: AgentRegistryOptions["processObservations"];
