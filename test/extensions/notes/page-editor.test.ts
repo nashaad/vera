@@ -5,6 +5,8 @@ import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
+import { NotesStore } from "../../../extensions/notes/store.ts";
+import { parseWikiLinks } from "../../../extensions/notes/store/link-parse.ts";
 import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
@@ -17,7 +19,7 @@ interface PendingSave {
 
 function success(rev: number, patch: readonly NoteTextChange[] | null = null, conflicts: readonly NoteConflict[] = []): SaveNoteResult {
     return {
-        rev, merged: patch !== null, patch, conflicts,
+        rev, merged: patch !== null, patch, conflicts, broken_links: [], broken_links_total: 0,
         ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
     };
 }
@@ -39,6 +41,23 @@ describe("Notes page editor saves", () => {
         buffer?.destroy();
         buffer = undefined;
         restoreDOM();
+    });
+
+    test("export failures show only the existing save error", async () => {
+        const api = {} as NotesApi;
+        const desktop = new FakeDesktop();
+        desktop.saveFile = async () => { throw new Error("private transfer reason"); };
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, desktop);
+        document.body.append(note.element);
+        try {
+            const button = [...note.element.querySelectorAll("button")].find(element => element.textContent === "Export");
+            expect(button).toBeDefined();
+            button!.click();
+            await settle();
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("This file could not be saved.");
+        } finally {
+            note.destroy();
+        }
     });
 
     test("@core Cmd+S saves immediately and shows returned conflict text", async () => {
@@ -71,6 +90,171 @@ describe("Notes page editor saves", () => {
                 .toEqual([["Kept text", "Your text"], ["Kept text", "Your text"]]);
             expect(pairs.map(pair => Array.from(pair.querySelectorAll("pre"), content => content.textContent)))
                 .toEqual([["Monday", "Friday with toast"], ["(deleted)", "Port\nside"]]);
+        } finally {
+            note.destroy();
+        }
+    });
+
+    test("a link uses the platform modifier without intercepting macOS Control-click", async () => {
+        const opened: Array<[string, number | null]> = [];
+        const api = {
+            backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            resolveLink: async (target: string) => {
+                expect(target).toBe("Chart#^abc123");
+                return { status: "resolved", id: "note_2", title: "Chart", rev: 1, block_id: "abc123", paragraph: 3, text: "North" };
+            },
+        } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Crow", text: "[[Chart#^abc123]]" }, () => {}, new FakeDesktop(),
+            { open: (id, paragraph) => opened.push([id, paragraph]) });
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.posAtCoords = () => 5;
+            const cases = [
+                { platform: "MacIntel", metaKey: true, ctrlKey: false, follows: true },
+                { platform: "MacIntel", metaKey: false, ctrlKey: true, follows: false },
+                { platform: "MacIntel", metaKey: true, ctrlKey: true, follows: false },
+                { platform: "Linux x86_64", metaKey: false, ctrlKey: true, follows: true },
+                { platform: "Linux x86_64", metaKey: true, ctrlKey: false, follows: false },
+                { platform: "Win32", metaKey: false, ctrlKey: true, follows: true },
+                { platform: "Win32", metaKey: true, ctrlKey: false, follows: false },
+            ];
+            let followed = 0;
+            for (const item of cases) {
+                Object.defineProperty(navigator, "platform", { configurable: true, value: item.platform });
+                const click = new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: item.metaKey, ctrlKey: item.ctrlKey });
+                editor.contentDOM.dispatchEvent(click);
+                await settle();
+                if (item.follows) followed++;
+                expect(click.defaultPrevented).toBe(item.follows);
+                expect(opened).toHaveLength(followed);
+            }
+            expect(opened).toEqual([["note_2", 3], ["note_2", 3], ["note_2", 3]]);
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+            const menu = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, ctrlKey: true });
+            editor.contentDOM.dispatchEvent(menu);
+            expect(menu.defaultPrevented).toBe(true);
+            expect(note.element.querySelector('[role="menuitem"]')?.textContent).toBe("Copy link to paragraph");
+        } finally { note.destroy(); }
+    });
+
+    test("copy link flushes edits and maps the block ID patch over later typing", async () => {
+        let finish: ((result: { block_id: string; rev: number; patch: readonly NoteTextChange[] | null }) => void) | undefined;
+        const copied: string[] = [];
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+        const api = {
+            backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            save: async (_id: string, rev: number) => success(rev + 1),
+            read: async () => ({ rev: 3, title: "Crow", text: "Sails ^abc123" }),
+            blockId: (_id: string, rev: number, paragraph: number) => {
+                expect([rev, paragraph]).toEqual([2, 0]);
+                return new Promise(resolve => { finish = resolve; });
+            },
+        } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Crow", text: "Sail" }, () => {}, new FakeDesktop());
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.dispatch({ changes: { from: 4, insert: "s" } });
+            editor.posAtCoords = () => 0;
+            editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            await settle();
+            await settle();
+            expect(finish).toBeDefined();
+            editor.dispatch({ changes: { from: 0, insert: "The " } });
+            finish!({ block_id: "abc123", rev: 3, patch: [{ from: 5, to: 5, insert: " ^abc123" }] });
+            await settle();
+            await settle();
+            expect(editor.state.doc.toString()).toBe("The Sails ^abc123");
+            expect(copied).toEqual(["[[Crow#^abc123]]"]);
+        } finally {
+            note.destroy();
+        }
+    });
+
+    test("copy link follows the unchanged paragraph when other text changes during save", async () => {
+        let finish: ((result: SaveNoteResult) => void) | undefined;
+        const requested: Array<[number, number]> = [];
+        let saveCount = 0;
+        let copied = "";
+        Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
+        const api = {
+            backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            read: async () => ({ rev: 4, title: "Crow", text: "Intro\nTarget ^abc123\nOther!" }),
+            save: async () => {
+                saveCount++;
+                return saveCount === 1 ? new Promise(resolve => { finish = resolve; }) : success(3);
+            },
+            blockId: async (_id: string, rev: number, paragraph: number) => {
+                requested.push([rev, paragraph]);
+                return { block_id: "abc123", rev: 4, patch: [{ from: 12, to: 12, insert: " ^abc123" }] };
+            },
+        } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Crow", text: "Target\nOther" }, () => {}, new FakeDesktop());
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.dispatch({ changes: { from: editor.state.doc.length, insert: "!" } });
+            editor.posAtCoords = () => 1;
+            editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+            (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+            await settle();
+            expect(finish).toBeDefined();
+            editor.dispatch({ changes: { from: 0, insert: "Intro\n" } });
+            finish!(success(2));
+            for (let attempt = 0; attempt < 100 && note.element.querySelector(".notes-status")?.textContent !== "Link copied."; attempt++) await settle();
+            expect(requested).toEqual([[3, 1]]);
+            expect(note.text()).toBe("Intro\nTarget ^abc123\nOther!");
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("Link copied.");
+            expect(copied).toBe("[[Crow#^abc123]]");
+        } finally {
+            note.destroy();
+        }
+    });
+
+    test("@core restores the open note without losing typing made during the request", async () => {
+        let finish: ((result: { rev: number; patch: readonly NoteTextChange[] | null }) => void) | undefined;
+        const restored: Array<[string, number | null]> = [];
+        const saves: Array<{ rev: number; text: string }> = [];
+        let exists = false;
+        const api = {
+            backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            resolveLink: async () => exists
+                ? { status: "resolved", id: "note_1", title: "Crow", rev: 4, block_id: "abc123", paragraph: 0, text: "Recovered ^abc123" }
+                : { status: "deleted", id: "note_1", title: "Crow", block_id: "abc123", rev: 2 },
+            restoreBlock: (id: string, block: string, rev?: number) => {
+                expect([id, block, rev]).toEqual(["note_1", "abc123", 3]);
+                return new Promise(resolve => { finish = resolve; });
+            },
+            save: async (_id: string, rev: number, text: string) => {
+                saves.push({ rev, text });
+                return success(rev + 1);
+            },
+        } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 3, title: "Crow", text: "[[Crow#^abc123]]\nAfter\n" },
+            () => {}, new FakeDesktop(), { restored: (id, paragraph) => restored.push([id, paragraph]) });
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.posAtCoords = () => 5;
+            editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+            await settle();
+            (Array.from(note.element.querySelectorAll("button")).find(button => button.textContent === "Restore") as HTMLButtonElement).click();
+            await settle();
+            await settle();
+            expect(finish).toBeDefined();
+            editor.dispatch({ changes: { from: editor.state.doc.length, insert: "!" } });
+            exists = true;
+            finish!({ rev: 4, patch: [{ from: 0, to: 0, insert: "Recovered ^abc123\n" }] });
+            await settle();
+            await settle();
+            await settle();
+            const text = "Recovered ^abc123\n[[Crow#^abc123]]\nAfter\n!";
+            expect(note.text()).toBe(text);
+            expect(restored).toEqual([["note_1", 0]]);
+            expect(await note.flush()).toBe(true);
+            expect(saves).toEqual([{ rev: 4, text }]);
         } finally {
             note.destroy();
         }
@@ -109,4 +293,66 @@ describe("Notes page editor saves", () => {
         expect(undo(buffer.view)).toBe(true);
         expect(buffer.getText()).toBe("The NORTH\r\nsouth\r\n");
     });
+});
+
+test("copied paragraph links escape titles and resolve against the store", async () => {
+    const restoreDOM = installDOM();
+    const store = NotesStore.open(":memory:");
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value); } } });
+    try {
+        for (const [title, escaped] of [["C# notes", "C\\# notes"], ["Harbor] chart", "Harbor\\] chart"]] as const) {
+            const created = store.create({ title, text: "Sails north", author: "person" });
+            const api = {
+                backlinks: async () => ({ backlinks: [], next_cursor: null }),
+                read: async (id: string) => {
+                    const current = store.read(id)!;
+                    return { rev: current.headRev, title: current.title, text: current.text };
+                },
+                blockId: async (id: string, baseRev: number, paragraph: number) => {
+                    const result = store.blockId({ id, baseRev, paragraph, author: "person" });
+                    return { block_id: result.blockId, rev: result.rev, patch: result.patch };
+                },
+            } as unknown as NotesApi;
+            const note = new NoteView(api, created.id, { rev: 1, title, text: created.text }, () => {}, new FakeDesktop());
+            document.body.append(note.element);
+            try {
+                const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+                editor.posAtCoords = () => 0;
+                editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+                (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+                for (let attempt = 0; attempt < 100 && copied.length === 0; attempt++) await settle();
+                const link = copied.shift();
+                expect(link?.startsWith(`[[${escaped}#^`)).toBe(true);
+                expect(link).toMatch(/#\^[a-z0-9]{6}\]\]$/);
+                const parsed = parseWikiLinks(link!);
+                expect(parsed).toHaveLength(1);
+                expect(parsed[0]!.title).toBe(title);
+                expect(store.resolveLink(parsed[0]!.title, parsed[0]!.blockId)).toMatchObject({ status: "resolved", note: { id: created.id } });
+            } finally {
+                note.destroy();
+            }
+        }
+    } finally {
+        store.close();
+        restoreDOM();
+    }
+});
+
+test("Markdown links are not followed as wiki links", async () => {
+    const restoreDOM = installDOM();
+    let requests = 0;
+    const api = { backlinks: async () => ({ backlinks: [], next_cursor: null }), resolveLink: async () => { requests++; return { status: "missing" }; } } as unknown as NotesApi;
+    const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "[[1]](http://x)" }, () => {}, new FakeDesktop());
+    document.body.append(note.element);
+    try {
+        Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+        const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+        editor.posAtCoords = () => 2;
+        const click = new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+        editor.contentDOM.dispatchEvent(click);
+        await settle();
+        expect(click.defaultPrevented).toBe(false);
+        expect(requests).toBe(0);
+    } finally { note.destroy(); restoreDOM(); }
 });

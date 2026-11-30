@@ -1,14 +1,12 @@
 import type { Database } from "bun:sqlite";
 
-export const NOTES_SCHEMA_VERSION = 2;
+export const NOTES_SCHEMA_VERSION = 4;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
     const migrate = database.transaction(() => {
         const version = schemaVersion(database);
-        if (version === NOTES_SCHEMA_VERSION) return;
-
-        if (version === 0) database.exec(`
+        if (version < 1) database.exec(`
             CREATE TABLE documents (
                 seq INTEGER PRIMARY KEY,
                 id TEXT NOT NULL UNIQUE,
@@ -78,6 +76,66 @@ export function migrateNotes(database: Database): void {
         if (version < 2) {
             database.exec("ALTER TABLE conflicts ADD COLUMN at INTEGER");
             database.exec("ALTER TABLE conflicts ADD COLUMN block_id TEXT");
+        }
+        if (version < 3) database.exec(`
+            ALTER TABLE documents ADD COLUMN source_path TEXT;
+            ALTER TABLE documents ADD COLUMN image_version INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE image_items (
+                id TEXT PRIMARY KEY,
+                doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                hash TEXT NOT NULL,
+                mime TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                unlinked_at INTEGER,
+                UNIQUE (doc, hash),
+                UNIQUE (doc, id)
+            );
+            CREATE TABLE links (
+                doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                item TEXT NOT NULL,
+                unlinked_at INTEGER,
+                PRIMARY KEY (doc, path),
+                FOREIGN KEY (doc, item) REFERENCES image_items(doc, id) ON DELETE CASCADE
+            );
+            CREATE INDEX links_item ON links (item);
+            CREATE INDEX image_items_unlinked ON image_items (unlinked_at, id) WHERE unlinked_at IS NOT NULL;
+            CREATE INDEX links_unlinked ON links (unlinked_at, doc, path) WHERE unlinked_at IS NOT NULL;
+        `);
+        if (version < 4) {
+            database.exec(`
+                CREATE TABLE note_index_state (phase TEXT NOT NULL, cursor INTEGER NOT NULL, failed INTEGER NOT NULL DEFAULT 0);
+                INSERT INTO note_index_state (phase, cursor)
+                    SELECT CASE WHEN EXISTS (SELECT 1 FROM documents WHERE deleted_at IS NULL) THEN 'titles' ELSE 'done' END, 0;
+                CREATE TABLE ref_targets (
+                    id INTEGER PRIMARY KEY,
+                    from_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    from_id TEXT,
+                    from_line INTEGER NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    to_id TEXT,
+                    target_title TEXT NOT NULL,
+                    UNIQUE (from_doc, from_line, ordinal)
+                );
+                CREATE TABLE refs (
+                    source_ref INTEGER PRIMARY KEY REFERENCES ref_targets(id) ON DELETE CASCADE,
+                    from_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    from_id TEXT,
+                    from_line INTEGER NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    to_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    to_id TEXT
+                );
+                CREATE TABLE note_titles (
+                    doc TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+                    title_key TEXT NOT NULL
+                );
+                CREATE INDEX note_titles_key ON note_titles (title_key);
+                CREATE INDEX refs_target ON refs (to_doc, to_id);
+                CREATE INDEX refs_target_order ON refs (to_doc, from_doc, from_line, ordinal);
+                CREATE INDEX refs_source ON refs (from_doc);
+                CREATE INDEX ref_targets_title ON ref_targets (target_title);
+            `);
         }
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });

@@ -283,9 +283,10 @@ results. Choose New note to create a note, then edit its title and text.
 
 In a note's header, Open with lists the Vera editor, Markdown source, and
 other available editor extensions in that order. Markdown source shows the raw
-Markdown and paragraph IDs as text. Choose an extension to open the note in a
-right-pane tab while Notes stays open. Opening another note in the same editor
-reuses that tab.
+Markdown and paragraph IDs as text, including images, embeds and links. It does
+not follow paragraph links or offer Copy link to paragraph. Choose an extension
+to open the note in a right-pane tab while Notes stays open. Opening another note
+in the same editor reuses that tab.
 Choose Make this the default to use the selected editor when opening notes. If
 the default editor is missing or disabled, Notes notifies you and uses the Vera
 editor without removing your preference. An unreadable preference is treated as
@@ -302,6 +303,41 @@ page asks for a smaller selection.
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+
+Choose Upload files to select a Markdown `.md` file and its images, or Upload
+folder to select a folder. If the selection contains multiple Markdown files,
+choose which one to upload. A new note is created from that file. To update an
+open note instead, use Upload into this note or Upload folder into this note.
+If the note changed since the upload's base revision, the upload is refused
+before writing and the page says `This note changed. Upload again.`
+The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
+images in the selection are matched by path relative to the Markdown file.
+Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
+paragraph embed instead, even when the note title ends in an image extension.
+Use the folder picker for images in subfolders. Each image may be up to 10 MiB;
+its content must match its file type and its filename must have a recognized
+image extension. An upload refuses an image path if any directory component ends
+in `.md`, regardless of case. An upload can include up to 200 images and
+128 MiB of image data. A note can hold up to 500 image items and 120 MiB of stored
+image data, including retained unlinked items. A note can have up to 1,000
+linked paths, each at most 1,024 UTF-8 bytes. Linked output is limited to 120 MiB,
+summed over linked paths, including aliases. An image linked at two paths counts
+twice, even if the paths normalize to the same export filename. References without
+an uploaded image stay in the text and show a missing-image placeholder.
+
+When an image path leaves the Markdown, its link is retained for 30 days.
+Restoring or adding that path again within retention can show the image. A later
+upload with different bytes at the same path replaces its current mapping, so
+restoring older text shows the current image at that path, not the older bytes.
+Once the retention purge removes an unlinked item, its path shows a missing-image
+placeholder. Image-only changes do not create a text revision; they increment a
+separate image-change counter for live refresh.
+
+Choose Export on an open note and select a destination in the save dialog. Vera
+saves a ZIP containing the Markdown text and linked images at their relative
+paths. Export saves the note first and transfers the ZIP in a separate process.
+Cancel the dialog to leave without exporting. If saving or exporting fails, the
+page shows an error. An incomplete export fails without replacing the destination.
 
 While the page is visible, changes made elsewhere appear in the open note.
 Changed paragraphs have a margin mark naming the author and revision; editing a
@@ -331,10 +367,32 @@ note.
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing
 unsaved drafts and margin marks. Save and resolve conflicts before restarting.
-After reconnecting, Notes returns to its list, where you can reopen the saved note.
-After a desktop restart, reopen the note and its external editor. Generic page
-tabs are not restored, and an editor page with its own pane returns to its list.
-The saved default remains.
+Once the host is running, select Reconnect. Notes returns to its list, where you
+can reopen the saved note. After a desktop restart, reopen the note and its
+external editor. Generic page tabs are not restored, and an editor page with its
+own pane returns to its list. The saved default remains.
+
+In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
+paragraph, right-click it and choose Copy link to paragraph, then paste the link into
+another note. The copied title escapes `\`, `#`, `]` and `|`; when typing a link
+by hand, add a backslash before those characters in the title. Cmd-click a link
+(Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
+that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
+paragraph link with `!` to embed its text read-only.
+
+Backlinks at the bottom of a note show the linking note and paragraph, newest
+first, 50 at a time. When the open note receives a remote revision, its embeds
+and current backlinks page refresh. A resolved embed also refreshes when its
+target receives a revision. Reopen the note to refresh backlinks after changes
+only to another note, or to recheck an unresolved embed or a target rename. A
+missing link stays unresolved, and a missing embed shows a placeholder. If a
+linked paragraph was deleted, the link shows the revision where it was deleted
+and offers Restore. Renaming a note does not change links in other notes. If
+several live notes share a title, a plain title link is unresolved; a paragraph
+link resolves only when its ID identifies one of those notes.
+
+After upgrading an existing Notes store, the link index builds in the background.
+Backlinks and reports of broken links can be incomplete until indexing finishes.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

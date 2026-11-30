@@ -38,7 +38,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
     root.replaceChildren(title, status, notice, editor);
     let stopped = false;
     let paneVisible = typeof IntersectionObserver === "undefined";
-    const buffer = new EditorBuffer(editor, note.text, () => saver.changed(), undefined, [], true);
+    const buffer = new EditorBuffer(editor, note.text, () => saver.changed(), undefined, [], { source: true });
     const saver = new SaveLoop({
         rev: note.rev, text: note.text, buffer,
         save: (rev, text) => api.save(id, rev, text),

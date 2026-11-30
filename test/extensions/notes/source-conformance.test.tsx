@@ -6,7 +6,7 @@ function open(text: string): EditorConformanceAdapter {
     const restore = installDOM();
     const parent = document.createElement("div");
     document.body.append(parent);
-    const buffer = new EditorBuffer(parent, text, () => {}, undefined, [], true);
+    const buffer = new EditorBuffer(parent, text, () => {}, undefined, [], { source: true });
     const offset = (value: number): number => {
         const separator = buffer.view.state.lineBreak;
         if (separator.length === 1) return value;

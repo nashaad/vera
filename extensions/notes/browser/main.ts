@@ -2,8 +2,10 @@ import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-contex
 import type { NoteCursor, NoteSummary } from "../types.ts";
 import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
+import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { installStyle } from "./styles.ts";
+import { uploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
@@ -48,7 +50,15 @@ class NotesPage {
         const heading = document.createElement("h1");
         heading.textContent = "Notes";
         const create = button("New note", () => void this.create());
-        header.append(heading, create);
+        const actions = document.createElement("div");
+        actions.className = "notes-header-actions";
+        actions.append(uploadPicker({
+            filesLabel: "Upload files",
+            folderLabel: "Upload folder",
+            upload: files => this.upload(files),
+            onError: error => this.showError(error),
+        }), create);
+        header.append(heading, actions);
         const tools = document.createElement("div");
         tools.className = "notes-tools";
         this.search = document.createElement("input");
@@ -158,12 +168,16 @@ class NotesPage {
         }
     }
 
-    private async open(id: string): Promise<void> {
-        if (this.switching || id === this.active?.id) return;
+    private async open(id: string, paragraph: number | null = null, blockId?: string | null, rev?: number): Promise<void> {
+        if (this.switching) return;
+        if (id === this.active?.id) {
+            if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
+            return;
+        }
         this.switching = true;
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
-            await this.showNote(id);
+            await this.showNote(id, false, paragraph, blockId, rev);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
@@ -192,11 +206,39 @@ class NotesPage {
         }
     }
 
-    private async showNote(id: string, focusTitle = false): Promise<void> {
+    private async upload(files: ImportFiles): Promise<void> {
+        if (this.switching) throw new Error("Another note operation is in progress.");
+        this.switching = true;
+        try {
+            if (this.active !== undefined && !await this.active.flush()) return;
+            const uploaded = await this.api.upload(files);
+            if (this.stopped) return;
+            if (this.active !== undefined && !await this.active.flush()) {
+                await this.refresh();
+                return;
+            }
+            if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
+            this.search.value = "";
+            this.cursor = null;
+            await this.showNote(uploaded.note.id);
+            await this.refresh();
+        } finally {
+            this.switching = false;
+            this.updatePicker();
+        }
+    }
+
+    private async showNote(id: string, focusTitle = false, paragraph: number | null = null, blockId?: string | null, rev?: number): Promise<void> {
+        const previous = this.active;
+        const previousText = previous?.text();
         const note = await this.api.read(id);
         if (this.stopped) return;
+        if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
         this.active?.destroy();
-        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
+        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
+            open: (target, line, targetBlock, targetRev) => void this.open(target, line, targetBlock, targetRev),
+            restored: (target, line, targetBlock, targetRev) => void this.openRestored(target, line, targetBlock, targetRev),
+        });
         const active = this.active;
         this.selected = null;
         this.pages = [];
@@ -209,7 +251,26 @@ class NotesPage {
         this.showError();
         this.renderList();
         if (focusTitle) this.active.focusTitle();
+        if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
         await this.loadEditors(active);
+    }
+
+    private async openRestored(id: string, paragraph: number | null, blockId?: string | null, rev?: number): Promise<void> {
+        if (this.switching) return;
+        this.switching = true;
+        try {
+            if (this.active !== undefined && !await this.active.flush()) return;
+            if (this.active?.id === id) {
+                if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
+                return;
+            }
+            await this.showNote(id, false, paragraph, blockId, rev);
+        } catch (error) {
+            if (!this.stopped) this.showError(error);
+        } finally {
+            this.switching = false;
+            this.updatePicker();
+        }
     }
 
     private async loadEditors(active: NoteView): Promise<void> {

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesStore } from "../../../extensions/notes/store.ts";
+import { NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
 import type { SaveNoteInput, SaveNoteResult } from "../../../extensions/notes/types.ts";
 
 interface WorkerReady {
@@ -125,7 +126,7 @@ test("@core concurrent file saves merge and every revision rebuilds after reopen
         const newer = new Database(path);
         try {
             newer.exec("PRAGMA user_version = 99");
-            expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 2");
+            expect(() => NotesStore.open(path)).toThrow(`schema 99 is newer than supported schema ${NOTES_SCHEMA_VERSION}`);
             expect(newer.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(99);
         } finally {
             newer.close();

@@ -22,6 +22,59 @@ test("@core source page validates query and sends no request for a bad ID", asyn
     } finally { globalThis.fetch = original; restore(); }
 });
 
+test("@core source page keeps images and paragraph links as raw text", async () => {
+    const restore = installDOM();
+    const original = globalThis.fetch;
+    const text = [
+        "Crow's chart ^treasure",
+        "",
+        "![Crow](images/crow.png)",
+        "![[images/crow.png]]",
+        "![[Crow#^treasure]]",
+        "[[Crow#^treasure]]",
+        "",
+    ].join("\n");
+    const requests: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+        const name = String(url).split("/").pop()!;
+        requests.push(name);
+        if (name === "read") return Response.json({ rev: 1, title: "Crow", text });
+        throw new Error(`Unexpected request: ${name}`);
+    }) as typeof fetch;
+    let close: (() => void) | undefined;
+    try {
+        window.history.replaceState(null, "", "?note=note_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        const root = document.createElement("div");
+        document.body.append(root);
+        close = mount(root, { api: "/api/" });
+        await settle();
+        const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
+        expect(editor.state.sliceDoc()).toBe(text);
+        expect(Array.from(editor.contentDOM.querySelectorAll(".cm-line"), line => line.textContent).join("\n")).toBe(text);
+        expect(root.querySelector("img, a, .cm-note-block-widget, .cm-note-link")).toBeNull();
+
+        const link = "[[Crow#^treasure]]";
+        editor.posAtCoords = () => text.lastIndexOf(link) + 2;
+        for (const modifiers of [{ metaKey: true }, { ctrlKey: true }]) {
+            const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...modifiers });
+            editor.contentDOM.dispatchEvent(click);
+            expect(click.defaultPrevented).toBe(false);
+        }
+        const contextmenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+        editor.contentDOM.dispatchEvent(contextmenu);
+        await settle();
+        expect(contextmenu.defaultPrevented).toBe(false);
+        expect(root.textContent).not.toContain("Copy link to paragraph");
+        expect(requests).toEqual(["read"]);
+        expect(editor.state.sliceDoc()).toBe(text);
+    } finally {
+        close?.();
+        await settle();
+        globalThis.fetch = original;
+        restore();
+    }
+});
+
 test("@core source page displays the conflict notice returned by a save", async () => {
     const restore = installDOM();
     const original = globalThis.fetch;
