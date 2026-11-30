@@ -14,7 +14,10 @@
         "editor-conformance.test.ts",
         "editor-conformance-adapter.ts",
         "editor-conformance-suite.ts",
-        "../../../extensions/notes/browser/**/*.ts"
+        "source-open-with.test.ts",
+        "source-*.test.tsx",
+        "../../../extensions/notes/browser/**/*.ts",
+        "../../../extensions/notes-source/browser/**/*.ts"
     ],
     "exclude": []
 }

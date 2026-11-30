@@ -281,9 +281,11 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
-In a note's header, Open with lists the Vera editor and available editor
-extensions. Choose an extension to open the note in a right-pane tab while
-Notes stays open. Opening another note in the same editor reuses that tab.
+In a note's header, Open with lists the Vera editor, Markdown source, and
+other available editor extensions in that order. Markdown source shows the raw
+Markdown and paragraph IDs as text. Choose an extension to open the note in a
+right-pane tab while Notes stays open. Opening another note in the same editor
+reuses that tab.
 Choose Make this the default to use the selected editor when opening notes. If
 the default editor is missing or disabled, Notes notifies you and uses the Vera
 editor without removing your preference. An unreadable preference is treated as
@@ -311,7 +313,9 @@ Keep theirs to take the stored text, or Use mine to save your draft. If you join
 two unresolved conflicted paragraphs, they become one visible conflict and the
 choice applies to the whole joined region. Resolve live conflicts before opening
 or creating another note. A save can also meet changes made elsewhere: Vera merges
-them and shows the kept text and your text for conflicts.
+them and shows the kept text and your text for conflicts in the Vera editor.
+Markdown source instead shows: "This note has conflicts. The stored text was
+kept. Open it in the Vera editor to resolve them."
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200

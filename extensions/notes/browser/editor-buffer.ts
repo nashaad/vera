@@ -2,7 +2,7 @@ import { ChangeSet, EditorState, type Extension, type Transaction } from "@codem
 import { EditorView } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
 import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
-import { liftIds } from "../core/ids.ts";
+import { liftIds } from "../../../src/sdk/notes-core.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
 
@@ -16,9 +16,11 @@ export class EditorBuffer implements SaveBuffer {
         onChange: () => void,
         onTransaction?: (changes: readonly NoteTextChange[], oldText: string) => void,
         extensions: readonly Extension[] = [],
+        source = false,
     ) {
         this.view = mountEditor(parent, {
             text,
+            source,
             extensions: [
                 ...extensions,
                 EditorState.transactionFilter.of((transaction) => {
