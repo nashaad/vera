@@ -1,14 +1,21 @@
 import { runtimePath } from "../release/runtime-path.ts";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { VeraExtensionConfig } from "../config.ts";
 import { isIncludedExtensionOn } from "./included-state.ts";
-import { EXTENSION_MANIFEST_FILENAME, loadExtensionManifest } from "./manifest.ts";
+import { EXTENSION_MANIFEST_FILENAME, loadExtensionManifest, parseExtensionManifest } from "./manifest.ts";
 
-export const CORE_EXTENSIONS_DIRECTORY = runtimePath(fileURLToPath(new URL("../core-extensions", import.meta.url)), "src/core-extensions");
-export const SHIPPED_EXTENSIONS_DIRECTORY = runtimePath(fileURLToPath(new URL("../../extensions", import.meta.url)), "extensions");
+declare const __VERA_DESKTOP_MANIFESTS_ONLY__: boolean;
+const manifestsOnly = typeof __VERA_DESKTOP_MANIFESTS_ONLY__ !== "undefined" && __VERA_DESKTOP_MANIFESTS_ONLY__;
+
+export const CORE_EXTENSIONS_DIRECTORY = manifestsOnly
+    ? fileURLToPath(new URL("./host-extension-manifests/core", import.meta.url))
+    : runtimePath(fileURLToPath(new URL("../core-extensions", import.meta.url)), "src/core-extensions");
+export const SHIPPED_EXTENSIONS_DIRECTORY = manifestsOnly
+    ? fileURLToPath(new URL("./host-extension-manifests/shipped", import.meta.url))
+    : runtimePath(fileURLToPath(new URL("../../extensions", import.meta.url)), "extensions");
 
 export interface IncludedExtension {
     // Undefined when the manifest does not load; the registry reports that failure.
@@ -49,6 +56,9 @@ function scan(directory: string, core: boolean): IncludedExtension[] {
 
 function manifestId(path: string): string | undefined {
     try {
+        if (manifestsOnly) {
+            return parseExtensionManifest(JSON.parse(readFileSync(join(path, EXTENSION_MANIFEST_FILENAME), "utf8")))?.id;
+        }
         return loadExtensionManifest(path).manifest.id;
     } catch {
         return undefined;

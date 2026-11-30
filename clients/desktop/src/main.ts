@@ -111,6 +111,7 @@ import { branchSession, cloneSession, closeSession, idArgument } from "./session
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
 import { shortcutCommand } from "./shortcuts.ts";
 import { startTaskProcess } from "./tasks/process.ts";
+import { closeTaskDiagnostics } from "./tasks/diagnostic-store.ts";
 import { TaskRunner } from "./tasks/runner.ts";
 import { ExtensionCommandService } from "./extension-commands/service.ts";
 import { browserFrame, PageCommandService } from "./extension-commands/page.ts";
@@ -404,6 +405,7 @@ function shutdown(): void {
     sessionCache.flush();
     sessionPanes.close();
     void extensionLogs.close();
+    void closeTaskDiagnostics();
 }
 
 async function chooseFolder(parent: BrowserWindow): Promise<string | undefined> {

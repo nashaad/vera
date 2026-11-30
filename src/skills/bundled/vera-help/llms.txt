@@ -56,7 +56,7 @@ A resident agent worker stops its turn and commands and exits when the host that
 An interrupted inbox, schedule, or watch wake stays unread and appears when you next attach.
 When a watched command's executor is lost, Vera reports the interruption; on Windows it also names processes it could not verify or confirm stopped.
 A later entry can wake the conversation normally.
-A resident host runs from its Vera home folder, not the folder a client was started in; its environment comes from `machine/env` and selected system variables, including Windows system variables on Windows. The first start writes that file from the shell, and later changes need an edit and a host restart. Manual: `docs/runtime-and-worktrees.md`.
+A resident host runs from its Vera home folder, not the folder a client was started in; its environment comes from `machine/env` and selected system variables, including Windows system variables on Windows. The first start writes that file from the launch environment; on macOS and Linux, a desktop boot with a missing or system-only `PATH` may use the login shell's `PATH` and an absent `LANG`, otherwise it uses the inherited environment. Later changes need an edit and a host restart. Manual: `docs/runtime-and-worktrees.md`.
 A development instance stores no provider credentials and copies none from `~/.vera`; its first launch copies the provider keys exported in the shell that starts `bun run dev:tui`, such as `OPENROUTER_API_KEY` for the factory model, into its own `machine/env`. Manual: `docs/runtime-and-worktrees.md`.
 `vera host stop` waits for running turns to end before it stops the host, and `vera host stop --force` asks it to stop now.
 A conversation says whether a host stopped its turn deliberately or unexpectedly, and keeps that notice in its history; see `docs/runtime-and-worktrees.md`.
@@ -286,6 +286,7 @@ Vera automatically retries rate-limit, server, dropped-connection and stalled-st
 If Vera cannot build a request locally, it stops without retrying and the Vera report in `/diagnostics` has the error.
 If a resident agent stops unexpectedly, the conversation shows the failure and the host log records its message and stack.
 The host log records why a host or session process stopped, the requester when supplied, and a previous host that left no stop record. Manual: `docs/troubleshooting.md`.
+Desktop task worker stderr and unexpected exit codes are in `machine/desktop/logs/tasks/tasks.log` in the Vera home; review it for sensitive information before sharing. Manual: `docs/troubleshooting.md`.
 When a model request fails for good, the turn ends with an error that names the model, says what went wrong and how to fix it, and stays in the conversation when it is reopened; the Vera report in `/diagnostics` has the full error. Manual: `docs/troubleshooting.md`.
 If a key, paste or submitted command fails in the TUI, the conversation shows an error line that says what failed, the client's diagnostic log records it, and the TUI keeps running.
 The host watches TUI heartbeats and records detected stalls and unexpected exits in client diagnostic logs; older TUIs keep their own watchdog. Manual: `docs/runtime-and-worktrees.md`.
