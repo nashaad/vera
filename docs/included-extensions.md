@@ -31,7 +31,7 @@ it by path when it needs configuration.
 The core and optional extensions are:
 
 ```text
-core       vera.command-hooks, vera.context, vera.customize,
+core       vera.arc, vera.command-hooks, vera.context, vera.customize,
            vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,

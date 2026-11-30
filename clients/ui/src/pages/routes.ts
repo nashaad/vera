@@ -1,9 +1,9 @@
 import { folderName } from "../protocol/sessionGroups.ts";
 
-export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage";
+export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage" | "arcTasks" | "arcTodos" | "arcProjects";
 
 export interface PageRoute {
-    readonly kind: Exclude<PageKind, "home">;
+    readonly kind: Exclude<PageKind, "home" | "arcTasks">;
 }
 
 export interface HomeRoute {
@@ -43,7 +43,17 @@ export interface ExtensionRoute {
     readonly title: string;
 }
 
-export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute;
+export interface ArcTasksRoute {
+    readonly kind: "arcTasks";
+    readonly savedFilterId?: number;
+}
+
+export interface ArcTaskRoute {
+    readonly kind: "arcTask";
+    readonly taskId: string;
+}
+
+export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcTasksRoute;
 
 export interface RouterState {
     readonly history: readonly Route[];
@@ -96,9 +106,14 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
     devices: "Devices",
     tour: "Tour",
     coverage: "Coverage",
+    arcTasks: "Tasks",
+    arcTodos: "Todos",
+    arcProjects: "Projects",
 };
 
 export function sameRoute(left: Route, right: Route): boolean {
+    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.savedFilterId === right.savedFilterId;
+    if (left.kind === "arcTask") return right.kind === "arcTask" && left.taskId === right.taskId;
     if (left.kind === "session") return right.kind === "session" && left.agentId === right.agentId;
     if (left.kind === "workspace") return right.kind === "workspace" && left.folder === right.folder;
     if (left.kind === "home") return right.kind === "home" && left.folder === right.folder;
@@ -151,6 +166,7 @@ export function reduceRouter(state: RouterState, action: RouterAction): RouterSt
 
 // A session route keeps the title its row had when it was opened; the live title of the same session replaces it.
 export function routeTitle(route: Route, liveSession?: { readonly agentId: string; readonly title: string }): string {
+    if (route.kind === "arcTask") return route.taskId;
     if (route.kind === "session") return liveSession?.agentId === route.agentId ? liveSession.title : route.title;
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;

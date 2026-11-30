@@ -11,6 +11,7 @@ import {
     parseSessionRoute,
     reduceRouter,
     routeTitle,
+    sameRoute,
     serializeSessionRoute,
     sessionPlace,
     type PageKind,
@@ -42,6 +43,20 @@ test("opening the page already shown adds nothing, and history is capped", () =>
     for (let index = 0; index < HISTORY_LIMIT * 2; index += 1) state = go(state, index % 2 === 0 ? "work" : "search");
     expect(state.history.length).toBe(HISTORY_LIMIT);
     expect(state.cursor).toBe(HISTORY_LIMIT - 1);
+});
+
+test("Arc routes retain task identity in navigation and titles", () => {
+    const first = { kind: "arcTask", taskId: "mbp-1" } as const;
+    const second = { kind: "arcTask", taskId: "mbp-2" } as const;
+    expect(sameRoute(first, first)).toBe(true);
+    expect(sameRoute(first, second)).toBe(false);
+    expect(routeTitle(first)).toBe("mbp-1");
+    expect(routeTitle({ kind: "arcTasks" })).toBe("Tasks");
+    expect(routeTitle({ kind: "arcTodos" })).toBe("Todos");
+    expect(routeTitle({ kind: "arcProjects" })).toBe("Projects");
+    let state = reduceRouter(INITIAL_ROUTER, { type: "navigate", route: first });
+    state = reduceRouter(state, { type: "navigate", route: second });
+    expect(currentRoute(reduceRouter(state, { type: "back" }))).toEqual(first);
 });
 
 test("workspace pages and New Chat in a folder are their own history entries", () => {

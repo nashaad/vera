@@ -37,7 +37,7 @@ test("@core on shows a part with no evidence and off hides it with all of it", (
     const all = Object.fromEntries(FLAG_KEYS.map((key) => [key, "on"])) as DesktopFlags;
     expect(resolveVisibility(all, NO_EVIDENCE)).toEqual(ALL_VISIBLE);
     const none = Object.fromEntries(FLAG_KEYS.map((key) => [key, "off"])) as DesktopFlags;
-    const everything = seen({ sessions: 9, hostReady: true, review: true, plan: true, files: true, context: true, output: true, hostFailed: true });
+    const everything = seen({ sessions: 9, hostReady: true, arcAvailable: true, review: true, plan: true, files: true, context: true, output: true, hostFailed: true });
     expect(FLAG_KEYS.filter((key) => resolveVisibility(none, everything)[key])).toEqual([]);
 });
 
@@ -46,6 +46,7 @@ test("@core auto waits for each part's own evidence", () => {
         ["search", { sessions: 1 }, { sessions: 0 }],
         ["work", { sessions: 2 }, { sessions: 1 }],
         ["customize", { hostReady: true }, { sessions: 5 }],
+        ["arc", { arcAvailable: true }, { hostReady: true }],
         ["review", { review: true }, { plan: true }],
         ["changes", { files: true }, { plan: true }],
         ["plan", { plan: true }, { review: true }],
@@ -71,7 +72,7 @@ test("@core Files auto is available on New Chat without exposing the session vie
 });
 
 test("@core every part that offers auto has a condition, and no other part follows evidence", () => {
-    const everything = seen({ sessions: 9, hostReady: true, review: true, plan: true, files: true, context: true, output: true, hostFailed: true });
+    const everything = seen({ sessions: 9, hostReady: true, arcAvailable: true, review: true, plan: true, files: true, context: true, output: true, hostFailed: true });
     for (const spec of FLAG_SPECS) {
         const asAuto = resolveVisibility({ ...flags(), [spec.key]: "auto" }, everything)[spec.key];
         expect(asAuto).toBe(spec.auto);

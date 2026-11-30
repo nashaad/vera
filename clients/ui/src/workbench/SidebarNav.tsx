@@ -1,16 +1,18 @@
 import type { ReactNode } from "react";
 
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
-import { BellIcon, BlocksIcon, ComposeIcon, PageIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
+import { BellIcon, BlocksIcon, ComposeIcon, FolderIcon, ListIcon, PageIcon, SearchIcon, SquareIcon, type IconProps } from "../components/Icons.tsx";
 import { extensionPages } from "../pagepane/kinds.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { PageKind } from "../pages/routes.ts";
+import type { ArcSavedFilterSource } from "../pages/arc/saved-filters.ts";
 import { waitingCount } from "../protocol/sessionGroups.ts";
 import type { FlagKey } from "../state/desktopFlags.ts";
 import { useVisibility } from "../state/useSurfaces.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "./context.tsx";
+import { SavedFilterNav } from "./SavedFilterNav.tsx";
 
 interface NavEntry {
     readonly page: PageKind;
@@ -29,7 +31,7 @@ const ENTRIES: readonly NavEntry[] = [
 ];
 
 // The pages of the main area; they stay above the sidebar's view containers wherever those move.
-export function SidebarNav() {
+export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?: ArcSavedFilterSource } = {}) {
     const { run } = useWorkbench();
     const { route, navigate } = useRouter();
     const { annex } = usePageLinks();
@@ -73,6 +75,26 @@ export function SidebarNav() {
                     </button>
                 );
             })}
+            {visible.arc ? <div className="nav-group" role="group" aria-label="Arc">
+                <div className="nav-group-title">ARC</div>
+                {([
+                    { kind: "arcTasks", title: "Tasks", Icon: ListIcon },
+                    { kind: "arcTodos", title: "Todos", Icon: SquareIcon },
+                    { kind: "arcProjects", title: "Projects", Icon: FolderIcon },
+                ] as const).map(({ kind, title, Icon }) => {
+                    const active = route.kind === kind || (kind === "arcTasks" && route.kind === "arcTask");
+                    return <div key={kind}>
+                        <button type="button" className="nav-row" data-page={kind}
+                            data-active={active} aria-current={active ? "page" : undefined}
+                            onClick={() => navigate({ kind })}>
+                            <Icon className="nav-icon" />
+                            <span className="nav-title">{title}</span>
+                        </button>
+                        {kind === "arcTasks" && savedFilterSource !== undefined ? <SavedFilterNav
+                            source={savedFilterSource} route={route} navigate={navigate} /> : null}
+                    </div>;
+                })}
+            </div> : null}
         </nav>
     );
 }

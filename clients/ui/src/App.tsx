@@ -16,6 +16,8 @@ import { PageLinksProvider } from "./pagepane/PageLinks.tsx";
 import { PagePaneSync } from "./pagepane/PagePaneSync.tsx";
 import { useAnnexPanes } from "./pagepane/useAnnexPanes.ts";
 import { Overlays } from "./overlays/Overlays.tsx";
+import { createArcSource } from "./pages/arc/arc-source.ts";
+import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
 import { RouterProvider } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
@@ -45,6 +47,12 @@ export function App() {
             recordVisit(event.url, event.title);
         }
     }), []);
+    const [arcSources] = useState(() => {
+        const bridge = window.veraDesktop;
+        if (typeof bridge?.arc !== "function") return {};
+        const arc = createArcSource(bridge);
+        return { arc, todos: arc, savedFilters: arc };
+    });
     const [log] = useState(() => new OutputLog());
     const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents, getWorkRows } = useHostConnection(log);
     useWindowEvidence(state, log);
@@ -84,6 +92,7 @@ export function App() {
     }, [state.phase]);
     const banner = bannerFor(state);
     return (
+        <ArcSourcesProvider sources={arcSources}>
         <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
             <PageLinksProvider annex={annex} annexFailure={annexFailure}>
             <RouterProvider commands={commands} layoutDispatch={dispatch}>
@@ -121,5 +130,6 @@ export function App() {
             </RouterProvider>
             </PageLinksProvider>
         </WorkbenchProvider>
+        </ArcSourcesProvider>
     );
 }

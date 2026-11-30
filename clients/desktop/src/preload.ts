@@ -55,9 +55,26 @@ import type {
 import type { ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import type { BrowserBounds, BrowserHandoffAnswer, BrowserState, BrowserToolsApproval } from "../../ui/src/browser/native-types.ts";
 import { CHANNELS } from "./channels.ts";
+import { parseArcReply } from "./arc-ipc.ts";
+import { createWindowShownSnapshot } from "./window-shown-snapshot.ts";
+
+const windowShown = createWindowShownSnapshot();
+ipcRenderer.on(CHANNELS.event, (_event: unknown, payload: DesktopEvent) => windowShown.record(payload));
+
+const eventListeners = new Set<(event: DesktopEvent) => void>();
+const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
+    for (const listener of [...eventListeners]) {
+        try {
+            listener(payload);
+        } catch (error) {
+            console.error("Desktop event listener failed", error);
+        }
+    }
+};
 
 const bridge: DesktopBridge = {
     platform: process.platform,
+    arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
@@ -232,10 +249,16 @@ const bridge: DesktopBridge = {
     revealFolder: async (folder: string) => (await ipcRenderer.invoke(CHANNELS.folderReveal, folder)) === true,
     openSkillsFolder: async (scope: "home" | "folder", workspace?: string) => (await ipcRenderer.invoke(CHANNELS.skillsFolderOpen, scope, workspace)) === true,
     openFile: async (path: string) => (await ipcRenderer.invoke(CHANNELS.fileOpen, path)) === true,
+    getWindowShown: windowShown.getSnapshot,
     onEvent: (listener: (event: DesktopEvent) => void) => {
-        const handler = (_event: unknown, payload: DesktopEvent): void => listener(payload);
-        ipcRenderer.on(CHANNELS.event, handler);
-        return () => ipcRenderer.off(CHANNELS.event, handler);
+        const callback = (event: DesktopEvent): void => listener(event);
+        if (eventListeners.size === 0) ipcRenderer.on(CHANNELS.event, dispatchEvent);
+        eventListeners.add(callback);
+        return () => {
+            if (eventListeners.delete(callback) && eventListeners.size === 0) {
+                ipcRenderer.off(CHANNELS.event, dispatchEvent);
+            }
+        };
     },
 };
 
