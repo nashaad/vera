@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
     chmodSync,
@@ -23,7 +23,7 @@ import type { PermissionRule } from "../../src/engine/permissions.ts";
 import { runSkillScript } from "../../src/skills/script.ts";
 import type { HostLogEntry } from "../../src/host/host-log.ts";
 import { sandboxSessionSuffix } from "../../src/sandbox/attribution.ts";
-import { SandboxManager } from "../../src/sandbox/manager.ts";
+import { SandboxManager as LiveSandboxManager } from "../../src/sandbox/manager.ts";
 import { readMacOSLog } from "../../src/sandbox/recovery.ts";
 import { ManagedProcessRegistry } from "../../src/tools/process-runtime.ts";
 
@@ -33,6 +33,33 @@ const directories: string[] = [];
 const outsideFiles: string[] = [];
 const startedIn = process.cwd();
 let callerDirectory: string | undefined;
+const sandboxes: Array<{ dispose(): Promise<void> }> = [];
+
+function trackSandbox<T extends { dispose(): Promise<void> }>(sandbox: T): T {
+    sandboxes.push(sandbox);
+    return sandbox;
+}
+
+class SandboxManager extends LiveSandboxManager {
+    constructor(options: ConstructorParameters<typeof LiveSandboxManager>[0]) {
+        super(options);
+        trackSandbox(this);
+    }
+}
+
+async function disposeTrackedSandboxes(): Promise<void> {
+    const errors: unknown[] = [];
+    for (const sandbox of sandboxes.splice(0)) {
+        try {
+            await sandbox.dispose();
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+    if (errors.length > 0) throw new AggregateError(errors, "Sandbox cleanup failed");
+}
+
+afterEach(disposeTrackedSandboxes);
 
 // srt anchors its own protected set at the folder its process runs in, and a
 // host runs from the Vera home. Every test here runs the same way, from a
@@ -74,6 +101,17 @@ function outsideFile(): string {
 function shellPath(path: string): string {
     return `'${path.replaceAll("'", "'\\''")}'`;
 }
+
+test("@core tracked sandboxes are disposed after an assertion fails", async () => {
+    let disposed = false;
+    trackSandbox({ dispose: async () => { disposed = true; } });
+    try {
+        expect(false).toBe(true);
+    } catch {
+        await disposeTrackedSandboxes();
+    }
+    expect(disposed).toBe(true);
+});
 
 test("@core a real sandbox blocks a write outside the workspace and reports it", async () => {
     if (!mac) return;
