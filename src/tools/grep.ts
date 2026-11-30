@@ -2,6 +2,7 @@ import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
 import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { findRipgrep } from "./ripgrep-binary.ts";
 import { ripgrepExclusion, searchFoldersFromOptions, waitForSearchSkips, withSkippedFoldersNotice } from "./search-folders.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
@@ -179,11 +180,12 @@ export async function runRipgrep(
     cwd?: string,
 ): Promise<ToolOutput> {
     signal.throwIfAborted();
-    if (Bun.which("rg", { PATH: process.env.PATH ?? "" }) === null) {
+    const binary = findRipgrep();
+    if (binary === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
-    const subprocess = spawnRipgrep(args, cwd);
+    const subprocess = spawnRipgrep([binary, ...args.slice(1)], cwd);
     if (subprocess === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }

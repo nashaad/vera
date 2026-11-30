@@ -58,6 +58,9 @@ export async function assembleRunnableRelease(
     if (platform === "win32" && !existsSync(join(modules, "@opentui", `core-win32-${arch}`))) {
         throw new Error(`Release source has no Windows OpenTUI package for ${arch} in ${modules}. Run bun install on Windows.`);
     }
+    if (platform === "win32" && !existsSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin", "rg.exe"))) {
+        throw new Error(`Release source has no Windows ripgrep package for ${arch} in ${modules}. Run bun install on Windows.`);
+    }
     if (platform === "win32") copyWindowsModules(modules, join(releaseRoot, "node_modules"));
     else
     copyInto(modules, join(releaseRoot, "node_modules"));
