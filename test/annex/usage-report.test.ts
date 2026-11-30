@@ -1032,10 +1032,12 @@ test("a single-day window is one bucket", async () => {
         start: localKey(now),
         end: localKey(now),
         spend: 1,
+        tokens: 1_100,
         byModel: [{
             provider: "openrouter",
             model: "anthropic/claude-sonnet-4",
             spend: 1,
+            tokens: 1_100,
         }],
     }]);
     const all = await foldUsageReport({
@@ -1045,6 +1047,47 @@ test("a single-day window is one bucket", async () => {
         catalogCacheDir: catalogDir(),
     });
     expect(all.timeline).toHaveLength(1);
+});
+
+test("the timeline counts tokens from unpriced calls", async () => {
+    const sessionDirectory = tempDir("vera-usage-timeline-tokens-");
+    const now = localDay(2026, 8, 30, 15);
+    await writeCostSession(sessionDirectory, "priced", addLocalDays(now, -2), 1);
+    await writeSession({
+        directory: sessionDirectory,
+        id: "subscription",
+        at: addLocalDays(now, -1),
+        messages: [
+            assistant("crow", "free-model", usage()),
+            assistant("crow", "free-model", usage({
+                inputTokens: 4_000,
+                outputTokens: 500,
+                totalTokens: 4_500,
+            })),
+        ],
+    });
+    const report = await foldUsageReport({
+        sessionDirectory,
+        window: "7d",
+        now,
+        catalogCacheDir: catalogDir(),
+    });
+    const point = report.timeline.find((entry) =>
+        entry.start === localKey(addLocalDays(now, -1))
+    );
+    expect(point).toMatchObject({
+        spend: 0,
+        tokens: 5_600,
+        byModel: [{
+            provider: "crow",
+            model: "free-model",
+            spend: 0,
+            tokens: 5_600,
+        }],
+    });
+    expect(report.timeline.reduce((sum, entry) => sum + entry.spend, 0)).toBe(1);
+    expect(report.timeline.reduce((sum, entry) => sum + entry.tokens, 0))
+        .toBe(report.totals.totalTokens);
 });
 
 test("an empty window has no timeline points", async () => {

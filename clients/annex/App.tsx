@@ -1,11 +1,9 @@
 import {
     useEffect,
-    useLayoutEffect,
     useMemo,
     useRef,
     useState,
     type KeyboardEvent as InputKeyEvent,
-    type PointerEvent as InputPointerEvent,
 } from "react";
 
 import type {
@@ -30,24 +28,11 @@ import {
     type SessionSortKey,
 } from "./sessions-table.ts";
 import { ANNEX_BUILT_IN_PAGES } from "../../src/annex/built-in-pages.ts";
-import {
-    areaPath,
-    axisMoney,
-    axisTicks,
-    bucketAxisLabel,
-    bucketRangeLabel,
-    CHART_HEIGHT,
-    chartBands,
-    chartScale,
-    chartSeries,
-    labelIndices,
-    monotonePath,
-    nearestIndex,
-} from "./chart.ts";
 import { hasEstimatedSpend } from "./estimate-basis.ts";
 import { money } from "./money.ts";
 import { spendShare, type SpendShare } from "./model-table.ts";
 import { SubscriptionLimitsPanel } from "./SubscriptionLimits.tsx";
+import { UsageChart } from "./UsageChart.tsx";
 
 const WINDOWS: readonly { readonly id: UsageWindowId; readonly label: string }[] = [
     { id: "today", label: "Today" },
@@ -543,7 +528,21 @@ function Overview({
                 ? (
                     <section className="panel">
                         <h2>Spend over time <span>· stacked by model</span></h2>
-                        <SpendChart
+                        <UsageChart
+                            metric="spend"
+                            timeline={timeline}
+                            bucket={timelineBucket}
+                            models={models}
+                        />
+                    </section>
+                )
+                : undefined}
+            {showChart && totals.inputTokens + totals.outputTokens > 0
+                ? (
+                    <section className="panel">
+                        <h2>Tokens over time <span>· stacked by model</span></h2>
+                        <UsageChart
+                            metric="tokens"
                             timeline={timeline}
                             bucket={timelineBucket}
                             models={models}
@@ -1070,281 +1069,6 @@ function Metric(props: {
             {props.delta === undefined
                 ? undefined
                 : <div className="row"><span className="delta">{props.delta}</span></div>}
-        </div>
-    );
-}
-
-function ChartModelList({
-    models,
-}: {
-    readonly models: readonly UsageModelRow[];
-}) {
-    const listRef = useRef<HTMLUListElement>(null);
-    const [overflowing, setOverflowing] = useState(false);
-    const named = useMemo(() => chartSeries(models), [models]);
-    useLayoutEffect(() => {
-        const node = listRef.current;
-        if (node === null) return;
-        const update = () => {
-            setOverflowing(node.scrollHeight > node.clientHeight + 1);
-        };
-        update();
-        const observer = new ResizeObserver(update);
-        observer.observe(node);
-        return () => observer.disconnect();
-    }, [named]);
-    if (named.length === 0) return null;
-    return (
-        <ul
-            ref={listRef}
-            className={`chart-models${overflowing ? " fade" : ""}`}
-        >
-            {named.map((model) => {
-                const share = spendShare([model.row]);
-                return (
-                    <li key={model.key}>
-                        <i className={`swatch ${model.tone}`} />
-                        <span className="name" title={model.key}>{model.key}</span>
-                        <span className="meta">
-                            {share.percentage === undefined
-                                ? <span className="faint">— unpriced</span>
-                                : (
-                                    <>
-                                        <b>{money(model.row.spend)}</b>
-                                        {" · "}
-                                        {share.label} of spend
-                                    </>
-                                )}
-                        </span>
-                    </li>
-                );
-            })}
-        </ul>
-    );
-}
-
-function SpendChart({
-    timeline,
-    bucket,
-    models,
-}: {
-    readonly timeline: UsageReport["timeline"];
-    readonly bucket: UsageReport["timelineBucket"];
-    readonly models: readonly UsageModelRow[];
-}) {
-    const plotRef = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState(0);
-    const [active, setActive] = useState<number | undefined>();
-    const { bands, totals } = useMemo(
-        () => chartBands(timeline, models),
-        [timeline, models],
-    );
-    const count = timeline.length;
-    const scale = chartScale(width, count, Math.max(...totals, 0.01));
-
-    useEffect(() => {
-        const node = plotRef.current;
-        if (node === null) return;
-        const measure = () => setWidth(node.clientWidth);
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(node);
-        return () => observer.disconnect();
-    }, []);
-
-    useEffect(() => {
-        setActive(undefined);
-    }, [timeline]);
-
-    let running = timeline.map(() => 0);
-    const cumulative = bands.map((band) => {
-        running = running.map((value, index) => value + band.values[index]!);
-        return running;
-    });
-    const drawXs = count === 1
-        ? [scale.padLeft, scale.padLeft + scale.plotWidth]
-        : timeline.map((_, index) => scale.x(index));
-    const drawYs = (values: readonly number[]): number[] => (count === 1
-        ? [values[0] ?? 0, values[0] ?? 0]
-        : [...values]).map(scale.y);
-
-    const show = (index: number | undefined) => {
-        setActive(index);
-    };
-
-    const onPointer = (event: InputPointerEvent<HTMLDivElement>) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const ratio = (event.clientX - rect.left - scale.padLeft)
-            / Math.max(scale.plotWidth, 1);
-        if (ratio < -0.02 || ratio > 1.02) {
-            show(undefined);
-            return;
-        }
-        show(nearestIndex(count, ratio));
-    };
-
-    const point = active === undefined ? undefined : timeline[active];
-    const tooltipLeft = active === undefined
-        ? 0
-        : (() => {
-            const x = scale.x(active);
-            return x + 12 + 240 > width
-                ? Math.max(0, x - 12 - 240)
-                : x + 12;
-        })();
-
-    return (
-        <div className="spend-chart">
-            <ChartModelList models={models} />
-            <div
-                ref={plotRef}
-                className="chart-plot"
-                tabIndex={0}
-                aria-label={`Spend over time. ${count} ${bucket} buckets. Use the left and right arrows to read one.`}
-                onPointerMove={onPointer}
-                onPointerLeave={() => show(undefined)}
-                onFocus={() => setActive((current) => current ?? count - 1)}
-                onBlur={() => show(undefined)}
-                onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                        show(undefined);
-                        return;
-                    }
-                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
-                        return;
-                    }
-                    event.preventDefault();
-                    const current = active ?? count - 1;
-                    const step = event.key === "ArrowLeft" ? -1 : 1;
-                    show(Math.min(Math.max(current + step, 0), count - 1));
-                }}
-            >
-                {width > 0
-                    ? (
-                        <svg
-                            className="chart-svg"
-                            width={width}
-                            height={CHART_HEIGHT}
-                            viewBox={`0 0 ${width} ${CHART_HEIGHT}`}
-                            role="img"
-                            aria-label="Stacked spend by model"
-                        >
-                            {axisTicks(scale.max).map((value) => (
-                                <g key={`grid-${value}`}>
-                                    <line
-                                        className="chart-grid"
-                                        x1={scale.padLeft}
-                                        x2={width - scale.padRight}
-                                        y1={scale.y(value)}
-                                        y2={scale.y(value)}
-                                    />
-                                    <text
-                                        className="chart-y"
-                                        x={scale.padLeft - 10}
-                                        y={scale.y(value) + 4}
-                                        textAnchor="end"
-                                    >
-                                        {axisMoney(value)}
-                                    </text>
-                                </g>
-                            ))}
-                            {[...bands].reverse().map((band, reversed) => {
-                                const index = bands.length - 1 - reversed;
-                                const lower = index === 0
-                                    ? undefined
-                                    : drawYs(cumulative[index - 1]!);
-                                return (
-                                    <path
-                                        key={`area-${band.key}`}
-                                        className={`chart-band ${band.tone}`}
-                                        d={areaPath(
-                                            drawXs,
-                                            drawYs(cumulative[index]!),
-                                            lower,
-                                            scale.y(0),
-                                        )}
-                                    />
-                                );
-                            })}
-                            {[...bands].reverse().map((band, reversed) => {
-                                const index = bands.length - 1 - reversed;
-                                return (
-                                    <path
-                                        key={`edge-${band.key}`}
-                                        className={`chart-edge ${band.tone}`}
-                                        d={monotonePath(
-                                            drawXs,
-                                            drawYs(cumulative[index]!),
-                                        )}
-                                    />
-                                );
-                            })}
-                            {labelIndices(count).map((index) => {
-                                const x = count === 1
-                                    ? scale.x(0)
-                                    : index === 0
-                                    ? scale.padLeft
-                                    : index === count - 1
-                                    ? width - scale.padRight
-                                    : scale.x(index);
-                                const anchor = count === 1 || index === 0
-                                    ? "start"
-                                    : index === count - 1
-                                    ? "end"
-                                    : "middle";
-                                return (
-                                    <text
-                                        key={`x-${index}`}
-                                        className="chart-x"
-                                        x={x}
-                                        y={CHART_HEIGHT - 5}
-                                        textAnchor={count === 1 ? "middle" : anchor}
-                                    >
-                                        {bucketAxisLabel(timeline[index]!, bucket)}
-                                    </text>
-                                );
-                            })}
-                            {active === undefined
-                                ? undefined
-                                : (
-                                    <line
-                                        className="chart-cross"
-                                        x1={scale.x(active)}
-                                        x2={scale.x(active)}
-                                        y1={scale.padTop}
-                                        y2={scale.padTop + scale.plotHeight}
-                                    />
-                                )}
-                        </svg>
-                    )
-                    : undefined}
-                {active === undefined || point === undefined
-                    ? undefined
-                    : (
-                        <div
-                            className="chart-tip on"
-                            style={{ left: tooltipLeft, top: scale.padTop }}
-                        >
-                            <div className="when">
-                                {bucketRangeLabel(point, bucket)}
-                            </div>
-                            {bands.map((band) => (
-                                <div key={band.key} className="row">
-                                    <i className={`key ${band.tone}`} />
-                                    <span className="name">{band.label}</span>
-                                    <span className="val">
-                                        {money(band.values[active]!)}
-                                    </span>
-                                </div>
-                            ))}
-                            <div className="row total">
-                                <span />
-                                <span className="name">Total</span>
-                                <span className="val">{money(totals[active]!)}</span>
-                            </div>
-                        </div>
-                    )}
-            </div>
         </div>
     );
 }

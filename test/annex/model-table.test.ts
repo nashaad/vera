@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { spendShare } from "../../clients/annex/model-table.ts";
+import { spendShare, tokenShare } from "../../clients/annex/model-table.ts";
 
 test("unpriced model share has a dash and no bar", () => {
     expect(spendShare([{ kind: "unpriced", share: 0 }])).toEqual({ label: "\u2014" });
@@ -34,4 +34,10 @@ test("Other sums shares before rounding when any folded model is priced", () => 
         { kind: "unpriced", share: 0 },
         { kind: "reported", share: 0 },
     ])).toEqual({ label: "0%", percentage: 0 });
+});
+
+test("token share rounds to a percentage and dashes an empty route", () => {
+    expect(tokenShare(170, 1_000)).toEqual({ label: "17%", percentage: 17 });
+    expect(tokenShare(0, 1_000)).toEqual({ label: "\u2014" });
+    expect(tokenShare(0, 0)).toEqual({ label: "\u2014" });
 });
