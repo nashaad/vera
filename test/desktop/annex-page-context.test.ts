@@ -75,14 +75,19 @@ describe("annex page context", () => {
         await expect(disposed).rejects.toThrow("disposed");
     });
 
-    test("save times out and sends cancellation", async () => {
+    test("save waits for the dialog before starting its timeout", async () => {
         const original = globalThis.setTimeout;
         let timeout: (() => void) | undefined;
-        globalThis.setTimeout = ((callback: () => void) => { timeout = callback; return 1; }) as typeof setTimeout;
+        let delay: number | undefined;
+        globalThis.setTimeout = ((callback: () => void, ms: number) => { timeout = callback; delay = ms; return 1; }) as typeof setTimeout;
         try {
-            const { posts, target } = frame();
+            const { posts, target, send } = frame();
             const context = setupDesktopPageContext(target);
             const result = context.desktop.saveFile("map", async () => "/x/crow/loot/api/export");
+            const id = posts.at(-1)?.data.id;
+            expect(timeout).toBeUndefined();
+            send("ready", { id }, "file://", undefined, "vera-pane-save-v1");
+            expect(delay).toBe(120_000);
             timeout?.();
             await expect(result).rejects.toThrow("timed out");
             expect(posts.at(-1)?.data.kind).toBe("cancel");

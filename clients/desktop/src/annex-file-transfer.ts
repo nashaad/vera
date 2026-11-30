@@ -7,6 +7,40 @@ import { ANNEX_FILE_SAVE_MAX_BYTES, type AnnexFileSaveTask, type AnnexFileSaveTa
 
 const TIMEOUT_MS = 55_000;
 
+async function validZip(file: Awaited<ReturnType<typeof open>>, size: number): Promise<boolean> {
+    const length = Math.min(size, 65_557);
+    const tail = Buffer.alloc(length);
+    const read = await file.read(tail, 0, length, size - length);
+    if (read.bytesRead !== length) return false;
+    for (let i = length - 22; i >= 0; i--) {
+        if (tail.readUInt32LE(i) !== 0x06054b50 || i + 22 + tail.readUInt16LE(i + 20) !== length) continue;
+        const disk = tail.readUInt16LE(i + 4);
+        const directoryDisk = tail.readUInt16LE(i + 6);
+        const diskEntries = tail.readUInt16LE(i + 8);
+        const entries = tail.readUInt16LE(i + 10);
+        const directorySize = tail.readUInt32LE(i + 12);
+        const directoryOffset = tail.readUInt32LE(i + 16);
+        if (disk !== 0 || directoryDisk !== 0 || diskEntries !== entries) return false;
+        const eocdOffset = size - length + i;
+        if (entries !== 0xffff && directorySize !== 0xffffffff && directoryOffset !== 0xffffffff) {
+            return directoryOffset + directorySize <= eocdOffset;
+        }
+        if (eocdOffset < 20) return false;
+        const locator = Buffer.alloc(20);
+        if ((await file.read(locator, 0, 20, eocdOffset - 20)).bytesRead !== 20 || locator.readUInt32LE(0) !== 0x07064b50
+            || locator.readUInt32LE(4) !== 0 || locator.readUInt32LE(16) !== 1) return false;
+        const offset = locator.readBigUInt64LE(8);
+        if (offset > BigInt(Number.MAX_SAFE_INTEGER) || offset + 56n > BigInt(eocdOffset - 20)) return false;
+        const record = Buffer.alloc(56);
+        if ((await file.read(record, 0, 56, Number(offset))).bytesRead !== 56 || record.readUInt32LE(0) !== 0x06064b50
+            || record.readBigUInt64LE(4) < 44n || offset + 12n + record.readBigUInt64LE(4) !== BigInt(eocdOffset - 20)
+            || record.readUInt32LE(16) !== 0 || record.readUInt32LE(20) !== 0
+            || record.readBigUInt64LE(24) !== record.readBigUInt64LE(32)) return false;
+        return record.readBigUInt64LE(48) + record.readBigUInt64LE(40) <= offset;
+    }
+    return false;
+}
+
 export async function transferAnnexFile(task: AnnexFileSaveTask, report: TaskReport): Promise<AnnexFileSaveTaskReply> {
     const controller = new AbortController();
     report.onCancel(() => controller.abort());
@@ -23,7 +57,6 @@ export async function transferAnnexFile(task: AnnexFileSaveTask, report: TaskRep
         const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
             const request = (url.protocol === "https:" ? https : http).get(url, {
                 signal: controller.signal,
-                ...(host === "localhost" ? { lookup: (_hostname, _options, callback) => callback(null, "127.0.0.1", 4) } : {}),
             }, resolve);
             request.on("error", reject);
         });
@@ -63,6 +96,7 @@ export async function transferAnnexFile(task: AnnexFileSaveTask, report: TaskRep
         }
         if (controller.signal.aborted) throw new Error("Transfer cancelled");
         if (expected !== undefined && expected !== bytes) throw new Error("Transfer length mismatch");
+        if (response.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() === "application/zip" && !await validZip(file, bytes)) throw new Error("Invalid ZIP archive");
         await file.close();
         file = undefined;
         return { ok: true, bytes };

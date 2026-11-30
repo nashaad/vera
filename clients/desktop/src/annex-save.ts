@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { open, rename, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { TaskProcess } from "./tasks/runner.ts";
 
@@ -130,6 +131,19 @@ export class AnnexSave {
                 if (ticket.controller.signal.aborted) void unlink(temporaryPath).catch(() => {});
             } });
             if (!reply.ok || ticket.controller.signal.aborted || this.tickets.get(id) !== ticket || ticket.expires <= Date.now()
+                || !same(this.deps.verify(owner, ticket.frameName, ticket.pagePath), ticket.frame)) return fail();
+            let mode: number;
+            try {
+                const target = await lstat(ticket.target);
+                if (!target.isFile()) return fail();
+                mode = target.mode & 0o7777;
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+                mode = 0o666 & ~process.umask();
+            }
+            const temporary = await open(temporaryPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+            try { await temporary.chmod(mode); } finally { await temporary.close(); }
+            if (ticket.controller.signal.aborted || this.tickets.get(id) !== ticket || ticket.expires <= Date.now()
                 || !same(this.deps.verify(owner, ticket.frameName, ticket.pagePath), ticket.frame)) return fail();
             await rename(temporaryPath, ticket.target);
             ticket.temporaryPath = undefined;

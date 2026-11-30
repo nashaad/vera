@@ -16,6 +16,33 @@ let release: (() => void) | undefined;
 beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "annex-save-"));
     server = createServer((req, res) => {
+        if (req.url?.startsWith("/zip-")) {
+            const footer = Buffer.alloc(22);
+            footer.writeUInt32LE(req.url === "/zip-wrong" ? 0x12345678 : 0x06054b50, 0);
+            let body = req.url === "/zip-truncated" ? footer.subarray(0, 17) : footer;
+            if (req.url === "/zip-comment") {
+                footer.writeUInt16LE(4, 20);
+                body = Buffer.concat([footer, Buffer.from("crow")]);
+            }
+            if (req.url === "/zip-multidisk") footer.writeUInt16LE(1, 4);
+            if (req.url === "/zip-bounds") footer.writeUInt32LE(23, 16);
+            if (req.url === "/zip64") {
+                const record = Buffer.alloc(56);
+                record.writeUInt32LE(0x06064b50, 0);
+                record.writeBigUInt64LE(44n, 4);
+                const locator = Buffer.alloc(20);
+                locator.writeUInt32LE(0x07064b50, 0);
+                locator.writeUInt32LE(1, 16);
+                footer.writeUInt16LE(0xffff, 8);
+                footer.writeUInt16LE(0xffff, 10);
+                footer.writeUInt32LE(0xffffffff, 12);
+                footer.writeUInt32LE(0xffffffff, 16);
+                body = Buffer.concat([record, locator, footer]);
+            }
+            res.writeHead(200, { "content-type": "application/zip; charset=binary", "content-length": body.length });
+            res.end(body);
+            return;
+        }
         if (req.url === "/error") { res.writeHead(500).end(); return; }
         if (req.url === "/redirect") { res.writeHead(302, { location: "/ok" }).end(); return; }
         if (req.url === "/large") { res.writeHead(200, { "content-length": ANNEX_FILE_SAVE_MAX_BYTES + 1 }).end(); return; }
@@ -71,6 +98,12 @@ describe("annex file save", () => {
         const path = await temp("ok");
         expect(await runAnnexFileSaveTask({ url: `${base}/ok`, temporaryPath: path }, report().report)).toEqual({ ok: true, bytes: 11 });
         expect(await readFile(path, "utf8")).toBe("hello world");
+    });
+    test("validates ZIP footers but leaves other content unchanged", async () => {
+        for (const [endpoint, ok] of [["zip-complete", true], ["zip-comment", true], ["zip64", true], ["zip-truncated", false], ["zip-wrong", false], ["zip-multidisk", false], ["zip-bounds", false], ["ok", true]] as const) {
+            const path = await temp(`check-${endpoint}`);
+            expect((await runAnnexFileSaveTask({ url: `${base}/${endpoint}`, temporaryPath: path }, report().report)).ok).toBe(ok);
+        }
     });
     for (const endpoint of ["error", "redirect", "large", "short", "stream-large"]) test(`rejects ${endpoint}`, async () => {
         const path = await temp(endpoint);

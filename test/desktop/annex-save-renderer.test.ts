@@ -17,13 +17,15 @@ function fixture() {
     let allow = true;
     let failure: string | undefined;
     let hidden = false;
+    let beginWait: Promise<void> = Promise.resolve();
+    let completeWait: Promise<void> = Promise.resolve();
     const child = { postMessage: (value: unknown) => posts.push(value) };
     const element = { isConnected: true, contentWindow: child, closest: () => hidden ? {} : null, getBoundingClientRect: () => ({ x: 1, y: 2, width: 30, height: 40 }) };
     const document = { visibilityState: "visible", activeElement: element, addEventListener() {}, removeEventListener() {} };
     const bridge = {
         verifyAnnexFrame: async () => ({ identity: "1:1", generation, documentGeneration: generation }),
-        beginAnnexFileSave: async () => { begins++; if (!allow) throw new Error("no gesture"); return "secret"; },
-        completeAnnexFileSave: async (_ticket: string, url: string) => { if (failure !== undefined) throw new Error(failure); completed.push(url); },
+        beginAnnexFileSave: async () => { begins++; await beginWait; if (!allow) throw new Error("no gesture"); return "secret"; },
+        completeAnnexFileSave: async (_ticket: string, url: string) => { await completeWait; if (failure !== undefined) throw new Error(failure); completed.push(url); },
         cancelAnnexFileSave: async (ticket: string) => { cancelled.push(ticket); },
     };
     Object.defineProperty(globalThis, "window", { configurable: true, value: { veraDesktop: bridge, addEventListener: (_: string, fn: typeof listener) => { listener = fn; }, removeEventListener() {} } });
@@ -33,6 +35,8 @@ function fixture() {
     return {
         posts, cancelled, completed, child, loaded,
         begins: () => begins,
+        delayBegin: (wait: Promise<void>) => { beginWait = wait; },
+        delayComplete: (wait: Promise<void>) => { completeWait = wait; },
         noGesture: () => { allow = false; },
         failCompletion: (reason: string) => { failure = reason; },
         hide: () => { hidden = true; },
@@ -64,6 +68,46 @@ describe("annex save renderer", () => {
             expect(f.completed).toEqual([`${origin}/x/crow/loot/api/export`]);
             expect(f.posts.at(-1).kind).toBe("saved");
         } finally { f.cleanup(); }
+    });
+    test("the deadline starts after the dialog and cancels a stalled transfer", async () => {
+        const originalSetTimeout = globalThis.setTimeout;
+        const originalClearTimeout = globalThis.clearTimeout;
+        let now = 0;
+        let timer: { at: number; callback: () => void } | undefined;
+        globalThis.setTimeout = ((callback: () => void, delay: number) => {
+            timer = { at: now + delay, callback };
+            return 1;
+        }) as typeof setTimeout;
+        globalThis.clearTimeout = (() => { timer = undefined; }) as typeof clearTimeout;
+        const advance = (ms: number) => {
+            now += ms;
+            if (timer !== undefined && timer.at <= now) { const callback = timer.callback; timer = undefined; callback(); }
+        };
+        const f = fixture();
+        let openDialog!: () => void;
+        let finishTransfer!: () => void;
+        f.delayBegin(new Promise<void>((resolve) => { openDialog = resolve; }));
+        f.delayComplete(new Promise<void>((resolve) => { finishTransfer = resolve; }));
+        try {
+            f.send("begin", { name: "map" });
+            advance(121_000);
+            await flush();
+            expect(f.posts).toEqual([]);
+            openDialog(); await flush();
+            expect(f.posts.at(-1).kind).toBe("ready");
+            f.send("prepared", { url: `${origin}/x/crow/loot/api/export` }); await flush();
+            advance(119_999);
+            expect(f.cancelled).toEqual([]);
+            advance(1);
+            expect(f.cancelled).toEqual(["secret"]);
+            expect(f.posts.at(-1)).toEqual({ channel: "vera-pane-save-v1", id, kind: "error", error: "File save timed out." });
+            finishTransfer(); await flush();
+            expect(f.posts.at(-1).kind).toBe("error");
+        } finally {
+            f.cleanup();
+            globalThis.setTimeout = originalSetTimeout;
+            globalThis.clearTimeout = originalClearTimeout;
+        }
     });
     test("navigation cancels a ticket and refuses completion", async () => {
         const f = fixture();

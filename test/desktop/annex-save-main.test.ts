@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AnnexSave, AnnexSaveWorker, saveUrlValid } from "../../clients/desktop/src/annex-save.ts";
@@ -127,6 +127,32 @@ describe("annex main save", () => {
         s.save.clear(s.owner);
         await expect(s.save.complete(s.owner, ids[0], url)).rejects.toThrow();
         expect(await readFile(s.target, "utf8")).toBe("original");
+    });
+    test("preserves the mode on an existing destination", async () => {
+        const s = await setup();
+        await chmod(s.target, 0o4751);
+        s.save.mouse(s.owner, 30, 50);
+        await s.save.complete(s.owner, await s.begin(), url);
+        expect((await stat(s.target)).mode & 0o7777).toBe(0o4751);
+        expect(await readFile(s.target, "utf8")).toBe("saved");
+    });
+    test("new destinations use the process umask", async () => {
+        const s = await setup();
+        await unlink(s.target);
+        s.save.mouse(s.owner, 30, 50);
+        await s.save.complete(s.owner, await s.begin(), url);
+        expect((await stat(s.target)).mode & 0o7777).toBe(0o666 & ~process.umask());
+    });
+    test("refuses a symlink destination without changing its target", async () => {
+        const s = await setup();
+        const other = join(s.dir, "other");
+        await writeFile(other, "other");
+        await unlink(s.target);
+        await symlink(other, s.target);
+        s.save.mouse(s.owner, 30, 50);
+        await expect(s.save.complete(s.owner, await s.begin(), url)).rejects.toThrow();
+        expect(await readFile(other, "utf8")).toBe("other");
+        expect((await readdir(s.dir)).sort()).toEqual(["other", "target"]);
     });
     test("failure preserves the target and removes the temporary", async () => {
         const s = await setup();

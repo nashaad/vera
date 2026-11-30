@@ -18,7 +18,7 @@ export function setupDesktopPageContext(target: Window = window): {
     const draftListeners = new Set<(available: boolean) => void>();
     const outstanding = new Map<string, string>();
     let disposed = false;
-    let save: { id: string; timer: ReturnType<typeof setTimeout>; resolve: (value: "saved" | "cancelled") => void; reject: (error: Error) => void; prepare: () => Promise<string>; phase: "begin" | "prepare" | "complete" } | undefined;
+    let save: { id: string; timer?: ReturnType<typeof setTimeout>; resolve: (value: "saved" | "cancelled") => void; reject: (error: Error) => void; prepare: () => Promise<string>; phase: "begin" | "prepare" | "complete" } | undefined;
     const cancelSave = (error: Error): void => {
         const current = save;
         if (current === undefined) return;
@@ -51,6 +51,7 @@ export function setupDesktopPageContext(target: Window = window): {
                 clearTimeout(current.timer);
                 current.resolve("cancelled");
             } else if (message.kind === "ready" && current.phase === "begin") {
+                current.timer = setTimeout(() => cancelSave(new Error("File save timed out.")), SAVE_TIMEOUT_MS);
                 current.phase = "prepare";
                 void Promise.resolve().then(current.prepare).then((value) => {
                     if (save !== current) return;
@@ -146,8 +147,7 @@ export function setupDesktopPageContext(target: Window = window): {
                 if (typeof suggestedName !== "string" || suggestedName.length === 0 || suggestedName.length > 255 || typeof prepare !== "function") return Promise.reject(new Error("Invalid file save request."));
                 const id = crypto.randomUUID();
                 return new Promise((resolve, reject) => {
-                    const timer = setTimeout(() => cancelSave(new Error("File save timed out.")), SAVE_TIMEOUT_MS);
-                    save = { id, timer, resolve, reject, prepare, phase: "begin" };
+                    save = { id, resolve, reject, prepare, phase: "begin" };
                     post({ channel: SAVE_CHANNEL, kind: "begin", id, name: suggestedName });
                 });
             },

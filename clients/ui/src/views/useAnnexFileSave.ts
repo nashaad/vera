@@ -15,7 +15,7 @@ function sameFrame(a: Identity, b: Identity): boolean {
 
 interface Save {
     readonly id: string;
-    readonly timer: ReturnType<typeof setTimeout>;
+    timer?: ReturnType<typeof setTimeout>;
     identity?: Identity;
     ticket?: string;
     phase: "begin" | "ready" | "complete";
@@ -57,7 +57,7 @@ export function setupAnnexFileSave(frame: RefObject<HTMLIFrameElement | null>, a
             if (message.kind === "begin") {
                 if (pending !== undefined || used.has(message.id) || used.size >= 1024 || typeof message.name !== "string" || message.name.length === 0 || message.name.length > 255) return;
                 used.add(message.id);
-                const current: Save = { id: message.id, phase: "begin", timer: setTimeout(() => cancel("File save timed out."), TIMEOUT_MS) };
+                const current: Save = { id: message.id, phase: "begin" };
                 pending = current;
                 const rect = element.getBoundingClientRect();
                 const before = verify();
@@ -67,6 +67,7 @@ export function setupAnnexFileSave(frame: RefObject<HTMLIFrameElement | null>, a
                         return undefined;
                     }
                     current.ticket = ticket;
+                    if (ticket !== undefined) current.timer = setTimeout(() => cancel("File save timed out."), TIMEOUT_MS);
                     return ticket;
                 });
                 void Promise.all([before, started]).then(async ([identity, ticket]) => {
