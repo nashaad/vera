@@ -3,7 +3,7 @@ import { merge3 } from "../core/merge3.ts";
 import type { NoteConflict } from "../types.ts";
 import { ConflictBuffer, type LiveConflict, UntrackedConflictError } from "./conflict-buffer.ts";
 import { placeConflict } from "./conflict-placement.ts";
-import { sourceChangeSet } from "./source-change-set.ts";
+import { mapConflictRange, sourceChangeSet } from "./source-change-set.ts";
 
 export interface ConflictSaveSnapshot {
     readonly text: string;
@@ -41,9 +41,7 @@ export function prepareConflictSave(
                 throw new UntrackedConflictError();
             }
         }
-        const nextFrom = mapped.mapPos(from, -1);
-        const association = from === to || sent.slice(to - 1, to) !== "\n" ? 1 : -1;
-        const nextTo = mapped.mapPos(to, association);
+        const { from: nextFrom, to: nextTo } = mapConflictRange(mapped, { from, to });
         if (nextTo < nextFrom || (nextFrom === nextTo && to > from)) throw new UntrackedConflictError();
         regions.push({ from: nextFrom, to: nextTo, conflict: { ...conflict, kept: saved.slice(nextFrom, nextTo) } });
     }

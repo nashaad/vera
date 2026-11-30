@@ -2,7 +2,7 @@ import { noteChanges } from "../changes.ts";
 import { lines } from "../core/diff.ts";
 import { merge3, type MergeConflict, type MergeSuccess } from "../core/merge3.ts";
 import type { NoteTextChange } from "../types.ts";
-import { sourceChangeSet } from "./source-change-set.ts";
+import { mapConflictRange, sourceChangeSet } from "./source-change-set.ts";
 
 export interface LiveConflict {
     readonly id: number;
@@ -92,14 +92,13 @@ export class ConflictBuffer {
 
     prepare(base: string, mine: string, head: string): { text: string; conflicts: readonly LiveConflict[] } {
         if (this.paused) throw new UntrackedConflictError();
-        const merged = merge(base, mine, head);
-        const restored = restoreConflicts(merged, mine);
-        let nextId = this.conflicts.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
-        const fresh: LiveConflict[] = restored.regions.map((region) => ({ ...region, id: nextId++ }));
-        if (this.conflicts.length === 0) return { text: restored.text, conflicts: fresh };
+        if (this.conflicts.length === 0) {
+            const restored = restoreConflicts(merge(base, mine, head), mine);
+            const conflicts = restored.regions.map((region, index) => ({ ...region, id: index + 1 }));
+            return { text: restored.text, conflicts };
+        }
 
         const prior = this.list(mine);
-        const visibleRanges = mapRanges(prior, noteChanges(mine, restored.text), mine);
         const projected = this.project(mine);
         let shift = 0;
         const projectedRanges = prior.map((conflict) => {
@@ -109,7 +108,15 @@ export class ConflictBuffer {
             return { from, to: from + length };
         });
         const safe = merge(base, projected, head);
-        const safeRanges = mapRanges(projectedRanges, noteChanges(projected, safe.text), projected);
+        const safeChanges = noteChanges(projected, safe.text);
+        const stable = rebaseTracked(base, mine, head, projected, projectedRanges, prior, safe.text);
+        if (stable !== undefined) return stable;
+
+        const restored = restoreConflicts(merge(base, mine, head), mine);
+        let nextId = this.conflicts.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
+        const fresh: LiveConflict[] = restored.regions.map((region) => ({ ...region, id: nextId++ }));
+        const visibleRanges = mapRanges(prior, noteChanges(mine, restored.text), mine);
+        const safeRanges = mapRanges(projectedRanges, safeChanges, projected);
         const conflicts: LiveConflict[] = [];
         for (let index = 0; index < prior.length; index++) {
             const old = prior[index]!;
@@ -347,11 +354,96 @@ function mapRanges(ranges: readonly MappedRange[], changes: readonly NoteTextCha
             if ((change.from < range.from && change.to > range.from)
                 || (change.from < range.to && change.to > range.to)) throw new UntrackedConflictError();
         }
-        const from = mapped.mapPos(range.from, -1);
-        const to = mapped.mapPos(range.to, endAssociation(range.from, range.to, text));
+        const { from, to } = mapConflictRange(mapped, range);
         if (to < from || (from === to && range.to > range.from)) throw new UntrackedConflictError();
         return { from, to };
     });
+}
+
+function unchangedRange(range: MappedRange, changes: readonly NoteTextChange[]): boolean {
+    return changes.every((change) => change.from === change.to
+        ? change.from <= range.from || change.from >= range.to
+        : change.from >= range.to || change.to <= range.from);
+}
+
+function rebaseTracked(
+    base: string,
+    mine: string,
+    head: string,
+    projected: string,
+    projectedRanges: readonly MappedRange[],
+    prior: readonly LiveConflict[],
+    safe: string,
+): { text: string; conflicts: readonly LiveConflict[] } | undefined {
+    const baseChanges = noteChanges(projected, base);
+    const headChanges = noteChanges(projected, head);
+    if (!projectedRanges.every(range => unchangedRange(range, baseChanges) && unchangedRange(range, headChanges))) return undefined;
+    try {
+        const baseRanges = mapRanges(projectedRanges, baseChanges, projected);
+        const headRanges = mapRanges(projectedRanges, headChanges, projected);
+        if (base === projected && safe === head) {
+            const replacements: NoteTextChange[] = [];
+            const conflicts: LiveConflict[] = [];
+            let shift = 0;
+            for (let index = 0; index < prior.length; index++) {
+                const conflict = prior[index]!;
+                const range = headRanges[index]!;
+                const original = projectedRanges[index]!;
+                const kept = head.slice(range.from, range.to);
+                if (kept !== projected.slice(original.from, original.to)) return undefined;
+                const visible = conflict.mineInDocument === false ? kept : mine.slice(conflict.from, conflict.to);
+                if (conflict.mineInDocument !== false) replacements.push({ ...range, insert: visible });
+                const from = range.from + shift;
+                conflicts.push({ ...conflict, from, to: from + visible.length, kept });
+                shift += visible.length - (range.to - range.from);
+            }
+            for (let index = 1; index < conflicts.length; index++) {
+                if (rangesOverlap(conflicts[index - 1]!, conflicts[index]!)) return undefined;
+            }
+            return { text: apply(head, replacements), conflicts };
+        }
+        const replacement = (ranges: readonly MappedRange[], source: string): NoteTextChange[] | undefined => {
+            const changes: NoteTextChange[] = [];
+            for (let index = 0; index < ranges.length; index++) {
+                const range = ranges[index]!;
+                const projectedRange = projectedRanges[index]!;
+                if (source.slice(range.from, range.to) !== projected.slice(projectedRange.from, projectedRange.to)) return undefined;
+                const conflict = prior[index]!;
+                changes.push({ ...range, insert: mine.slice(conflict.from, conflict.to) });
+            }
+            return changes;
+        };
+        const baseReplacements = replacement(baseRanges, base);
+        const headReplacements = replacement(headRanges, head);
+        if (baseReplacements === undefined || headReplacements === undefined) return undefined;
+        const merged = merge3(apply(base, baseReplacements), mine, apply(head, headReplacements));
+        if (!merged.ok) return undefined;
+        const restored = restoreConflicts(merged, mine);
+        const ranges = mapRanges(prior, noteChanges(mine, restored.text), mine);
+        if (ranges.some((range, index) => {
+            const old = prior[index]!;
+            return restored.text.slice(range.from, range.to) !== mine.slice(old.from, old.to)
+                || restored.regions.some(region => rangesOverlap(region, range));
+        })) return undefined;
+        const conflicts: LiveConflict[] = prior.map((conflict, index) => {
+            const range = ranges[index]!;
+            const kept = headRanges[index]!;
+            return { ...conflict, ...range, kept: head.slice(kept.from, kept.to) };
+        });
+        let nextId = prior.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
+        for (const region of restored.regions) conflicts.push({ ...region, id: nextId++ });
+        conflicts.sort((left, right) => left.from - right.from);
+        for (let index = 1; index < conflicts.length; index++) {
+            if (rangesOverlap(conflicts[index - 1]!, conflicts[index]!)) return undefined;
+        }
+        const projection = apply(restored.text, conflicts.filter(conflict => conflict.mineInDocument !== false)
+            .map(conflict => ({ from: conflict.from, to: conflict.to, insert: conflict.kept })));
+        if (projection !== safe) return undefined;
+        return { text: restored.text, conflicts };
+    } catch (error) {
+        if (error instanceof UntrackedConflictError) return undefined;
+        throw error;
+    }
 }
 
 function rangesOverlap(left: MappedRange, right: MappedRange): boolean {
