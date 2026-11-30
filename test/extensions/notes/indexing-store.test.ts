@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -192,6 +192,80 @@ test("a transient indexing lock is retried and the timer stops on close", async 
         store.close();
         database.close();
         log.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("batch failures back off, throttle repeated errors, and reset after success", () => {
+    const dir = mkdtempSync(join(tmpdir(), "notes-index-"));
+    const path = join(dir, "notes.db");
+    jest.useFakeTimers();
+    const timer = spyOn(globalThis, "setTimeout");
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const store = NotesStore.open(path);
+    const database = new Database(path);
+    const delays = () => timer.mock.calls.map((call) => call[1]);
+    let closed = false;
+    try {
+        database.exec(`UPDATE note_index_state SET phase = 'titles', cursor = 0;
+            CREATE TRIGGER reject_index BEFORE UPDATE ON note_index_state
+            BEGIN SELECT RAISE(ABORT, 'first failure'); END`);
+        jest.advanceTimersByTime(0);
+        expect(delays()).toEqual([0, 1000]);
+        expect(log).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(999);
+        expect(delays()).toHaveLength(2);
+        jest.advanceTimersByTime(1);
+        expect(delays()).toEqual([0, 1000, 2000]);
+        expect(log).toHaveBeenCalledTimes(1);
+
+        database.exec(`DROP TRIGGER reject_index;
+            CREATE TRIGGER reject_index BEFORE UPDATE ON note_index_state
+            BEGIN SELECT RAISE(ABORT, 'second failure'); END`);
+        jest.advanceTimersByTime(2000);
+        expect(delays().at(-1)).toBe(4000);
+        expect(log).toHaveBeenCalledTimes(2);
+        expect(String(log.mock.calls[1]![1])).toContain("second failure");
+
+        for (const [delay, nextDelay, logs] of [
+            [4000, 8000, 2],
+            [8000, 16000, 2],
+            [16000, 32000, 2],
+            [32000, 60000, 3],
+            [60000, 60000, 4],
+        ] as const) {
+            const count = delays().length;
+            jest.advanceTimersByTime(delay - 1);
+            expect(delays()).toHaveLength(count);
+            jest.advanceTimersByTime(1);
+            expect(delays()).toHaveLength(count + 1);
+            expect(delays().at(-1)).toBe(nextDelay);
+            expect(log).toHaveBeenCalledTimes(logs);
+        }
+
+        database.exec(`DROP TRIGGER reject_index;
+            CREATE TRIGGER reject_index BEFORE UPDATE ON note_index_state WHEN OLD.phase = 'refs'
+            BEGIN SELECT RAISE(ABORT, 'refs failure'); END`);
+        jest.advanceTimersByTime(60_000);
+        jest.advanceTimersByTime(1);
+        expect(database.query<{ phase: string }, []>("SELECT phase FROM note_index_state").get()?.phase).toBe("refs");
+        expect(delays().slice(-2)).toEqual([0, 1000]);
+        expect(String(log.mock.calls.at(-1)?.[1])).toContain("refs failure");
+
+        const scheduled = delays().length;
+        const logged = log.mock.calls.length;
+        store.close();
+        closed = true;
+        jest.advanceTimersByTime(60_000);
+        expect(delays()).toHaveLength(scheduled);
+        expect(log).toHaveBeenCalledTimes(logged);
+    } finally {
+        if (!closed) store.close();
+        database.close();
+        timer.mockRestore();
+        log.mockRestore();
+        jest.useRealTimers();
         rmSync(dir, { recursive: true, force: true });
     }
 });

@@ -79,48 +79,6 @@ test("history schema version 2 upgrades link indexes without losing revisions or
     });
 });
 
-test("version 3 without index state preserves existing references", () => {
-    withPath((path) => {
-        const store = NotesStore.open(path);
-        const target = store.create({ title: "Lantern", text: "light", author: "person" });
-        const source = store.create({ title: "Map", text: "[[Lantern]]", author: "person" });
-        store.close();
-        const raw = new Database(path);
-        raw.exec("DROP TABLE note_index_state");
-        const before = raw.query("SELECT * FROM refs").all();
-        expect(before).toHaveLength(1);
-        raw.close();
-
-        const reopened = NotesStore.open(path);
-        const checked = new Database(path);
-        try {
-            expect(checked.query("SELECT phase, cursor, failed FROM note_index_state").get()).toEqual({ phase: "done", cursor: 0, failed: 0 });
-            expect(checked.query("SELECT * FROM refs").all()).toEqual(before);
-            expect(reopened.backlinks(target.id).backlinks.map((entry) => entry.id)).toEqual([source.id]);
-        } finally {
-            checked.close();
-            reopened.close();
-        }
-    });
-});
-
-test("version 3 missing link tables is rejected without creating index state", () => {
-    withPath((path) => {
-        const store = NotesStore.open(path);
-        store.close();
-        const raw = new Database(path);
-        raw.exec("DROP TABLE note_index_state; DROP TABLE refs");
-        raw.close();
-        expect(() => NotesStore.open(path)).toThrow("schema 3 is missing link tables");
-        const checked = new Database(path);
-        try {
-            expect(checked.query("SELECT name FROM sqlite_master WHERE name = 'note_index_state'").get()).toBeNull();
-        } finally {
-            checked.close();
-        }
-    });
-});
-
 test("a failed migration rolls back every earlier schema change", () => {
     withPath((path) => {
         const database = new Database(path);

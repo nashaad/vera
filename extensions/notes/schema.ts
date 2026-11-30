@@ -2,22 +2,9 @@ import type { Database } from "bun:sqlite";
 export const NOTES_SCHEMA_VERSION = 3;
 
 export function migrateNotes(database: Database): void {
-    if (schemaVersion(database) === NOTES_SCHEMA_VERSION && hasIndexState(database)) return;
+    if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
     const migrate = database.transaction(() => {
         const version = schemaVersion(database);
-        if (version === NOTES_SCHEMA_VERSION) {
-            if (hasIndexState(database)) return;
-            const refs = database.query<{ count: number }, []>(
-                "SELECT count(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('ref_targets', 'refs', 'note_titles')",
-            ).get()!.count;
-            if (refs !== 3) throw new Error("notes database schema 3 is missing link tables");
-            database.exec(`
-                CREATE TABLE note_index_state (phase TEXT NOT NULL, cursor INTEGER NOT NULL, failed INTEGER NOT NULL DEFAULT 0);
-                INSERT INTO note_index_state (phase, cursor) VALUES ('done', 0);
-            `);
-            return;
-        }
-
         if (version < 1) database.exec(`
             CREATE TABLE documents (
                 seq INTEGER PRIMARY KEY,
@@ -127,12 +114,6 @@ export function migrateNotes(database: Database): void {
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });
     migrate.immediate();
-}
-
-function hasIndexState(database: Database): boolean {
-    return database.query<{ count: number }, []>(
-        "SELECT count(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'note_index_state'",
-    ).get()!.count === 1;
 }
 
 function schemaVersion(database: Database): number {

@@ -72,6 +72,9 @@ export class NotesStore {
 
     private constructor(private readonly database: Database) {
         let firstBatch = true;
+        let retryDelay = 1000;
+        let lastError: string | undefined;
+        let lastErrorLogAt = 0;
         const index = (): void => {
             this.indexTimer = undefined;
             try {
@@ -82,14 +85,23 @@ export class NotesStore {
                     }
                     firstBatch = false;
                 }
-                if (indexNotesBatch(this.database)) {
+                const more = indexNotesBatch(this.database);
+                retryDelay = 1000;
+                if (more) {
                     this.indexTimer = setTimeout(index, 0);
                     this.indexTimer.unref();
                 }
             } catch (error) {
-                console.error("Notes indexing failed:", error);
-                this.indexTimer = setTimeout(index, 1000);
+                const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+                const now = Date.now();
+                if (message !== lastError || now - lastErrorLogAt >= 60_000) {
+                    console.error("Notes indexing failed:", error);
+                    lastError = message;
+                    lastErrorLogAt = now;
+                }
+                this.indexTimer = setTimeout(index, retryDelay);
                 this.indexTimer.unref();
+                retryDelay = Math.min(retryDelay * 2, 60_000);
             }
         };
         this.indexTimer = setTimeout(index, 0);
