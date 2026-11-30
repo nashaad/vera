@@ -9,13 +9,16 @@ import {
     type ParseAgentOptions,
 } from "./definition.ts";
 import { veraProfileDirectory } from "../profile-paths.ts";
+import { runtimePath } from "../release/runtime-path.ts";
 import {
     readPluginCatalog,
     type PluginCatalog,
     type PluginRoot,
 } from "../plugins/catalog.ts";
 
-export type AgentScope = "project" | "user" | "extension" | "plugin";
+declare const __VERA_BUNDLED_AGENTS_DIRECTORY__: string | undefined;
+
+export type AgentScope = "system" | "project" | "user" | "extension" | "plugin";
 
 export interface CatalogAgent {
     readonly definition: AgentDefinition;
@@ -30,6 +33,13 @@ export interface AgentCatalog {
     readonly notices: readonly string[];
 }
 
+export function bundledAgentDirectory(): string {
+    const directory = typeof __VERA_BUNDLED_AGENTS_DIRECTORY__ === "string"
+        ? __VERA_BUNDLED_AGENTS_DIRECTORY__
+        : "bundled";
+    return runtimePath(join(import.meta.dir, directory), "src/agents/bundled");
+}
+
 export function userAgentDirectory(): string {
     return join(veraProfileDirectory(), "agents");
 }
@@ -39,8 +49,8 @@ export function projectAgentDirectory(projectRoot: string): string {
 }
 
 export interface LoadAgentCatalogOptions extends ParseAgentOptions {
-    // Without a project root only extension, plugin and user agents load.
     readonly projectRoot?: string;
+    readonly systemDirectory?: string;
     readonly userDirectory?: string;
     readonly projectDirectory?: string;
     readonly registered?: readonly AgentDefinition[];
@@ -54,7 +64,22 @@ export async function loadAgentCatalog(
     const notices: string[] = [];
     const byName = new Map<string, CatalogAgent>();
 
+    for (const agent of await readRoot(
+        options.systemDirectory ?? bundledAgentDirectory(),
+        "system",
+        notices,
+        options,
+        { writable: false },
+    )) {
+        byName.set(agent.definition.name, agent);
+    }
     for (const definition of options.registered ?? []) {
+        const previous = byName.get(definition.name);
+        if (previous?.scope === "system") {
+            notices.push(
+                `agent ${definition.name}: extension definition shadows the system one`,
+            );
+        }
         byName.set(definition.name, {
             definition,
             scope: "extension",
@@ -110,7 +135,7 @@ export async function loadAgentCatalog(
     if (!byName.has(DEFAULT_AGENT.name)) {
         byName.set(DEFAULT_AGENT.name, {
             definition: DEFAULT_AGENT,
-            scope: "extension",
+            scope: "system",
             writable: false,
         });
     }

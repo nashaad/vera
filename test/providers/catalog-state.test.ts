@@ -5,6 +5,56 @@ import { join } from "node:path";
 import { startingVeraConfig } from "../../src/config.ts";
 import { connectedProviderCatalogs, modelsFromConnectedCatalogs } from "../../src/providers/catalog-state.ts";
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
+import { catalogRefreshScope, writeCatalogRefreshRecord } from "../../src/model/catalog-refresh-store.ts";
+import { configuredProviders } from "../../src/providers/registry.ts";
+
+test("refresh state tracks snapshots, scopes and legacy local catalogs", () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-catalog-state-"));
+    try {
+        const options = { cacheDir, env: {}, authStorage: { getCredential: () => undefined } };
+        const provider = configuredProviders(undefined).find((row) => row.id === "ollama")!;
+        const scope = catalogRefreshScope(provider);
+        const at = "2026-11-01T00:00:00Z";
+        writeCatalogRefreshRecord("ollama", scope, { at, outcome: "failure", hasSavedList: true }, options);
+        expect(connectedProviderCatalogs(undefined, options).find((row) => row.id === "ollama")).toBeUndefined();
+        writeProviderCatalogSnapshot({ schema_version: 2, provider: "ollama", models: [] }, options);
+        expect(connectedProviderCatalogs(undefined, options).find((row) => row.id === "ollama")?.lastAttempt?.hasSavedList).toBe(true);
+        writeCatalogRefreshRecord("ollama", scope, { at, outcome: "success", hasSavedList: true }, options);
+        expect(connectedProviderCatalogs(undefined, options).find((row) => row.id === "ollama")?.refreshedAt).toBe(at);
+        writeCatalogRefreshRecord("ollama", catalogRefreshScope({ baseUrl: "https://other.example" }), { at, outcome: "failure", hasSavedList: true }, options);
+        expect(connectedProviderCatalogs(undefined, options).find((row) => row.id === "ollama")?.lastAttempt).toBeUndefined();
+        const config = { ...startingVeraConfig(), provider_endpoints: { ollama: "https://other.example" } };
+        writeCatalogRefreshRecord("ollama", catalogRefreshScope(configuredProviders(config).find((row) => row.id === "ollama")!), { at, outcome: "failure", hasSavedList: true }, options);
+        rmSync(join(cacheDir, "ollama.json"));
+        const missing = connectedProviderCatalogs(config, options).find((row) => row.id === "ollama");
+        expect(missing?.lastAttempt?.hasSavedList).toBe(false);
+        expect(missing?.refreshedAt).toBeUndefined();
+        expect(modelsFromConnectedCatalogs(startingVeraConfig(), [], options)).toEqual([]);
+    } finally { rmSync(cacheDir, { recursive: true, force: true }); }
+});
+
+test("a snapshot from a previous endpoint is not offered or reported as saved", () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-catalog-endpoint-"));
+    try {
+        const config = {
+            ...startingVeraConfig(),
+            providers: { crow: { protocol: "openai-chat" as const, credential: "none" as const, base_url: "https://new.example/v1" } },
+        };
+        const options = { cacheDir, env: {}, authStorage: { getCredential: () => undefined } };
+        const provider = configuredProviders(config).find((row) => row.id === "crow")!;
+        writeProviderCatalogSnapshot({
+            schema_version: 2, provider: "crow", endpoint: "https://old.example/v1/models",
+            fetched_at: "2026-09-06T00:00:00Z", models: [{ id: "old", label: "Old", levels: [] }],
+        }, options);
+        writeCatalogRefreshRecord("crow", catalogRefreshScope(provider), {
+            at: "2026-11-01T00:00:00Z", outcome: "failure", hasSavedList: true,
+        }, options);
+        const state = connectedProviderCatalogs(config, options).find((row) => row.id === "crow");
+        expect(state?.refreshedAt).toBeUndefined();
+        expect(state?.lastAttempt?.hasSavedList).toBe(false);
+        expect(modelsFromConnectedCatalogs(config, [], options)).toEqual([]);
+    } finally { rmSync(cacheDir, { recursive: true, force: true }); }
+});
 
 test("disconnected providers cannot leak shipped models into an empty install", () => {
     const cacheDir = mkdtempSync(join(tmpdir(), "vera-catalog-state-"));

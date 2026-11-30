@@ -480,10 +480,27 @@ Eight views ship with the app:
   the sidebar's three-second refresh, without another turn. The title bar and
   the empty session page read the title of the open session from the host.
 
+  Subagents have a generated icon based on their session id. The same icon
+  appears in the sidebar, conversation, Subagents tab and session summaries.
+  Choosing an icon on a subagent replaces it in those places; Remove returns
+  the generated icon.
+  Top-level sessions and chats show no icon until one is chosen. Colors and
+  chosen icons are kept in `machine/desktop/session-tags.json` under the home,
+  independently of the session name and the terminal UI. Changes survive a
+  desktop restart. A failed save shows a notice.
+
   Hovering a row shows a `…` button in place of its time; it and a right-click
   on the row open the row's menu:
 
   - Rename… opens the session and its rename sheet.
+  - Color picks a colored dot before the name, or None removes it.
+  - Change icon… opens a picker for an emoji or a shaded glyph. Filter finds
+    entries by name, Shuffle picks one, and the tabs switch between emoji and
+    glyphs. Choose a skin tone or glyph color in the picker. Recent shows the
+    last selections; the emoji category buttons jump to their sections. Arrow
+    keys move through the grid, Enter picks and Escape closes. Emoji availability
+    depends on the system's fonts. Remove clears a chosen icon. On macOS and
+    Windows, System emoji opens the system panel.
   - Pin Session is offered on a top-level row, and moves it and its subagents
     into a `Pinned` group at the top of the list, in the order the sessions were
     pinned. Unpin Session puts it back in the plain list or under its folder.
@@ -501,7 +518,8 @@ Eight views ship with the app:
     archive control, and archiving does not hide a session there.
   - Open Files Pane opens the session and the right pane on its Files view. The
     row is offered while Files is shown.
-  - Clone Session copies the session and opens the copy.
+  - Clone Session copies the session and opens the copy, without the original's
+    desktop color or chosen icon.
   - Close Session stops the session, and is offered only while the host runs it.
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
@@ -1114,6 +1132,9 @@ has the full name and the provider. It opens a menu:
   model the provider dropped stays, marked current.
 - When the session runs a model that is not a favorite, it shows first under
   `Running, not in favorites`.
+- `Refresh models` refreshes all enabled providers that support catalog refresh
+  in place. The menu reports catalogs that need a refresh or whose latest refresh
+  failed; a saved list remains available after a failure.
 - `All models…` opens the Models browser.
 
 Picking a model in a session switches it and makes it the default for new
@@ -1188,7 +1209,8 @@ window.
 Settings > Models lists the kept models first and the connected providers'
 other catalog models below. Search filters both groups. A switch keeps a model
 or removes it from the model picker; it does not change the running model.
-Refresh lists models again from connected providers that support it. When no
+Refresh lists models again from connected providers that support it; individual
+provider refresh controls remain here. When no
 provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools

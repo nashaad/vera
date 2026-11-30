@@ -1,3 +1,8 @@
+import { registerCompiledSharpLoader } from "../src/attachments/sharp-image-inspector.ts";
+import { isCompiledRelease } from "../src/release/runtime-path.ts";
+
+if (isCompiledRelease()) registerCompiledSharpLoader();
+
 const roleArgument = process.argv[2];
 const role = roleArgument?.startsWith("--vera-role=")
     ? roleArgument.slice("--vera-role=".length)

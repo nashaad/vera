@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ import { cacheBuildId } from "../../src/release/cache-build-id.ts";
 import {
     normalizeOpenRouterModels,
     refreshOpenRouterCatalog,
+    refreshOpenRouterCatalogResult,
 } from "../../src/model/openrouter-catalog.ts";
 import { effectiveCatalog } from "../../src/model/catalog.ts";
 
@@ -264,6 +265,111 @@ describe("normalizeOpenRouterModels", () => {
         expect(normalizeOpenRouterModels({}).models).toEqual([]);
         expect(normalizeOpenRouterModels(null).models).toEqual([]);
         expect(normalizeOpenRouterModels({ data: [{}, 7] }).models).toEqual([]);
+    });
+});
+
+describe("refreshOpenRouterCatalogResult", () => {
+    test("result fresh cache does not attempt network", async () => {
+        const directory = cacheDir();
+        await refreshOpenRouterCatalogResult({
+            cacheDir: directory,
+            fetch: respondWith({ data: [model()] }),
+        });
+        let called = false;
+        const result = await refreshOpenRouterCatalogResult({
+            cacheDir: directory,
+            maxAgeMs: 60_000,
+            fetch: (() => {
+                called = true;
+                throw new Error("unexpected fetch");
+            }) as unknown as typeof globalThis.fetch,
+        });
+        expect(called).toBe(false);
+        expect(result.attempted).toBe(false);
+        expect(result.catalog?.models).toHaveLength(1);
+        expect(result.failure).toBeUndefined();
+    });
+
+    test("result network success reports attempt and persists", async () => {
+        const directory = cacheDir();
+        const result = await refreshOpenRouterCatalogResult({
+            cacheDir: directory,
+            fetch: respondWith({ data: [model()] }),
+        });
+        expect(result.attempted).toBe(true);
+        expect(result.failure).toBeUndefined();
+        expect(result.keptModels).toBe(0);
+        expect(effectiveCatalog("openrouter", { cacheDir: directory }).models)
+            .toHaveLength(1);
+    });
+
+    test("result failures report attempt and preserve saved snapshot", async () => {
+        const directory = cacheDir();
+        await refreshOpenRouterCatalogResult({
+            cacheDir: directory,
+            fetch: respondWith({ data: [model()] }),
+        });
+        const path = join(directory, "openrouter.json");
+        const before = readFileSync(path, "utf8");
+        for (const [fetch, failure] of [
+            [respondWith(null, false), "unavailable"],
+            [respondWith({}), "empty_response"],
+            [respondWith({ data: [] }), "empty_response"],
+        ] as const) {
+            const result = await refreshOpenRouterCatalogResult({ cacheDir: directory, fetch });
+            expect(result).toMatchObject({ attempted: true, failure, keptModels: 1 });
+            expect(result.catalog?.models[0]?.id).toBe("vendor/model");
+            expect(readFileSync(path, "utf8")).toBe(before);
+        }
+    });
+
+    test("a changed endpoint does not reuse another endpoint's saved list", async () => {
+        const directory = cacheDir();
+        await refreshOpenRouterCatalogResult({
+            cacheDir: directory, endpoint: "https://crow.example/v1/models",
+            fetch: respondWith({ data: [model()] }),
+        });
+        let calls = 0;
+        const result = await refreshOpenRouterCatalogResult({
+            cacheDir: directory, endpoint: "https://gull.example/v1/models", maxAgeMs: 60_000,
+            fetch: (async () => { calls += 1; return new Response("", { status: 503 }); }) as unknown as typeof globalThis.fetch,
+        });
+        expect(calls).toBe(1);
+        expect(result).toEqual({ catalog: undefined, attempted: true, failure: "unavailable", keptModels: 0 });
+    });
+
+    test("result failure without snapshot reports no catalog", async () => {
+        const result = await refreshOpenRouterCatalogResult({
+            cacheDir: cacheDir(),
+            fetch: respondWith(null, false),
+        });
+        expect(result).toEqual({
+            catalog: undefined, attempted: true, failure: "unavailable", keptModels: 0,
+        });
+    });
+
+    test("result persistence failure keeps prior snapshot", async () => {
+        const directory = cacheDir();
+        await refreshOpenRouterCatalogResult({
+            cacheDir: directory,
+            fetch: respondWith({ data: [model()] }),
+        });
+        const path = join(directory, "openrouter.json");
+        const before = readFileSync(path, "utf8");
+        chmodSync(directory, 0o500);
+        try {
+            const result = await refreshOpenRouterCatalogResult({
+                cacheDir: directory,
+                fetch: respondWith({ data: [model({ id: "vendor/new" })] }),
+            });
+            expect(result).toMatchObject({
+                attempted: true, failure: "persistence_failed", keptModels: 1,
+            });
+            expect(result.catalog?.models[0]?.id).toBe("vendor/model");
+            expect(readFileSync(path, "utf8")).toBe(before);
+        } finally {
+            chmodSync(directory, 0o700);
+        }
     });
 });
 

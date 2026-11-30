@@ -5,6 +5,8 @@ import { retryDelayText, retryDurationText, retryStatus } from "../../../shared/
 import type { Checklist, CompactionState, RetryState, ToolCall } from "./model.ts";
 import { CallList } from "./ToolRuns.tsx";
 import { liveAction } from "./toolTitle.ts";
+import { useSubagentCallId } from "./SubagentCards.tsx";
+import { SessionIconView } from "./SessionIcon.tsx";
 
 // The turn clock appears once the turn has run this long without anything else to say.
 const CLOCK_AFTER_MS = 2_000;
@@ -63,6 +65,9 @@ export function LiveStatus({ since, calls, streaming, tokens, waiting, retry, co
     const started = since ?? mounted.current;
     const elapsed = Math.max(0, now - started);
     const clock = elapsedText(elapsed);
+    const running = calls.filter((call) => call.state === "running");
+    const current = running[running.length - 1];
+    const childId = useSubagentCallId(current);
 
     if (waiting) {
         return (
@@ -75,14 +80,13 @@ export function LiveStatus({ since, calls, streaming, tokens, waiting, retry, co
 
     if (compaction !== undefined) return <CompactionStatus compaction={compaction} />;
 
-    const running = calls.filter((call) => call.state === "running");
-    const current = running[running.length - 1];
     if (current !== undefined) {
         const { label, target } = liveAction(current);
         return (
             <div className="live-status-wrap">
                 <button type="button" className="live-status" data-state="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
                     <Dots />
+                    {childId === undefined ? null : <SessionIconView sessionId={childId} subagent />}
                     <span className="label sweep">{label}</span>
                     {target === "" ? null : <span className="arg">{target}</span>}
                     <span className="clock">{clock}</span>

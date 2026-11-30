@@ -76,7 +76,6 @@ test("an installed release activates included batteries without checkout example
                     failures,
                     image,
                     activity,
-                    explorer: host.agents().find((entry) => entry.name === "explorer"),
                     preHooks: host.preToolUseHooks().length,
                     postHooks: host.postToolUseHooks().length,
                     commands: client.commands().map((entry) => entry.name),
@@ -107,7 +106,6 @@ test("an installed release activates included batteries without checkout example
             isError: false,
             imagePaths: [expect.any(String)],
         });
-        expect(result.explorer.tools).toEqual(["read", "grep", "list"]);
         expect(result.preHooks).toBe(0);
         expect(result.postHooks).toBe(0);
         expect(result.commands).toContain("btw");

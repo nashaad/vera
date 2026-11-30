@@ -13,6 +13,7 @@ import { resumeTuiTranscriptFollow, tuiTranscriptAtBottom } from "../transcript-
 import { clearTranscriptAnchorPadding, transcriptFollowsBottom } from "./transcript-nodes.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { StyledText, bg, fg } from "@opentui/core";
+import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 export const MODE_TOAST_DURATION_MS = 5_000;
 export const MODE_TOAST_HANDOFF_MS = 400;
@@ -379,6 +380,11 @@ export function updateTranscriptScrollFollow(
     } else if (direction === "down" && tuiTranscriptAtBottom(
         transcript.scrollTop, transcript.scrollHeight, transcript.viewport.height,
     )) {
+        if (rt.state.lateSubagentUpdates !== undefined) {
+            resumeLateSubagentFollow(rt);
+            renderStatus(rt);
+            return;
+        }
         clearTranscriptAnchorPadding(rt);
         resumeTuiTranscriptFollow(transcript);
     }
@@ -403,7 +409,8 @@ export function renderJumpToBottom(rt: TuiRuntime, resumeFollow = true): void {
         clearTranscriptAnchorPadding(rt);
         resumeTuiTranscriptFollow(rt.transcript);
     }
-    const visible = !following && !anyOverlayOpen(rt);
+    const visible = !following && rt.state.lateSubagentUpdates === undefined
+        && !anyOverlayOpen(rt);
     rt.jumpToBottom.visible = visible;
     if (!visible) {
         return;

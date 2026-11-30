@@ -1,6 +1,7 @@
 import { AgentIcon } from "../components/Icons.tsx";
 import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
+import { SessionIconView } from "../session/SessionIcon.tsx";
 import { splitChildren, statusWord, unlistedChildTitles } from "../session/subagents.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { subagentsTab } from "./store.ts";
@@ -53,7 +54,7 @@ function ChildRow({ row, parentId, now }: { readonly row: SessionRow; readonly p
     return (
         <li>
             <button type="button" className="subagents-row" data-open="true" data-status={row.status} onClick={() => subagentsTab.show(parentId, row.id)}>
-                <AgentIcon className="subagent-list-icon" />
+                <SessionIconView sessionId={row.id} subagent className="subagent-list-icon" fallback={<AgentIcon className="subagent-list-icon" />} />
                 <span className="subagent-name" title={row.name}>{row.name}</span>
                 <span className="subagents-status">{statusWord(row.status)}</span>
                 <span className="session-time">{relativeTime(row.updatedAt, now)}</span>

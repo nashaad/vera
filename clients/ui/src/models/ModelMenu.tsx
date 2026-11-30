@@ -1,4 +1,8 @@
-import { useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+
+import { catalogRefreshNotice } from "../../../shared/catalog-freshness.ts";
+import type { ProviderStatus } from "../protocol/bridge.ts";
+import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
 
 import { ChevronRightIcon } from "../components/Icons.tsx";
 import { allModels, NUMBERED_ROWS } from "./catalog.ts";
@@ -22,6 +26,31 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
     const [query, setQuery] = useState(initialQuery);
     const [focus, setFocus] = useState<number | undefined>(undefined);
     const [reason, setReason] = useState<string | undefined>(undefined);
+    const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshStatus, setRefreshStatus] = useState<string | undefined>();
+    const refreshLock = useRef(false);
+    useEffect(() => {
+        let live = true;
+        void controls.catalogBridge.listProviders().then((result) => {
+            if (!live) return;
+            if (result.ok) setProviders(result.providers);
+            else setRefreshStatus(result.reason);
+        }).catch(() => { if (live) setRefreshStatus("Could not list providers."); });
+        return () => { live = false; };
+    }, [controls.catalogBridge, settings.providers, settings.refreshableProviders]);
+    const targets = refreshTargets(providers, settings.refreshableProviders);
+    const notice = catalogRefreshNotice(settings.providers, settings.refreshableProviders);
+    const refresh = async (): Promise<void> => {
+        if (refreshLock.current || targets.length === 0 || !beginCatalogRefresh(controls.catalogBridge)) return;
+        refreshLock.current = true;
+        setRefreshing(true);
+        const failures = await refreshCatalogs(controls.catalogBridge, targets, controls.workspace, controls.reloadCatalog, (name) => setRefreshStatus(`Refreshing ${name} models`));
+        setRefreshStatus(failures.length === 0 ? "Models refreshed" : `Refresh finished. ${failures.join("; ")}`);
+        refreshLock.current = false;
+        endCatalogRefresh(controls.catalogBridge);
+        setRefreshing(false);
+    };
     const choice = controls.choice;
     const rows = buildMenuRows(settings, choice, query);
     const order = pickOrder(rows);
@@ -49,7 +78,7 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
             setFocus(moveFocus(order.length, focus, event.key === "ArrowDown" ? 1 : -1));
             return;
         }
-        if (event.key === "Enter" && focused !== undefined) {
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement && focused !== undefined) {
             event.preventDefault();
             pick(focused);
         }
@@ -140,6 +169,11 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
                 </span>
             </button>
             <div className="menu-separator" />
+            <button type="button" className="menu-item model-item" disabled={refreshing || targets.length === 0} onClick={() => { void refresh(); }}>
+                <span className="model-item-name">Refresh models</span>
+            </button>
+            {notice === undefined ? null : <p className="model-empty">{notice}</p>}
+            {refreshStatus === undefined ? null : <p className="model-empty" role="status">{refreshStatus}</p>}
             <button
                 type="button"
                 className="menu-item model-item"

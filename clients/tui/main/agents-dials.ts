@@ -292,9 +292,7 @@ export async function openAgentPicker(rt: TuiRuntime, selectedName?: string): Pr
         if (!agent.writable) {
             rt.state = appendTuiNotice(
                 rt.state,
-                agent.scope === "plugin"
-                    ? `${agent.name} is provided by a plugin, so its file cannot be written.`
-                    : `${agent.name} is registered by an extension, so its file cannot be written.`,
+                agentNotWritableNotice(agent),
             );
             renderState(rt);
             continue;
@@ -332,6 +330,12 @@ export async function openAgentPicker(rt: TuiRuntime, selectedName?: string): Pr
         );
         renderState(rt);
     }
+}
+
+export function agentNotWritableNotice(agent: TuiAgentCatalogRow): string {
+    if (agent.scope === "system") return `${agent.name} is built in, so its file cannot be written.`;
+    if (agent.scope === "plugin") return `${agent.name} is provided by a plugin, so its file cannot be written.`;
+    return `${agent.name} is registered by an extension, so its file cannot be written.`;
 }
 
 export function agentPickerLabel(agent: TuiAgentCatalogRow): string {

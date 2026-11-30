@@ -3,8 +3,6 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { includedExtensionConfigs } from "../../src/extensions/included.ts";
-import { startExtensionRegistry } from "../../src/extensions/registry.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import type { ModelMessage, ModelTool } from "../../src/model/types.ts";
 import explorerAdapter from "./fixtures/worker-explorer-adapter.ts";
@@ -24,9 +22,6 @@ for (const worker of [false, true]) {
         const requestsPath = join(root, "requests.jsonl");
         const source = "Appointment update\nThe appointment moved to Friday.\nRaw appendix that should stay out of the parent.\n";
         await writeFile(join(root, "record.txt"), source);
-        const extensions = await startExtensionRegistry({
-            extensions: includedExtensionConfigs([]),
-        });
         const registry = new AgentRegistry({
             createAdapter: () => explorerAdapter({ requestsPath }),
             ...(worker ? {
@@ -36,7 +31,6 @@ for (const worker of [false, true]) {
                 }),
             } : {}),
             provider: "faux", model: "parent", approvalMode: "auto",
-            registeredAgents: extensions.agents(),
             readPool: () => ["small", "ordinary"].map((model) => ({
                 provider: "faux", model, label: model,
                 available: true, verified: true,
@@ -86,7 +80,6 @@ for (const worker of [false, true]) {
             else expect(pids[0]).toBe(process.pid);
         } finally {
             await registry.close();
-            await extensions.close();
             for (const pid of pids.filter((value) => value !== process.pid)) {
                 expect(() => process.kill(pid, 0)).toThrow();
             }

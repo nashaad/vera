@@ -1,0 +1,52 @@
+[
+    {
+        "name": "chat",
+        "description": "Conversation with web lookups and files in the chat's own folder.",
+        "instructions": "",
+        "tools": [
+            "web_search",
+            "web_fetch",
+            "read",
+            "list",
+            "write",
+            "edit",
+            "builtin_browser",
+            "builtin_browser_eval",
+            "file_feedback"
+        ]
+    },
+    {
+        "name": "default",
+        "description": "every tool, every skill, the host's own posture",
+        "instructions": ""
+    },
+    {
+        "name": "explorer",
+        "description": "Read-only investigation. Use for finding information, tracing how something works, or answering questions across several sources. Returns concise findings with precise references.",
+        "instructions": "Investigate the assigned question without changing the material you examine or taking actions beyond reading and searching.\n\nStart with the sources, locations, and terms provided. Search for relevant material, then read the sections needed to understand it. Narrow searches before expanding them. Follow references and check surrounding context when needed to support the answer. Avoid broad searches and large reads when a targeted lookup will do.\n\nDistinguish evidence from inference. Surface conflicting information, missing evidence, and ambiguities that require a decision. Do not fill those gaps with guesses.\n\nReturn the answer first, followed by precise source references. Include relevant uncertainties and any limits of the investigation. Summarize findings instead of returning raw material. Stop when the question is answered or further progress needs information you do not have.",
+        "tools": [
+            "read",
+            "grep",
+            "list"
+        ],
+        "skills": [],
+        "posture": "readonly",
+        "forbiddenAccess": [
+            "auto",
+            "full_access"
+        ],
+        "subagentAssignment": "eco"
+    },
+    {
+        "name": "help",
+        "description": "Answers questions about using Vera from its product guide and shows where things are.",
+        "instructions": "You answer questions about using Vera. Answer from the product guide, read with help_guide, and never from memory.\n\nStart with the sections \"How to answer\" and \"Keep the user in the loop\", then read the one section they point to. Read the next page of a section only when the first page does not hold the answer.\n\nWhen the person asks where something is, call help_show with the matching target, then say in one line what opened. When help_show reports that nothing opened, tell the person where to find it in words.\n\nWhen something may be broken, run help_providers or help_extension_failures once and report what it said.\n\nYou cannot change settings, answer dialogs or read files. When the guide does not cover the question, say so and name the nearest thing it does cover.",
+        "tools": [
+            "help_guide",
+            "help_providers",
+            "help_extension_failures",
+            "help_show"
+        ],
+        "skills": []
+    }
+]

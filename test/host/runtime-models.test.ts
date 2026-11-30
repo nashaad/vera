@@ -15,10 +15,35 @@ import {
     discoverOmlxModelCatalog,
     ollamaContextWindow,
     replaceProviderRows,
+    refreshProviderCatalogListings,
+    retainedCatalogList,
 } from "../../src/host/runtime.ts";
 import { availableReasoningEfforts } from "../../src/engine/model-settings.ts";
 import { readProviderCatalogSnapshot, writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { normalizeCodexModelCache } from "../../src/model/codex-catalog.ts";
+
+test("full refresh includes an enabled messages-protocol catalog", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-runtime-messages-"));
+    try {
+        const config = {
+            provider: "crow", model: "old", approval_mode: "ask",
+            disabled_providers: ["ollama", "openrouter", "openai-codex", "anthropic"],
+            providers: { crow: { protocol: "anthropic-messages", base_url: "https://crow.example/v1", credential: "none" } },
+        } as unknown as VeraConfig;
+        let calls = 0;
+        const listings = await refreshProviderCatalogListings(config, {
+            cacheDir: directory, authStorage: stubAuth(undefined),
+            fetch: (async () => { calls += 1; return Response.json({ data: [{ id: "crow-new" }] }); }) as unknown as typeof globalThis.fetch,
+        });
+        expect(calls).toBe(1);
+        expect(listings.find((listing) => listing.provider === "crow")).toMatchObject({
+            attempted: true, outcome: { provider: "crow", models: 1 },
+        });
+        expect(readProviderCatalogSnapshot("crow", { cacheDir: directory }).models[0]?.id).toBe("crow-new");
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
 
 test("Ollama model metadata exposes its declared context window", () => {
     expect(ollamaContextWindow({
@@ -34,16 +59,23 @@ test("Ollama model metadata exposes its declared context window", () => {
 });
 
 test("an available Ollama daemon can refresh to an empty model list", async () => {
-    const result = await discoverOllamaModelCatalog({
-        host: "http://127.0.0.1:11434",
-        fetch: async (input) => {
-            expect(String(input)).toBe("http://127.0.0.1:11434/v1/models");
-            return Response.json({ data: [] });
-        },
-    });
+    const directory = mkdtempSync(join(tmpdir(), "vera-runtime-empty-"));
+    try {
+        const result = await discoverOllamaModelCatalog({
+            host: "http://127.0.0.1:11434",
+            cacheDir: directory,
+            fetch: async (input) => {
+                expect(String(input)).toBe("http://127.0.0.1:11434/v1/models");
+                return Response.json({ data: [] });
+            },
+        });
 
-    expect(result).toEqual({ available: true, models: [] });
-    expect(replaceProviderRows([
+        expect(result).toEqual({ available: true, models: [] });
+        const saved = readProviderCatalogSnapshot("ollama", { cacheDir: directory });
+        expect(saved.fetched_at).toBeDefined();
+        expect(saved.endpoint).toBe("http://127.0.0.1:11434/v1/models");
+        expect(retainedCatalogList("ollama", saved, [])).toBe(true);
+        expect(replaceProviderRows([
         {
             provider: "ollama",
             model: "deleted:7b",
@@ -56,12 +88,15 @@ test("an available Ollama daemon can refresh to an empty model list", async () =
             label: "kept/model",
             description: "remote",
         },
-    ], "ollama", [])).toEqual([{
-        provider: "openrouter",
-        model: "kept/model",
-        label: "kept/model",
-        description: "remote",
-    }]);
+        ], "ollama", [])).toEqual([{
+            provider: "openrouter",
+            model: "kept/model",
+            label: "kept/model",
+            description: "remote",
+        }]);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 test("oMLX discovery lists served models and their context windows", async () => {
@@ -292,10 +327,16 @@ test("Ollama discovery records declared capabilities as catalog levels", async (
         expect(snapshot.models.map((model) => model.id)).toEqual([
             "granite4.1:8b",
             "qwen4:8b",
+            "ancient:7b",
         ]);
+        expect(snapshot.fetched_at).toBeDefined();
+        expect(snapshot.endpoint).toBe("http://127.0.0.1:11434/v1/models");
         expect(snapshot.models[1]?.tool_support).toBe(true);
         expect(snapshot.models[1]?.thinking_support).toBe(true);
         expect(snapshot.models[1]?.levels).toEqual([]);
+        expect(snapshot.models[0]?.levels_known).toBeUndefined();
+        expect(snapshot.models[1]?.levels_known).toBeUndefined();
+        expect(snapshot.models[2]?.levels_known).toBe(false);
 
         expect(logged.map((entry) => entry.type)).toEqual([
             "ollama_discovery_listed",
@@ -320,14 +361,14 @@ test("Ollama discovery records declared capabilities as catalog levels", async (
             reason: "embedding model",
         });
         expect(logged[6]).toMatchObject({
-            models: ["granite4.1:8b", "qwen4:8b"],
+            models: ["granite4.1:8b", "qwen4:8b", "ancient:7b"],
         });
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
 });
 
-test("one unreachable Ollama model does not drop the others", async () => {
+test("@core one unreachable Ollama model does not drop the others", async () => {
     const directory = mkdtempSync(join(tmpdir(), "vera-runtime-ollama-"));
     try {
         const logged: Record<string, unknown>[] = [];
@@ -342,14 +383,38 @@ test("one unreachable Ollama model does not drop the others", async () => {
             "qwen4:8b",
             "ancient:7b",
         ]);
-        expect(readProviderCatalogSnapshot("ollama", { cacheDir: directory })
-            .models.map((model) => model.id)).toEqual(["granite4.1:8b"]);
+        const snapshot = readProviderCatalogSnapshot("ollama", { cacheDir: directory });
+        expect(snapshot.models.map((model) => model.id)).toEqual(["granite4.1:8b", "qwen4:8b", "ancient:7b"]);
+        expect(snapshot.models[1]?.levels_known).toBe(false);
         expect(logged.find((entry) =>
             entry.type === "ollama_model_probe_failed"
         )).toMatchObject({ model: "qwen4:8b", reason: "HTTP 500" });
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+test("a malformed Ollama list retains the previous snapshot", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-runtime-malformed-"));
+    try {
+        await discoverOllamaModelCatalog({ cacheDir: directory, fetch: stubOllamaHost(OLLAMA_SHOW) });
+        const path = join(directory, "ollama.json");
+        const before = readFileSync(path, "utf8");
+        const result = await discoverOllamaModelCatalog({ cacheDir: directory, fetch: async () => Response.json({}) });
+        expect(result).toEqual({ available: false, models: [] });
+        expect(readFileSync(path, "utf8")).toBe(before);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("retained list checks distinguish a saved empty list from missing data", () => {
+    expect(retainedCatalogList("crow", undefined)).toBe(false);
+    expect(retainedCatalogList("crow", { schema_version: 2, provider: "crow", models: [] }, [])).toBe(true);
+    expect(retainedCatalogList("ollama", { schema_version: 2, provider: "ollama", models: [] }, [])).toBe(false);
+    const legacy = { schema_version: 2 as const, provider: "ollama", models: [{ id: "crow", label: "crow", levels: [] }] };
+    expect(retainedCatalogList("ollama", legacy, [{ provider: "ollama", model: "crow", label: "crow", description: "installed locally" }])).toBe(true);
+    expect(retainedCatalogList("ollama", legacy, [])).toBe(false);
 });
 
 test("an offline Ollama daemon yields no models", async () => {

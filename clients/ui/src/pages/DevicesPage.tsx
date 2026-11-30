@@ -2,9 +2,12 @@ import { useState } from "react";
 
 import { ArrowLeftIcon, ChevronRightIcon, LaptopIcon } from "../components/Icons.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { SessionIcon as SavedSessionIcon } from "../protocol/session-tags.ts";
 import { rowFolderName, rowFolderPath } from "../protocol/sessionGroups.ts";
 import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
 import { phaseLabel, type UiState } from "../state/connection.ts";
+import { useSessionTags } from "../state/useSessionTags.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { Page } from "./Page.tsx";
 import { deviceDetail, deviceHealth, deviceLabel, newestRows, sessionCountLabel } from "./devices.ts";
@@ -72,6 +75,7 @@ interface DeviceDetailProps {
 
 function DeviceDetail({ state, onBack }: DeviceDetailProps) {
     const { navigate } = useRouter();
+    const tags = useSessionTags();
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const platform = window.veraDesktop?.platform ?? "";
     const attached = state.phase === "attached";
@@ -102,7 +106,7 @@ function DeviceDetail({ state, onBack }: DeviceDetailProps) {
             <ul className="list">
                 {shown.map((row) => (
                     <li key={row.id}>
-                        <SessionListRow row={row} now={now} onOpen={() => navigate({ kind: "session", agentId: row.id, title: row.name })} />
+                        <SessionListRow row={row} now={now} desktop={bridge !== undefined} icon={tags.sessions[row.id]?.icon} onOpen={() => navigate({ kind: "session", agentId: row.id, title: row.name })} />
                     </li>
                 ))}
             </ul>
@@ -114,15 +118,18 @@ function DeviceDetail({ state, onBack }: DeviceDetailProps) {
 interface SessionListRowProps {
     readonly row: SessionRow;
     readonly now: number;
+    readonly desktop: boolean;
+    readonly icon?: SavedSessionIcon;
     readonly onOpen: () => void;
 }
 
-function SessionListRow({ row, now, onOpen }: SessionListRowProps) {
+function SessionListRow({ row, now, desktop, icon, onOpen }: SessionListRowProps) {
     return (
         <button type="button" className="list-row" data-session={row.id} data-status={row.status} onClick={onOpen}>
             <span className="session-dot" data-running={row.status === "working" || row.status === "waiting"} aria-hidden="true" />
             <span className="list-row-body">
                 <span className="list-row-name">
+                    {desktop && row.parentId !== undefined ? <SessionIcon sessionId={row.id} subagent icon={icon} className="session-row-icon" /> : null}
                     <span className="list-row-title">{row.name}</span>
                 </span>
                 <span className="list-row-detail" title={rowFolderPath(row)}>{rowFolderName(row)} · {statusPhrase(row.status)}</span>

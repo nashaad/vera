@@ -288,7 +288,7 @@ test("@core command input classification is reserved to shipped extension direct
         const failures: string[] = [];
         const extension = makeExtension(source, trust === "symlink" ? "installed" : trust);
         const path = trust === "symlink"
-            ? join(CORE_EXTENSIONS_DIRECTORY, "chat", `.crow-test-${crypto.randomUUID()}`)
+            ? join(CORE_EXTENSIONS_DIRECTORY, "context", `.crow-test-${crypto.randomUUID()}`)
             : extension;
         if (trust === "symlink") {
             symlinkSync(extension, path, "dir");
@@ -324,7 +324,7 @@ function makeExtension(source: string, trust: "core" | "shipped" | "installed" =
     const path = trust === "installed"
         ? directory()
         : join(trust === "core" ? CORE_EXTENSIONS_DIRECTORY : SHIPPED_EXTENSIONS_DIRECTORY,
-            trust === "core" ? "chat" : "artifacts", `.crow-test-${crypto.randomUUID()}`);
+            trust === "core" ? "context" : "artifacts", `.crow-test-${crypto.randomUUID()}`);
     if (trust !== "installed") {
         mkdirSync(path);
         directories.push(path);

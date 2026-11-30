@@ -31,6 +31,7 @@ import type {
     SyncSidekickResult,
 } from "../../ui/src/protocol/bridge.ts";
 import { NO_PINS } from "../../ui/src/protocol/pins.ts";
+import { NO_SESSION_TAGS, isSessionTagId, isSessionTagColor, parseSessionIcon, setTagColor, setTagIcon } from "../../ui/src/protocol/session-tags.ts";
 import { MAX_FILE_EDIT_BYTES } from "../../ui/src/protocol/bridge.ts";
 import { DEFAULT_SIDEBAR_SETTINGS } from "../../ui/src/protocol/sidebarSettings.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
@@ -91,6 +92,7 @@ import {
 } from "./model-requests.ts";
 import { pastedImageDirectory, savePastedImage } from "./pasted-image.ts";
 import { PinStore, pinsPath } from "./pin-store.ts";
+import { SessionTagStore, sessionTagsPath } from "./session-tag-store.ts";
 import { SidebarSettingsStore, sidebarSettingsPath } from "./sidebar-settings-store.ts";
 import { EXTENSION_FRAME_FILE } from "./extension-frame-file.ts";
 import { ExtensionLogs, extensionLogsDir } from "./extension-logs.ts";
@@ -109,6 +111,7 @@ import { branchSession, cloneSession, closeSession, idArgument } from "./session
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
 import { shortcutCommand } from "./shortcuts.ts";
 import { startTaskProcess } from "./tasks/process.ts";
+import { closeTaskDiagnostics } from "./tasks/diagnostic-store.ts";
 import { TaskRunner } from "./tasks/runner.ts";
 import { ExtensionCommandService } from "./extension-commands/service.ts";
 import { browserFrame, PageCommandService } from "./extension-commands/page.ts";
@@ -180,6 +183,7 @@ const hidesReasoning = (): boolean => flagsStore.read().showReasoning !== "on";
 const sessionPanes = new SessionPanes(sendEvent, hidesReasoning);
 const layoutStore = new LayoutStore(layoutPath(selectedVeraHome()));
 const pinStore = new PinStore(pinsPath(selectedVeraHome()));
+const sessionTagStore = new SessionTagStore(sessionTagsPath(selectedVeraHome()));
 const sidebarSettingsStore = new SidebarSettingsStore(sidebarSettingsPath(selectedVeraHome()));
 // Until the window reports, the menus hide every part the flags file does not turn on.
 let hiddenCommands: ReadonlySet<string> = hiddenCommandsFor(flagsStore.read());
@@ -401,6 +405,7 @@ function shutdown(): void {
     sessionCache.flush();
     sessionPanes.close();
     void extensionLogs.close();
+    void closeTaskDiagnostics();
 }
 
 async function chooseFolder(parent: BrowserWindow): Promise<string | undefined> {
@@ -608,6 +613,26 @@ ipcMain.on(CHANNELS.layoutSave, (event, layout: unknown) => {
 ipcMain.handle(CHANNELS.pinsLoad, (event) => (fromWindow(event) ? pinStore.load() ?? NO_PINS : NO_PINS));
 ipcMain.on(CHANNELS.pinsSave, (event, pins: unknown) => {
     if (fromWindow(event)) pinStore.save(pins);
+});
+ipcMain.handle(CHANNELS.sessionTagsLoad, (event) => fromWindow(event) ? sessionTagStore.load() ?? NO_SESSION_TAGS : NO_SESSION_TAGS);
+ipcMain.handle(CHANNELS.sessionTagsUpdate, (event, id: unknown, field: unknown, value: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !isSessionTagId(id)) throw new Error("Invalid session tag");
+    const saved = sessionTagStore.load() ?? NO_SESSION_TAGS;
+    let next;
+    if (field === "color" && (value === undefined || isSessionTagColor(value))) {
+        next = setTagColor(saved, id, value);
+    } else if (field === "icon") {
+        const icon = value === undefined ? undefined : parseSessionIcon(value);
+        if (value !== undefined && icon === undefined) throw new Error("Invalid session tag");
+        next = setTagIcon(saved, id, icon);
+    } else {
+        throw new Error("Invalid session tag");
+    }
+    if (!sessionTagStore.save(next)) throw new Error("Could not save session tags");
+    return next;
+});
+ipcMain.on(CHANNELS.showEmojiPanel, (event) => {
+    if (fromWindow(event) && event.senderFrame === event.sender.mainFrame && (process.platform === "darwin" || process.platform === "win32")) app.showEmojiPanel();
 });
 ipcMain.handle(CHANNELS.sidebarSettingsLoad, (event) => (fromWindow(event) ? sidebarSettingsStore.load() ?? DEFAULT_SIDEBAR_SETTINGS : DEFAULT_SIDEBAR_SETTINGS));
 ipcMain.on(CHANNELS.sidebarSettingsSave, (event, settings: unknown) => {

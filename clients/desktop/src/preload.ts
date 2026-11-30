@@ -4,6 +4,7 @@ import type { LayoutState } from "../../ui/src/layout/model.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
+import type { SavedSessionTags, SessionIcon, SessionTagColor } from "../../ui/src/protocol/session-tags.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { SidebarSettings } from "../../ui/src/protocol/sidebarSettings.ts";
 import type { DesktopFlags, FlagPatch } from "../../ui/src/state/desktopFlags.ts";
@@ -112,6 +113,9 @@ const bridge: DesktopBridge = {
     saveLayout: (layout: LayoutState) => ipcRenderer.send(CHANNELS.layoutSave, layout),
     loadPins: async () => (await ipcRenderer.invoke(CHANNELS.pinsLoad)) as SavedPins,
     savePins: (pins: SavedPins) => ipcRenderer.send(CHANNELS.pinsSave, pins),
+    loadSessionTags: async () => (await ipcRenderer.invoke(CHANNELS.sessionTagsLoad)) as SavedSessionTags,
+    updateSessionTag: async (id: string, field: "color" | "icon", value: SessionTagColor | SessionIcon | undefined) => (await ipcRenderer.invoke(CHANNELS.sessionTagsUpdate, id, field, value)) as SavedSessionTags,
+    showEmojiPanel: () => ipcRenderer.send(CHANNELS.showEmojiPanel),
     loadSidebarSettings: async () => (await ipcRenderer.invoke(CHANNELS.sidebarSettingsLoad)) as SidebarSettings,
     saveSidebarSettings: (settings: SidebarSettings) => ipcRenderer.send(CHANNELS.sidebarSettingsSave, settings),
     loadFlags: async () => (await ipcRenderer.invoke(CHANNELS.flagsLoad)) as DesktopFlags,

@@ -14,6 +14,7 @@ export type MenuEntry =
         readonly disabled?: boolean;
         // A right-hand note, such as a setting's current value.
         readonly hint?: string;
+        readonly swatch?: string;
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };

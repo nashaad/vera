@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 
+import { bundledAgentDirectory } from "../../src/agents/catalog.ts";
+import { parseAgentDefinition } from "../../src/agents/definition.ts";
+import { agentToolsInScope, resolveAgentSnapshot } from "../../src/agents/snapshot.ts";
 import {
     describeExtensionFailures,
     describeProviders,
@@ -143,15 +147,31 @@ async function helpRegistry(shown: string[] = []) {
 test("@core the Help agent offers only the Help tools and never bash", async () => {
     const registry = await helpRegistry();
     try {
-        const help = registry.agents().find((entry) => entry.name === "help");
-        expect(help?.tools).toEqual(["help_guide", "help_providers", "help_extension_failures", "help_show"]);
-        expect(help?.skills).toEqual([]);
-        expect(help?.tools).not.toContain("bash");
-        expect(registry.tools().map((tool) => tool.definition.name).sort()).toEqual([...help!.tools!].sort());
+        const source = await Bun.file(join(bundledAgentDirectory(), "help.md")).text();
+        const help = parseAgentDefinition("help", source);
+        expect(registry.agents()).toEqual([]);
+        expect(help.tools).toEqual(["help_guide", "help_providers", "help_extension_failures", "help_show"]);
+        expect(help.skills).toEqual([]);
+        expect(help.tools).not.toContain("bash");
+        expect(registry.tools().map((tool) => tool.definition.name).sort()).toEqual([...help.tools!].sort());
         expect(registry.tools().every((tool) => tool.agents?.join() === "help")).toBe(true);
     } finally {
         await registry.close();
     }
+});
+
+test("@core missing Help tools are not offered and cannot be called", async () => {
+    const source = await Bun.file(join(bundledAgentDirectory(), "help.md")).text();
+    const selected = resolveAgentSnapshot(parseAgentDefinition("help", source));
+    const available = toolDefinitionsForCapabilities([], false, [], "top_level", "help");
+    expect(agentToolsInScope(selected, available.map((tool) => tool.name))).toEqual([]);
+
+    const runtime = new ToolRuntime(process.cwd());
+    runtime.agentName = "help";
+    runtime.allowedTools = selected.tools;
+    expect(await executeToolHandler({
+        type: "tool_call", id: "missing", name: "help_guide", input: {},
+    }, runtime, signal, [])).toMatchObject({ isError: true, output: "Unknown tool: help_guide" });
 });
 
 test("@core Help tools reach the model in a Help chat and in no other chat", async () => {

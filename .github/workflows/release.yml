@@ -299,6 +299,7 @@ jobs:
           "$vera" --version
           "$vera" --help | grep -q "Run one bounded turn"
           "$vera" doctor
+          bun scripts/release-image-smoke.ts "$VERA_INSTALL_PREFIX/share/vera/current"
 
       - name: Upload release tarball
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -317,6 +318,14 @@ jobs:
           bun run desktop:release \
             --release "dist/vera-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" \
             --out dist/desktop
+
+      - name: Validate desktop package offline
+        if: matrix.platform == 'darwin'
+        run: bun scripts/check-desktop-package.ts "dist/desktop/vera-desktop-darwin-${{ matrix.arch }}.tar.gz"
+
+      - name: Report desktop package check not applicable
+        if: matrix.platform != 'darwin'
+        run: echo "No desktop package is built for ${{ matrix.platform }}; offline desktop check skipped."
 
       - name: Upload desktop package and app shell
         if: matrix.platform == 'darwin'

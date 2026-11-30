@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { VeraConfig } from "../../src/config.ts";
-import { includedExtensionConfigs } from "../../src/extensions/included.ts";
-import { startExtensionRegistry } from "../../src/extensions/registry.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import type { AgentRegistryOptions } from "../../src/host/agent-registry/support.ts";
 import { createExtensionHostServices } from "../../src/host/extension-host-services.ts";
@@ -82,8 +80,8 @@ test("an investigation that outlasts its timeout ends timed_out, and a cancelled
     }
 });
 
-test("an investigation needs an open session and the explorer agent", async () => {
-    const voyage = await openVoyage(() => new FauxAdapter([]), { agents: false });
+test("an investigation needs an open session and reports a missing explorer", async () => {
+    const voyage = await openVoyage(() => new FauxAdapter([]), { missingExplorer: true });
     try {
         await expect(voyage.services.investigate(
             { sessionId: "parrot", question: QUESTION, timeoutMs: 1_000 },
@@ -100,16 +98,13 @@ test("an investigation needs an open session and the explorer agent", async () =
 
 async function openVoyage(
     createAdapter: (requestsPath: string) => ModelAdapter,
-    options: { readonly worker?: boolean; readonly agents?: boolean } = {},
+    options: { readonly worker?: boolean; readonly missingExplorer?: boolean } = {},
 ) {
     const root = await mkdtemp(join(tmpdir(), "vera-investigate-"));
     const requestsPath = join(root, "requests.jsonl");
     const parentPath = join(root, "parent.jsonl");
     await writeFile(join(root, "record.txt"),
         "Appointment update\nThe appointment moved to Friday.\nRaw appendix.\n");
-    const extensions = await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]),
-    });
     const registryOptions: AgentRegistryOptions = {
         createAdapter: () => createAdapter(requestsPath),
         ...(options.worker === true ? {
@@ -119,7 +114,6 @@ async function openVoyage(
             }),
         } : {}),
         provider: "faux", model: "parent", approvalMode: "auto",
-        ...(options.agents === false ? {} : { registeredAgents: extensions.agents() }),
         readPool: () => ["small", "parent"].map((model) => ({
             provider: "faux", model, label: model,
             available: true, verified: true,
@@ -131,6 +125,10 @@ async function openVoyage(
     };
     const registry = new AgentRegistry(registryOptions);
     await registry.create({ id: "parent", workspace: root, sessionPath: parentPath });
+    await registry.agents.get("parent")!.store.materialize();
+    if (options.missingExplorer === true) {
+        registry.agents.get("parent")!.spawnSubagent = async () => ({ ok: false, error: "No agent named explorer" });
+    }
     const services = createExtensionHostServices({
         registry,
         showHub: createSessionShowHub(),
@@ -143,7 +141,6 @@ async function openVoyage(
         requestsPath, parentPath, services,
         async close() {
             await registry.close();
-            await extensions.close();
             await rm(root, { recursive: true, force: true });
         },
     };

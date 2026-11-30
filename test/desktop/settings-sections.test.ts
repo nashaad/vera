@@ -110,6 +110,7 @@ describe("agent labels", () => {
         expect(scopeLabel("project")).toBe("This folder");
         expect(scopeLabel("user")).toBe("Your home");
         expect(scopeLabel("extension")).toBe("Extension");
+        expect(scopeLabel("system")).toBe("Built in");
     });
 
     test("the meta line shows scope, model and effort when present", () => {

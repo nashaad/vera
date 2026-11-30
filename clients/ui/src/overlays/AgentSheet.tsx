@@ -15,6 +15,7 @@ export interface AgentSheetProps {
 const SCOPE_LABELS: Readonly<Record<AgentInfo["scope"], string>> = {
     project: "This folder",
     user: "Your home",
+    system: "Built in",
     extension: "Extension",
     plugin: "Plugin",
 };

@@ -326,5 +326,13 @@ const result = await vera.agent("change-reviewer").run(changeText, {
 });
 ```
 
-Project definitions shadow home definitions with the same name. A missing
-or invalid catalog definition fails before its model loop starts.
+The hostless SDK also resolves the included `default`, `explorer`, `chat`,
+and `help` definitions by name. Enabled plugin, home, and project definitions
+can replace an included definition; project definitions take precedence over
+home definitions. A missing or invalid catalog definition fails before its
+model loop starts.
+
+The SDK does not start the extension host, so agents registered by extensions
+and extension-provided tools are not available through it. In particular, the
+included `help` definition remains selectable, but its help tools are not
+offered in an SDK run.

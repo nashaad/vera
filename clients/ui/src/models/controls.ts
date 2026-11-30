@@ -12,6 +12,8 @@ export interface ModelControls {
     readonly note?: string;
     // Where Probe and shortlist changes apply; undefined means the home.
     readonly workspace?: string;
+    readonly catalogBridge: Pick<import("../protocol/bridge.ts").DesktopBridge, "listProviders" | "refreshCatalog">;
+    readonly reloadCatalog: () => Promise<void>;
     readonly actions: ModelActions;
 }
 

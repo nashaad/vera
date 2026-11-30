@@ -1,11 +1,11 @@
-import type { ModelTurnSettings } from "../engine/model-settings.ts";
+import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import { connectHost } from "./connection.ts";
 
 export async function readModelSettingsThroughHost(
     socketPath: string,
     workspace?: string,
     responseTimeoutMs = 2_000,
-): Promise<ModelTurnSettings | undefined> {
+): Promise<HostModelCatalogSettings | undefined> {
     const connection = await connectHost({ socketPath });
     try {
         await connection.send({
@@ -24,7 +24,7 @@ export async function readModelSettingsThroughHost(
         }
         const settings = record.settings;
         return typeof settings === "object" && settings !== null
-            ? settings as ModelTurnSettings
+            ? settings as HostModelCatalogSettings
             : undefined;
     } finally {
         connection.close();
@@ -36,7 +36,7 @@ export async function refreshCatalogThroughHost(
     provider: string,
     workspace?: string,
     responseTimeoutMs = 10_000,
-): Promise<ModelTurnSettings | undefined> {
+): Promise<HostModelCatalogSettings | undefined> {
     const connection = await connectHost({ socketPath });
     try {
         await connection.send({
@@ -56,7 +56,7 @@ export async function refreshCatalogThroughHost(
         }
         const settings = record.settings;
         return typeof settings === "object" && settings !== null
-            ? settings as ModelTurnSettings
+            ? settings as HostModelCatalogSettings
             : undefined;
     } finally {
         connection.close();

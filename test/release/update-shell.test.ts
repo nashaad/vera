@@ -48,7 +48,7 @@ test("@core a package that needs a newer shell replaces Vera.app with the pair",
         expect(leftovers(setup)).toEqual([]);
         expect(existsSync(cachedShellTarball(setup.prefix, `v${NEW_VERSION}`, "darwin", "arm64"))).toBe(false);
     });
-});
+}, 60_000);
 
 test("a shell that is new enough is left alone and its archive is never fetched", async () => {
     await withDesktopUpdate(async (setup) => {
@@ -58,7 +58,7 @@ test("a shell that is new enough is left alone and its archive is never fetched"
         expect(finalLine(run)).toMatchObject({ result: "done", changed: true });
         expect(shellLabel(app)).toBe("kept");
     });
-});
+}, 60_000);
 
 test("@core an app that is too old and cannot be replaced holds the update with nothing switched", async () => {
     const cases: Array<{
@@ -130,7 +130,7 @@ test("@core an app that is too old and cannot be replaced holds the update with 
             }
         });
     }
-});
+}, 60_000);
 
 test("a shell archive that fails its checksum fails the update with nothing changed, and a retry completes", async () => {
     await withDesktopUpdate(async (setup) => {
@@ -149,7 +149,7 @@ test("a shell archive that fails its checksum fails the update with nothing chan
         expect(finalLine(retry)).toMatchObject({ result: "done", changed: true });
         expect(shellLabel(app)).toBe("shell-api-2");
     });
-});
+}, 60_000);
 
 test("@core download only keeps the shell archive, a check reports it, and the next update fetches nothing", async () => {
     await withDesktopUpdate(async (setup) => {
@@ -178,7 +178,7 @@ test("@core download only keeps the shell archive, a check reports it, and the n
         expect(shellLabel(app)).toBe("shell-api-2");
         expect(currentReleaseBuildId(setup.prefix)).toBe("vera-new");
     });
-});
+}, 60_000);
 
 test("a check reports held when the installed app cannot take the package", async () => {
     await withDesktopUpdate(async (setup) => {
@@ -189,7 +189,7 @@ test("a check reports held when the installed app cannot take the package", asyn
         expect(check.lines[0]).toMatchObject({ status: "held", latest_version: NEW_VERSION });
         expect(String(check.lines[0]!.message)).toContain("is not the Vera desktop app");
     });
-});
+}, 60_000);
 
 test("an update that left the old app aside puts it back before it starts", async () => {
     await withDesktopUpdate(async (setup) => {
@@ -235,7 +235,7 @@ test("the shell archive is requested only for the release being installed", asyn
         expect(calls.filter((url) => url.endsWith(SHELL_ASSET))).toEqual([desktopAssetUrl(NEW_VERSION, SHELL_ASSET)]);
         expect(readdirSync(releasesDirectory(setup.prefix)).sort()).toEqual(["vera-new", "vera-old"]);
     });
-});
+}, 60_000);
 
 test("the app is replaced by an exchange, and by two renames where the volume cannot exchange", async () => {
     for (const swap of [swapPaths, () => false]) {

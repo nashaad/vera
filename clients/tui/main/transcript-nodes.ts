@@ -997,13 +997,16 @@ export function settleTranscriptScrollState(rt: TuiRuntime): void {
     const restore = rt.pendingTranscriptScrollRestore;
     if (restore !== undefined) {
         rt.pendingTranscriptScrollRestore = undefined;
-        rt.pendingTranscriptScrollAnchor = undefined;
-        if (restore.atBottom) {
-            clearTranscriptAnchorPadding(rt);
-            rt.transcriptResizeAnchor = undefined;
+        if (!restore.atBottom || rt.state.lateSubagentUpdates === undefined) {
+            rt.pendingTranscriptScrollAnchor = undefined;
+            if (restore.atBottom) {
+                clearTranscriptAnchorPadding(rt);
+                rt.transcriptResizeAnchor = undefined;
+                resumeTuiTranscriptFollow(rt.transcript);
+            } else {
+                rt.transcript.scrollTo(restore.scrollTop);
+            }
         }
-        if (restore.atBottom) resumeTuiTranscriptFollow(rt.transcript);
-        else rt.transcript.scrollTo(restore.scrollTop);
     }
     applyTranscriptScrollAnchor(rt);
 }

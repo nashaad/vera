@@ -264,12 +264,13 @@ test("project shadows user shadows extension, and says so", async () => {
     expect(catalog.notices.join(" ")).toContain("shadows");
 });
 
-test("default is virtual until a file shadows it", async () => {
+test("the bundled default applies until a file shadows it", async () => {
     const root = await agentRoot();
-    const empty = await loadAgentCatalog({ projectRoot: root });
+    const userDirectory = join(root, "user");
+    const empty = await loadAgentCatalog({ projectRoot: root, userDirectory, pluginRoots: [] });
     expect(findCatalogAgent(empty, "default")?.definition).toEqual(DEFAULT_AGENT);
 
-    const userDirectory = join(root, "user");
+
     await mkdir(userDirectory, { recursive: true });
     await writeFile(
         join(userDirectory, "default.md"),

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 
-import { sessionRowMenu } from "../commands/session-row-menu.ts";
+import {
+    SESSION_ROW_COLOR,
+    SESSION_ROW_ICON,
+    SESSION_ROW_SET_COLOR,
+    sessionRowColorMenu,
+    sessionRowMenu,
+} from "../commands/session-row-menu.ts";
 import {
     ChevronRightIcon,
     FolderIcon,
@@ -9,10 +15,15 @@ import {
     PinOffIcon,
 } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
+import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { SESSION_TAG_COLORS, type SessionIcon as SavedSessionIcon, type SessionTag, type SessionTagColor } from "../protocol/session-tags.ts";
 import { canShowMoreSessions, relativeTime, type SessionRow } from "../protocol/sessions.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
+import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
 import { ARCHIVED_KEY, buildSidebarTree, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
 import { takePinFocus, toggleSessionPin, usePinnedSessions } from "../state/usePins.ts";
+import { setSessionTagColor, setSessionTagIcon, useSessionTags } from "../state/useSessionTags.ts";
 import { useSidebarGrouping } from "../state/useSidebarGrouping.ts";
 import { useSurface } from "../state/useSurfaces.ts";
 import { useViewEnvironment, type ViewProps } from "./env.tsx";
@@ -62,10 +73,18 @@ function visibleRows(section: SidebarSection, expanded: ReadonlySet<string>): re
     return rows;
 }
 
-function rowLabel(row: SessionRow): string {
-    if (row.status === "working") return `${row.name}, Working`;
-    if (row.status === "waiting") return `${row.name}, Waiting on you`;
-    return row.name;
+function rowLabel(row: SessionRow, color: SessionTagColor | undefined): string {
+    const parts = [row.name];
+    if (color !== undefined) parts.push(color);
+    if (row.status === "working") parts.push("Working");
+    if (row.status === "waiting") parts.push("Waiting on you");
+    return parts.join(", ");
+}
+
+interface RowMenu {
+    readonly x: number;
+    readonly y: number;
+    readonly page: "main" | "color";
 }
 
 interface RowProps {
@@ -78,6 +97,9 @@ interface RowProps {
     readonly last: boolean;
     readonly folderRow: boolean;
     readonly pinned: boolean;
+    readonly tag: SessionTag | undefined;
+    readonly recent: readonly SavedSessionIcon[];
+    readonly reserveColor: boolean;
     readonly open: boolean;
     readonly childCount: number;
     readonly now: number;
@@ -95,6 +117,9 @@ function Row({
     last,
     folderRow,
     pinned,
+    tag,
+    recent,
+    reserveColor,
     open,
     childCount,
     now,
@@ -102,16 +127,32 @@ function Row({
     onKeyDown,
 }: RowProps) {
     const { route, navigate } = useRouter();
-    const { openMenu } = useWorkbench();
+    const { run } = useWorkbench();
     const files = useSurface("files");
+    const [menu, setMenu] = useState<RowMenu | undefined>();
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const rowRef = useRef<HTMLButtonElement>(null);
+    const desktop = window.veraDesktop !== undefined;
     const active = route.kind === "session" && route.agentId === row.id;
     const waitingHere = row.status === "waiting";
-    const menu = (at: { readonly x: number; readonly y: number }): void => {
-        openMenu(sessionRowMenu(row, pinned, files, archiveRoot, root), at);
+    const openMenu = (at: { readonly x: number; readonly y: number }): void => {
+        setMenu({ ...at, page: "main" });
+    };
+    const runMenu = (command: string, args: unknown): void => {
+        if (command === SESSION_ROW_COLOR && menu !== undefined) {
+            setMenu({ ...menu, page: "color" });
+        } else if (command === SESSION_ROW_ICON) {
+            setPickerOpen(true);
+        } else if (command === SESSION_ROW_SET_COLOR) {
+            const color = SESSION_TAG_COLORS.find((candidate) => candidate === args);
+            setSessionTagColor(row.id, color);
+        } else {
+            run(command, args);
+        }
     };
     const more = (event: MouseEvent<HTMLButtonElement>): void => {
         const box = event.currentTarget.getBoundingClientRect();
-        menu({ x: box.left, y: box.bottom });
+        openMenu({ x: box.left, y: box.bottom });
     };
     const openRow = (): void => navigate({ kind: "session", agentId: row.id, title: row.name });
     const lineClick = (event: MouseEvent<HTMLDivElement>): void => {
@@ -119,7 +160,7 @@ function Row({
     };
     const context = (event: MouseEvent<HTMLLIElement>): void => {
         event.preventDefault();
-        menu({ x: event.clientX, y: event.clientY });
+        openMenu({ x: event.clientX, y: event.clientY });
     };
     return (
         <li
@@ -139,6 +180,7 @@ function Row({
                 ) : null}
                 <button
                     type="button"
+                    ref={rowRef}
                     className="session-row"
                     data-session={row.id}
                     data-live={row.live}
@@ -146,12 +188,20 @@ function Row({
                     data-nested={!root}
                     data-active={active}
                     aria-current={active ? "page" : undefined}
-                    aria-label={rowLabel(row)}
+                    aria-label={rowLabel(row, tag?.color)}
                     title={row.name}
                     onClick={openRow}
                     onKeyDown={(event) => onKeyDown(event, row.id)}
                 >
                     {folderRow ? <FolderIcon className="session-folder-icon" /> : null}
+                    {reserveColor ? (
+                        <span className="session-tag-slot" aria-hidden="true">
+                            {tag?.color === undefined ? null : (
+                                <span className="session-tag-dot" data-color={tag.color} style={{ background: `var(--session-tag-${tag.color})` }} />
+                            )}
+                        </span>
+                    ) : null}
+                    {desktop ? <SessionIcon sessionId={row.id} subagent={row.parentId !== undefined} icon={tag?.icon} className="session-row-icon" /> : null}
                     <span className="session-name" data-folder={folderRow}>{row.name}</span>
                 </button>
                 {childCount === 0 ? null : (
@@ -202,6 +252,27 @@ function Row({
                     </button>
                 )}
             </div>
+            {menu === undefined ? null : (
+                <ContextMenu
+                    key={menu.page}
+                    x={menu.x}
+                    y={menu.y}
+                    entries={menu.page === "color" ? sessionRowColorMenu(tag?.color) : sessionRowMenu(row, pinned, files, archiveRoot, root, desktop)}
+                    onRun={runMenu}
+                    onClose={() => setMenu(undefined)}
+                />
+            )}
+            {!pickerOpen || rowRef.current === null ? null : (
+                <SessionIconPicker
+                    anchor={rowRef.current}
+                    recent={recent}
+                    onPick={(icon) => {
+                        setSessionTagIcon(row.id, icon);
+                        setPickerOpen(false);
+                    }}
+                    onClose={() => setPickerOpen(false)}
+                />
+            )}
         </li>
     );
 }
@@ -212,13 +283,16 @@ interface SectionProps {
     readonly rows: readonly VisibleRow[];
     readonly expanded: ReadonlySet<string>;
     readonly pins: readonly string[];
+    readonly tags: Readonly<Record<string, SessionTag>>;
+    readonly recent: readonly SavedSessionIcon[];
+    readonly reserveColor: boolean;
     readonly now: number;
     readonly onToggleSection: (key: string) => void;
     readonly onToggleFold: (id: string) => void;
     readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }
 
-function Section({ section, open, rows, expanded, pins, now, onToggleSection, onToggleFold, onKeyDown }: SectionProps) {
+function Section({ section, open, rows, expanded, pins, tags, recent, reserveColor, now, onToggleSection, onToggleFold, onKeyDown }: SectionProps) {
     const { route, navigate } = useRouter();
     const active = route.kind === "workspace" && section.kind === "folder" && route.folder === section.workspace;
     const heading = section.title !== "" && !section.folderRow;
@@ -277,6 +351,9 @@ function Section({ section, open, rows, expanded, pins, now, onToggleSection, on
                             last={last}
                             folderRow={section.folderRow && root}
                             pinned={pins.includes(node.row.id)}
+                            tag={Object.hasOwn(tags, node.row.id) ? tags[node.row.id] : undefined}
+                            recent={recent}
+                            reserveColor={reserveColor}
                             open={expanded.has(node.row.id)}
                             childCount={node.children.length}
                             now={now}
@@ -303,6 +380,7 @@ export function SessionsView({ visible }: ViewProps) {
         return () => { document.removeEventListener("visibilitychange", update); off?.(); };
     }, []);
     const pins = usePinnedSessions();
+    const tags = useSessionTags();
     const grouping = useSidebarGrouping();
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
     const [closedSections, setClosedSections] = useState<ReadonlySet<string>>(() => new Set([ARCHIVED_KEY]));
@@ -346,6 +424,7 @@ export function SessionsView({ visible }: ViewProps) {
         rows: sectionOpen(section) ? visibleRows(section, expanded) : [],
     }));
     const visibleFlat = shown.flatMap((entry) => entry.rows);
+    const reserveColor = window.veraDesktop !== undefined && visibleFlat.some((entry) => tags.sessions[entry.node.row.id]?.color !== undefined);
     const toggleFold = (id: string): void => setExpanded((current) => {
         const next = new Set(current);
         if (!next.delete(id)) next.add(id);
@@ -401,6 +480,9 @@ export function SessionsView({ visible }: ViewProps) {
                     rows={sectionRows}
                     expanded={expanded}
                     pins={pins}
+                    tags={tags.sessions}
+                    recent={tags.recent}
+                    reserveColor={reserveColor}
                     now={now}
                     onToggleSection={toggleSection}
                     onToggleFold={toggleFold}

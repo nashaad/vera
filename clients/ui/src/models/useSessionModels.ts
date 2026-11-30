@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { freshRequestId } from "../composer/requests.ts";
 import type { DesktopBridge, ModelOperationKind } from "../protocol/bridge.ts";
@@ -6,6 +6,7 @@ import type { SessionWatch } from "../session/model.ts";
 import { effortCommand, getModelSettingsCommand, switchModelCommand } from "./commands.ts";
 import type { ModelControls, ProbeOutcome } from "./controls.ts";
 import type { ModelChoice } from "./settings.ts";
+import { reloadSessionCatalog } from "./session-catalog-reload.ts";
 
 const REFUSED = "Vera could not switch to that model.";
 const WAITING = "after this turn";
@@ -18,6 +19,16 @@ export function useSessionModels(
     folder: string | undefined,
 ): ModelControls {
     const [sentId, setSentId] = useState<string | undefined>(undefined);
+    const reloadController = useRef<AbortController | undefined>(undefined);
+    useEffect(() => {
+        if (watch.phase !== "attached") return;
+        const controller = new AbortController();
+        reloadController.current = controller;
+        return () => {
+            controller.abort();
+            if (reloadController.current === controller) reloadController.current = undefined;
+        };
+    }, [bridge, watch.agentId, watch.phase]);
     const settings = watch.models?.settings;
     const running = watch.status !== "idle";
     const refused = sentId !== undefined && watch.modelRefused?.requestId === sentId;
@@ -52,6 +63,12 @@ export function useSessionModels(
         enabled: watch.phase === "attached" && settings !== undefined,
         ...(refused ? { note: REFUSED } : waiting ? { note: WAITING } : {}),
         ...(folder === undefined ? {} : { workspace: folder }),
+        catalogBridge: bridge,
+        reloadCatalog: async () => {
+            const controller = reloadController.current;
+            if (controller === undefined) throw new Error("reload failed");
+            await reloadSessionCatalog(bridge, watch.agentId, send, controller.signal);
+        },
         actions,
     };
 }
