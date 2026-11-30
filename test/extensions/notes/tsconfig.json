@@ -6,6 +6,10 @@
     "include": [
         "page-editor.test.ts",
         "page-context.test.ts",
+        "page-open-with.test.ts",
+        "editor-conformance.test.ts",
+        "editor-conformance-adapter.ts",
+        "editor-conformance-suite.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []
