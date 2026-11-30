@@ -37,6 +37,25 @@ export interface ExportedImportProvenance {
     readonly last_message_id: string;
 }
 
+export async function readLastAssistantReply(sessionPath: string): Promise<string | undefined> {
+    const store = await SessionStore.openReadOnly(sessionPath);
+    try {
+        const headId = store.activeHeadId();
+        if (headId === null) return undefined;
+        for await (const entry of store.walkMessageAncestors(headId)) {
+            const message = entry.message;
+            if (message.role !== "assistant" || message.internal === true) continue;
+            for (let index = message.content.length - 1; index >= 0; index -= 1) {
+                const part = message.content[index];
+                if (part?.type === "text" && part.text.length > 0) return part.text;
+            }
+        }
+        return undefined;
+    } finally {
+        await store.closeReadOnly();
+    }
+}
+
 export async function exportSession(
     sessionPath: string,
     format: SessionExportFormat = "markdown",

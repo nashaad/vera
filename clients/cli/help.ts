@@ -15,7 +15,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera ls [--all]", description: "List this workspace's agents, or every one" },
     { usage: "vera attach <agent-id>", description: "Attach to a live agent" },
     { usage: "vera resume <session-id|path>", docs: "sessions.md", description: "Resume a durable session" },
-    { usage: "vera export <session-path> [--format markdown|json]", docs: "programmatic-use.md", description: "Export a conversation" },
+    { usage: "vera export <session-path> [--format markdown|json] | vera export <name|UUID|path> --last-reply", docs: "programmatic-use.md", description: "Export a conversation or last reply" },
     { usage: "vera import [--all]", description: "List Claude Code and Codex sessions to import" },
     { usage: "vera import <path>", description: "Import a Claude Code or Codex session" },
     { usage: "vera inspect <session-path>", docs: "programmatic-use.md", description: "Inspect the latest model request" },
