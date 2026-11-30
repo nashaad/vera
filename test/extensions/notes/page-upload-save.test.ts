@@ -13,7 +13,11 @@ class Buffer implements SaveBuffer {
 }
 
 function success(rev: number, patch: readonly NoteTextChange[] | null = null): SaveNoteResult {
-    return { rev, merged: patch !== null, patch, conflicts: [], ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] } };
+    return {
+        rev, merged: patch !== null, patch, conflicts: [],
+        ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
+        broken_links: [], broken_links_total: 0,
+    };
 }
 
 describe("Notes upload save", () => {

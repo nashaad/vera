@@ -8,6 +8,7 @@ import { recordNoteIds, recordRestoredNoteIds } from "./id-records.ts";
 import { noteBytes } from "./limits.ts";
 import { readNote } from "./queries.ts";
 import { rebuildNoteRevision, SNAPSHOT_INTERVAL } from "./revisions.ts";
+import { blockIdsChanged, brokenLinks, indexSource, pruneDeletedIds, refreshTitle } from "./store/refs.ts";
 import type {
     NoteConflict,
     NoteDocument,
@@ -63,6 +64,10 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
         if (!preserveImageLinks) syncImageLinks(database, input.id, result.text, now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
+        indexSource(database, input.id, result.text);
+        if ((blockIdsChanged(note.text, result.text) || result.ids.aliases.length) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        const broken = brokenLinks(database, input.id, result.ids.deletedIds);
+        pruneDeletedIds(database);
         const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
         return {
             rev,
@@ -70,6 +75,8 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
             patch: result.text === input.text ? null : noteChanges(input.text, result.text),
             conflicts: savedConflicts,
             ids: result.ids,
+            broken_links: broken.links,
+            broken_links_total: broken.total,
         };
     });
     return save.immediate();
@@ -84,9 +91,18 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
         );
         syncImageLinks(database, input.id, text, input.now ?? Date.now());
         recordRestoredNoteIds(database, input.id, rev, note.text, text);
+        indexSource(database, input.id, text);
+        if (blockIdsChanged(note.text, text) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        pruneDeletedIds(database);
         return { rev };
     });
     return restore.immediate();
+}
+
+export function duplicatedTitle(database: Database, title: string): boolean {
+    return database.query<{ found: number }, [string]>(
+        "SELECT 1 AS found FROM note_titles WHERE title_key = ? LIMIT 1 OFFSET 1",
+    ).get(title.normalize("NFC").toLowerCase()) !== null;
 }
 
 export function requireNote(database: Database, id: string): NoteDocument {

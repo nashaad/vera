@@ -49,7 +49,7 @@ class Buffer implements SaveBuffer {
 
 function success(rev: number, patch: readonly NoteTextChange[] | null = null, conflicts: readonly NoteConflict[] = []): SaveNoteResult {
     return {
-        rev, merged: patch !== null, patch, conflicts,
+        rev, merged: patch !== null, patch, conflicts, broken_links: [], broken_links_total: 0,
         ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
     };
 }

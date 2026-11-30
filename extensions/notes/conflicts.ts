@@ -5,7 +5,8 @@ import { recordRestoredNoteIds } from "./id-records.ts";
 import { syncImageLinks } from "./image-links.ts";
 import { noteBytes } from "./limits.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
-import { requireNote, writeRevision } from "./writes.ts";
+import { blockIdsChanged, indexSource, pruneDeletedIds, refreshTitle } from "./store/refs.ts";
+import { duplicatedTitle, requireNote, writeRevision } from "./writes.ts";
 import type { ConflictPage, ConflictPageOptions, NoteConflict, ResolveConflictInput, ResolveConflictResult } from "./types.ts";
 
 export class ConflictChangedError extends Error {
@@ -125,6 +126,9 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         const rev = writeRevision(database, note, text, noteBytes(text), note.headRev, input.author, "save", now);
         if (text !== note.text) syncImageLinks(database, note.id, text, now);
         recordRestoredNoteIds(database, note.id, rev, note.text, text);
+        indexSource(database, note.id, text);
+        if (blockIdsChanged(note.text, text) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        pruneDeletedIds(database);
         database.query("UPDATE conflicts SET state = ? WHERE id = ?").run(input.choice, conflict.id);
         return { rev };
     });

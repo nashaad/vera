@@ -16,7 +16,7 @@ describe("notes image links migration", () => {
             const note = store.create({ title: "Crow", text: "Ahoy", author: "person" });
             store.close();
             const old = new Database(path);
-            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; PRAGMA user_version = 2");
+            old.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; PRAGMA user_version = 2");
             old.query(`INSERT INTO conflicts (doc, rev, kept, base, mine, author, state, created_at, at, block_id)
                        VALUES (?, 1, 'kept', 'base', 'mine', 'person', 'open', 1, 4, 'block')`).run(note.id);
             old.close();
@@ -32,7 +32,7 @@ describe("notes image links migration", () => {
             }
             const raw = new Database(path);
             try {
-                expect(raw.query("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+                expect(raw.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
             } finally {
                 raw.close();
             }
@@ -50,12 +50,12 @@ describe("notes image links migration", () => {
             const other = store.create({ title: "Ship", text: "Sail", author: "person" });
             store.close();
             const old = new Database(path);
-            old.exec("DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
+            old.exec("DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; DROP TABLE links; DROP TABLE image_items; ALTER TABLE documents DROP COLUMN source_path; ALTER TABLE documents DROP COLUMN image_version; ALTER TABLE conflicts DROP COLUMN at; ALTER TABLE conflicts DROP COLUMN block_id; PRAGMA user_version = 1");
             old.close();
             const migrated = new Database(path);
             migrated.exec("PRAGMA foreign_keys = ON");
             migrateNotes(migrated);
-            expect(migrated.query("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+            expect(migrated.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
             const columns = migrated.query<{ name: string }, []>("PRAGMA table_info(conflicts)").all().map((column) => column.name);
             expect(columns).toContain("at");
             expect(columns).toContain("block_id");

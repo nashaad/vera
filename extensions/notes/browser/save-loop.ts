@@ -74,6 +74,41 @@ export class SaveLoop {
         return running;
     }
 
+    async blockId(paragraph: () => number, request: (rev: number, paragraph: number) => Promise<{ block_id: string; rev: number; patch: readonly NoteTextChange[] | null }>): Promise<string> {
+        const result = await this.applyRemote(rev => request(rev, paragraph()));
+        return result.block_id;
+    }
+
+    async restore(request: (rev: number) => Promise<{ rev: number; patch: readonly NoteTextChange[] | null }>): Promise<void> {
+        await this.applyRemote(request);
+    }
+
+    private async applyRemote<T extends { rev: number; patch: readonly NoteTextChange[] | null }>(request: (rev: number) => Promise<T>): Promise<T> {
+        if (this.running !== undefined || this.options.buffer.getText() !== this.savedText) throw new Error("The note changed. Save it and try again.");
+        const text = this.savedText;
+        this.options.buffer.beginSave();
+        const operation = (async () => {
+            try {
+                const result = await request(this.rev);
+                const savedText = applyPatch(text, result.patch ?? []);
+                if (result.patch !== null) this.options.buffer.applyPatch(result.patch);
+                this.rev = result.rev;
+                this.savedText = savedText;
+                return result;
+            } finally {
+                this.options.buffer.endSave();
+            }
+        })();
+        const lock = operation.then(() => true, () => false);
+        this.running = lock;
+        try {
+            return await operation;
+        } finally {
+            if (this.running === lock) this.running = undefined;
+            if (this.options.buffer.getText() !== this.savedText) this.changed();
+        }
+    }
+
     async upload(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
         if (!await this.saveNow() || this.stopped || this.showBlocked()) return false;
         const running = this.uploadSaved(text, save);

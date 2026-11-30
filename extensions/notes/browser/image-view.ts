@@ -1,4 +1,5 @@
 import type { ImageResolver } from "../../../packages/notes/src/index.ts";
+import { wikiImageTarget } from "../link-target.ts";
 import type { NotesApi } from "./api.ts";
 
 export function imageResolver(api: NotesApi, id: string, version: () => number): ImageResolver {
@@ -30,9 +31,7 @@ export function imageResolver(api: NotesApi, id: string, version: () => number):
 
 export function imageEmbed(resolve: ImageResolver): (target: string) => HTMLElement | null {
     return target => {
-        const [rawPath, alias] = target.split("|", 2);
-        const path = rawPath?.trim();
-        if (!path || !/\.(?:png|jpe?g|gif|webp|svg)(?:[?#].*)?$/i.test(path)) return null;
-        return resolve(path, alias?.trim() || path);
+        const image = wikiImageTarget(target);
+        return image ? resolve(image.path, image.alt) : null;
     };
 }

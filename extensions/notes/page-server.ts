@@ -70,15 +70,20 @@ export function activatePage(page: VeraAnnexPageApi): void {
             return new Response("could not save editor preference", { status: 500 });
         }
     });
-    for (const name of ["list", "head", "changes", "save", "create", "rename", "delete", "history", "revision", "restore", "conflicts", "resolve"]) {
+    for (const name of [
+        "list", "head", "changes", "save", "create", "rename", "delete",
+        "history", "revision", "restore", "conflicts", "resolve",
+        "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+    ]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {
                 const payload = await request.json() as JsonValue;
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
                 const result = await page.host.request(name, payload, signal);
-                const refused = name === "resolve" && result !== null && typeof result === "object"
-                    && "error" in result && (result.error === "paragraph_changed" || result.error === "conflict_unanchored");
+                const refused = result !== null && typeof result === "object" && "error" in result
+                    && ((name === "block-id" && result.error === "paragraph_changed")
+                        || (name === "resolve" && (result.error === "paragraph_changed" || result.error === "conflict_unanchored")));
                 return Response.json(result, {
                     status: refused ? 409 : 200,
                     headers: { "cache-control": "no-store" },

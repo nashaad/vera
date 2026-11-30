@@ -130,6 +130,35 @@ test("restore relinks retained paths to their current items", () => {
     } finally { raw.close(); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+test("restoring a linked paragraph reactivates its retained image", () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-paragraph-image-"));
+    const store = NotesStore.open(join(root, "notes.db"));
+    try {
+        const image = item(1);
+        const text = "![Chart](map.png) ^chart\n\nSail north\n";
+        const note = store.createWithImages(
+            { title: "Crow", text, author: "person", now: 1 },
+            [{ path: "map.png", item: image.id }], undefined, [image],
+        );
+        const reference = store.create({ title: "Route", text: "[[Crow#^chart]]", author: "person", now: 2 });
+        expect(store.imageVersion(note.id)).toBe(1);
+        store.save({ id: note.id, baseRev: 1, text: "Sail north\n", author: "person", now: 3 });
+        expect(store.imageLinks(note.id)).toEqual([]);
+        expect(store.imageVersion(note.id)).toBe(2);
+        expect(store.resolveLink("Crow", "chart")).toMatchObject({ status: "deleted", rev: 2 });
+
+        const restored = store.restoreBlock({ id: note.id, blockId: "chart", author: "person", now: 4 });
+        expect(restored.rev).toBe(3);
+        expect(store.imageLinks(note.id)).toEqual([{ path: "map.png", item: image.id }]);
+        expect(store.imageVersion(note.id)).toBe(3);
+        expect(store.resolveLink("Crow", "chart")).toMatchObject({ status: "resolved" });
+        expect(store.backlinks(note.id).backlinks.map((backlink) => backlink.id)).toEqual([reference.id]);
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("purge pages expired path rows without removing a still-linked item", () => {
     const root = mkdtempSync(join(tmpdir(), "notes-path-purge-"));
     const path = join(root, "notes.db");

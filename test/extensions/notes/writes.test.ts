@@ -31,11 +31,11 @@ test("a clean save updates text and search, while a no-op makes no revision", ()
         const text = "船\tfirst\r\nsecond\nlast";
         const note = store.create({ title: "Chart", text, author: "person", now: 1 });
         expect(store.save({ id: note.id, baseRev: 1, text, author: "person", now: 2 }))
-            .toEqual({ rev: 1, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES });
+            .toEqual({ rev: 1, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES, broken_links: [], broken_links_total: 0 });
         expect(store.read(note.id)?.updatedAt).toBe(1);
         const changed = "船\tfirst\r\nchanged\nlast\n";
         expect(store.save({ id: note.id, baseRev: 1, text: changed, author: "person", now: 3 }))
-            .toEqual({ rev: 2, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES });
+            .toEqual({ rev: 2, merged: false, patch: null, conflicts: [], ids: NO_ID_CHANGES, broken_links: [], broken_links_total: 0 });
         expect(store.read(note.id)).toMatchObject({ text: changed, headRev: 2, bytes: Buffer.byteLength(changed), updatedAt: 3 });
         expect(store.search("changed").notes[0]?.id).toBe(note.id);
         expect(store.history(note.id).revisions).toMatchObject([
@@ -72,10 +72,10 @@ test("@core retried saves and shared edits do not duplicate text or create confl
         const head = "one\ninserted\ntwo\nthree\n";
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         expect(store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 3 }))
-            .toEqual({ rev: 2, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES });
+            .toEqual({ rev: 2, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES, broken_links: [], broken_links_total: 0 });
         const incoming = "one\ninserted\ntwo\nTHREE\n";
         expect(store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 4 }))
-            .toEqual({ rev: 3, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES });
+            .toEqual({ rev: 3, merged: true, patch: null, conflicts: [], ids: NO_ID_CHANGES, broken_links: [], broken_links_total: 0 });
         expect(store.read(note.id)?.text).toBe(incoming);
         expect(store.history(note.id).revisions.map((entry) => entry.rev)).toEqual([3, 2, 1]);
     });

@@ -1,4 +1,5 @@
 import { GFM, parser } from "@lezer/markdown";
+import { parseWikiTarget } from "./link-target.ts";
 
 export function imageReferences(text: string): readonly string[] {
     const tree = parser.configure(GFM).parse(text);
@@ -22,7 +23,7 @@ export function imageReferences(text: string): readonly string[] {
             const wiki = /^!\[\[([^\]\r\n]+)\]\]$/.exec(source);
             if (wiki?.[1]) {
                 const path = wiki[1].split("|")[0]?.trim();
-                if (path) refs.push(path);
+                if (path && !parseWikiTarget(wiki[1])?.blockId) refs.push(path);
                 return false;
             }
             const url = node.node.getChild("URL");

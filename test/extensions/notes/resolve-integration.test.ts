@@ -110,6 +110,7 @@ for (const example of deletionCases) {
         const store = NotesStore.open(path);
         try {
             const note = store.create({ title: "Crow", text: "Start\nLost ^old\nTail\n", author: "person", now: 1 });
+            store.create({ title: "Log", text: "[[Crow#^old]]", author: "person", now: 2 });
             expect(store.save({ id: note.id, baseRev: 1, text: example.head, author: "head", now: 2 }).rev).toBe(2);
             const late = store.save({ id: note.id, baseRev: 1, text: example.mine, author: "late", now: 3 });
             expect(late).toMatchObject({ rev: 2, merged: true });

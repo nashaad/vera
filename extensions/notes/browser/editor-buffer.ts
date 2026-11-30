@@ -68,6 +68,15 @@ export class EditorBuffer implements SaveBuffer {
         return this.view.state.doc.sliceString(selection.from, selection.to, this.view.state.lineBreak);
     }
 
+    paragraphAt(position: number): number {
+        return this.view.state.doc.lineAt(position).number - 1;
+    }
+
+    scrollToParagraph(paragraph: number): void {
+        const line = this.view.state.doc.line(Math.min(Math.max(paragraph + 1, 1), this.view.state.doc.lines));
+        this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+    }
+
     beginSave(): void {
         this.localChanges = ChangeSet.empty(this.getText().length);
     }

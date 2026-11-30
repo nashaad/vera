@@ -79,8 +79,40 @@ class InlineImage extends WidgetType {
 }
 
 class InlineEmbed extends WidgetType {
-    constructor(readonly element: HTMLElement) { super(); }
+    private readonly contentKey: string;
+    constructor(readonly target: string, readonly element: HTMLElement) {
+        super();
+        this.contentKey = element.outerHTML;
+    }
+    override eq(other: InlineEmbed): boolean { return this.target === other.target && this.contentKey === other.contentKey; }
     toDOM(): HTMLElement { return this.element; }
+}
+
+class BlockEmbed extends WidgetType {
+    private readonly contentKey: string;
+    constructor(readonly target: string, readonly element: HTMLElement) {
+        super();
+        this.contentKey = element.outerHTML;
+    }
+    override eq(other: BlockEmbed): boolean { return this.target === other.target && this.contentKey === other.contentKey; }
+    toDOM(view: EditorView): HTMLElement {
+        const wrapper = document.createElement("div");
+        wrapper.className = "cm-note-block-widget";
+        wrapper.append(this.element);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "cm-note-edit-source";
+        edit.textContent = "Edit source";
+        edit.addEventListener("click", () => {
+            if (!view.dom.contains(wrapper)) return;
+            const position = view.posAtDOM(wrapper);
+            view.dispatch({ selection: { anchor: position } });
+            view.focus();
+        });
+        wrapper.append(edit);
+        return wrapper;
+    }
+    override ignoreEvent(): boolean { return true; }
 }
 
 class Rule extends WidgetType {
@@ -151,13 +183,12 @@ function blockDecorations(state: EditorState, options: PreviewOptions): Decorati
             let node = syntaxTree(state).resolveInner(line.from, 1);
             while (node.parent && node.name !== "FencedCode" && node.name !== "CodeBlock") node = node.parent;
             if (node.name === "FencedCode" || node.name === "CodeBlock") continue;
-            const match = line.text.match(/^\s*!\[\[([^\]\r\n]+)\]\]\s*\r?$/);
+            const match = line.text.match(/^\s*!\[\[((?:\\.|[^\\\]\r\n])+)\]\]\s*\r?$/);
             if (!match?.[1] || active(state, line.from, line.to)) continue;
             const target = match[1];
             const element = options.resolveEmbed(target);
             if (!element) continue;
-            const source = state.sliceDoc(line.from, line.to);
-            const widget = new Block(line.from, line.to, source, () => element);
+            const widget = new BlockEmbed(target, element);
             ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
         }
     }
@@ -245,7 +276,7 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                         if (src !== undefined) {
                             const element = options.imageResolver(src, alt);
                             if (element) {
-                                push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(element) }));
+                                push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(src, element) }));
                                 return false;
                             }
                         }
@@ -282,15 +313,15 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
         for (let n = first; n <= last; n++) {
             const line = doc.line(n);
             if (options.resolveEmbed && !active(state, line.from, line.to)
-                && !/^\s*!\[\[[^\]\r\n]+\]\]\s*\r?$/.test(line.text)) {
-                for (const embed of line.text.matchAll(/!\[\[([^\]\r\n]+)\]\]/g)) {
+                && !/^\s*!\[\[(?:\\.|[^\\\]\r\n])+\]\]\s*\r?$/.test(line.text)) {
+                for (const embed of line.text.matchAll(/!\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
                     if (!embed[1]) continue;
                     const from = line.from + embed.index;
                     let parent = syntaxTree(state).resolveInner(from, 1);
                     while (parent.parent && parent.name !== "FencedCode" && parent.name !== "CodeBlock" && parent.name !== "InlineCode") parent = parent.parent;
                     if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode") continue;
                     const element = options.resolveEmbed(embed[1]);
-                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(element) }));
+                    if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(embed[1], element) }));
                 }
             }
             const match = line.text.match(/(?:^|\s)(\^[A-Za-z0-9-]+)(?=\s*\r?$)/);

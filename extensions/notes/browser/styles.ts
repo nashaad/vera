@@ -68,6 +68,12 @@ export function installStyle(): void {
         .notes-conflict-label { font-weight: 600; }
         .notes-conflict-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
         .notes-notice pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+        .notes-backlinks { padding: 16px 18px; border-top: 1px solid var(--vera-border); }
+        .notes-backlinks h2 { font-size: var(--vera-font-size-body); }
+        .notes-backlink { display: flex; flex-direction: column; width: 100%; padding: 8px; text-align: left; border: 0; background: transparent; color: var(--vera-text); }
+        .notes-backlink:hover { background: var(--vera-surface-hover); }
+        .notes-embed { display: block; padding: 8px; border-left: 2px solid var(--vera-border-input); }
+        .notes-context-menu { position: fixed; z-index: 2; padding: 4px; border: 1px solid var(--vera-border); background: var(--vera-surface-panel); }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: 22px; color: var(--vera-text-muted); }
         @media (max-width: 620px) {
