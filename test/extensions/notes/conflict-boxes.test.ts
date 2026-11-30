@@ -35,6 +35,15 @@ describe("conflict boxes", () => {
         return found;
     }
 
+    test("@core shares conflict styling while keeping editor state separate", () => {
+        const first = boxes.extension as readonly unknown[];
+        for (let index = 0; index < 50; index++) {
+            const next = createConflictBoxes(() => {}).extension as readonly unknown[];
+            expect(next[0]).not.toBe(first[0]);
+            expect(next[1]).toBe(first[1]);
+        }
+    });
+
     test("places safe word-diff content after its line without affecting editor state or marks", () => {
         addRemoteMarks(view, [{ start: 0, end: 10, author: "person", rev: 2 }]);
         view.dispatch({ selection: { anchor: 3 } });

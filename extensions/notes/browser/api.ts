@@ -153,12 +153,12 @@ export class NotesApi {
         return this.request("resolve", { conflict, choice, text });
     }
 
-    resolveLink(target: string): Promise<LinkResolution> {
-        return this.request("resolve-link", { target });
+    resolveLink(target: string, signal?: AbortSignal): Promise<LinkResolution> {
+        return this.request("resolve-link", { target }, false, signal);
     }
 
-    backlinks(id: string, cursor: BacklinkCursor | null): Promise<BacklinkPage> {
-        return this.request("backlinks", { id, cursor, limit: 50 });
+    backlinks(id: string, cursor: BacklinkCursor | null, signal?: AbortSignal): Promise<BacklinkPage> {
+        return this.request("backlinks", { id, cursor, limit: 50 }, false, signal);
     }
 
     brokenLinks(id: string, after: BrokenLinkCursor | null, limit = 50): Promise<BrokenLinkPage> {
@@ -255,8 +255,8 @@ export class NotesApi {
         if (saved?.extensionId !== editor?.extensionId || saved?.pageId !== editor?.pageId) throw new Error("Default editor was not saved.");
     }
 
-    head(id: string): Promise<{ rev: number; title: string; image_version: number; conflict_version: string }> {
-        return this.request("head", { id }, false, undefined, true);
+    head(id: string, signal?: AbortSignal): Promise<{ rev: number; title: string; image_version: number; conflict_version: string }> {
+        return this.request("head", { id }, false, signal, true);
     }
 
     changes(id: string, from: number): Promise<NoteLiveChanges> {

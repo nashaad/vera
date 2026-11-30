@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { NoteLinks } from "../../../extensions/notes/browser/links.ts";
-import type { LinkResolution, NotesApi } from "../../../extensions/notes/browser/api.ts";
+import { NotesApi, type LinkResolution } from "../../../extensions/notes/browser/api.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 
 async function settle(): Promise<void> {
@@ -216,6 +216,94 @@ describe("Notes links", () => {
         expect(links.backlinks.textContent).toContain("Next link");
         expect(links.backlinks.textContent).not.toContain("First link");
     });
+});
+
+test("@core invalidated and disposed link requests are cancelled", async () => {
+    const restoreDOM = installDOM();
+    const originalFetch = globalThis.fetch;
+    const errors: string[] = [];
+    let pending = 0;
+    let peak = 0;
+    globalThis.fetch = ((_input, init) => new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Expected a request signal");
+        pending++;
+        peak = Math.max(peak, pending);
+        const abort = () => {
+            pending--;
+            reject(new DOMException("Request cancelled", "AbortError"));
+        };
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+    })) as typeof fetch;
+    const links = new NoteLinks(new NotesApi("/notes/"), "source", () => {}, error => errors.push(error));
+    try {
+        const embed = links.embed("Crow");
+        document.body.append(embed);
+        await settle();
+        for (let index = 0; index < 100; index++) {
+            links.refreshEmbeds();
+            links.follow(`Target ${index}`);
+        }
+        expect(pending).toBe(3);
+        expect(peak).toBe(3);
+        for (let index = 0; index < 65; index++) {
+            const detached = links.embed(`Detached ${index}`);
+            document.body.append(detached);
+            await settle();
+            detached.remove();
+        }
+        expect(pending).toBe(52);
+        expect(peak).toBe(52);
+        links.destroy();
+        links.follow("after disposal");
+        links.refreshEmbeds();
+        await settle();
+        expect(pending).toBe(0);
+        expect(errors).toEqual([]);
+    } finally {
+        links.destroy();
+        globalThis.fetch = originalFetch;
+        restoreDOM();
+    }
+});
+
+test("@core destroying links cancels a pending target check", async () => {
+    const restoreDOM = installDOM();
+    const originalFetch = globalThis.fetch;
+    const errors: string[] = [];
+    let pending = 0;
+    globalThis.fetch = ((input, init) => {
+        if (String(input).endsWith("/backlinks")) return Promise.resolve(Response.json({ backlinks: [], next_cursor: null }));
+        if (String(input).endsWith("/resolve-link")) return Promise.resolve(Response.json({ status: "resolved", id: "crow", title: "Crow", rev: 1, block_id: null, paragraph: 0, text: "text" }));
+        return new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            if (!signal) throw new Error("Expected a request signal");
+            pending++;
+            const abort = () => {
+                pending--;
+                reject(new DOMException("Request cancelled", "AbortError"));
+            };
+            if (signal.aborted) abort();
+            else signal.addEventListener("abort", abort, { once: true });
+        });
+    }) as typeof fetch;
+    const links = new NoteLinks(new NotesApi("/notes/"), "source", () => {}, error => errors.push(error));
+    try {
+        const embed = links.embed("Crow");
+        document.body.append(embed);
+        await settle();
+        expect(errors).toEqual([]);
+        const polling = links.pollTarget();
+        expect(pending).toBe(1);
+        links.destroy();
+        await polling;
+        expect(pending).toBe(0);
+    } finally {
+        links.destroy();
+        globalThis.fetch = originalFetch;
+        restoreDOM();
+    }
 });
 
 test("target invalidation also replaces an in-flight resolution", async () => {
