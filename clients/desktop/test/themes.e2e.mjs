@@ -278,11 +278,12 @@ async function builtinJourney() {
         const onyxRows = page.locator('[data-overlay="themes"] [data-theme-name="onyx"]');
         await onyxRows.waitFor({ timeout: 10_000 });
         expectEqual(await page.locator('[data-overlay="themes"] .dialog-key').count(), 0, "theme number badges");
-        await selectTheme("light", () => page.keyboard.press("2"));
-        expectEqual(await page.locator('[data-overlay="themes"] [data-theme-name="light"]').getAttribute("aria-pressed"), "true", "keyboard theme selection");
-        await page.locator('[data-overlay="themes"] [data-theme-name="imported:crow.onyx"]').waitFor({ timeout: 10_000 });
-        const onyxText = await page.locator('[data-overlay="themes"]').innerText();
-        if (!onyxText.includes("Onyx") || !onyxText.includes("Extension Crow Onyx")) throw new Error("The builtin and imported Onyx choices with extension source are not both visible in the theme sheet.");
+        await selectTheme("light", () => page.locator('[data-overlay="themes"] [data-theme-name="light"]').click());
+        expectEqual(await page.locator('[data-overlay="themes"] [data-theme-name="light"]').getAttribute("aria-pressed"), "true", "theme selection");
+        const importedOnyx = page.locator('[data-overlay="themes"] [data-theme-name="imported:crow.onyx"]');
+        await importedOnyx.waitFor({ timeout: 10_000 });
+        expectEqual(await onyxRows.innerText(), "Onyx", "the builtin Onyx theme label");
+        expectEqual(await importedOnyx.getAttribute("aria-label"), "Onyx. Imported. Extension Crow Onyx.", "the imported Onyx theme description");
         await page.locator('[data-overlay="themes"] [data-theme-name="imported:crow.onyx"]').click();
         await until("the imported Onyx collision choice", async () => (await colorState()).theme === "imported:crow.onyx");
         await page.locator('[data-overlay="themes"] [data-theme-name="onyx"]').click();
