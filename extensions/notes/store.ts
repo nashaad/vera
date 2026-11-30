@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -15,7 +15,7 @@ import type { BlockMetadata } from "./block-frontmatter.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, MAX_NOTE_IMAGE_BYTES, MAX_NOTE_IMAGE_ITEMS, noteBytes } from "./limits.ts";
-import { replaceImageLinks, syncImageLinks } from "./image-links.ts";
+import { closeImageStatements, replaceImageLinks, syncImageLinks } from "./image-links.ts";
 import { readLiveChanges } from "./live.ts";
 import {
     FIND_DEFAULT_LIMIT,
@@ -79,8 +79,15 @@ export interface ImageItem {
     readonly size: number;
 }
 
+interface ImageWriteStatements {
+    setSource?: Statement<null, [string, string, string]>;
+    insertItem?: Statement<null, [string, string, string, string, number]>;
+    itemUsage?: Statement<{ count: number; bytes: number }, [string]>;
+}
+
 export class NotesStore {
     private indexTimer: ReturnType<typeof setTimeout> | undefined;
+    private imageWriteStatements: ImageWriteStatements = {};
 
     private constructor(private readonly database: Database) {
         let firstBatch = true;
@@ -137,6 +144,9 @@ export class NotesStore {
 
     close(): void {
         if (this.indexTimer !== undefined) clearTimeout(this.indexTimer);
+        closeImageStatements(this.database);
+        for (const statement of Object.values(this.imageWriteStatements)) statement.finalize();
+        this.imageWriteStatements = {};
         this.database.close();
     }
 
@@ -400,15 +410,21 @@ export class NotesStore {
     }
 
     private setSourcePath(id: string, path: string): void {
-        this.database.query<null, [string, string, string]>("UPDATE documents SET source_path = ? WHERE id = ? AND source_path IS NOT ?").run(path, id, path);
+        const statement = this.imageWriteStatements.setSource ??= this.database.prepare<null, [string, string, string]>(
+            "UPDATE documents SET source_path = ? WHERE id = ? AND source_path IS NOT ?",
+        );
+        statement.run(path, id, path);
     }
 
     private storeImageItems(id: string, items: readonly ImageItem[]): void {
-        const insert = this.database.query<null, [string, string, string, string, number]>("INSERT INTO image_items (id, doc, hash, mime, size) VALUES (?, ?, ?, ?, ?)");
+        const insert = this.imageWriteStatements.insertItem ??= this.database.prepare<null, [string, string, string, string, number]>(
+            "INSERT INTO image_items (id, doc, hash, mime, size) VALUES (?, ?, ?, ?, ?)",
+        );
         for (const item of items) insert.run(item.id, id, item.hash, item.mime, item.size);
-        const usage = this.database.query<{ count: number; bytes: number }, [string]>(
+        const usageStatement = this.imageWriteStatements.itemUsage ??= this.database.prepare<{ count: number; bytes: number }, [string]>(
             "SELECT count(*) AS count, coalesce(sum(size), 0) AS bytes FROM image_items WHERE doc = ?",
-        ).get(id)!;
+        );
+        const usage = usageStatement.get(id)!;
         if (usage.count > MAX_NOTE_IMAGE_ITEMS) throw new Error("note exceeds the 500 image item limit");
         if (usage.bytes > MAX_NOTE_IMAGE_BYTES) throw new Error("note images exceed the 120 MiB limit");
     }
