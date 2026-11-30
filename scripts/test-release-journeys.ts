@@ -7,7 +7,7 @@ import { compareVersions, isReleaseVersion } from "../src/release/version.ts";
 import { usableDesktopVersions } from "./journey-feed.ts";
 import { j9StepNames } from "../clients/desktop/test/journeys/j9-steps.mjs";
 
-const journeys = ["j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8"];
+const journeys = ["j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9", "j10"];
 
 interface Options {
     feed?: string;
