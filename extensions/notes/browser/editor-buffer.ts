@@ -1,18 +1,20 @@
-import { ChangeSet, type EditorState, type Transaction } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
+import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "../../../packages/notes/src/index.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
 
 export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
     private localChanges: ChangeSet | undefined;
+    private readonly editability = new Compartment();
 
-    constructor(parent: HTMLElement, text: string, onChange: () => void) {
+    constructor(parent: HTMLElement, text: string, onChange: () => void, preview: PreviewOptions = {}) {
         this.view = mountEditor(parent, {
             text,
             onChange,
-            extensions: [EditorView.updateListener.of((update) => {
+            ...preview,
+            extensions: [this.editability.of([]), EditorView.updateListener.of((update) => {
                 if (this.localChanges === undefined) return;
                 for (const transaction of update.transactions) {
                     if (transaction.docChanged) this.record(transaction);
@@ -23,6 +25,10 @@ export class EditorBuffer implements SaveBuffer {
 
     getText(): string {
         return getText(this.view);
+    }
+
+    setReadOnly(readOnly: boolean): void {
+        this.view.dispatch({ effects: this.editability.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });
     }
 
     beginSave(): void {

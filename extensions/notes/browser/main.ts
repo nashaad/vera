@@ -1,15 +1,19 @@
 import type { NoteCursor, NoteSummary } from "../types.ts";
 import { NotesApi } from "./api.ts";
+import type { DesktopSave } from "./desktop-save.ts";
+import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
 import { installStyle } from "./styles.ts";
+import { uploadPicker } from "./upload-picker.ts";
 
 interface Context {
     readonly api: string;
+    readonly desktop?: DesktopSave;
 }
 
 export function mount(root: HTMLElement, context: Context): () => void {
     installStyle();
-    const page = new NotesPage(root, new NotesApi(context.api));
+    const page = new NotesPage(root, new NotesApi(context.api), context.desktop);
     page.start();
     return () => page.stop();
 }
@@ -29,7 +33,7 @@ class NotesPage {
     private switching = false;
     private stopped = false;
 
-    constructor(private readonly root: HTMLElement, private readonly api: NotesApi) {
+    constructor(private readonly root: HTMLElement, private readonly api: NotesApi, private readonly desktop?: DesktopSave) {
         const page = document.createElement("main");
         page.className = "notes-page";
         const header = document.createElement("div");
@@ -37,7 +41,15 @@ class NotesPage {
         const heading = document.createElement("h1");
         heading.textContent = "Notes";
         const create = button("New note", () => void this.create());
-        header.append(heading, create);
+        const actions = document.createElement("div");
+        actions.className = "notes-header-actions";
+        actions.append(uploadPicker({
+            filesLabel: "Upload files",
+            folderLabel: "Upload folder",
+            upload: files => this.upload(files),
+            onError: error => this.showError(error),
+        }), create);
+        header.append(heading, actions);
         const tools = document.createElement("div");
         tools.className = "notes-tools";
         this.search = document.createElement("input");
@@ -174,11 +186,32 @@ class NotesPage {
         }
     }
 
+    private async upload(files: ImportFiles): Promise<void> {
+        if (this.switching) throw new Error("Another note operation is in progress.");
+        this.switching = true;
+        try {
+            if (this.active !== undefined && !await this.active.flush()) return;
+            const uploaded = await this.api.upload(files);
+            if (this.stopped) return;
+            if (this.active !== undefined && !await this.active.flush()) {
+                await this.refresh();
+                return;
+            }
+            if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
+            this.search.value = "";
+            this.cursor = null;
+            await this.showNote(uploaded.note.id);
+            await this.refresh();
+        } finally {
+            this.switching = false;
+        }
+    }
+
     private async showNote(id: string, focusTitle = false): Promise<void> {
         const note = await this.api.read(id);
         if (this.stopped) return;
         this.active?.destroy();
-        this.active = new NoteView(this.api, id, note, () => void this.refresh());
+        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
         this.editor.replaceWith(this.active.element);
         this.editor = this.active.element;
         this.showError();

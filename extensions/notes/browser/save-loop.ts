@@ -58,18 +58,51 @@ export class SaveLoop {
         return running;
     }
 
+    async upload(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        if (!await this.saveNow()) return false;
+        const running = this.uploadSaved(text, save);
+        this.running = running;
+        try {
+            return await running;
+        } finally {
+            if (this.running === running) this.running = undefined;
+        }
+    }
+
+    private async uploadSaved(text: string, save: (baseRev: number, text: string) => Promise<SaveNoteResult>): Promise<boolean> {
+        const previous = this.options.buffer.getText();
+        this.options.buffer.beginSave();
+        this.options.onStatus("saving");
+        try {
+            this.accept(await save(this.rev, text), text, previous);
+            this.options.onStatus("saved");
+            return true;
+        } catch (error) {
+            const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
+            this.options.onStatus("error", message);
+            return false;
+        } finally {
+            this.options.buffer.endSave();
+        }
+    }
+
+    private accept(result: SaveNoteResult, text: string, previous = text): void {
+        const savedText = applyPatch(text, result.patch ?? []);
+        if (previous !== text) {
+            if (previous !== savedText) this.options.buffer.applyPatch([{ from: 0, to: previous.length, insert: savedText }]);
+        } else if (result.patch !== null) this.options.buffer.applyPatch(result.patch);
+        this.rev = result.rev;
+        this.savedText = savedText;
+        if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
+    }
+
     private async drain(): Promise<boolean> {
         while (this.options.buffer.getText() !== this.savedText) {
             const text = this.options.buffer.getText();
             this.options.buffer.beginSave();
             this.options.onStatus("saving");
             try {
-                const result = await this.options.save(this.rev, text);
-                const savedText = applyPatch(text, result.patch ?? []);
-                if (result.patch !== null) this.options.buffer.applyPatch(result.patch);
-                this.rev = result.rev;
-                this.savedText = savedText;
-                if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
+                this.accept(await this.options.save(this.rev, text), text);
             } catch (error) {
                 const message = error instanceof Error && error.message ? error.message : "Please try saving again.";
                 this.options.onStatus("error", message);

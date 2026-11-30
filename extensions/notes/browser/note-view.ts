@@ -1,7 +1,12 @@
+import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import type { NoteConflict } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
+import type { DesktopSave } from "./desktop-save.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
+import { imageEmbed, imageResolver } from "./image-view.ts";
+import type { ImportFiles } from "./import-files.ts";
 import { SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { uploadPicker } from "./upload-picker.ts";
 
 export class NoteView {
     readonly element: HTMLElement;
@@ -12,12 +17,16 @@ export class NoteView {
     private readonly saver: SaveLoop;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
+    private imageVersion = 0;
+    private busy = false;
+    private destroyed = false;
 
     constructor(
         private readonly api: NotesApi,
         readonly id: string,
         note: NoteContent,
         private readonly onRename: () => void,
+        private readonly desktop?: DesktopSave,
     ) {
         this.savedTitle = note.title;
         this.element = document.createElement("section");
@@ -42,10 +51,28 @@ export class NoteView {
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
+        const actions = document.createElement("div");
+        actions.className = "notes-editor-actions";
+        actions.append(uploadPicker({
+            filesLabel: "Upload into this note",
+            folderLabel: "Upload folder into this note",
+            upload: files => this.upload(files),
+            onError: error => this.showOperationError("Upload failed", error),
+        }));
+        const exportButton = document.createElement("button");
+        exportButton.type = "button";
+        exportButton.className = "notes-button";
+        exportButton.textContent = "Export";
+        exportButton.addEventListener("click", () => this.export());
+        actions.append(exportButton);
         const editor = document.createElement("div");
         editor.className = "notes-editor-content";
-        this.element.append(head, this.notice, editor);
-        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed());
+        this.element.append(head, actions, this.notice, editor);
+        const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
+        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed(), {
+            imageResolver: resolve,
+            resolveEmbed: imageEmbed(resolve),
+        });
         this.saver = new SaveLoop({
             rev: note.rev,
             text: note.text,
@@ -64,9 +91,63 @@ export class NoteView {
     }
 
     async flush(): Promise<boolean> {
+        if (this.busy) return false;
+        return this.flushContent();
+    }
+
+    private async flushContent(): Promise<boolean> {
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
         return saved && named;
+    }
+
+    private async upload(files: ImportFiles): Promise<void> {
+        if (this.busy || this.destroyed) throw new Error("A note operation is already in progress.");
+        this.busy = true;
+        this.buffer.setReadOnly(true);
+        this.title.readOnly = true;
+        try {
+            if (!await this.flushContent()) return;
+            const saved = await this.saver.upload(files.text, async (baseRev) => {
+                const response = await this.api.upload(files, { doc: this.id, baseRev });
+                if (response.result === undefined) throw new Error("The upload did not return a save result.");
+                return response.result;
+            });
+            if (saved) {
+                this.imageVersion++;
+                refreshImageSources(this.buffer.view);
+                this.onRename();
+            }
+        } finally {
+            this.title.readOnly = false;
+            this.buffer.setReadOnly(false);
+            this.busy = false;
+        }
+    }
+
+    private export(): void {
+        if (this.busy || this.destroyed) return;
+        if (this.desktop === undefined) {
+            this.showExportError();
+            return;
+        }
+        const name = `${this.title.value.trim().replace(/[\\/\\\\\x00-\x1f]/g, "_") || "Untitled note"}.zip`;
+        void this.desktop.saveFile(name, async () => {
+            if (this.destroyed || this.busy) throw new Error("The note is no longer open.");
+            this.busy = true;
+            this.buffer.setReadOnly(true);
+            this.title.readOnly = true;
+            try {
+                if (!await this.flushContent()) throw new Error("Save the note before exporting.");
+                return this.api.exportUrl(this.id);
+            } finally {
+                this.title.readOnly = false;
+                this.buffer.setReadOnly(false);
+                this.busy = false;
+            }
+        }).catch(() => {
+            if (!this.destroyed) this.showExportError();
+        });
     }
 
     focusTitle(): void {
@@ -75,6 +156,7 @@ export class NoteView {
     }
 
     destroy(): void {
+        this.destroyed = true;
         this.buffer.destroy();
     }
 
@@ -111,7 +193,19 @@ export class NoteView {
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
         else if (status === "saved") this.status.textContent = "Saved";
+        else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
         else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
+    }
+
+    private showExportError(): void {
+        this.status.textContent = "This file could not be saved.";
+        this.status.classList.add("notes-error");
+    }
+
+    private showOperationError(label: string, error: unknown): void {
+        const message = error instanceof Error && error.message ? error.message : "Please try again.";
+        this.status.textContent = `${label}: ${message}`;
+        this.status.classList.add("notes-error");
     }
 
     private showConflicts(conflicts: readonly NoteConflict[]): void {

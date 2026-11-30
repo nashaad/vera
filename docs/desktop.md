@@ -285,6 +285,22 @@ Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 
+Choose Upload files to select a Markdown `.md` file and its images, or Upload
+folder to select a folder. If the selection contains multiple Markdown files,
+choose which one to upload. A new note is created from that file. To update an
+open note instead, use Upload into this note or Upload folder into this note.
+The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
+images in the selection are matched by path relative to the Markdown file.
+Use the folder picker for images in subfolders. Each image may be up to 10 MiB;
+its content must match its file type. References without an uploaded image stay
+in the text and show a missing-image placeholder.
+
+Choose Export on an open note and select a destination in the save dialog. Vera
+saves a ZIP containing the Markdown text and linked images at their relative
+paths. Export saves the note first and transfers the ZIP in a separate process.
+Cancel the dialog to leave without exporting. If saving or exporting fails, the
+page shows an error.
+
 If a note changed elsewhere since it was opened, a save merges the changes.
 When edits conflict, the stored text is kept for the conflicting part. A notice
 shows the kept text and your text, which you can copy back into the note.
