@@ -20,7 +20,7 @@ async function runLauncher(mode: "killed" | "handled" | "normal" | "relaunch-kil
     const marker = join(home, "child.pid");
     const firstLaunch = join(home, "first-launch");
     writeFileSync(entrypoint, `
-        import { existsSync, writeFileSync, writeSync } from "node:fs";
+        import { existsSync, renameSync, writeFileSync, writeSync } from "node:fs";
         import { launcherKeyFromEnv, takeRelaunchRecord, writeRelaunchRecord } from ${JSON.stringify(join(import.meta.dir, "../../src/release/relaunch.ts"))};
         import { restoreUnclaimedRelaunchTerminal } from ${JSON.stringify(join(import.meta.dir, "../../src/release/relaunch-terminal.ts"))};
         if (process.argv[2] === "--vera-restore-relaunch-terminal") {
@@ -43,7 +43,8 @@ async function runLauncher(mode: "killed" | "handled" | "normal" | "relaunch-kil
             }
             if (takeRelaunchRecord(key)?.sessionId !== "terminal-test") process.exit(2);
             writeSync(1, inputModesOn + "RELAUNCH_RECORD_TAKEN");
-            writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+            writeFileSync(${JSON.stringify(marker + ".tmp")}, String(process.pid));
+            renameSync(${JSON.stringify(marker + ".tmp")}, ${JSON.stringify(marker)});
             process.kill(process.pid, "SIGKILL");
         }
         if (process.env.TEST_LAUNCH_MODE === "handled") {
@@ -53,7 +54,8 @@ async function runLauncher(mode: "killed" | "handled" | "normal" | "relaunch-kil
                 process.exit(143);
             });
         }
-        writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+        writeFileSync(${JSON.stringify(marker + ".tmp")}, String(process.pid));
+        renameSync(${JSON.stringify(marker + ".tmp")}, ${JSON.stringify(marker)});
         if (process.env.TEST_LAUNCH_MODE === "normal") {
             Bun.spawnSync(["stty", saved], { stdin: "inherit", stdout: "ignore", stderr: "ignore" });
             process.exit(0);
