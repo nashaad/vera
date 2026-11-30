@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { RangeSet, RangeValue, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { diffWords } from "diff";
 import type { ConflictChoice, NoteConflict } from "../types.ts";
@@ -6,6 +6,8 @@ import type { ConflictChoice, NoteConflict } from "../types.ts";
 export interface ConflictBox {
     readonly conflict: NoteConflict;
     readonly anchor: number;
+    readonly from?: number;
+    readonly to?: number;
     readonly busy?: boolean;
     readonly refusal?: { readonly code: "paragraph_changed" | "conflict_unanchored"; readonly currentText?: string };
 }
@@ -17,6 +19,15 @@ export interface ConflictBoxes {
 }
 
 type Choose = (id: number, choice: ConflictChoice, text?: string) => void;
+
+class ConflictSpan extends RangeValue {}
+
+const conflictSpan = new ConflictSpan();
+
+interface ConflictDecorations {
+    decorations: DecorationSet;
+    spans: RangeSet<RangeValue>;
+}
 
 class BoxWidget extends WidgetType {
     constructor(readonly box: ConflictBox, readonly onChoose: Choose) { super(); }
@@ -128,14 +139,22 @@ export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
         ]),
         true,
     );
-    const field = StateField.define<DecorationSet>({
-        create: () => Decoration.none,
+    const field = StateField.define<ConflictDecorations>({
+        create: () => ({ decorations: Decoration.none, spans: RangeSet.empty }),
         update(value, transaction) {
-            let next = value.map(transaction.changes);
-            for (const effect of transaction.effects) if (effect.is(setBoxes)) next = decorations(effect.value, transaction.state);
+            let next: ConflictDecorations = {
+                decorations: value.decorations.map(transaction.changes),
+                spans: value.spans.map(transaction.changes),
+            };
+            for (const effect of transaction.effects) {
+                if (!effect.is(setBoxes)) continue;
+                const spans = effect.value.flatMap(box => box.from !== undefined && box.to !== undefined && box.from < box.to
+                    ? [conflictSpan.range(box.from, box.to)] : []);
+                next = { decorations: decorations(effect.value, transaction.state), spans: RangeSet.of(spans, true) };
+            }
             return next;
         },
-        provide: state => EditorView.decorations.from(state),
+        provide: state => EditorView.decorations.from(state, value => value.decorations),
     });
     return {
         extension: [field, EditorView.baseTheme({
@@ -152,9 +171,11 @@ export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
         update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
         intersects(view, from, to) {
             let found = false;
-            view.state.field(field).between(from, to, (_from, _to, decoration) => {
+            const current = view.state.field(field);
+            current.decorations.between(from, to, (_from, _to, decoration) => {
                 if (decoration.spec.widget instanceof BoxWidget) found = true;
             });
+            if (!found) current.spans.between(from, to, () => { found = true; });
             return found;
         },
     };

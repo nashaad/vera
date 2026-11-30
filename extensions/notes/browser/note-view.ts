@@ -25,7 +25,7 @@ import { NoteLinks, type OpenLink } from "./links.ts";
 import { imageEmbed, imageResolver } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
-import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
+import { addRemoteMarks, remoteMarks, remoteMarksChanged } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 import { sourceChangeSet } from "./source-change-set.ts";
 import { TitleFocus } from "./title-focus.ts";
@@ -215,7 +215,7 @@ export class NoteView {
                     if (view === undefined) return false;
                     const end = Math.min(to, view.state.doc.length);
                     const start = Math.min(from, end);
-                    return this.conflictBoxes.intersects(view, start, end) || remoteMarksIntersect(view, start, end);
+                    return this.conflictBoxes.intersects(view, start, end);
                 },
             },
         );
@@ -1104,6 +1104,8 @@ export class NoteView {
                 boxes.push({
                     conflict: { ...row.conflict, mine },
                     anchor: this.buffer.documentOffset(end),
+                    from: this.buffer.documentOffset(from),
+                    to: this.buffer.documentOffset(to),
                     busy: this.choosing,
                     refusal: this.refusals.get(id),
                 });

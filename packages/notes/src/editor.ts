@@ -8,9 +8,10 @@ import {
 import { htmlLanguage } from "@codemirror/lang-html";
 import { markdown } from "@codemirror/lang-markdown";
 import { LanguageSupport } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { GFM } from "@lezer/markdown";
+import { remoteChange } from "./annotations";
 import { codeHighlighting } from "./code-highlighting";
 import { codeLanguage } from "./code-languages";
 import { livePreview, type PreviewOptions } from "./preview";
@@ -27,7 +28,7 @@ export interface MountEditorOptions extends EditorOptions {
     text: string;
 }
 
-export const remoteChange = Annotation.define<boolean>();
+export { remoteChange } from "./annotations";
 export const separatorCompartment = new Compartment();
 
 export function lineSeparator(text: string): string {
