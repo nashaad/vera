@@ -123,14 +123,44 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         }, quotes);
         const quoteStyles = await page.locator(".cm-line.cm-note-quote").evaluateAll(lines => lines.map(line => {
             const style = getComputedStyle(line);
-            return { color: style.borderLeftColor, image: style.backgroundImage, padding: style.paddingLeft };
+            return { color: style.borderLeftColor, fontSize: style.fontSize, image: style.backgroundImage, padding: style.paddingLeft };
         }));
         expect(quoteStyles).toHaveLength(4);
         expect(quoteStyles.map(style => (style.image.match(/linear-gradient/g) ?? []).length)).toEqual([0, 1, 2, 2]);
         expect(quoteStyles.every(style => style.color === "rgb(12, 34, 56)")).toBe(true);
         expect(quoteStyles.slice(1).every(style => style.image.includes("rgb(12, 34, 56)"))).toBe(true);
+        expect(parseFloat(quoteStyles[0]!.padding)).toBeCloseTo(parseFloat(quoteStyles[0]!.fontSize) * 0.75, 2);
         expect(parseFloat(quoteStyles[1]!.padding)).toBeGreaterThan(parseFloat(quoteStyles[0]!.padding));
         expect(parseFloat(quoteStyles[2]!.padding)).toBeGreaterThan(parseFloat(quoteStyles[1]!.padding));
+
+        const calloutTones = [
+            ["note", "rgb(31, 41, 51)"],
+            ["tip", "rgb(61, 71, 81)"],
+            ["warning", "rgb(91, 101, 111)"],
+            ["danger", "rgb(121, 131, 141)"],
+            ["quote", "rgb(151, 161, 171)"],
+        ] as const;
+        const callouts = ["intro", ...calloutTones.flatMap(([tone]) => [
+            `> [!${tone}] ${tone} title`,
+            `> ${tone} body`,
+            `> > ${tone} nested`,
+            "",
+        ])].join("\n");
+        await page.evaluate(([text, tones]) => {
+            for (const [tone, color] of tones) document.documentElement.style.setProperty(`--notes-callout-${tone}`, color);
+            window.notesTest.mount(text);
+        }, [callouts, calloutTones] as const);
+        for (const [tone, color] of calloutTones) {
+            const styles = await page.locator(`.cm-line.cm-note-callout-${tone}`).evaluateAll(lines => lines.map(line => {
+                const style = getComputedStyle(line);
+                return { color: style.borderLeftColor, padding: style.paddingLeft, quote: line.classList.contains("cm-note-quote") };
+            }));
+            expect(styles).toEqual([
+                { color, padding: quoteStyles[0]!.padding, quote: false },
+                { color, padding: quoteStyles[0]!.padding, quote: false },
+                { color, padding: quoteStyles[1]!.padding, quote: true },
+            ]);
+        }
 
         const layout = "intro\n> [!warning] Reef\n> Watch\nafter quote\n\n![map](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)\nafter image";
         await page.evaluate(value => window.notesTest.mount(value), layout);
