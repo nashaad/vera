@@ -6,6 +6,7 @@ import { liftIds } from "../../../src/sdk/notes-core.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
 import type { ConflictText } from "./conflict-buffer.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
 
 interface EditorBufferOptions extends PreviewOptions {
     source?: boolean;
@@ -102,7 +103,7 @@ export class EditorBuffer implements SaveBuffer {
     applyPatch(patch: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) throw new Error("No save is in progress.");
-        const remote = ChangeSet.of(patch.map((change) => ({ ...change })), local.length);
+        const remote = sourceChangeSet(patch, local.length);
         const mapped = remote.map(local);
         const changes: NoteTextChange[] = [];
         mapped.iterChanges((from, to, _fromB, _toB, inserted) => {
@@ -131,7 +132,7 @@ export class EditorBuffer implements SaveBuffer {
     private record(_transaction: Transaction, changes: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) return;
-        this.localChanges = local.compose(ChangeSet.of(changes, local.newLength));
+        this.localChanges = local.compose(sourceChangeSet(changes, local.newLength));
     }
 }
 
