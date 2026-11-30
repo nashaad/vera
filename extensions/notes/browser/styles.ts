@@ -1,6 +1,9 @@
+import { installSyntaxStyles } from "./syntax-styles.ts";
+
 const STYLE_ID = "notes-page-style";
 
 export function installStyle(): void {
+    installSyntaxStyles(document);
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;

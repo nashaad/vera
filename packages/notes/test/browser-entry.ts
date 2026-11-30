@@ -2,7 +2,7 @@ import { applyRemoteChange, getText, mountEditor, type SourceChange } from "../s
 import type { EditorView } from "@codemirror/view";
 
 interface BrowserHarness {
-    mount: (text: string, readOnly?: boolean) => void;
+    mount: (text: string, readOnly?: boolean, source?: boolean) => void;
     text: () => string;
     selection: () => number;
     select: (position: number) => void;
@@ -17,7 +17,7 @@ declare global {
 let view: EditorView;
 let changes: string[] = [];
 window.notesTest = {
-    mount(text, readOnly = false) {
+    mount(text, readOnly = false, source = false) {
         view?.destroy();
         changes = [];
         const parent = document.getElementById("editor");
@@ -25,6 +25,7 @@ window.notesTest = {
         view = mountEditor(parent, {
             text,
             readOnly,
+            source,
             onChange: next => changes.push(next),
             widgets: {
                 demo: ({ source, replace }) => {
