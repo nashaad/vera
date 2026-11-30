@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+    cpSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -7,7 +8,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const builder = resolve(import.meta.dir, "..", "scripts", "build-npm-package.ts");
 const validator = resolve(import.meta.dir, "..", "scripts", "validate-npm-package.ts");
@@ -47,10 +48,21 @@ test("npm package contains only the curated runtime and release metadata", () =>
             requires: true,
             packages,
         }));
+        const sourceRoot = resolve(import.meta.dir, "..");
+        const stagedSource = join(root, "source");
+        for (const entry of [
+            "clients", "config", "extensions", "src", "scripts/npm-launcher.sh",
+            "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
+        ]) {
+            cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
+                recursive: true,
+                filter: (path) => basename(path) !== "node_modules",
+            });
+        }
         const built = run(["bun", builder, "1.2.3", root], {
             env: {
                 ...process.env,
-                VERA_NPM_SOURCE_ROOT: resolve(import.meta.dir, ".."),
+                VERA_NPM_SOURCE_ROOT: stagedSource,
                 VERA_NPM_SHRINKWRAP_SOURCE: shrinkwrap,
             },
         });
