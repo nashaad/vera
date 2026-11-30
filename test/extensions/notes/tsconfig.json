@@ -9,6 +9,7 @@
         "highlighting-store.test.ts",
         "conflict-boxes.test.ts",
         "page-editor.test.ts",
+        "page-copy.test.ts",
         "page-live.test.ts",
         "page-revision-cache.test.ts",
         "live-history-integration.test.ts",

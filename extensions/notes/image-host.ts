@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { constants, lstatSync, mkdirSync, openSync, closeSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { imageFile, newImageId } from "./image-files.ts";
@@ -13,15 +14,15 @@ import { MAX_IMAGE_PATH_BYTES, MAX_NOTE_LINKED_PATHS } from "./limits.ts";
 import type { ImageItem } from "./store.ts";
 
 function object(value: unknown): Record<string, unknown> {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid request");
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NotesRefusal("invalid request", 400);
     return value as Record<string, unknown>;
 }
 function string(value: unknown): string {
-    if (typeof value !== "string") throw new Error("invalid string");
+    if (typeof value !== "string") throw new NotesRefusal("invalid string", 400);
     return value;
 }
 function revision(value: unknown): number {
-    if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error("invalid revision");
+    if (!Number.isSafeInteger(value) || (value as number) < 1) throw new NotesRefusal("invalid revision", 400);
     return value as number;
 }
 
@@ -70,7 +71,7 @@ export class ImageHost {
         const input = object(value);
         return await this.staging.finish(string(input.uploadId), async (upload) => {
             const text = string(input.text);
-            if (Buffer.byteLength(text) !== upload.manifest.textSize) throw new Error("invalid text size");
+            if (Buffer.byteLength(text) !== upload.manifest.textSize) throw new NotesRefusal("invalid text size", 400);
             return await this.enqueue(upload, text, author);
         });
     }
@@ -79,11 +80,11 @@ export class ImageHost {
         if (manifest.doc === undefined) return await this.uploadLocked(upload, text, author);
         let queue = this.queues.get(manifest.doc);
         if (queue === undefined) {
-            if (this.queues.size >= 128) throw new Error("too many image uploads");
+            if (this.queues.size >= 128) throw new NotesRefusal("too many image uploads", 413);
             queue = { tail: Promise.resolve(), size: 0 };
             this.queues.set(manifest.doc, queue);
         }
-        if (queue.size >= 8) throw new Error("too many image uploads for note");
+        if (queue.size >= 8) throw new NotesRefusal("too many image uploads for note", 413);
         queue.size++;
         const previous = queue.tail;
         let release!: () => void;
@@ -121,7 +122,7 @@ export class ImageHost {
                     const hash = file.hash;
                     const normalized = resolveImagePath(manifest.sourcePath, image.path);
                     const previousHash = normalizedHashes.get(normalized);
-                    if (previousHash !== undefined && previousHash !== hash) throw new Error("conflicting image paths");
+                    if (previousHash !== undefined && previousHash !== hash) throw new NotesRefusal("conflicting image paths", 400);
                     normalizedHashes.set(normalized, hash);
                     let item = hashes.get(hash) ?? (manifest.doc === undefined ? undefined : this.store.imageItemByHash(manifest.doc, hash));
                     if (item === undefined) {
@@ -156,18 +157,18 @@ export class ImageHost {
     lookup(value: unknown): unknown {
         const input = object(value);
         const item = this.store.linkedImage(string(input.doc), string(input.path));
-        if (item === undefined) throw new Error("image not found");
+        if (item === undefined) throw new NotesRefusal("image not found", 404);
         return { id: item.id, mime: item.mime, size: item.size };
     }
 
     meta(value: unknown): unknown {
         const input = object(value);
         const doc = string(input.doc);
-        if (input.frontmatter !== undefined && typeof input.frontmatter !== "boolean") throw new Error("invalid export mode");
-        if (input.check_only !== undefined && typeof input.check_only !== "boolean") throw new Error("invalid export mode");
+        if (input.frontmatter !== undefined && typeof input.frontmatter !== "boolean") throw new NotesRefusal("invalid export mode", 400);
+        if (input.check_only !== undefined && typeof input.check_only !== "boolean") throw new NotesRefusal("invalid export mode", 400);
         return this.store.transaction(() => {
             const note = this.store.read(doc);
-            if (note === undefined) throw new Error("note not found");
+            if (note === undefined) throw new NotesRefusal("note not found", 404);
             if (input.check_only === true) {
                 this.store.checkExport(doc);
                 return { ready: true };
@@ -179,7 +180,7 @@ export class ImageHost {
                 const page = this.store.exportLinks(doc, note.headRev, after);
                 const items = page.slice(0, 100);
                 if (links.length + items.length > MAX_NOTE_LINKED_PATHS || items.some((item) => Buffer.byteLength(item.path) > MAX_IMAGE_PATH_BYTES)) {
-                    throw new Error("invalid note export links");
+                    throw new NotesRefusal("invalid note export links", 413);
                 }
                 links.push(...items);
                 if (page.length <= 100) break;
@@ -198,7 +199,7 @@ export class ImageHost {
         const token = string(input.token);
         if (this.store.head(doc) !== rev) {
             this.exports.close(token);
-            throw new Error("note revision changed");
+            throw new NotesRefusal("note revision changed", 409);
         }
         return this.exports.links(token, doc, rev, after);
     }
@@ -207,11 +208,11 @@ export class ImageHost {
         const input = object(value);
         const doc = string(input.doc);
         const rev = revision(input.rev);
-        if (!Number.isSafeInteger(input.offset) || (input.offset as number) < 0) throw new Error("invalid offset");
+        if (!Number.isSafeInteger(input.offset) || (input.offset as number) < 0) throw new NotesRefusal("invalid offset", 400);
         const token = string(input.token);
         if (this.store.head(doc) !== rev) {
             this.exports.close(token);
-            throw new Error("note revision changed");
+            throw new NotesRefusal("note revision changed", 409);
         }
         return this.exports.chunk(token, doc, rev, input.offset as number);
     }

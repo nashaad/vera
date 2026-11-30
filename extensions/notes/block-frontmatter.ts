@@ -1,3 +1,5 @@
+import { NotesRefusal } from "./store/refusal.ts";
+
 export const BLOCK_ALIASES_KEY = "vera-block-aliases";
 export const DELETED_BLOCKS_KEY = "vera-deleted-blocks";
 export const LINK_INDEX_EXPORT_MESSAGE = "Notes is still indexing links. Try exporting this note again in a moment.";
@@ -136,7 +138,7 @@ export function insertBlockMetadata(text: string, metadata: BlockMetadata): stri
     const keys = new Set(front?.lines.map((line) => keyOf(line.content)).filter(Boolean));
     const lines: string[] = [];
     if (metadata.aliases.length) {
-        if (keys.has(BLOCK_ALIASES_KEY)) throw new Error(`Conflicting frontmatter key: ${BLOCK_ALIASES_KEY}`);
+        if (keys.has(BLOCK_ALIASES_KEY)) throw new NotesRefusal(`Conflicting frontmatter key: ${BLOCK_ALIASES_KEY}`, 409);
         const values = metadata.aliases.map(({ id, target }) => {
             if (!/^[A-Za-z0-9-]+$/.test(id) || !/^[A-Za-z0-9-]+$/.test(target)) throw new Error("Invalid block alias");
             return `${id} = ${target}`;
@@ -144,7 +146,7 @@ export function insertBlockMetadata(text: string, metadata: BlockMetadata): stri
         lines.push(`${BLOCK_ALIASES_KEY}: ${JSON.stringify(values)}`);
     }
     if (metadata.deleted.length) {
-        if (keys.has(DELETED_BLOCKS_KEY)) throw new Error(`Conflicting frontmatter key: ${DELETED_BLOCKS_KEY}`);
+        if (keys.has(DELETED_BLOCKS_KEY)) throw new NotesRefusal(`Conflicting frontmatter key: ${DELETED_BLOCKS_KEY}`, 409);
         const values = metadata.deleted.map(({ id, rev }) => {
             if (!/^[A-Za-z0-9-]+$/.test(id) || (rev !== null && (!Number.isSafeInteger(rev) || rev <= 0))) throw new Error("Invalid deleted block");
             return rev === null ? id : `${id} rev ${rev}`;

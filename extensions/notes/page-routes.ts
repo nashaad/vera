@@ -5,6 +5,7 @@ import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 import { createPageBundle } from "./page-bundle.ts";
+import { decodePageRefusal } from "./page-refusal.ts";
 
 const MAX_PREFERENCE_BYTES = 4096;
 
@@ -78,10 +79,24 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
     ]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
+            let payload: JsonValue;
             try {
-                const payload = await request.json() as JsonValue;
+                payload = await request.json() as JsonValue;
+            } catch (error) {
+                const message = error instanceof Error && error.message ? error.message : "Notes request failed.";
+                return Response.json({ error: message }, {
+                    status: error instanceof SyntaxError ? 400 : 500,
+                    headers: { "cache-control": "no-store" },
+                });
+            }
+            try {
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
                 const result = await page.host.request(name, payload, signal);
+                const refusal = decodePageRefusal(result);
+                if (refusal !== undefined) return Response.json({ error: refusal.message }, {
+                    status: refusal.status,
+                    headers: { "cache-control": "no-store" },
+                });
                 const errorCode = (name === "resolve" || name === "block-id") && result !== null && typeof result === "object" && "error" in result
                     ? result.error : undefined;
                 const status = name === "resolve" && errorCode === "conflict_not_found" ? 404

@@ -8,6 +8,8 @@ import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundErr
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 import { parseWikiTarget } from "./link-target.ts";
+import { NotesRefusal } from "./store/refusal.ts";
+import { pageRefusal } from "./page-refusal.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -53,12 +55,12 @@ export function openNotes(profile: string): NotesRuntime {
     };
     register("list", (payload) => {
         const input = record(payload);
-        if (input.query !== undefined && typeof input.query !== "string") throw new Error("invalid query");
-        if (input.limit !== undefined && typeof input.limit !== "number") throw new Error("invalid limit");
+        if (input.query !== undefined && typeof input.query !== "string") throw new NotesRefusal("invalid query", 400);
+        if (input.limit !== undefined && typeof input.limit !== "number") throw new NotesRefusal("invalid limit", 400);
         let cursor: NoteCursor | undefined;
         if (input.cursor !== undefined && input.cursor !== null) {
             const value = record(input.cursor);
-            if (typeof value.updatedAt !== "number" || typeof value.id !== "string") throw new Error("invalid note cursor");
+            if (typeof value.updatedAt !== "number" || typeof value.id !== "string") throw new NotesRefusal("invalid note cursor", 400);
             cursor = { updatedAt: value.updatedAt, id: value.id };
         }
         const options = { cursor, limit: input.limit as number | undefined };
@@ -74,12 +76,12 @@ export function openNotes(profile: string): NotesRuntime {
     register("head", (payload) => store.headState(stringField(record(payload), "id")));
     register("changes", (payload) => {
         const input = record(payload);
-        if (typeof input.from !== "number") throw new Error("invalid base revision");
+        if (typeof input.from !== "number") throw new NotesRefusal("invalid base revision", 400);
         return store.changes(stringField(input, "id"), input.from) as unknown as JsonValue;
     });
     register("save", (payload, context) => {
         const input = record(payload);
-        if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
+        if (typeof input.base_rev !== "number") throw new NotesRefusal("invalid base revision", 400);
         const conflictUpdates = input.conflict_updates === undefined ? undefined : parseConflictUpdates(input.conflict_updates);
         const author = saveAuthor(context);
         return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author, conflictUpdates }) as unknown as JsonValue;
@@ -111,7 +113,7 @@ export function openNotes(profile: string): NotesRuntime {
     });
     register("backlinks", (payload) => {
         const input = record(payload);
-        if (input.limit !== undefined && typeof input.limit !== "number") throw new Error("invalid limit");
+        if (input.limit !== undefined && typeof input.limit !== "number") throw new NotesRefusal("invalid limit", 400);
         const result = store.backlinks(stringField(input, "id"), {
             cursor: backlinkCursor(input.cursor), limit: input.limit as number | undefined,
         });
@@ -128,7 +130,7 @@ export function openNotes(profile: string): NotesRuntime {
     register("broken-links", (payload) => {
         const input = record(payload);
         if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || (input.limit as number) < 1)) {
-            throw new Error("invalid limit");
+            throw new NotesRefusal("invalid limit", 400);
         }
         return store.brokenLinks(stringField(input, "id"), {
             after: brokenLinkCursor(input.after), limit: input.limit as number | undefined,
@@ -138,7 +140,7 @@ export function openNotes(profile: string): NotesRuntime {
         const input = record(payload);
         if (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1
             || !Number.isSafeInteger(input.paragraph) || (input.paragraph as number) < 0) {
-            throw new Error("invalid base revision or paragraph");
+            throw new NotesRefusal("invalid base revision or paragraph", 400);
         }
         try {
             const result = store.blockId({
@@ -153,7 +155,7 @@ export function openNotes(profile: string): NotesRuntime {
     register("restore-block", (payload, context) => {
         const input = record(payload);
         if (input.base_rev !== undefined && (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1)) {
-            throw new Error("invalid base revision");
+            throw new NotesRefusal("invalid base revision", 400);
         }
         return store.restoreBlock({
             id: stringField(input, "id"), blockId: stringField(input, "block_id"),
@@ -182,7 +184,7 @@ export function openNotes(profile: string): NotesRuntime {
     register("conflicts", (payload) => {
         const input = record(payload);
         const state = stringField(input, "state");
-        if (state !== "open" && state !== "resolved") throw new Error("invalid state");
+        if (state !== "open" && state !== "resolved") throw new NotesRefusal("invalid state", 400);
         const result = store.conflicts(stringField(input, "id"), {
             state,
             before: optionalPositiveInteger(input, "before"),
@@ -194,7 +196,7 @@ export function openNotes(profile: string): NotesRuntime {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
-            throw new Error("invalid choice");
+            throw new NotesRefusal("invalid choice", 400);
         }
         const text = choice === "edited" ? stringField(input, "text") : undefined;
         try {
@@ -228,12 +230,12 @@ export function openNotes(profile: string): NotesRuntime {
         handle(name, payload, context) {
             try {
                 const result = handlers.get(name)!(payload, context);
-                if (result instanceof Promise) return result.finally(scheduleCleanup);
+                if (result instanceof Promise) return result.catch((error: unknown) => handleRefusal(error, context)).finally(scheduleCleanup);
                 scheduleCleanup();
                 return result;
             } catch (error) {
                 scheduleCleanup();
-                throw error;
+                return handleRefusal(error, context);
             }
         },
         dispose() {
@@ -245,8 +247,17 @@ export function openNotes(profile: string): NotesRuntime {
     };
 }
 
+function handleRefusal(error: unknown, context: VeraExtensionRequestContext | undefined): JsonValue {
+    if (!(error instanceof NotesRefusal)) throw error;
+    const origin = context?.origin;
+    if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
+        return pageRefusal(error);
+    }
+    throw error;
+}
+
 function parseConflictUpdates(value: unknown) {
-    if (!Array.isArray(value)) throw new Error("invalid conflict_updates");
+    if (!Array.isArray(value)) throw new NotesRefusal("invalid conflict_updates", 400);
     return validateConflictUpdates(value.map((item) => {
         const entry = record(item);
         return { id: entry.id, mine: entry.mine, foldIds: entry.fold_ids, deferMine: entry.defer_mine };
@@ -266,7 +277,7 @@ function saveAuthor(context: VeraExtensionRequestContext): string {
 }
 
 function record(value: unknown): Record<string, unknown> {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid request");
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NotesRefusal("invalid request", 400);
     return value as Record<string, unknown>;
 }
 
@@ -274,7 +285,7 @@ function backlinkCursor(value: unknown): { updatedAt: number; id: string; line: 
     if (value === undefined || value === null) return undefined;
     const input = record(value);
     if (!Number.isSafeInteger(input.updated_at) || !Number.isSafeInteger(input.paragraph)
-        || (input.paragraph as number) < 0) throw new Error("invalid backlink cursor");
+        || (input.paragraph as number) < 0) throw new NotesRefusal("invalid backlink cursor", 400);
     return { updatedAt: input.updated_at as number, id: stringField(input, "id"), line: input.paragraph as number };
 }
 
@@ -283,20 +294,20 @@ function brokenLinkCursor(value: unknown): { fromDoc: string; fromLine: number; 
     const input = record(value);
     if (!Number.isSafeInteger(input.fromLine) || (input.fromLine as number) < 0
         || !Number.isSafeInteger(input.ordinal) || (input.ordinal as number) < 0) {
-        throw new Error("invalid broken-link cursor");
+        throw new NotesRefusal("invalid broken-link cursor", 400);
     }
     return { fromDoc: stringField(input, "fromDoc"), fromLine: input.fromLine as number, ordinal: input.ordinal as number };
 }
 
 function stringField(input: Record<string, unknown>, field: string): string {
     const value = input[field];
-    if (typeof value !== "string") throw new Error(`invalid ${field}`);
+    if (typeof value !== "string") throw new NotesRefusal(`invalid ${field}`, 400);
     return value;
 }
 
 function positiveInteger(input: Record<string, unknown>, field: string): number {
     const value = input[field];
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new Error(`invalid ${field}`);
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new NotesRefusal(`invalid ${field}`, 400);
     return value;
 }
 

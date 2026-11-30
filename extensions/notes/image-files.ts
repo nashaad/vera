@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { newNoteId } from "./ids.ts";
 import { safeItemId } from "./image-validation.ts";
 
 export function imageFile(profile: string, item: string): string {
-    if (!safeItemId(item)) throw new Error("invalid image identifier");
+    if (!safeItemId(item)) throw new NotesRefusal("invalid image identifier", 400);
     return join(profile, "images", item);
 }
 

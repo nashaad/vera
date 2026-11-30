@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { NotesRefusal } from "./store/refusal.ts";
 import { conflictLines as lines, locateConflict } from "./conflict-anchor.ts";
 import { liftIds } from "./core/ids.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
@@ -38,9 +39,9 @@ export class ConflictAlreadyResolvedError extends Error {
 const columns = "id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, kept_author AS keptAuthor, state, created_at AS createdAt";
 
 export function listConflicts(database: Database, id: string, options: ConflictPageOptions): ConflictPage {
-    if (options.state !== "open" && options.state !== "resolved") throw new Error("invalid conflict state");
-    if (options.before !== undefined && (!Number.isSafeInteger(options.before) || options.before <= 0)) throw new Error("invalid conflict cursor");
-    if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit <= 0)) throw new Error("page limit must be a positive integer");
+    if (options.state !== "open" && options.state !== "resolved") throw new NotesRefusal("invalid conflict state", 400);
+    if (options.before !== undefined && (!Number.isSafeInteger(options.before) || options.before <= 0)) throw new NotesRefusal("invalid conflict cursor", 400);
+    if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit <= 0)) throw new NotesRefusal("page limit must be a positive integer", 400);
     const params: (string | number)[] = [id];
     let cursor = "";
     if (options.state === "resolved" && options.before !== undefined) { cursor = "AND id < ?"; params.push(options.before); }
@@ -58,7 +59,7 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         const conflict = database.query<NoteConflict, [number]>(`SELECT ${columns} FROM conflicts WHERE id = ?`).get(input.conflict);
         if (!conflict) throw new ConflictNotFoundError();
         if (conflict.state !== "open") throw new ConflictAlreadyResolvedError();
-        if (!["theirs", "mine", "suggested", "edited"].includes(input.choice)) throw new Error("invalid conflict choice");
+        if (!["theirs", "mine", "suggested", "edited"].includes(input.choice)) throw new NotesRefusal("invalid conflict choice", 400);
         const note = requireNote(database, conflict.doc);
         if (input.choice === "theirs") {
             database.query("UPDATE conflicts SET state = 'theirs' WHERE id = ? OR folded_into = ?").run(conflict.id, conflict.id);
@@ -66,8 +67,8 @@ export function resolveConflict(database: Database, input: ResolveConflictInput)
         }
         const at = conflict.at;
         if (at == null) throw new ConflictUnanchoredError();
-        if (input.choice === "edited" && input.text === undefined) throw new Error("edited conflict requires text");
-        if (input.choice === "suggested" && conflict.suggested === null) throw new Error("conflict has no suggestion");
+        if (input.choice === "edited" && input.text === undefined) throw new NotesRefusal("edited conflict requires text", 400);
+        if (input.choice === "suggested" && conflict.suggested === null) throw new NotesRefusal("conflict has no suggestion", 409);
         const mapped = locateConflict(conflict, rebuildNoteRevision(database, note, conflict.rev), note.text);
         if (mapped === undefined) throw new ConflictChangedError("");
         const kept = lines(conflict.kept);

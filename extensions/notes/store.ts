@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { listConflicts, resolveConflict } from "./conflicts.ts";
 import { newNoteId } from "./ids.ts";
+import { NotesRefusal } from "./store/refusal.ts";
 import { noteChanges } from "./changes.ts";
 import { lines } from "./core/diff.ts";
 import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./blocks.ts";
@@ -158,7 +159,7 @@ export class NotesStore {
         const bytes = noteBytes(input.text);
         const now = input.now ?? Date.now();
         if (!Number.isSafeInteger(now) || now < 0 || now > 0xffffffffffff) {
-            throw new Error("note time must fit in a ULID timestamp");
+            throw new NotesRefusal("note time must fit in a ULID timestamp", 400);
         }
         const id = newNoteId(now);
         const create = this.database.transaction(() => {
@@ -261,11 +262,11 @@ export class NotesStore {
         const restore = this.database.transaction(() => {
             const note = requireNote(this.database, input.id);
             const base = input.baseRev === undefined ? note.text : rebuildNoteRevision(this.database, note, input.baseRev);
-            if (liftIds(note.text).ids.some((item) => item.id === input.blockId)) throw new Error("block ID already exists");
+            if (liftIds(note.text).ids.some((item) => item.id === input.blockId)) throw new NotesRefusal("block ID already exists", 409);
             const record = this.database.query<{ rev: number | null }, [string, string]>(
                 "SELECT rev FROM block_ids WHERE doc = ? AND id = ? AND kind = 'deleted'",
             ).get(input.id, input.blockId);
-            if (!record || record.rev === null || record.rev < 2) throw new Error("deleted block not found");
+            if (!record || record.rev === null || record.rev < 2) throw new NotesRefusal("deleted block not found", 404);
             const historical = rebuildNoteRevision(this.database, note, record.rev - 1);
             const block = blocks(historical).find((item) => item.id === input.blockId);
             if (!block) throw new Error("deleted block not found in revision");
@@ -371,9 +372,9 @@ export class NotesStore {
     checkUpload(id: string, baseRev: number): void {
         const head = this.head(id);
         if (this.database.query<null, [string]>("SELECT 1 FROM conflicts WHERE doc = ? AND state = 'open' LIMIT 1").get(id)) {
-            throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR);
+            throw new NotesRefusal(UPLOAD_OPEN_CONFLICTS_ERROR, 409);
         }
-        if (head !== baseRev) throw new Error("This note changed. Upload again.");
+        if (head !== baseRev) throw new NotesRefusal("This note changed. Upload again.", 409);
     }
 
     saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = [], metadata?: BlockMetadata): SaveNoteResult {
@@ -425,8 +426,8 @@ export class NotesStore {
             "SELECT count(*) AS count, coalesce(sum(size), 0) AS bytes FROM image_items WHERE doc = ?",
         );
         const usage = usageStatement.get(id)!;
-        if (usage.count > MAX_NOTE_IMAGE_ITEMS) throw new Error("note exceeds the 500 image item limit");
-        if (usage.bytes > MAX_NOTE_IMAGE_BYTES) throw new Error("note images exceed the 120 MiB limit");
+        if (usage.count > MAX_NOTE_IMAGE_ITEMS) throw new NotesRefusal("note exceeds the 500 image item limit", 413);
+        if (usage.bytes > MAX_NOTE_IMAGE_BYTES) throw new NotesRefusal("note images exceed the 120 MiB limit", 413);
     }
 
     linkedImage(id: string, path: string): ImageItem | undefined {
@@ -439,7 +440,7 @@ export class NotesStore {
     }
 
     exportLinks(id: string, rev: number, after: string): readonly { path: string; id: string; mime: string; size: number }[] {
-        if (this.head(id) !== rev) throw new Error("note revision changed");
+        if (this.head(id) !== rev) throw new NotesRefusal("note revision changed", 409);
         return this.database.query<{ path: string; id: string; mime: string; size: number }, [string, string]>(
             `SELECT l.path, i.id, i.mime, i.size FROM links l
              JOIN image_items i ON i.doc = l.doc AND i.id = l.item

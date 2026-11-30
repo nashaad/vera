@@ -229,7 +229,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         for (const [name, payload] of [["read", { id }], ["rename", { id, title: "Lost" }]] as const) {
             const missing = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(missing, new URL(missing.url));
-            expect(response.status).toBe(500);
+            expect(response.status).toBe(404);
             expect(await response.json()).toEqual({ error: name === "read" ? "Notes request failed." : "note not found" });
         }
         const request = new Request("http://localhost/read");

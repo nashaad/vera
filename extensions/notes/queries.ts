@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { NotesRefusal } from "./store/refusal.ts";
 import type {
     NoteCursor,
     NoteDocument,
@@ -74,7 +75,7 @@ export function listHistory(
     let before = "";
     if (options.before !== undefined) {
         if (!Number.isSafeInteger(options.before) || options.before <= 0) {
-            throw new Error("history cursor must be a positive revision");
+            throw new NotesRefusal("history cursor must be a positive revision", 400);
         }
         before = "AND rev < ?";
         parameters.push(options.before);
@@ -93,14 +94,14 @@ export function listHistory(
 
 function pageLimit(value: number | undefined, defaultLimit: number, maxLimit: number): number {
     if (value === undefined) return defaultLimit;
-    if (!Number.isSafeInteger(value) || value <= 0) throw new Error("page limit must be a positive integer");
+    if (!Number.isSafeInteger(value) || value <= 0) throw new NotesRefusal("page limit must be a positive integer", 400);
     return Math.min(value, maxLimit);
 }
 
 function cursorClause(cursor: NoteCursor | undefined, parameters: Bindings): string {
     if (cursor === undefined) return "";
     if (!Number.isSafeInteger(cursor.updatedAt) || cursor.updatedAt < 0 || cursor.id.length === 0) {
-        throw new Error("invalid note cursor");
+        throw new NotesRefusal("invalid note cursor", 400);
     }
     parameters.push(cursor.updatedAt, cursor.id);
     return "AND (d.updated_at, d.id) < (?, ?)";

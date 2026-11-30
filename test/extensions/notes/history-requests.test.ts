@@ -67,8 +67,8 @@ test("@core history requests page revisions and restore without deleting old rev
         const after = await json<HistoryResult>(await post("history", { id: created.id, limit: 3 }));
         expect(after.revisions.map((revision) => revision.rev)).toEqual([56, 55, 54]);
         expect(after.revisions[0]).toMatchObject({ rev: 56, author: "person" });
-        expect((await post("revision", { id: created.id, rev: 0 })).status).toBe(500);
-        expect((await post("history", { id: "missing" })).status).toBe(500);
+        expect((await post("revision", { id: created.id, rev: 0 })).status).toBe(400);
+        expect((await post("history", { id: "missing" })).status).toBe(404);
     });
 });
 
@@ -95,7 +95,7 @@ test("@core unanchored conflict requests refuse writing choices and allow theirs
         expect(open.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "open"]]);
         expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id })))
             .toMatchObject({ rev: 1, text: "Launch Monday" });
-        expect(await json<{ error: string }>(await post("restore", { id: created.id, rev: 1 }), 500)).toEqual({ error: "Resolve open conflicts before restoring this note." });
+        expect(await json<{ error: string }>(await post("restore", { id: created.id, rev: 1 }), 409)).toEqual({ error: "Resolve open conflicts before restoring this note." });
         expect(await json<Record<string, never>>(await post("resolve", { conflict, choice: "theirs" }))).toEqual({});
         expect(await json<{ error: string }>(await post("resolve", { conflict, choice: "theirs" }), 409)).toEqual({ error: "conflict_already_resolved" });
         expect(await json<{ error: string }>(await post("resolve", { conflict: 999999, choice: "theirs" }), 404)).toEqual({ error: "conflict_not_found" });
@@ -168,8 +168,8 @@ test("@core conflict requests preserve the current paragraph in a stale-choice r
         expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id }))).toMatchObject({
             rev: 3, text: "Launch Wednesday ^launch",
         });
-        expect((await post("resolve", { conflict, choice: "edited" })).status).toBe(500);
-        expect((await post("conflicts", { id: created.id, state: "wrong" })).status).toBe(500);
+        expect((await post("resolve", { conflict, choice: "edited" })).status).toBe(400);
+        expect((await post("conflicts", { id: created.id, state: "wrong" })).status).toBe(400);
         for (const [name, payload] of [
             ["history", { id: created.id, before: 0 }],
             ["history", { id: created.id, limit: 1.5 }],
@@ -179,7 +179,7 @@ test("@core conflict requests preserve the current paragraph in a stale-choice r
             ["resolve", { conflict: 0, choice: "mine" }],
             ["resolve", { conflict, choice: "unknown" }],
         ] as const) {
-            expect((await post(name, payload)).status).toBe(500);
+            expect((await post(name, payload)).status).toBe(400);
         }
     });
 });
