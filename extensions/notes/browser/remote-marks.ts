@@ -121,6 +121,19 @@ export const remoteMarks: Extension = [field, EditorView.baseTheme({
     },
 })];
 
+export function remoteMarksChanged(before: EditorState, after: EditorState): boolean {
+    const previous = before.field(field).marks;
+    const next = after.field(field).marks;
+    return previous !== next && (previous.length > 0 || next.length > 0);
+}
+
+export function remoteMarksIntersect(view: EditorView, from: number, to: number): boolean {
+    return view.state.field(field).marks.some(mark => {
+        const line = view.state.doc.lineAt(mark.pos);
+        return line.from <= to && line.to >= from;
+    });
+}
+
 export function addRemoteMarks(view: EditorView, marks: readonly RemoteMark[]): void {
     const length = view.state.sliceDoc().length;
     for (const mark of marks) {

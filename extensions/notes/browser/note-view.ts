@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
@@ -21,7 +21,7 @@ import { NoteLinks, type OpenLink } from "./links.ts";
 import { imageEmbed, imageResolver } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
-import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
+import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 import { uploadPicker } from "./upload-picker.ts";
 
@@ -163,13 +163,27 @@ export class NoteView {
                     this.renderConflicts();
                 }
             },
-            [remoteMarks, this.conflictBoxes.extension, this.editability.of(editable(true))],
-            { imageResolver: resolve, resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target) },
+            [remoteMarks, this.conflictBoxes.extension, Prec.high(this.editability.of(editable(true))), EditorView.updateListener.of(update => {
+                if (remoteMarksChanged(update.startState, update.state)) {
+                    queueMicrotask(() => { if (!this.stopped) refreshImageSources(update.view); });
+                }
+            })],
+            {
+                imageResolver: resolve,
+                resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target),
+                keepSource: (from, to) => {
+                    const view = this.buffer?.view;
+                    if (view === undefined) return false;
+                    const end = Math.min(to, view.state.doc.length);
+                    const start = Math.min(from, end);
+                    return this.conflictBoxes.intersects(view, start, end) || remoteMarksIntersect(view, start, end);
+                },
+            },
         );
         this.buffer.view.contentDOM.addEventListener("click", (event) => {
             const mac = /^Mac/i.test(navigator.platform);
             if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
-            const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
+            const position = this.eventPosition(event);
             if (position === null) return;
             const line = this.buffer.view.state.doc.lineAt(position);
             for (const match of line.text.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
@@ -206,7 +220,7 @@ export class NoteView {
         this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
             event.preventDefault();
             this.menu?.remove();
-            const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? this.buffer.view.state.selection.main.head;
+            const position = this.eventPosition(event) ?? this.buffer.view.state.selection.main.head;
             const line = this.buffer.view.state.doc.lineAt(position);
             const originalDocument = this.buffer.getText();
             const menu = document.createElement("div");
@@ -272,6 +286,19 @@ export class NoteView {
                 void this.flush();
             }
         });
+    }
+
+    private eventPosition(event: MouseEvent): number | null {
+        const target = event.target;
+        if (target instanceof Element) {
+            const source = target.closest<HTMLElement>("[data-note-from]");
+            const value = source?.dataset.noteFrom;
+            if (value !== undefined && /^\d+$/.test(value)) {
+                const position = Number(value);
+                if (Number.isSafeInteger(position) && position <= this.buffer.view.state.doc.length) return position;
+            }
+        }
+        return this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
     }
 
     async flush(): Promise<boolean> {
@@ -907,6 +934,7 @@ export class NoteView {
                 });
             }
             this.conflictBoxes.update(this.buffer.view, boxes);
+            refreshImageSources(this.buffer.view);
         });
     }
 }

@@ -90,7 +90,10 @@ const view = mountEditor(parent, {
 ```
 
 `resolveEmbed` resolves `![[target]]` to an element or returns `null` to leave
-the source visible. Tables are shown as markdown, not as an editable grid.
+the source visible. Top-level GFM tables appear as editable grids, with
+controls for rows, columns and alignment. Alt+F10 focuses the table toolbar from
+a cell. A table can also be opened as source. Pass `keepSource(from, to)` to keep a table as markdown when another decoration
+needs its lines. The positions are CodeMirror document offsets.
 
 ## Example and tests
 

@@ -13,6 +13,7 @@ export interface ConflictBox {
 export interface ConflictBoxes {
     readonly extension: Extension;
     update(view: EditorView, boxes: readonly ConflictBox[]): void;
+    intersects(view: EditorView, from: number, to: number): boolean;
 }
 
 type Choose = (id: number, choice: ConflictChoice, text?: string) => void;
@@ -149,5 +150,12 @@ export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
             ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "5em" },
         })],
         update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
+        intersects(view, from, to) {
+            let found = false;
+            view.state.field(field).between(from, to, (_from, _to, decoration) => {
+                if (decoration.spec.widget instanceof BoxWidget) found = true;
+            });
+            return found;
+        },
     };
 }
