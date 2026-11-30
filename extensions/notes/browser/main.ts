@@ -4,6 +4,7 @@ import { NotesApi, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { NoteView } from "./note-view.ts";
+import { placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { installStyle } from "./styles.ts";
 import { uploadPicker } from "./upload-picker.ts";
 
@@ -232,10 +233,27 @@ class NotesPage {
         const previous = this.active;
         const previousText = previous?.text();
         const note = await this.api.read(id);
+        const page = await this.api.conflicts(id);
+        const conflicts: LoadedConflict[] = [];
+        const revisions = new Map<number, string | undefined>([[note.rev, note.text]]);
+        for (const conflict of page.conflicts) {
+            if (!revisions.has(conflict.rev)) {
+                try {
+                    revisions.set(conflict.rev, (await this.api.revision(id, conflict.rev)).text);
+                } catch {
+                    revisions.set(conflict.rev, undefined);
+                }
+            }
+            const original = revisions.get(conflict.rev);
+            conflicts.push(original === undefined
+                ? { conflict: { ...conflict, at: null }, placement: undefined }
+                : { conflict, placement: placeConflict(conflict, original, note.text) });
+        }
         if (this.stopped) return;
         if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
+            initialConflicts: conflicts,
             open: (target, line, targetBlock, targetRev) => void this.open(target, line, targetBlock, targetRev),
             restored: (target, line, targetBlock, targetRev) => void this.openRestored(target, line, targetBlock, targetRev),
         });

@@ -86,6 +86,7 @@ test("Notes Open with passes the note URL to an editor that refuses invalid IDs"
         }
         if (name === "list") return Response.json({ notes: [{ id, title: "Chart", updatedAt: 1 }], next_cursor: null });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
+        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [{ extensionId: page.extensionId, pageId: page.pageId, title: page.label }], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });
         throw new Error(`Unexpected route ${url}`);

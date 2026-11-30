@@ -305,8 +305,11 @@ Choose Upload files to select a Markdown `.md` file and its images, or Upload
 folder to select a folder. If the selection contains multiple Markdown files,
 choose which one to upload. A new note is created from that file. To update an
 open note instead, use Upload into this note or Upload folder into this note.
-If the note changed since the upload's base revision, the upload is refused
-before writing and the page says `This note changed. Upload again.`
+Resolve open conflicts before uploading into an existing note. If conflicts are
+open, the upload is refused before writing and the page says `Resolve open
+conflicts before uploading into this note.` Other text can still be saved. If
+the note changed since the upload's base revision, the upload is refused before
+writing and the page says `This note changed. Upload again.`
 The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
 images in the selection are matched by path relative to the Markdown file.
 Images can use `![chart](map.png)` or `![[map.png]]`. A `#^id` suffix marks a
@@ -340,13 +343,24 @@ While the page is visible, changes made elsewhere appear in the open note.
 Changed paragraphs have a margin mark naming the author and revision; editing a
 marked paragraph clears its mark. Incoming changes preserve the cursor and undo.
 
-If a remote change overlaps a paragraph you are editing, your draft stays visible
-and autosave protects the stored text until you choose. The conflict notice offers
-Keep theirs to take the stored text, or Use mine to save your draft. If you join
-two unresolved conflicted paragraphs, they become one visible conflict and the
-choice applies to the whole joined region. Resolve live conflicts before opening
-or creating another note. A save can also meet changes made elsewhere: Vera merges
-them and shows the kept text and your text for conflicts.
+If another change overlaps your draft, Vera keeps the stored text and shows a
+conflict box at the paragraph. The box names the author of the kept text, when
+known, and compares the original text, your draft and any suggested merge. Choose
+Keep theirs, Use mine, Use suggested or Edit. A suggestion is available only when
+Vera can merge the texts. Keep theirs closes the conflict without making a
+revision; the other choices make a revision only if they change the text. If the
+paragraph changes again, those other choices are refused and the box shows its
+current text; Keep theirs still closes the conflict.
+
+A live conflict's draft stays visible while you edit it, and saves keep the stored
+paragraph unchanged until you choose. An open conflict and its saved draft return
+when you reopen the note. Joining conflicted paragraphs makes one conflict whose
+choice applies to the whole joined region. If a conflict was resolved or changed
+elsewhere, the page drops the stale draft and refreshes its conflicts without
+blocking the rest of the text from saving. A conflict draft over 1 MiB stays
+visible but is not saved; shorten it to save it. Other text can still save and
+live updates can continue. Resolve the note's conflicts before opening History
+or restoring a revision.
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200
@@ -361,11 +375,11 @@ note.
 
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing
-unsaved drafts and margin marks. Save and resolve conflicts before restarting.
-Once the host is running, select Reconnect. Notes returns to its list, where you
-can reopen the saved note. After a desktop restart, reopen the note and its
-external editor. Generic page tabs are not restored, and an editor page with its
-own pane returns to its list. The saved default remains.
+unsaved drafts and margin marks. Save drafts before restarting. Once the host is
+running, select Reconnect. Notes returns to its list, where you can reopen the
+saved note and its open conflicts. After a desktop restart, reopen the note and
+its external editor. Generic page tabs are not restored, and an editor page with
+its own pane returns to its list. The saved default remains.
 
 To link to a note, type `[[Crow's nest]]`. To link to a paragraph, right-click
 the paragraph and choose Copy link to paragraph, then paste the copied link into

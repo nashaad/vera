@@ -41,6 +41,7 @@ test("Notes opens an editor after flushing and applies its saved default", async
         const body = init?.body ? JSON.parse(String(init.body)) : null;
         if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text });
+        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: missing ? [] : [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
         if (name === "editor-default") {
             if (init?.method === "POST") preference = body;
@@ -136,6 +137,7 @@ test("Notes lists and opens editors when the default preference cannot be read",
         const name = new URL(String(input)).pathname.slice(1);
         if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
+        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
         if (name === "editor-default") {
             if (preference === 0) return new Response("unreadable", { status: 500 });

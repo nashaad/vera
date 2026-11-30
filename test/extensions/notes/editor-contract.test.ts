@@ -98,6 +98,29 @@ for (const name of ["H", "I", "toast"] as const) {
     });
 }
 
+test("@core Notes editor contract saves drafts and reports rejected updates", async () => {
+    await withNotes((store, request) => {
+        const note = store.create({ title: "Chart", text: "crow\n\nmap", author: "person" });
+        request("save", { id: note.id, base_rev: 1, text: "raven\n\nmap" }, "crow.a");
+        const late = request("save", { id: note.id, base_rev: 1, text: "pirate\n\nmap" }, "crow.b") as SaveNoteResult;
+        const conflict = late.conflicts[0]!;
+        expect(conflict).toMatchObject({ author: "editor:crow.b", keptAuthor: "editor:crow.a", at: 0 });
+        const update = request("save", {
+            id: note.id, base_rev: 2, text: "raven\n\nchart",
+            conflict_updates: [{ id: conflict.id, mine: "pirate captain" }],
+        }, "crow.b") as SaveNoteResult;
+        expect(update.rejected_conflict_updates).toEqual([]);
+        expect(store.conflicts(note.id, { state: "open" }).conflicts[0]!.mine).toBe("pirate captain");
+        store.resolve({ conflict: conflict.id, choice: "theirs", author: "person" });
+        const rejected = request("save", {
+            id: note.id, base_rev: update.rev, text: "raven\n\ngolden chart",
+            conflict_updates: [{ id: conflict.id, mine: "stale draft" }],
+        }, "crow.b") as SaveNoteResult;
+        expect(rejected.rejected_conflict_updates).toEqual([conflict.id]);
+        expect(store.read(note.id)!.text).toBe("raven\n\ngolden chart");
+    });
+});
+
 test("@core Notes editor contract L: request saves preserve moved-section merge outcomes", async () => {
     await withNotes((store, request) => {
         const fixture = examples.L;

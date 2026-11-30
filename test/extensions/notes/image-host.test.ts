@@ -127,6 +127,56 @@ test("result packing failure rolls back note and image", async () => {
     } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+test("open conflicts refuse staged uploads and store writes until resolved", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-conflict-upload-"));
+    const store = NotesStore.open(join(root, "notes.db"));
+    const host = new ImageHost(store, root);
+    const database = new Database(join(root, "notes.db"), { readonly: true });
+    try {
+        const red = await sharp({ create: { width: 1, height: 1, channels: 3, background: "red" } }).png().toBuffer();
+        const blue = await sharp({ create: { width: 1, height: 1, channels: 3, background: "blue" } }).png().toBuffer();
+        const base = "Start\nLaunch Friday\nEnd\n![old](old.png)\n";
+        const initial = { name: "crow.md", sourcePath: "crow.md", textSize: Buffer.byteLength(base), images: [{ path: "old.png", name: "old.png", size: red.length }] };
+        const first = host.start({ manifest: initial }) as { uploadId: string };
+        await host.image({ uploadId: first.uploadId, path: "old.png", data: red.toString("base64") });
+        const { note } = await host.upload({ uploadId: first.uploadId, text: base }, "person") as { note: { id: string } };
+        const head = base.replace("Friday", "Monday");
+        store.save({ id: note.id, baseRev: 1, text: head, author: "head" });
+        const text = "![new](new.png)";
+        const manifest = { name: "new.md", sourcePath: "new.md", textSize: Buffer.byteLength(text), doc: note.id, baseRev: 2, images: [{ path: "new.png", name: "new.png", size: blue.length }] };
+        const staged = host.start({ manifest }) as { uploadId: string };
+        await host.image({ uploadId: staged.uploadId, path: "new.png", data: blue.toString("base64") });
+        const late = store.save({ id: note.id, baseRev: 1, text: base.replace("Friday", "Tuesday"), author: "late" });
+        expect(late.rev).toBe(2);
+        expect(late.conflicts).toHaveLength(1);
+        const state = () => ({
+            note: store.read(note.id), source: store.sourcePath(note.id),
+            revisions: database.query("SELECT * FROM revisions ORDER BY rev").all(),
+            items: database.query("SELECT * FROM image_items ORDER BY id").all(),
+            links: database.query("SELECT * FROM links ORDER BY path").all(),
+            files: readdirSync(join(root, "images")).sort().map((name) => [name, readFileSync(join(root, "images", name)).toString("base64")]),
+        });
+        const before = state();
+        const message = "Resolve open conflicts before uploading into this note.";
+        expect(() => host.start({ manifest })).toThrow(message);
+        expect(() => store.saveWithImages({ id: note.id, baseRev: 2, text, author: "person" }, [{ path: "new.png", item: "img_new" }], "new.md", [{ id: "img_new", hash: "new", mime: "image/png", size: blue.length }])).toThrow(message);
+        expect(state()).toEqual(before);
+        await expect(host.upload({ uploadId: staged.uploadId, text }, "person")).rejects.toThrow(message);
+        expect(state()).toEqual(before);
+        expect(readdirSync(join(root, "image-staging"))).toEqual([]);
+        expect(store.save({ id: note.id, baseRev: 2, text: head, author: "person" }).rev).toBe(2);
+        store.resolve({ conflict: late.conflicts[0]!.id, choice: "theirs", author: "person" });
+        const retry = host.start({ manifest }) as { uploadId: string };
+        await host.image({ uploadId: retry.uploadId, path: "new.png", data: blue.toString("base64") });
+        await host.upload({ uploadId: retry.uploadId, text }, "person");
+        expect(store.read(note.id)).toMatchObject({ text, headRev: 3 });
+        expect(store.sourcePath(note.id)).toBe("new.md");
+        const image = host.lookup({ doc: note.id, path: "new.png" }) as { id: string };
+        expect(readFileSync(join(root, "images", image.id))).toEqual(blue);
+        expect(readdirSync(join(root, "image-staging"))).toEqual([]);
+    } finally { database.close(); host.dispose(); store.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test("export chunks preserve utf8 boundaries and revisions", () => {
     const root = mkdtempSync(join(tmpdir(), "notes-export-"));
     const store = NotesStore.open(join(root, "notes.db"));

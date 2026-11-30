@@ -1,8 +1,9 @@
 import { join } from "node:path";
+import { validateConflictUpdates } from "./conflict-updates.ts";
 import { ImageHost } from "./image-host.ts";
 import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";
-import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, ParagraphChangedError } from "./store.ts";
+import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, ParagraphChangedError } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 import { parseWikiTarget } from "./link-target.ts";
@@ -73,8 +74,9 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("save", (payload, context) => {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new Error("invalid base revision");
+        const conflictUpdates = input.conflict_updates === undefined ? undefined : parseConflictUpdates(input.conflict_updates);
         const author = saveAuthor(context);
-        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author }) as unknown as JsonValue;
+        return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author, conflictUpdates }) as unknown as JsonValue;
     });
     vera.requests.handle("create", (payload, context) => {
         const input = record(payload);
@@ -195,6 +197,9 @@ export function activate(vera: VeraExtensionApi): void {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };
             }
+            if (error instanceof ConflictAlreadyResolvedError || error instanceof ConflictNotFoundError) {
+                return { error: error.code };
+            }
             if (error instanceof ConflictUnanchoredError) {
                 return { error: error.code };
             }
@@ -202,6 +207,14 @@ export function activate(vera: VeraExtensionApi): void {
         }
     });
     purge();
+}
+
+function parseConflictUpdates(value: unknown) {
+    if (!Array.isArray(value)) throw new Error("invalid conflict_updates");
+    return validateConflictUpdates(value.map((item) => {
+        const entry = record(item);
+        return { id: entry.id, mine: entry.mine, foldIds: entry.fold_ids, deferMine: entry.defer_mine };
+    }));
 }
 
 function saveAuthor(context: VeraExtensionRequestContext): string {

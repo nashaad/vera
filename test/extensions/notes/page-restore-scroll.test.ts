@@ -40,6 +40,7 @@ for (const sameNote of [true, false]) {
                 case "list": result = { notes: [{ id: "source", title: sameNote ? "Crow" : "Map", updatedAt: 1 }], next_cursor: null }; break;
                 case "read": result = { title: body.id === "source" && !sameNote ? "Map" : "Crow", rev: body.id === targetId && restored ? 4 : 3, text: body.id === targetId ? (restored ? restoredText : before) : sourceText }; break;
                 case "backlinks": result = { backlinks: [], next_cursor: null }; break;
+                case "conflicts": result = { conflicts: [], next_before: null }; break;
                 case "resolve-link": result = restored
                     ? { status: "resolved", id: targetId, title: "Crow", rev: 4, block_id: "gold", paragraph: 2, text: "Recovered treasure" }
                     : { status: "deleted", id: targetId, title: "Crow", block_id: "gold", rev: 2 }; break;

@@ -56,9 +56,7 @@ export class ImageHost {
     }
 
     private checkUploadHead(manifest: UploadManifest): void {
-        if (manifest.doc !== undefined && this.store.head(manifest.doc) !== manifest.baseRev) {
-            throw new Error("This note changed. Upload again.");
-        }
+        if (manifest.doc !== undefined) this.store.checkUpload(manifest.doc, manifest.baseRev!);
     }
     async image(value: unknown): Promise<unknown> {
         const input = object(value);

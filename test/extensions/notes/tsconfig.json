@@ -4,8 +4,10 @@
         "lib": ["ESNext", "DOM", "DOM.Iterable"]
     },
     "include": [
+        "conflict-boxes.test.ts",
         "page-editor.test.ts",
         "page-live.test.ts",
+        "page-revision-cache.test.ts",
         "live-history-integration.test.ts",
         "remote-marks.test.ts",
         "page-context.test.ts",

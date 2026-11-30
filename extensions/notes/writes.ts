@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { noteChanges } from "./changes.ts";
+import { updateConflicts, validateConflictUpdates } from "./conflict-updates.ts";
 import { syncImageLinks } from "./image-links.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
@@ -48,6 +49,7 @@ export class InvalidNoteMergeError extends Error {
 
 export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false): SaveNoteResult {
     noteBytes(input.text);
+    const conflictUpdates = input.conflictUpdates === undefined ? undefined : validateConflictUpdates(input.conflictUpdates);
     const save = database.transaction(() => {
         const note = requireNote(database, input.id);
         if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
@@ -68,10 +70,15 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
         if ((blockIdsChanged(note.text, result.text) || result.ids.aliases.length) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
         const broken = brokenLinks(database, input.id, result.ids.deletedIds);
         pruneDeletedIds(database);
-        const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
+        const headAuthor = result.conflicts.length === 0 ? null : database.query<{ author: string }, [string, number]>(
+            "SELECT author FROM revisions WHERE doc = ? AND rev = ?",
+        ).get(note.id, note.headRev)?.author ?? null;
+        const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, headAuthor, now));
+        const rejected = conflictUpdates === undefined ? [] : updateConflicts(database, note, result.text, rev, conflictUpdates);
         return {
             rev,
             merged,
+            rejected_conflict_updates: rejected,
             patch: result.text === input.text ? null : noteChanges(input.text, result.text),
             conflicts: savedConflicts,
             ids: result.ids,
@@ -85,6 +92,9 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
 export function restoreNote(database: Database, input: RestoreNoteInput): RestoreNoteResult {
     const restore = database.transaction(() => {
         const note = requireNote(database, input.id);
+        if (database.query("SELECT 1 FROM conflicts WHERE doc = ? AND state = 'open' LIMIT 1").get(note.id)) {
+            throw new Error("Resolve open conflicts before restoring this note.");
+        }
         const text = rebuildNoteRevision(database, note, input.rev);
         const rev = writeRevision(
             database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now(),
@@ -141,11 +151,12 @@ function insertConflict(
     rev: number,
     conflict: MergeConflict,
     author: string,
+    keptAuthor: string | null,
     now: number,
 ): NoteConflict {
-    return database.query<NoteConflict, [string, number, string, string, string, string | null, string, number, number, string | null]>(
-        `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
-         RETURNING id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, state, created_at AS createdAt`,
-    ).get(id, rev, conflict.kept, conflict.base, conflict.mine, conflict.suggested, author, now, conflict.at, conflict.id)!;
+    return database.query<NoteConflict, [string, number, string, string, string, string | null, string, string | null, number, number, string | null]>(
+        `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, kept_author, state, created_at, at, block_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
+         RETURNING id, doc, rev, at, block_id AS blockId, kept, base, mine, suggested, author, kept_author AS keptAuthor, state, created_at AS createdAt`,
+    ).get(id, rev, conflict.kept, conflict.base, conflict.mine, conflict.suggested, author, keptAuthor, now, conflict.at, conflict.id)!;
 }
