@@ -327,6 +327,31 @@ jobs:
         if: matrix.platform != 'darwin'
         run: echo "No desktop package is built for ${{ matrix.platform }}; offline desktop check skipped."
 
+      - name: Run packaged desktop journeys
+        if: matrix.platform == 'darwin'
+        timeout-minutes: 30
+        run: |
+          set -eu
+          feed="$RUNNER_TEMP/desktop-journey-feed"
+          release="$feed/v$RELEASE_VERSION"
+          mkdir -p "$release"
+          cp "dist/vera-darwin-${{ matrix.arch }}.tar.gz" "dist/vera-darwin-${{ matrix.arch }}.tar.gz.sha256" "$release/"
+          cp dist/desktop/* "$release/"
+          bun run test:journeys --feed "$feed" --report "$RUNNER_TEMP/desktop-journey-report"
+
+      - name: Upload desktop journey report
+        if: failure() && matrix.platform == 'darwin'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-journey-report-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/desktop-journey-report/report.txt
+            ${{ runner.temp }}/desktop-journey-report/*.log
+            ${{ runner.temp }}/desktop-journey-report/*-page.txt
+            ${{ runner.temp }}/desktop-journey-report/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload desktop package and app shell
         if: matrix.platform == 'darwin'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
