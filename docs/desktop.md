@@ -297,7 +297,9 @@ choice applies to the whole joined region. Resolve live conflicts before opening
 or creating another note. A save can also meet changes made elsewhere: Vera merges
 them and shows the kept text and your text for conflicts.
 If saving fails, the page shows an error and keeps the typed text; press Cmd+S
-(or Ctrl+S) to retry.
+(or Ctrl+S) to retry. If Notes cannot safely merge concurrent edits or track a
+conflict, saving and live updates pause. Copy your draft before reopening the
+note.
 
 The live-update requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing

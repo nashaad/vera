@@ -2,7 +2,7 @@ import { ChangeSet } from "@codemirror/state";
 import { noteChanges } from "../changes.ts";
 import type { NoteConflict, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
-import { ConflictBuffer } from "./conflict-buffer.ts";
+import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError } from "./conflict-buffer.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
@@ -25,6 +25,7 @@ export class NoteView {
     private stopped = false;
     private paneVisible = typeof IntersectionObserver === "undefined";
     private liveError = false;
+    private applyingRemote = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
 
@@ -68,7 +69,15 @@ export class NoteView {
                 this.saver.changed();
                 this.renderConflicts();
             },
-            (changes, oldText) => this.conflicts.map(changes, oldText),
+            (changes, oldText) => {
+                if (this.applyingRemote) return;
+                const wasPaused = this.conflicts.isPaused();
+                this.conflicts.map(changes, oldText);
+                if (!wasPaused && this.conflicts.isPaused()) {
+                    this.saver.changed();
+                    this.renderConflicts();
+                }
+            },
             [remoteMarks],
         );
         this.saver = new SaveLoop({
@@ -77,6 +86,7 @@ export class NoteView {
             buffer: this.buffer,
             save: (rev, text) => this.api.save(this.id, rev, text),
             prepareText: () => this.conflicts.project(this.buffer.getText()),
+            blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
             applySaveResult: (sent, saved, patch) => {
                 if (this.conflicts.list(this.buffer.getText()).length === 0) {
                     if (patch !== null) this.buffer.applyPatch(patch);
@@ -93,7 +103,7 @@ export class NoteView {
         this.poller = new PollLoop({
             ...options.pollTiming,
             poll: () => this.poll(),
-            isSaving: () => this.saver.isSaving(),
+            isSaving: () => this.saver.isSaving() || this.conflicts.isPaused(),
             isVisible: () => this.isVisible(),
             subscribeVisibility: (listener) => {
                 document.addEventListener("visibilitychange", listener);
@@ -112,6 +122,10 @@ export class NoteView {
             },
             onError: (error) => {
                 if (this.stopped) return;
+                if (error instanceof UntrackedConflictError) {
+                    this.pauseLiveUpdates();
+                    return;
+                }
                 this.liveError = true;
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
                 this.status.textContent = `Live update failed: ${message}`;
@@ -179,6 +193,7 @@ export class NoteView {
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
         else if (status === "saved") this.status.textContent = "Saved";
+        else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
         else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
     }
 
@@ -210,15 +225,33 @@ export class NoteView {
     private canApply(rev: number): boolean {
         return !this.stopped
             && this.isVisible()
+            && !this.conflicts.isPaused()
             && !this.saver.isSaving()
             && this.saver.snapshot().rev === rev;
     }
 
     private reconcile(base: string, head: string): void {
         const mine = this.buffer.getText();
-        const result = this.conflicts.prepare(base, mine, head);
-        this.buffer.applyRemote(noteChanges(mine, result.text));
+        let result: ReturnType<ConflictBuffer["prepare"]>;
+        try {
+            result = this.conflicts.prepare(base, mine, head);
+        } catch (error) {
+            if (error instanceof UntrackedConflictError) this.pauseLiveUpdates();
+            throw error;
+        }
+        this.applyingRemote = true;
+        try {
+            this.buffer.applyRemote(noteChanges(mine, result.text));
+        } finally {
+            this.applyingRemote = false;
+        }
         this.conflicts.replace(result.conflicts);
+        this.renderConflicts();
+    }
+
+    private pauseLiveUpdates(): void {
+        this.conflicts.pause();
+        this.saver.changed();
         this.renderConflicts();
     }
 

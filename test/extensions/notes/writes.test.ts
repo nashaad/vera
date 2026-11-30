@@ -148,12 +148,12 @@ test("existing duplicate IDs remain in the document and are reported", () => {
 test("an ambiguous merged ID is rejected with its message and no changes", () => {
     withMemory((store) => {
         const base = "same ^a\nsame ^b\nother\n";
-        const head = "same ^a\nsame ^b\nOTHER\n";
+        const head = "same edited ^a\nsame ^b\nother\n";
         const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         let failure: unknown;
         try {
-            store.save({ id: note.id, baseRev: 1, text: "same\nother\n", author: "editor:b", now: 3 });
+            store.save({ id: note.id, baseRev: 1, text: "same\nsame\nother\n", author: "editor:b", now: 3 });
         } catch (error) {
             failure = error;
         }

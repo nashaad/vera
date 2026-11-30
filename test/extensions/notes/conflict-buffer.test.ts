@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
+import { ConflictBuffer, UntrackedConflictError } from "../../../extensions/notes/browser/conflict-buffer.ts";
 import type { NoteTextChange } from "../../../extensions/notes/types.ts";
 
 function edit(buffer: ConflictBuffer, text: string, changes: readonly NoteTextChange[]): string {
@@ -27,17 +27,36 @@ test("@core conflict projection retains typing without protecting the next parag
     expect(text).toBe("Theirs\nNew Next\n");
 });
 
-test("@core repeated paragraphs retain their separate edits", () => {
+test("@core ambiguous edits to repeated paragraphs do not guess positions", () => {
     const base = "same\nsame\nlast\n";
     const buffer = new ConflictBuffer();
-    const separate = buffer.prepare(base, "mine\nsame\nlast\n", "same\ntheirs\nlast\n");
-    expect(separate.text).toBe("mine\ntheirs\nlast\n");
-    expect(separate.conflicts).toHaveLength(0);
-    const overlapping = buffer.prepare(base, "mine\nsame\nlast\n", "theirs\nsame\nlast\n");
-    buffer.replace(overlapping.conflicts);
-    expect(overlapping.text).toBe("mine\nsame\nlast\n");
-    expect(buffer.project(overlapping.text)).toBe("theirs\nsame\nlast\n");
-    expect(buffer.list(overlapping.text)).toHaveLength(1);
+    expect(() => buffer.prepare(base, "mine\nsame\nlast\n", "same\ntheirs\nlast\n"))
+        .toThrow(UntrackedConflictError);
+    expect(() => buffer.prepare(base, "mine\nsame\nlast\n", "theirs\nsame\nlast\n"))
+        .toThrow(UntrackedConflictError);
+});
+
+test("@core a collapsed conflict range pauses projection", () => {
+    const buffer = new ConflictBuffer();
+    const first = buffer.prepare("Old\nNext\n", "Mine\nNext\n", "Theirs\nNext\n");
+    buffer.replace(first.conflicts);
+    const region = buffer.list(first.text)[0]!;
+    const text = edit(buffer, first.text, [{ from: region.from, to: region.to, insert: "" }]);
+    expect(buffer.isPaused()).toBe(true);
+    expect(() => buffer.project(text)).toThrow(UntrackedConflictError);
+});
+
+test("@core equal conflict text stays at its returned positions", () => {
+    const buffer = new ConflictBuffer();
+    const result = buffer.prepare(
+        "First\n\nSecond\n",
+        "Mine\n\nMine\n",
+        "Theirs\n\nTheirs\n",
+    );
+    buffer.replace(result.conflicts);
+    expect(result.text).toBe("Mine\n\nMine\n");
+    expect(buffer.list(result.text)).toHaveLength(2);
+    expect(buffer.project(result.text)).toBe("Theirs\n\nTheirs\n");
 });
 
 test("@core unresolved conflicts track new remote text and clear on convergence", () => {

@@ -1,5 +1,6 @@
 import { ChangeSet } from "@codemirror/state";
-import { diffHunks, lines } from "../core/diff.ts";
+import { noteChanges } from "../changes.ts";
+import { diffHunks, lines, type DiffHunk } from "../core/diff.ts";
 import { merge3, type MergeConflict, type MergeSuccess } from "../core/merge3.ts";
 import type { NoteTextChange } from "../types.ts";
 
@@ -9,19 +10,45 @@ export interface LiveConflict {
     readonly to: number;
     readonly mine: string;
     readonly kept: string;
+    readonly blockId: string | null;
 }
 
-interface Difference {
+interface MappedRange {
     readonly from: number;
     readonly to: number;
-    readonly removed: string;
-    readonly inserted: string;
+}
+
+interface ConflictRegion {
+    readonly from: number;
+    readonly to: number;
+    readonly mine: string;
+    readonly kept: string;
+    readonly blockId: string | null;
+}
+
+export const UNTRACKED_CONFLICT_MESSAGE = "Saving and live updates paused. Copy your draft before reopening this note.";
+
+export class UntrackedConflictError extends Error {
+    constructor() {
+        super(UNTRACKED_CONFLICT_MESSAGE);
+        this.name = "UntrackedConflictError";
+    }
 }
 
 export class ConflictBuffer {
     private conflicts: readonly LiveConflict[] = [];
+    private paused = false;
+
+    isPaused(): boolean {
+        return this.paused;
+    }
+
+    pause(): void {
+        this.paused = true;
+    }
 
     list(text: string): readonly LiveConflict[] {
+        if (this.paused) return [];
         return this.conflicts.map((conflict) => ({
             ...conflict,
             mine: text.slice(conflict.from, conflict.to),
@@ -29,6 +56,7 @@ export class ConflictBuffer {
     }
 
     project(text: string): string {
+        if (this.paused) throw new UntrackedConflictError();
         return apply(text, this.conflicts.map((conflict) => ({
             from: conflict.from,
             to: conflict.to,
@@ -37,94 +65,46 @@ export class ConflictBuffer {
     }
 
     prepare(base: string, mine: string, head: string): { text: string; conflicts: readonly LiveConflict[] } {
-        const projected = this.project(mine);
-        const safe = merge(base, projected, head);
+        if (this.paused || ambiguousRepeatedEdits(base, mine, head)) throw new UntrackedConflictError();
         const merged = merge(base, mine, head);
-        const aligned = this.alignRepeatedParagraphs(base, mine, projected, head);
-        if (aligned !== undefined) return aligned;
-        let visible = merged.text;
-
-        if (merged.conflicts.length > 0) {
-            const reversed = merge(base, head, mine);
-            const outstanding = [...merged.conflicts];
-            const replacements: NoteTextChange[] = [];
-            for (const difference of differences(merged.text, reversed.text)) {
-                const index = outstanding.findIndex((conflict) => matches(conflict, difference));
-                if (index < 0) continue;
-                outstanding.splice(index, 1);
-                replacements.push({ from: difference.from, to: difference.to, insert: difference.inserted });
-            }
-            if (outstanding.length > 0) throw new Error("Could not locate an overlapping edit. Your text is unchanged.");
-            visible = apply(merged.text, replacements);
-        }
-
-        const available: Array<{ mine: string; kept: string; id?: number }> = [
-            ...this.list(mine).map((conflict) => ({ mine: conflict.mine, kept: conflict.kept, id: conflict.id })),
-            ...merged.conflicts.map((conflict) => ({ mine: conflict.mine, kept: conflict.kept })),
-        ];
-        const conflicts: LiveConflict[] = [];
-        let offset = 0;
+        const restored = restoreConflicts(merged, mine);
         let nextId = this.conflicts.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
-        for (const difference of differences(safe.text, visible)) {
-            const index = available.findIndex((conflict) => matches(conflict, difference));
-            if (index < 0) throw new Error("Could not protect an overlapping edit. Your text is unchanged.");
-            const prior = available.splice(index, 1)[0]!;
-            const from = difference.from + offset;
-            conflicts.push({
-                id: prior.id ?? nextId++,
-                from,
-                to: from + difference.inserted.length,
-                mine: difference.inserted,
-                kept: difference.removed,
-            });
-            offset += difference.inserted.length - (difference.to - difference.from);
-        }
-        return { text: visible, conflicts };
-    }
+        const fresh: LiveConflict[] = restored.regions.map((region) => ({ ...region, id: nextId++ }));
+        if (this.conflicts.length === 0) return { text: restored.text, conflicts: fresh };
 
-    private alignRepeatedParagraphs(
-        base: string,
-        mine: string,
-        projected: string,
-        head: string,
-    ): { text: string; conflicts: readonly LiveConflict[] } | undefined {
-        if (mine === base || head === base) return undefined;
-        const baseLines = lines(base);
-        const mineLines = lines(mine);
-        const projectedLines = lines(projected);
-        const headLines = lines(head);
-        if (baseLines.length !== mineLines.length || baseLines.length !== headLines.length
-            || baseLines.length !== projectedLines.length) return undefined;
-        const seen = new Set<string>();
-        let repeated = false;
-        for (const line of baseLines) {
-            if (line.trim().length === 0) continue;
-            if (seen.has(line)) repeated = true;
-            seen.add(line);
-        }
-        if (!repeated) return undefined;
+        const prior = this.list(mine);
+        const visibleRanges = mapRanges(prior, noteChanges(mine, restored.text), mine);
+        const projected = this.project(mine);
+        let shift = 0;
+        const projectedRanges = prior.map((conflict) => {
+            const from = conflict.from + shift;
+            shift += conflict.kept.length - (conflict.to - conflict.from);
+            return { from, to: from + conflict.kept.length };
+        });
+        const safe = merge(base, projected, head);
+        const safeRanges = mapRanges(projectedRanges, noteChanges(projected, safe.text), projected);
         const conflicts: LiveConflict[] = [];
-        let text = "";
-        let previousPosition = 0;
-        let previousIndex = 0;
-        let nextId = this.conflicts.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
-        for (let index = 0; index < baseLines.length; index++) {
-            const original = baseLines[index]!;
-            const local = mineLines[index]!;
-            const protectedLocal = projectedLines[index]!;
-            const incoming = headLines[index]!;
-            const visible = paragraphMerge(original, local, incoming, true);
-            const kept = paragraphMerge(original, protectedLocal, incoming, false);
-            if (visible !== kept) {
-                while (previousIndex < this.conflicts.length && this.conflicts[previousIndex]!.to <= previousPosition) previousIndex++;
-                const candidate = this.conflicts[previousIndex];
-                const prior = candidate !== undefined && candidate.from <= previousPosition ? candidate : undefined;
-                conflicts.push({ id: prior?.id ?? nextId++, from: text.length, to: text.length + visible.length, mine: visible, kept });
+        for (let index = 0; index < prior.length; index++) {
+            const old = prior[index]!;
+            const range = visibleRanges[index]!;
+            const keptRange = safeRanges[index]!;
+            const kept = safe.text.slice(keptRange.from, keptRange.to);
+            const local = restored.text.slice(range.from, range.to);
+            const overlap = fresh.findIndex((item) => rangesOverlap(item, range));
+            if (overlap >= 0) {
+                const current = fresh[overlap]!;
+                if (current.from !== range.from || current.to !== range.to
+                    || (old.blockId !== null && current.blockId !== old.blockId)) throw new UntrackedConflictError();
+                fresh.splice(overlap, 1);
             }
-            text += visible;
-            previousPosition += local.length;
+            if (local !== kept) conflicts.push({ ...old, ...range, mine: local, kept });
         }
-        return { text, conflicts };
+        conflicts.push(...fresh);
+        conflicts.sort((left, right) => left.from - right.from);
+        for (let index = 1; index < conflicts.length; index++) {
+            if (rangesOverlap(conflicts[index - 1]!, conflicts[index]!)) throw new UntrackedConflictError();
+        }
+        return { text: restored.text, conflicts };
     }
 
     replace(conflicts: readonly LiveConflict[]): void {
@@ -132,7 +112,7 @@ export class ConflictBuffer {
     }
 
     map(changes: readonly NoteTextChange[], oldText: string): void {
-        if (this.conflicts.length === 0 || changes.length === 0) return;
+        if (this.paused || this.conflicts.length === 0 || changes.length === 0) return;
         const ordered = [...this.conflicts].sort((left, right) => left.from - right.from);
         const groups = ordered.map((conflict) => ({
             from: conflict.from,
@@ -143,6 +123,11 @@ export class ConflictBuffer {
             const touching = groups.filter((group) => touches(group.from, group.to, change, oldText));
             if (touching.length === 0) continue;
             const first = touching[0]!;
+            const last = touching[touching.length - 1]!;
+            if (change.from < first.from || change.to > last.to) {
+                this.pause();
+                return;
+            }
             first.from = Math.min(first.from, change.from);
             first.to = Math.max(first.to, change.to);
             for (const group of touching.slice(1)) {
@@ -179,12 +164,24 @@ export class ConflictBuffer {
             const kept = apply(oldText.slice(group.from, group.to), relative);
             const from = mapped.mapPos(group.from, -1);
             const to = mapped.mapPos(group.to, endAssociation(group.from, group.to, oldText));
-            next.push({ id: group.conflicts[0]!.id, from, to, mine: "", kept });
+            if (to < from || (to === from && group.to > group.from)) {
+                this.pause();
+                return;
+            }
+            next.push({
+                id: group.conflicts[0]!.id,
+                from,
+                to,
+                mine: "",
+                kept,
+                blockId: group.conflicts.length === 1 ? group.conflicts[0]!.blockId : null,
+            });
         }
         this.conflicts = next;
     }
 
     resolve(id: number, choice: "theirs" | "mine", text: string): readonly NoteTextChange[] {
+        if (this.paused) return [];
         const conflict = this.conflicts.find((item) => item.id === id);
         if (conflict === undefined) return [];
         this.conflicts = this.conflicts.filter((item) => item.id !== id);
@@ -193,17 +190,114 @@ export class ConflictBuffer {
     }
 }
 
-function paragraphMerge(base: string, mine: string, head: string, keepMine: boolean): string {
-    if (mine === base) return head;
-    if (head === base || mine === head) return mine;
-    merge(base, mine, head);
-    return keepMine ? mine : head;
-}
-
 function merge(base: string, mine: string, head: string): MergeSuccess {
     const result = merge3(base, mine, head);
-    if (!result.ok) throw new Error("Could not merge this update. Your text is unchanged.");
+    if (!result.ok) throw new UntrackedConflictError();
     return result;
+}
+
+function ambiguousRepeatedEdits(base: string, mine: string, head: string): boolean {
+    if (mine === base || head === base || mine === head) return false;
+    const source = lines(base);
+    const occurrences = new Map<string, number[]>();
+    for (let index = 0; index < source.length; index++) {
+        const line = source[index]!;
+        if (line.trim().length === 0) continue;
+        const positions = occurrences.get(line) ?? [];
+        positions.push(index);
+        occurrences.set(line, positions);
+    }
+    const local = diffHunks(source, lines(mine));
+    const incoming = diffHunks(source, lines(head));
+    for (const positions of occurrences.values()) {
+        if (positions.length < 2) continue;
+        if (positions.some((index) => local.some((hunk) => touchesLine(hunk, index)))
+            && positions.some((index) => incoming.some((hunk) => touchesLine(hunk, index)))) return true;
+    }
+    return false;
+}
+
+function touchesLine(hunk: DiffHunk<string>, index: number): boolean {
+    if (hunk.start === hunk.end) return hunk.start === index || hunk.start === index + 1;
+    return hunk.start <= index && index < hunk.end;
+}
+
+function restoreConflicts(merged: MergeSuccess, mine: string): { text: string; regions: readonly ConflictRegion[] } {
+    const source = lines(merged.text);
+    const offsets = [0];
+    for (const line of source) offsets.push(offsets[offsets.length - 1]! + line.length);
+    const located = merged.conflicts.map((conflict) => locateConflict(conflict, source, offsets, merged.text, mine));
+    located.sort((left, right) => left.from - right.from);
+    for (let index = 1; index < located.length; index++) {
+        if (rangesOverlap(located[index - 1]!, located[index]!)) throw new UntrackedConflictError();
+    }
+    const changes = located.map((region) => ({ from: region.from, to: region.to, insert: region.mine }));
+    const text = apply(merged.text, changes);
+    let shift = 0;
+    const regions = located.map((region) => {
+        const from = region.from + shift;
+        shift += region.mine.length - (region.to - region.from);
+        return { ...region, from, to: from + region.mine.length };
+    });
+    return { text, regions };
+}
+
+function locateConflict(
+    conflict: MergeConflict,
+    source: readonly string[],
+    offsets: readonly number[],
+    merged: string,
+    mine: string,
+): ConflictRegion {
+    const keptLines = lines(conflict.kept);
+    const firstContent = keptLines.findIndex((line) => line.trim().length > 0);
+    const start = conflict.at - Math.max(firstContent, 0);
+    const end = start + keptLines.length;
+    if (!Number.isInteger(conflict.at) || start < 0 || end >= offsets.length) throw new UntrackedConflictError();
+    const from = offsets[start]!;
+    const to = offsets[end]!;
+    const kept = merged.slice(from, to);
+    if (kept !== conflict.kept && stripEnding(kept) !== conflict.kept) throw new UntrackedConflictError();
+    if (keptLines.length === 0 && source[start] !== undefined && source[start]!.trim().length === 0) {
+        throw new UntrackedConflictError();
+    }
+    let local = conflict.mine;
+    if (local.length > 0 && !local.endsWith("\n")) {
+        if (to === merged.length) {
+            if (mine.endsWith("\r\n")) local += "\r\n";
+            else if (mine.endsWith("\n")) local += "\n";
+        } else if (kept.endsWith("\r\n")) local += "\r\n";
+        else if (kept.endsWith("\n")) local += "\n";
+        else if (kept.length === 0) local += documentEnding(mine);
+    }
+    return { from, to, mine: local, kept, blockId: conflict.id };
+}
+
+function documentEnding(text: string): string {
+    const crlf = text.includes("\r\n");
+    const bare = text.replace(/\r\n/g, "").includes("\n");
+    if (crlf && bare) throw new UntrackedConflictError();
+    return crlf ? "\r\n" : "\n";
+}
+
+function mapRanges(ranges: readonly MappedRange[], changes: readonly NoteTextChange[], text: string): MappedRange[] {
+    const mapped = ChangeSet.of(changes, text.length);
+    return ranges.map((range) => {
+        for (const change of changes) {
+            if ((change.from < range.from && change.to > range.from)
+                || (change.from < range.to && change.to > range.to)) throw new UntrackedConflictError();
+        }
+        const from = mapped.mapPos(range.from, -1);
+        const to = mapped.mapPos(range.to, endAssociation(range.from, range.to, text));
+        if (to < from || (from === to && range.to > range.from)) throw new UntrackedConflictError();
+        return { from, to };
+    });
+}
+
+function rangesOverlap(left: MappedRange, right: MappedRange): boolean {
+    if (left.from === left.to) return left.from >= right.from && left.from <= right.to;
+    if (right.from === right.to) return right.from >= left.from && right.from <= left.to;
+    return left.from < right.to && right.from < left.to;
 }
 
 function touches(from: number, to: number, change: NoteTextChange, oldText: string): boolean {
@@ -219,25 +313,8 @@ function endAssociation(from: number, to: number, text: string): -1 | 1 {
     return from === to || text[to - 1] !== "\n" ? 1 : -1;
 }
 
-function matches(conflict: Pick<MergeConflict, "mine" | "kept">, difference: Difference): boolean {
-    return stripEnding(conflict.mine) === stripEnding(difference.inserted)
-        && stripEnding(conflict.kept) === stripEnding(difference.removed);
-}
-
 function stripEnding(text: string): string {
     return text.replace(/\r?\n$/, "");
-}
-
-function differences(before: string, after: string): Difference[] {
-    const source = lines(before);
-    const offsets = [0];
-    for (const line of source) offsets.push(offsets.at(-1)! + line.length);
-    return diffHunks(source, lines(after)).map((hunk) => ({
-        from: offsets[hunk.start]!,
-        to: offsets[hunk.end]!,
-        removed: source.slice(hunk.start, hunk.end).join(""),
-        inserted: hunk.replacement.join(""),
-    }));
 }
 
 function apply(text: string, changes: readonly NoteTextChange[]): string {
