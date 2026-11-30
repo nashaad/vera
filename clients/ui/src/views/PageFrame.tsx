@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { pageAt } from "../browser/address.ts";
 import { ExternalIcon, RefreshIcon } from "../components/Icons.tsx";
@@ -17,14 +17,24 @@ interface PageFrameProps {
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
 export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false }: PageFrameProps) {
-    const { annex } = usePageLinks();
+    const { annex: liveAnnex, retainedAnnex, suspended, generation } = usePageLinks();
+    const annex = liveAnnex ?? retainedAnnex;
     const [round, setRound] = useState(0);
     const page = annex === undefined ? undefined : pageAt(shown, annex.pages);
     const available = allowUnlisted || page?.path === path;
+    const mounted = useRef<string | undefined>(undefined);
+    const identity = annex !== undefined && page?.path === path && page.extensionId !== undefined
+        ? JSON.stringify([annex.url, page.extensionId, page.pageId, path, shown, round, generation])
+        : undefined;
+    const keeping = suspended && identity !== undefined && mounted.current === identity;
+    useLayoutEffect(() => {
+        if (!suspended) mounted.current = available ? identity : undefined;
+        else if (!keeping) mounted.current = undefined;
+    }, [suspended, available, identity, keeping]);
     return (
         <div className="browser">
             <div className="browser-bar">
-                <button type="button" className="icon-button" aria-label="Reload" title="Reload" data-page-reload={annex !== undefined && available ? "" : undefined} onClick={() => setRound((current) => current + 1)}>
+                <button type="button" className="icon-button" aria-label="Reload" title="Reload" disabled={suspended} data-page-reload={annex !== undefined && available && !suspended ? "" : undefined} onClick={() => setRound((current) => current + 1)}>
                     <RefreshIcon />
                 </button>
                 <button
@@ -32,21 +42,23 @@ export function PageFrame({ path, shown = path, allowUnlisted = false, visible =
                     className="icon-button"
                     aria-label="Open in your browser"
                     title="Open in your browser"
+                    disabled={suspended}
                     onClick={() => void (window.veraDesktop as DesktopBridge | undefined)?.openAnnexPage(shown)}
                 >
                     <ExternalIcon />
                 </button>
             </div>
-            {annex === undefined ? <p className="view-empty">Finding Vera's pages…</p> : null}
-            {annex !== undefined && !available ? (
+            {annex === undefined || suspended ? <p className="view-empty">Finding Vera's pages…</p> : null}
+            {annex !== undefined && !suspended && !available ? (
                 <div className="browser-missing">
                     <h3>Not found</h3>
                     <p>The annex serves nothing at {path}.</p>
                 </div>
             ) : null}
-            {annex !== undefined && available ? (
-                <AnnexFrame annex={annex} entry={shown} title={page?.label ?? shown} round={round}
-                    path={path} visible={visible} eligible={page?.path === path || path === "/usage" || path === "/runs"} />
+            {annex !== undefined && (suspended ? keeping : available) ? (
+                <AnnexFrame key={`${generation}:${page?.extensionId ?? ""}:${page?.pageId ?? ""}`} annex={annex} entry={shown} title={page?.label ?? shown} round={round}
+                    path={path} visible={visible && !suspended} suspended={suspended}
+                    eligible={page?.path === path || path === "/usage" || path === "/runs"} />
             ) : null}
         </div>
     );

@@ -16,9 +16,10 @@ interface AnnexFrameProps {
     readonly path: string;
     readonly visible: boolean;
     readonly eligible: boolean;
+    readonly suspended?: boolean;
 }
 
-export function AnnexFrame({ annex, entry, title, round, path, visible, eligible }: AnnexFrameProps) {
+export function AnnexFrame({ annex, entry, title, round, path, visible, eligible, suspended = false }: AnnexFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
     const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex);
     const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);
@@ -31,6 +32,8 @@ export function AnnexFrame({ annex, entry, title, round, path, visible, eligible
             className="browser-frame"
             data-annex-theme-pending=""
             title={title}
+            hidden={suspended}
+            inert={suspended}
             src={`${annex.url}${entry.slice(1)}`}
             onLoad={() => {
                 recordRecent({ kind: "annex", target: entry, title: title.slice(0, RECENT_TITLE_LIMIT) });

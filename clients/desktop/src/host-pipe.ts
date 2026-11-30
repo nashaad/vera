@@ -17,6 +17,7 @@ export class HostPipe {
     constructor(
         private readonly emit: (event: DesktopEvent) => void,
         private readonly onReply?: (request: string, reply: string) => void,
+        private readonly timeoutMs = EXCHANGE_TIMEOUT_MS,
     ) {}
 
     connect(socketPath: string): void {
@@ -33,9 +34,16 @@ export class HostPipe {
         this.sockets.add(socket);
         let buffered = "";
         let received = false;
+        let answered = false;
         let lost = false;
         let timedOut = false;
-        socket.setTimeout(EXCHANGE_TIMEOUT_MS, () => {
+        let identity = false;
+        try { identity = JSON.parse(text).type === "host_identity"; } catch {}
+        const timeout = identity ? setTimeout(() => {
+            if (!answered) lose("The host did not answer in time.");
+            else { timedOut = true; socket.destroy(); }
+        }, this.timeoutMs) : undefined;
+        if (!identity) socket.setTimeout(this.timeoutMs, () => {
             timedOut = true;
             socket.destroy();
         });
@@ -43,6 +51,7 @@ export class HostPipe {
         const lose = (reason: string): void => {
             if (lost) return;
             lost = true;
+            clearTimeout(timeout);
             socket.destroy();
             if (current()) this.emit({ type: "disconnected", reason });
         };
@@ -55,6 +64,17 @@ export class HostPipe {
                 if (newline === -1) break;
                 const line = buffered.slice(0, newline + 1);
                 buffered = buffered.slice(newline + 1);
+                if (line.trim().length === 0) continue;
+                let value: unknown;
+                try { value = JSON.parse(line); } catch {
+                    lose("The host sent a frame that is not JSON.");
+                    return;
+                }
+                if (identity && !isHostIdentity(value)) {
+                    lose("The host returned an invalid host_identity response.");
+                    return;
+                }
+                answered = true;
                 if (current()) {
                     this.onReply?.(text, line);
                     this.emit({ type: "frame", text: line });
@@ -66,8 +86,9 @@ export class HostPipe {
         });
         socket.once("error", (error: NodeJS.ErrnoException) => lose(describeFailure(error)));
         socket.once("close", () => {
+            clearTimeout(timeout);
             this.sockets.delete(socket);
-            if (!received && !lost && !timedOut) {
+            if (!lost && !timedOut && (!received || !answered || buffered.trim().length > 0)) {
                 lose("The host closed the connection before it answered.");
             }
         });
@@ -79,6 +100,18 @@ export class HostPipe {
         for (const socket of this.sockets) socket.destroy();
         this.sockets.clear();
     }
+}
+
+function isHostIdentity(value: unknown): boolean {
+    if (typeof value !== "object" || value === null) return false;
+    const identity = value as Record<string, unknown>;
+    return identity.type === "host_identity"
+        && typeof identity.pid === "number"
+        && Number.isSafeInteger(identity.pid)
+        && typeof identity.protocol_version === "number"
+        && (identity.capabilities === undefined
+            || (Array.isArray(identity.capabilities)
+                && identity.capabilities.every((entry) => typeof entry === "string")));
 }
 
 export function describeFailure(error: NodeJS.ErrnoException): string {

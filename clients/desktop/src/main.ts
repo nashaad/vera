@@ -42,6 +42,7 @@ import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } fro
 import { annexAddress, readAnnexPages } from "./annex-requests.ts";
 import { FrameGenerations, isAnnexFrameName, isAnnexFrameUrl } from "./annex-frame.ts";
 import { AnnexSave, AnnexSaveWorker } from "./annex-save.ts";
+import { AnnexGate } from "./annex-gate.ts";
 import { ANNEX_FILE_SAVE_TASK_FILE, ANNEX_FILE_SAVE_TASK_SERVICE, parseAnnexFileSaveTaskReply } from "./annex-file-save/task-protocol.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
 import { BrowserPane } from "./browser/pane.ts";
@@ -152,6 +153,7 @@ let hostSocketPath: string | undefined;
 // The annex base URL from the last page list the window read; app frames may only load from it.
 let annexUrl: string | undefined;
 let annexReadVersion = 0;
+const annexGate = new AnnexGate();
 const quitRequests = new QuitRequestTracker();
 const quitBarrier = new QuitBarrier({
     frames: () => window === undefined ? [] : quitFrames(window.webContents, annexUrl),
@@ -204,7 +206,7 @@ let sessionToReopen = relaunch.takeReopen();
 const PACKAGE_SETTLE_MS = 500;
 let stopPackageWatch: (() => void) | undefined;
 const sessionCache = new SessionCacheWriter(new SessionCacheStore(selectedVeraHome()));
-const pipe = new HostPipe(sendEvent, (request, reply) => sessionCache.accept(request, reply));
+const pipe = new HostPipe(receiveEvent, (request, reply) => sessionCache.accept(request, reply));
 const flagsStore = new FlagsStore(flagsPath(selectedVeraHome()), app.isPackaged);
 // With Reasoning off the window asks the host for a character count in place of the reasoning text.
 const hidesReasoning = (): boolean => flagsStore.read().showReasoning !== "on";
@@ -346,9 +348,19 @@ function sendCommand(id: string, source?: WebContents, forceWindow = false): voi
     sendEvent({ type: "command", id });
 }
 
+function suspendAnnex(): void {
+    const contents = window?.webContents;
+    if (contents === undefined || contents.isDestroyed()) { annexGate.suspend([]); return; }
+    try {
+        const main = contents.mainFrame;
+        annexGate.suspend(main.framesInSubtree.filter((frame) => frame.processId !== main.processId || frame.routingId !== main.routingId));
+    }
+    catch { annexGate.suspend(undefined); }
+}
+
 function receiveEvent(event: DesktopEvent): void {
+    if (event.type === "disconnected" || event.type === "failed" || event.type === "build_changed") suspendAnnex();
     if (event.type === "build_changed" && relaunch.buildChanged(event)) return;
-    sendEvent(event);
     if (event.type === "ready") {
         hostSocketPath = event.socketPath;
         pipe.connect(event.socketPath);
@@ -365,10 +377,14 @@ function receiveEvent(event: DesktopEvent): void {
         annexUrl = undefined;
         browserPane?.setAnnexUrl(undefined);
         browserGateway?.stop();
+        pipe.close();
+        sessionPanes.close();
     }
+    sendEvent(event);
 }
 
 function startBoot(): void {
+    suspendAnnex();
     annexSave.clear();
     boot?.cancel();
     hostSocketPath = undefined;
@@ -1072,6 +1088,9 @@ ipcMain.handle(CHANNELS.annexPages, async (event) => {
     const version = ++annexReadVersion;
     const result = await readAnnexPages(hostSocketPath);
     if (version !== annexReadVersion) return { ok: false, reason: "The host is not running." };
+    if (result.ok && !annexGate.restore(selectedVeraHome(), result.url, result.pages.map((page) => page.path), result.extensionsFailure === undefined)) {
+        return { ok: false, reason: result.extensionsFailure ?? "Extension pages are unavailable." };
+    }
     annexUrl = result.ok ? result.url : undefined;
     browserPane?.setAnnexUrl(annexUrl);
     return result;
@@ -1188,12 +1207,15 @@ app.whenReady().then(() => {
     session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
         try {
             const current = window;
-            if (current === undefined || current.isDestroyed()) return;
-            if (details.webContentsId !== undefined && details.webContentsId !== current.webContents.id) return;
+            const contents = current === undefined || current.isDestroyed() ? undefined : current.webContents;
+            const main = contents?.mainFrame;
+            const frames = main?.framesInSubtree ?? [];
+            if (annexGate.blocks(details.frame, main, frames)) { callback({ cancel: true }); return; }
             const owner = requestFrameOwner(details.frame, annexUrl);
             if (owner !== null) quitRequests.start(details.id, owner);
-        } finally {
             callback({});
+        } catch {
+            callback({ cancel: true });
         }
     });
     session.defaultSession.webRequest.onCompleted(details => { quitRequests.finish(details.id); });
