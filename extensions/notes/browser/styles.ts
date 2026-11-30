@@ -22,8 +22,8 @@ export function installStyle(): void {
         .notes-tools { margin-bottom: calc(var(--vera-space) * 4); }
         .notes-page button, .notes-page input, .notes-page select { font: inherit; }
         .notes-button, .notes-menu-trigger { display: inline-flex; justify-content: center; align-items: center; gap: calc(var(--vera-space) * 1.5); min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; cursor: pointer; transition: background var(--vera-motion); }
-        .notes-button:hover:not(:disabled), .notes-menu-trigger:hover:not(:disabled) { background: var(--vera-surface-hover); }
-        .notes-button:disabled, .notes-menu-trigger:disabled { opacity: .5; cursor: default; }
+        .notes-button:hover:not(:disabled):not([aria-disabled="true"]), .notes-menu-trigger:hover:not(:disabled) { background: var(--vera-surface-hover); }
+        .notes-button:disabled, .notes-button[aria-disabled="true"], .notes-menu-trigger:disabled { opacity: .5; cursor: default; }
         .notes-button-primary { color: var(--vera-accent-text); border-color: var(--vera-accent); background: var(--vera-accent); }
         .notes-button-primary:hover:not(:disabled) { color: var(--vera-accent-text); background: var(--vera-accent); filter: brightness(.94); }
         .notes-page :where(button, input, select):focus-visible { outline: thin solid var(--vera-focus); outline-offset: calc(var(--vera-space) / 2); }

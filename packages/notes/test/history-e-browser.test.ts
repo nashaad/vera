@@ -77,6 +77,29 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
             expect(color.ins).not.toBe(color.del);
         }
         const more = page.getByRole("button", { name: "Load more" });
+        await more.evaluate(button => {
+            button.setAttribute("aria-disabled", "true");
+            const comparison = button.cloneNode(true) as HTMLButtonElement;
+            comparison.removeAttribute("aria-disabled");
+            comparison.disabled = true;
+            comparison.id = "disabled-comparison";
+            comparison.textContent = "Disabled comparison";
+            button.parentElement!.append(comparison);
+        });
+        await more.focus();
+        await more.hover();
+        const disabledStyles = await page.evaluate(() => {
+            const button = document.querySelector<HTMLElement>('.notes-history-paging [aria-disabled="true"]')!;
+            const comparison = document.querySelector<HTMLElement>("#disabled-comparison")!;
+            const properties = (element: HTMLElement) => {
+                const style = getComputedStyle(element);
+                return { opacity: style.opacity, cursor: style.cursor, background: style.backgroundColor };
+            };
+            return { focused: document.activeElement === button, actual: properties(button), expected: properties(comparison) };
+        });
+        expect(disabledStyles.focused).toBe(true);
+        expect(disabledStyles.actual).toEqual(disabledStyles.expected);
+        await more.evaluate(button => { button.setAttribute("aria-disabled", "false"); document.querySelector("#disabled-comparison")!.remove(); });
         failPage = true;
         await more.click();
         await page.waitForTimeout(100);
