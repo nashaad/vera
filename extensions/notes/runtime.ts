@@ -247,10 +247,10 @@ export function openNotes(profile: string): NotesRuntime {
     };
 }
 
-function handleRefusal(error: unknown, context: VeraExtensionRequestContext): JsonValue {
-    const origin = context.origin;
-    if (error instanceof NotesRefusal && origin?.kind === "extension-page"
-        && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
+function handleRefusal(error: unknown, context: VeraExtensionRequestContext | undefined): JsonValue {
+    if (!(error instanceof NotesRefusal)) throw error;
+    const origin = context?.origin;
+    if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
         return pageRefusal(error);
     }
     throw error;
