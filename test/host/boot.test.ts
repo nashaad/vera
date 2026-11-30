@@ -135,6 +135,185 @@ test("@core a host still starting when the first wait ends is attached instead o
     expect(rendered).toEqual([]);
 });
 
+test("@core a launched host publishes its lock after the start deadline", async () => {
+    let elapsed = 0;
+    let launched = false;
+    let spawns = 0;
+    const { deps, calls, rendered } = harness(clean, [], { answers: { stop_answering_host: false } });
+    const started = await bootResidentHost({
+        ...deps,
+        start: async (mode) => {
+            calls.push(`start:${mode}`);
+            spawns += 1;
+            launched = true;
+            throw new HostStartDeadlineError();
+        },
+        launchedHostRunning: () => launched,
+        readPublishedHost: async () => elapsed >= 1_000 ? host(51)() : undefined,
+        hostAnswer: async () => launched ? { pid: 51, started_at: "2026-11-17T00:00:00.000Z" } : undefined,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(51);
+    expect(elapsed).toBe(1_000);
+    expect(spawns).toBe(1);
+    expect(calls).toEqual(["inspect", "start:default"]);
+    expect(calls).not.toContain("recover");
+    expect(calls.some((call) => call.startsWith("ask:"))).toBe(false);
+    expect(rendered).toEqual([]);
+});
+
+test("a launched host exit ends the wait before the single-process attempt", async () => {
+    let elapsed = 0;
+    let launched = false;
+    const { deps, calls } = harness(clean, [
+        () => { launched = true; throw new HostStartDeadlineError(); },
+        () => { expect(elapsed).toBe(300); return host(52)(); },
+    ]);
+    const started = await bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => launched && elapsed < 300,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(52);
+    expect(calls).toEqual(["inspect", "start:default", "inspect", "recover", "start:single"]);
+});
+
+test("@core a startup race winner is attached after the launched host exits", async () => {
+    let elapsed = 0;
+    let inspects = 0;
+    const startedAt = new Date().toISOString();
+    const { deps, calls } = harness(clean, [
+        () => { throw new HostStartDeadlineError(); },
+        host(52),
+    ]);
+    const started = await bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => false,
+        hostPublished: async () => inspects > 1 && elapsed >= 300,
+        hostAnswer: async () => elapsed >= 300 ? { pid: 52, started_at: startedAt } : undefined,
+        inspect: async () => {
+            calls.push("inspect");
+            inspects += 1;
+            return inspects === 1 ? clean : { ...clean, lock: "live", hostStartedAt: startedAt };
+        },
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(52);
+    expect(elapsed).toBe(300);
+    expect(calls).toEqual(["inspect", "start:default", "inspect", "start:default"]);
+    expect(calls).not.toContain("recover");
+    expect(calls.some((call) => call.startsWith("ask:"))).toBe(false);
+});
+
+test("an approved host keeps the existing deadline behavior", async () => {
+    let elapsed = 0;
+    let probes = 0;
+    const { deps, calls } = harness({ ...clean, hostAnswers: true, lock: "live" }, [
+        fail,
+        () => { throw new HostStartDeadlineError(); },
+        host(52),
+    ]);
+    const started = await bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => true,
+        hostAnswer: async () => ++probes <= 2 ? { pid: 51, started_at: "2026-11-17T00:00:00.000Z" } : undefined,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(52);
+    expect(elapsed).toBe(0);
+    expect(calls).toEqual(["inspect", "start:default", "ask:restart_running_host", "recover", "start:default", "recover", "start:single"]);
+});
+
+test("a silent launched host reaches the existing recovery and single-process attempt after the wait", async () => {
+    let elapsed = 0;
+    let launched = false;
+    const { deps, calls } = harness(clean, [
+        () => { launched = true; throw new HostStartDeadlineError(); },
+        () => { expect(elapsed).toBe(30_000); expect(launched).toBe(true); return host(52)(); },
+    ]);
+    const started = await bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => launched,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(52);
+    expect(calls).toEqual(["inspect", "start:default", "recover", "start:single"]);
+});
+
+test("a host answering after the wait still needs consent before recovery", async () => {
+    let elapsed = 0;
+    let launched = false;
+    const { deps, calls } = harness(clean, [
+        () => { launched = true; throw new HostStartDeadlineError(); },
+    ], { answers: { stop_answering_host: false } });
+    await expect(bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => launched,
+        hostAnswer: async () => elapsed >= 30_000 ? { pid: 51, started_at: "2026-11-17T00:00:00.000Z" } : undefined,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    })).rejects.toThrow("vera host reset");
+    expect(elapsed).toBe(30_000);
+    expect(calls).toEqual(["inspect", "start:default", "ask:stop_answering_host"]);
+    expect(calls).not.toContain("recover");
+});
+
+test("a deadline without a known launched host does not add a wait", async () => {
+    let elapsed = 0;
+    const { deps, calls } = harness(clean, [
+        () => { throw new HostStartDeadlineError(); },
+        host(52),
+    ]);
+    const started = await bootResidentHost({
+        ...deps,
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(started.pid).toBe(52);
+    expect(elapsed).toBe(0);
+    expect(calls).toEqual(["inspect", "start:default", "inspect", "recover", "start:single"]);
+});
+
+test("the launched host wait only reads and retries transient read errors", async () => {
+    let elapsed = 0;
+    let launched = false;
+    const { deps, calls } = harness(clean, [
+        () => { launched = true; throw new HostStartDeadlineError(); },
+    ]);
+    const result = await bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => launched,
+        readPublishedHost: async () => {
+            if (elapsed === 100) throw new Error("temporary read failure");
+            return elapsed >= 200 ? host(51)() : undefined;
+        },
+        now: () => elapsed,
+        wait: async (delayMs) => { elapsed += delayMs; },
+    });
+    expect(result.pid).toBe(51);
+    expect(calls).toEqual(["inspect", "start:default"]);
+    expect(elapsed).toBe(200);
+});
+
+test("a discovery refusal during the launched host wait is propagated", async () => {
+    const refusal = new HostBuildMismatchError("client", "host");
+    let launched = false;
+    const { deps, calls } = harness(clean, [
+        () => { launched = true; throw new HostStartDeadlineError(); },
+    ]);
+    await expect(bootResidentHost({
+        ...deps,
+        launchedHostRunning: () => launched,
+        readPublishedHost: async () => { throw refusal; },
+    })).rejects.toBe(refusal);
+    expect(calls).toEqual(["inspect", "start:default"]);
+});
+
 test("@core a host that finished starting before the next look is attached", async () => {
     const startedAt = new Date().toISOString();
     let published = false;

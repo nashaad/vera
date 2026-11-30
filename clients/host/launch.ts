@@ -2,7 +2,7 @@ import { BOOT_FAILURE_LIMIT, clearBootFailures, countsAsBootFailure, HostBootLoo
 
 export { clearBootFailures, countsAsBootFailure, HostBootLoopError, recentBootFailures, HOST_STARTUP_RACE_EXIT_CODE } from "./boot-failures.ts";
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 import {
     existsSync,
@@ -19,6 +19,7 @@ import {
     type EnsureResidentHostOptions,
 } from "../../src/host/discovery.ts";
 import {
+    assertMatchingHostBuild,
     createHostLockfile,
     defaultHostSocketPath,
     type HostLockRecord,
@@ -47,7 +48,7 @@ import { windowsReleaseLaunch } from "../../src/release/wrappers.ts";
 import { releaseLaunchWarning } from "../../src/host/release-launch-warning.ts";
 import { activateRelease } from "../../src/release/activate.ts";
 import { releaseProblem } from "../../src/release/handoff.ts";
-import { bootResidentHost, renderBootBox, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
+import { bootResidentHost, renderBootBox, waitForLaunchedHost, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
 import { clientOwnedWatchdog, discoverResetProcesses, stoppableResetCandidates } from "../../src/host/reset-discovery.ts";
 import { runHostReset } from "../../src/host/reset.ts";
 import { realResetSystem } from "../../src/host/reset-system.ts";
@@ -123,6 +124,12 @@ export async function findOrStartResidentHost(
         process.exit(dispatched);
     }
     let releaseRoot: string | undefined;
+    let launchedHostRunning: (() => boolean) | undefined;
+    const readPublishedHost = async (): Promise<HostLockRecord | undefined> => {
+        const record = await lockfile.read();
+        if (record !== undefined) assertMatchingHostBuild(record);
+        return record;
+    };
     const host = await bootResidentHost({
         hostPublished: async () => (await lockfile.read()) !== undefined,
         hostAnswer: () => requestHostIdentity(defaultHostSocketPath(home)),
@@ -132,12 +139,19 @@ export async function findOrStartResidentHost(
             if (workers === undefined) return undefined;
             const { inspectWorkerRecords } = await import("../../src/host/pool/worker-record.ts");
             pool = true;
-            const host = await startNamingCause(() => ensureResidentHost({
-                ...options,
-                requester,
-                lockfile,
-                startHost: () => spawnDetachedResidentHost(true, "default", releaseRoot),
-            }));
+            launchedHostRunning = undefined;
+            const host = await startHostForAdoption(
+                () => startNamingCause(() => ensureResidentHost({
+                    ...options,
+                    requester,
+                    lockfile,
+                    startHost: () => spawnDetachedResidentHost(true, "default", releaseRoot, (running) => { launchedHostRunning = running; }),
+                })),
+                () => waitForLaunchedHost({
+                    launchedHostRunning: () => launchedHostRunning?.(),
+                    readPublishedHost,
+                }),
+            );
             const deadline = performance.now() + 30_000;
             while (performance.now() < deadline && processIsAlive(host.pid)) {
                 const current = await inspectWorkerRecords(home, thisProcessBuildId(), { removeStale: false }).catch(() => undefined);
@@ -148,12 +162,17 @@ export async function findOrStartResidentHost(
             throw new Error("Session processes could not be adopted");
         },
         recover: () => recoverHome(requester),
-        start: (mode) => startNamingCause(() => ensureResidentHost({
-            ...options,
-            requester,
-            lockfile,
-            startHost: () => spawnDetachedResidentHost(pool, mode, releaseRoot),
-        })),
+        launchedHostRunning: () => launchedHostRunning?.(),
+        readPublishedHost,
+        start: (mode) => {
+            launchedHostRunning = undefined;
+            return startNamingCause(() => ensureResidentHost({
+                ...options,
+                requester,
+                lockfile,
+                startHost: () => spawnDetachedResidentHost(pool, mode, releaseRoot, (running) => { launchedHostRunning = running; }),
+            }));
+        },
         rollback: async () => {
             const target = rollbackTarget();
             if (target === undefined) return undefined;
@@ -176,6 +195,20 @@ export async function findOrStartResidentHost(
     });
     remember(host);
     return host;
+}
+
+export async function startHostForAdoption(
+    start: () => Promise<HostLockRecord>,
+    wait: () => Promise<HostLockRecord | undefined>,
+): Promise<HostLockRecord> {
+    try {
+        return await start();
+    } catch (error) {
+        if (!(error instanceof HostStartDeadlineError)) throw error;
+        const host = await wait();
+        if (host !== undefined) return host;
+        throw error;
+    }
 }
 
 function adoptionComplete(
@@ -471,7 +504,19 @@ export function residentHostWindowsSpawnOptions(platform: NodeJS.Platform = proc
     return backgroundWindowsSpawnOptions(platform);
 }
 
-function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", releaseRoot?: string): Promise<void> {
+export function launchedChildRunning(child: Pick<ChildProcess, "once" | "exitCode" | "signalCode">): () => boolean {
+    let exited = false;
+    child.once("exit", () => { exited = true; });
+    child.once("error", () => { exited = true; });
+    return () => !exited && child.exitCode === null && child.signalCode === null;
+}
+
+function spawnDetachedResidentHost(
+    pool = false,
+    mode: HostMode = "default",
+    releaseRoot?: string,
+    onChild?: (running: () => boolean) => void,
+): Promise<void> {
     const failures = recentBootFailures(Date.now());
     if (failures.length >= BOOT_FAILURE_LIMIT) {
         return Promise.reject(new HostBootLoopError(failures.length, readHostStartupFailure(0)?.message));
@@ -487,6 +532,7 @@ function spawnDetachedResidentHost(pool = false, mode: HostMode = "default", rel
         ...residentHostWindowsSpawnOptions(),
         stdio: "ignore",
     });
+    onChild?.(launchedChildRunning(child));
     child.once("exit", (code) => {
         if (countsAsBootFailure(code, Date.now() - spawnedAt)) {
             recordBootFailure(Date.now());
