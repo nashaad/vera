@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
-import { NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
+import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
 
@@ -63,6 +63,55 @@ export function activate(vera: VeraExtensionApi): void {
         return note as unknown as JsonValue;
     });
     vera.requests.handle("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
+    vera.requests.handle("history", (payload) => {
+        const input = record(payload);
+        const id = stringField(input, "id");
+        if (store.read(id) === undefined) throw new NoteNotFoundError();
+        const result = store.history(id, {
+            before: optionalPositiveInteger(input, "before"),
+            limit: optionalPositiveInteger(input, "limit"),
+        });
+        return { revisions: result.revisions, next_before: result.nextBefore } as unknown as JsonValue;
+    });
+    vera.requests.handle("revision", (payload) => {
+        const input = record(payload);
+        return { text: store.revision(stringField(input, "id"), positiveInteger(input, "rev")) };
+    });
+    vera.requests.handle("restore", (payload) => {
+        const input = record(payload);
+        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: "user" });
+        return { rev: result.rev };
+    });
+    vera.requests.handle("conflicts", (payload) => {
+        const input = record(payload);
+        const state = stringField(input, "state");
+        if (state !== "open" && state !== "resolved") throw new Error("invalid state");
+        const result = store.conflicts(stringField(input, "id"), {
+            state,
+            before: optionalPositiveInteger(input, "before"),
+            limit: optionalPositiveInteger(input, "limit"),
+        });
+        return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
+    });
+    vera.requests.handle("resolve", (payload): JsonValue => {
+        const input = record(payload);
+        const choice = stringField(input, "choice");
+        if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
+            throw new Error("invalid choice");
+        }
+        const text = choice === "edited" ? stringField(input, "text") : undefined;
+        try {
+            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: "user" });
+        } catch (error) {
+            if (error instanceof ConflictChangedError) {
+                return { error: error.code, current_text: error.currentText };
+            }
+            if (error instanceof ConflictUnanchoredError) {
+                return { error: error.code };
+            }
+            throw error;
+        }
+    });
     purge();
 }
 
@@ -75,4 +124,14 @@ function stringField(input: Record<string, unknown>, field: string): string {
     const value = input[field];
     if (typeof value !== "string") throw new Error(`invalid ${field}`);
     return value;
+}
+
+function positiveInteger(input: Record<string, unknown>, field: string): number {
+    const value = input[field];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new Error(`invalid ${field}`);
+    return value;
+}
+
+function optionalPositiveInteger(input: Record<string, unknown>, field: string): number | undefined {
+    return input[field] === undefined || input[field] === null ? undefined : positiveInteger(input, field);
 }
