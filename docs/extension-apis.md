@@ -637,6 +637,25 @@ the server module needs the host restarted.
 The included Artifacts extension in `extensions/artifacts` is a full page:
 markdown artifacts an agent writes, with comments you leave in the margin.
 
+### Use Notes core
+
+The `@nashaad/vera/notes-core` package subpath exposes the Notes merge and ID
+helpers. It can run in a page's browser bundle or server module:
+
+```ts
+import { merge3, normalizePastedIds } from "@nashaad/vera/notes-core";
+
+const result = merge3(baseText, myText, headText);
+const normalized = normalizePastedIds(headText, pastedText);
+```
+
+The runtime exports are `merge3`, `liftIds`, `restoreIds`,
+`normalizePastedIds`, `escapeStrayCarets`, and `MissingIdProvenanceError`.
+Their merge, ID, and reparse types are also exported. Build a self-contained
+browser module before contributing it as a page: the annex transpiles the
+page module but does not resolve browser imports. To allocate a new block ID,
+ask the Notes host rather than generating one in the editor.
+
 ### Link a tool run to a page
 
 A tool can return a notice that the transcript shows under its run, even when
