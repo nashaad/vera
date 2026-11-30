@@ -8,9 +8,6 @@ import {
     defaultVeraConfigPath,
     loadVeraConfig,
 } from "../../../src/config.ts";
-import { includedExtensionConfigs } from "../../../src/extensions/included.ts";
-import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
-import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
 import { AgentRegistry } from "../../../src/host/agent-registry.ts";
 import { subagentPoolPolicy } from "../../../src/host/subagent-policy.ts";
 import { pooledModels } from "../../../src/model/catalog-view.ts";
@@ -423,10 +420,6 @@ test("assigning eco a model outside the pool lets explorer run on it", async () 
         { provider: "faux", model: "test", label: "Parent", description: "scripted parent model" },
         { provider: "ollama", model: "corvid", label: "Corvid", description: "connected, not a favorite" },
     ];
-    const extensions = await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]).filter((config) =>
-            loadExtensionManifest(config.path).manifest.id === "vera.explorer"),
-    });
     let adapterCount = 0;
     const childRequests: ModelRequest[] = [];
     let registry: AgentRegistry | undefined;
@@ -471,7 +464,6 @@ test("assigning eco a model outside the pool lets explorer run on it", async () 
                 model: "test",
                 approvalMode: "auto",
                 readAvailableModels: () => availableModels,
-                registeredAgents: extensions.agents(),
                 readPool: () => pooledModels(availableModels, { userPath: poolPath }),
                 readPolicy: () => ({
                     ...subagentPoolPolicy({ userPath: poolPath, configPath }),
@@ -550,7 +542,6 @@ test("assigning eco a model outside the pool lets explorer run on it", async () 
     } finally {
         await session.close();
         await registry?.close();
-        await extensions.close();
         if (previousPoolPath === undefined) {
             delete process.env.VERA_POOL_FILE;
         } else {

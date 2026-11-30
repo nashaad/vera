@@ -33,19 +33,7 @@ export async function assembleRunnableRelease(
             `Packed annex assets missing at ${packedAnnexRoot(releaseRoot)}`,
         );
     }
-    for (const entry of RUNTIME_ENTRIES) {
-        const from = join(sourceRoot, entry);
-        if (!existsSync(from)) {
-            throw new Error(`Release source is missing ${entry} at ${from}`);
-        }
-        if (platform === "win32") {
-            if (entry === "clients") copyWindowsClients(from, join(releaseRoot, entry));
-            else copyWindowsInto(from, join(releaseRoot, entry));
-            continue;
-        }
-        if (entry === "clients") copyClients(from, join(releaseRoot, entry));
-        else copyInto(from, join(releaseRoot, entry));
-    }
+    copyRuntimeEntries(releaseRoot, sourceRoot, platform);
     // docs/site is the website build project, not reading material.
     rmSync(join(releaseRoot, "docs", "site"), { recursive: true, force: true });
     const modules = join(sourceRoot, "node_modules");
@@ -80,6 +68,26 @@ export async function assembleRunnableRelease(
     symlinkSync("../../src/sdk", join(sdkPackage, "sdk"));
     await bundleRelease(releaseRoot, sourceRoot);
     writeSelfContainedWrappers(releaseRoot);
+}
+
+export function copyRuntimeEntries(
+    releaseRoot: string,
+    sourceRoot: string,
+    platform: NodeJS.Platform = process.platform,
+): void {
+    for (const entry of RUNTIME_ENTRIES) {
+        const from = join(sourceRoot, entry);
+        if (!existsSync(from)) {
+            throw new Error(`Release source is missing ${entry} at ${from}`);
+        }
+        if (platform === "win32") {
+            if (entry === "clients") copyWindowsClients(from, join(releaseRoot, entry));
+            else copyWindowsInto(from, join(releaseRoot, entry));
+            continue;
+        }
+        if (entry === "clients") copyClients(from, join(releaseRoot, entry));
+        else copyInto(from, join(releaseRoot, entry));
+    }
 }
 
 function copyWindowsModules(from: string, to: string): void {

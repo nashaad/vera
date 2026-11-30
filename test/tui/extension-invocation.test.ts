@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { TuiAgentClient } from "../../clients/tui/agent-client.ts";
-import { agentPickerLabel, focusedAgentClient } from "../../clients/tui/main/agents-dials.ts";
+import { agentNotWritableNotice, agentPickerLabel, focusedAgentClient } from "../../clients/tui/main/agents-dials.ts";
 import { requestExtensionPicker } from "../../clients/tui/main/extension-bridge.ts";
 import {
     captureExtensionInvocation,
@@ -141,6 +141,10 @@ test("the agent picker names a plugin after the plugin, not the scope only", () 
         .toBe("reviewer (plugin)");
     expect(agentPickerLabel({ name: "reviewer", scope: "extension", writable: false }))
         .toBe("reviewer (ext)");
+    expect(agentPickerLabel({ name: "lookout", scope: "system", writable: false }))
+        .toBe("lookout");
+    expect(agentNotWritableNotice({ name: "lookout", scope: "system", writable: false }))
+        .toBe("lookout is built in, so its file cannot be written.");
     expect(agentPickerLabel({ name: "reviewer", scope: "user", writable: true }))
         .toBe("reviewer");
 });

@@ -10,8 +10,10 @@ There is no `name` frontmatter field. The body contains the instructions.
 - Across projects in the current Vera home: `<current-vera-home>/agents/<name>.md`.
   Establish the active home before proposing this path. Do not assume `~/.vera`
   during a development instance or another relocated home.
-- Project definitions override home definitions with the same name. Home
-  definitions override extension definitions. Use a fresh name for a new role.
+- Definitions load in order: included, extension, plugin, home, then project.
+  Later definitions override earlier ones with the same name. The included
+  `default`, `explorer`, `chat`, and `help` definitions have system scope and
+  load from `src/agents/bundled/<name>.md`. Use a fresh name for a new role.
 
 The `subagent` tool's catalog lists reusable definitions. `agent_roster` lists
 live participants, not definitions. `/agent` selects a definition for the current

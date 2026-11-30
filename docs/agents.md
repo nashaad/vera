@@ -26,6 +26,13 @@ child starts a monitored command, its exit notice belongs to that child's
 conversation and can wake it while detached; the parent does not receive that
 notice as its own.
 
+The included `default`, `explorer`, `chat`, and `help` definitions load from
+`src/agents/bundled/<name>.md` with system scope. The desktop labels them
+`Built in`. They use the same Markdown parser as other definitions. Vera loads
+extension, plugin, home, and project definitions after them, in that order;
+later definitions with the same name take precedence. If no default definition
+loads, Vera uses its default constant as a fallback.
+
 Definitions can restrict the conversation's permissions. They cannot grant
 access beyond what the conversation allows.
 
@@ -68,9 +75,10 @@ instructions and tools. It leaves the conversation model unchanged.
 
 Chat is an included role for conversations that are not about a project. It
 has no instructions of its own. Its tools are `web_search`, `web_fetch`,
-`read`, `list`, `write`, `edit`, `builtin_browser`, and `file_feedback`, so it
-can look things up on the web, keep files in the conversation's own folder, use
-the built-in browser when its tools are on, and save a feedback report.
+`read`, `list`, `write`, `edit`, `builtin_browser`, `builtin_browser_eval`, and
+`file_feedback`. It can look things up on the web, keep files in the
+conversation's own folder, use the built-in browser when its tools are on, and
+save a feedback report.
 
 A conversation started without a project folder is a chat. The host creates
 its folder beside the session file, as `<session-id>.jsonl.files`, works in
@@ -152,6 +160,10 @@ it can open a screen to show where something is. It cannot change a setting,
 answer a dialog, read your files or run commands, and the other agents do not
 have its tools.
 
+If `vera.help` is disabled or fails to load, the included help definition
+still loads, but its missing tools are not offered. A direct call to a missing
+tool fails with `Unknown tool: <name>`.
+
 In the desktop, the Help button in the sidebar's footer starts a new chat on
 the help agent each time you press it. The chat is an ordinary session and
 appears in the session list. When the agent shows you something, the window
@@ -222,8 +234,8 @@ definition before saving it. See [Create an agent definition](skills.md#create-a
 
 An enabled plugin can bring agent definitions, from its `agents/` directory or
 the `dev.vera/agents/` directory named in its `plugin.json`. Plugin agents load
-after the included ones and before your own. They are read-only: their files
-cannot be edited from Vera or given a different default model. When a user or
+after included and extension definitions and before your own. They are read-only:
+their files cannot be edited from Vera or given a different default model. When a user or
 project agent has the same name, that agent wins and Vera reports a notice
 naming the plugin whose definition it replaced. Install and switch plugins
 with [Plugins](plugins.md).
