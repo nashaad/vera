@@ -309,6 +309,12 @@ Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 
+The Vera editor, Markdown source and read-only embeds color code in closed fences
+for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
+SQL, Go, Rust and diff. Put the language name or its usual abbreviation after
+the opening fence. Unknown languages and unclosed fences stay plain. Coloring
+does not change the saved Markdown.
+
 Choose Upload files to select a Markdown `.md` file and its images, or Upload
 folder to select a folder. If the selection contains multiple Markdown files,
 choose which one to upload. A new note is created from that file. To update an

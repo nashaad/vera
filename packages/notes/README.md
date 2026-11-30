@@ -43,6 +43,34 @@ const text = "First\r\nSecond\r\n";
 const state = EditorState.create({ doc: text, extensions: notesExtensions({ text }) });
 ```
 
+## Fenced code
+
+Closed fenced code blocks are syntax highlighted in live preview, source and
+read-only editors. The first word after the opening fence selects a language,
+without regard to case. Supported words are:
+
+- JavaScript and JSX: `js`, `mjs`, `cjs`, `javascript`, `jsx`
+- TypeScript and TSX: `ts`, `mts`, `cts`, `typescript`, `tsx`
+- JSON: `json`, `jsonc`
+- HTML and XML: `html`, `xml`
+- CSS: `css`
+- Python: `py`, `python`
+- Shell: `sh`, `bash`, `zsh`, `shell`, `console`
+- YAML: `yaml`, `yml`
+- SQL: `sql`
+- Go: `go`, `golang`
+- Rust: `rs`, `rust`
+- Diff: `diff`, `patch`
+
+Unknown languages and unclosed fences stay plain. Highlighting does not change
+the stored markdown. A registered widget for a fence language still takes
+precedence when its source is not being edited.
+
+The editor uses the CSS properties `--notes-syntax-comment`,
+`--notes-syntax-string`, `--notes-syntax-number`, `--notes-syntax-keyword`,
+`--notes-syntax-function`, `--notes-syntax-type`, `--notes-syntax-property`
+and `--notes-syntax-tag`. Each has a neutral fallback when not set.
+
 ## Remote changes
 
 `applyRemoteChange` takes a list of non-overlapping changes against the current

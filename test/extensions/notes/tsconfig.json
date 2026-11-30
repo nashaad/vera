@@ -4,6 +4,9 @@
         "lib": ["ESNext", "DOM", "DOM.Iterable"]
     },
     "include": [
+        "../../annex/syntax-palette.test.ts",
+        "syntax-colors.test.ts",
+        "highlighting-store.test.ts",
         "conflict-boxes.test.ts",
         "page-editor.test.ts",
         "page-live.test.ts",
