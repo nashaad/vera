@@ -93,16 +93,50 @@ test("@core closing an SDK instance during scratch setup leaves no runtime behin
     const root = mkdtempSync(join(tmpdir(), "vera-sdk-scratch-close-"));
     const previousTmpdir = process.env.TMPDIR;
     process.env.TMPDIR = root;
-    const runtime = new SdkRuntime();
     try {
-        const setup = runtime.scratchDir("saved");
-        const close = runtime.close();
-        const [setupResult, closeResult] = await Promise.allSettled([setup, close]);
-        expect(setupResult.status).toBe("rejected");
-        expect(closeResult.status).toBe("fulfilled");
-        expect(readdirSync(root)).toEqual([]);
+        for (let attempt = 0; attempt < 400; attempt += 1) {
+            const runtime = new SdkRuntime();
+            const setup = runtime.scratchDir("saved");
+            const close = runtime.close().then(() => {
+                expect(readdirSync(root)).toEqual([]);
+            });
+            const [setupResult, closeResult] = await Promise.allSettled([setup, close]);
+            expect(setupResult.status).toBe("rejected");
+            if (setupResult.status === "rejected") {
+                expect(setupResult.reason).toBeInstanceOf(Error);
+                expect(setupResult.reason.message).toBe("This Vera instance is closed");
+            }
+            expect(closeResult.status).toBe("fulfilled");
+            expect(readdirSync(root)).toEqual([]);
+            await runtime.close();
+        }
     } finally {
-        await runtime.close();
+        if (previousTmpdir === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = previousTmpdir;
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("@core concurrent SDK closes wait for the same runtime cleanup", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-sdk-scratch-close-"));
+    const previousTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    try {
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+            const runtime = new SdkRuntime();
+            const setup = runtime.scratchDir("saved");
+            const checkClosed = () => expect(readdirSync(root)).toEqual([]);
+            const results = await Promise.allSettled([
+                setup,
+                runtime.close().then(checkClosed),
+                runtime.close().then(checkClosed),
+            ]);
+            expect(results[0]?.status).toBe("rejected");
+            expect(results[1]?.status).toBe("fulfilled");
+            expect(results[2]?.status).toBe("fulfilled");
+            expect(readdirSync(root)).toEqual([]);
+        }
+    } finally {
         if (previousTmpdir === undefined) delete process.env.TMPDIR;
         else process.env.TMPDIR = previousTmpdir;
         rmSync(root, { recursive: true, force: true });

@@ -44,6 +44,7 @@ export interface ClaimedSession {
 export class SdkRuntime {
     private directory: string | undefined;
     private creating: Promise<string> | undefined;
+    private closing: Promise<void> | undefined;
     private readonly busy = new Set<string>();
     private closed = false;
 
@@ -91,6 +92,11 @@ export class SdkRuntime {
 
     async close(): Promise<void> {
         this.closed = true;
+        this.closing ??= this.removeDirectory();
+        await this.closing;
+    }
+
+    private async removeDirectory(): Promise<void> {
         const directory = this.directory ?? await this.creating?.catch(() => undefined);
         this.directory = undefined;
         this.creating = undefined;
@@ -107,7 +113,6 @@ export class SdkRuntime {
         this.creating ??= mkdtemp(join(tmpdir(), "vera-sdk-instance-"));
         const directory = await this.creating;
         if (this.closed) {
-            await rm(directory, { recursive: true, force: true });
             throw new Error("This Vera instance is closed");
         }
         this.directory = directory;

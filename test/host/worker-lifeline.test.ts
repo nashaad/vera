@@ -33,8 +33,11 @@ async function waitUntilGone(target: number | ProcessIdentity, timeoutMs = 6_000
         return current === undefined || current.started === target.started;
     };
     const until = Date.now() + timeoutMs;
-    while (stillAlive() && Date.now() < until) await Bun.sleep(20);
-    return !stillAlive();
+    while (true) {
+        if (!stillAlive()) return true;
+        if (Date.now() >= until) return false;
+        await Bun.sleep(20);
+    }
 }
 
 function readPid(path: string): number | undefined {
