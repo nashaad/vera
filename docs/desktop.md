@@ -439,8 +439,9 @@ keep their drafts. If another page resolves a conflict, its box closes here too.
 If you choose a conflict that was already resolved or removed, Notes rereads the
 note and says `This conflict was already resolved.` Newer unsaved words stay in
 the editor and are saved as a new edit, with a new conflict if they overlap
-another change. If Notes cannot safely track a live conflict, saving and live
-updates pause; copy the draft before reopening the note.
+another change. If Notes cannot safely track a conflict but the text and conflict
+drafts are saved, it reloads them in place without a notice, keeping the scroll
+and caret as close as possible.
 
 A conflict draft over 1 MiB stays visible but is not saved; shorten it to save
 it. Other text can still save and live updates can continue. Resolve the note's
@@ -463,9 +464,9 @@ editor stays open. The draft remains in the open editor, not on disk, until a
 save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
 over the 1 MiB limit. Shorten it to save.` If another save fails, the page shows
 its reason and keeps the typed text; press Cmd+S (Ctrl+S on Windows and Linux) to
-retry. If Notes cannot safely
-merge concurrent edits or track a conflict, saving and live updates pause. Copy
-your draft before reopening the note.
+retry. If Notes cannot safely merge concurrent edits or track a conflict while
+there is unsaved text or an unsaved conflict draft, saving and live updates
+pause. Copy your draft before reopening the note.
 
 The Notes host requests need a host restart when upgrading from a host that does
 not have them. During a restart the Notes page disconnects and can reload, losing

@@ -79,6 +79,7 @@ async function withPages(run: (context: {
         const api = {
             head: async (id: string) => { page.headCalls++; return store.headState(id); },
             changes: async (id: string, from: number) => store.changes(id, from),
+            revision: async (id: string, rev: number) => ({ text: store.revision(id, rev) }),
             save: async (id: string, baseRev: number, text: string, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor) =>
                 save(updates, () => store.save({ id, baseRev, text, author: "person", conflictUpdates: updates, editor })),
             saveLeaving: async (id: string, baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: NoteSaveEditor) =>

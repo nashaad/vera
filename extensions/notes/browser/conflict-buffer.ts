@@ -64,11 +64,30 @@ export class ConflictBuffer {
 
     project(text: string): string {
         if (this.paused) throw new UntrackedConflictError();
-        return apply(text, this.conflicts.filter((conflict) => conflict.mineInDocument !== false).map((conflict) => ({
-            from: conflict.from,
-            to: conflict.to,
-            insert: conflict.kept,
+        return apply(text, this.conflicts.filter(conflict => conflict.mineInDocument !== false).map(conflict => ({
+            from: conflict.from, to: conflict.to, insert: conflict.kept,
         })));
+    }
+
+    inspect(text: string): { projected: string; conflicts: readonly LiveConflict[] } {
+        const conflicts = this.conflicts.map(conflict => ({
+            ...conflict,
+            mine: conflict.mineInDocument === false ? conflict.mine : text.slice(conflict.from, conflict.to),
+        }));
+        for (let index = 0; index < conflicts.length; index++) {
+            const conflict = conflicts[index]!;
+            if (conflict.from < 0 || conflict.to < conflict.from || conflict.to > text.length
+                || (index > 0 && rangesOverlap(conflicts[index - 1]!, conflict))) throw new UntrackedConflictError();
+        }
+        const projected = apply(text, conflicts.filter(conflict => conflict.mineInDocument !== false).map(conflict => ({
+            from: conflict.from, to: conflict.to, insert: conflict.kept,
+        })));
+        return { projected, conflicts };
+    }
+
+    recover(conflicts: readonly LiveConflict[]): void {
+        this.conflicts = conflicts;
+        this.paused = false;
     }
 
     prepare(base: string, mine: string, head: string): { text: string; conflicts: readonly LiveConflict[] } {
@@ -223,6 +242,28 @@ export class ConflictBuffer {
             });
         }
         this.conflicts = next;
+    }
+
+    validateResolution(id: number, text: string): void {
+        if (this.paused) throw new UntrackedConflictError();
+        const conflict = this.conflicts.find((item) => item.id === id);
+        if (conflict === undefined) return;
+        if (conflict.from < 0 || conflict.to < conflict.from || conflict.to > text.length
+            || this.conflicts.some((item) => item !== conflict && rangesOverlap(conflict, item))) {
+            throw new UntrackedConflictError();
+        }
+    }
+
+    resolveWithText(id: number, replacement: string, text: string): NoteTextChange | undefined {
+        if (this.paused) return undefined;
+        this.validateResolution(id, text);
+        const conflict = this.conflicts.find((item) => item.id === id);
+        if (conflict === undefined) return undefined;
+        const shift = replacement.length - (conflict.to - conflict.from);
+        this.conflicts = this.conflicts.filter((item) => item !== conflict).map((item) => item.from >= conflict.to
+            ? { ...item, from: item.from + shift, to: item.to + shift }
+            : item);
+        return { from: conflict.from, to: conflict.to, insert: replacement };
     }
 
     resolve(id: number, choice: "theirs" | "mine", text: string): readonly NoteTextChange[] {

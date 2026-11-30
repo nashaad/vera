@@ -11,6 +11,54 @@ function edit(buffer: ConflictBuffer, text: string, changes: readonly NoteTextCh
     return result;
 }
 
+test("@core resolving text keeps adjacent conflict rows independent", () => {
+    const source = "one\ntwo\nthree\n";
+    for (const id of [1, 2, 3]) {
+        for (const replacement of ["", "crow\n\nflies\n", "crow\r\n\r\nflies\r\n", "same"]) {
+            const buffer = new ConflictBuffer();
+            const rows = [
+                { id: 1, from: 0, to: 4, mine: "first draft", kept: "ONE\n", blockId: "a", foldIds: [10], mineInDocument: false },
+                { id: 2, from: 4, to: 8, mine: "second draft", kept: "TWO\n", blockId: "b", foldIds: [20], mineInDocument: false },
+                { id: 3, from: 8, to: 14, mine: "third draft", kept: "THREE\n", blockId: "c", foldIds: [30], mineInDocument: false },
+            ];
+            buffer.replace(rows);
+            const chosen = rows[id - 1]!;
+            const change = buffer.resolveWithText(id, replacement, source)!;
+            expect(change).toEqual({ from: chosen.from, to: chosen.to, insert: replacement });
+            const text = source.slice(0, change.from) + change.insert + source.slice(change.to);
+            const shift = replacement.length - (chosen.to - chosen.from);
+            expect(buffer.list(text)).toEqual(rows.filter((row) => row.id !== id).map((row) => row.from >= chosen.to
+                ? { ...row, from: row.from + shift, to: row.to + shift }
+                : row));
+            expect(buffer.isPaused()).toBe(false);
+        }
+    }
+});
+
+test("@core resolving text rejects overlaps and ambiguous zero-length boundaries atomically", () => {
+    const source = "abcdef";
+    for (const [from, to] of [[1, 3], [2, 2], [4, 4], [2, 4]]) {
+        const buffer = new ConflictBuffer();
+        const rows = [
+            { id: 1, from: 2, to: 4, mine: "draft", kept: "kept", blockId: "a", foldIds: [7], mineInDocument: false },
+            { id: 2, from: from!, to: to!, mine: "other", kept: "other kept", blockId: "b", mineInDocument: false },
+        ];
+        buffer.replace(rows);
+        expect(() => buffer.resolveWithText(1, "replacement", source)).toThrow(UntrackedConflictError);
+        expect(buffer.list(source)).toEqual(rows);
+        expect(buffer.isPaused()).toBe(false);
+    }
+    const buffer = new ConflictBuffer();
+    buffer.replace([{ id: 1, from: 3, to: 3, mine: "draft", kept: "kept", blockId: null, mineInDocument: false },
+        { id: 2, from: 3, to: 5, mine: "other", kept: "kept", blockId: null, mineInDocument: false }]);
+    const before = buffer.list(source);
+    expect(() => buffer.resolveWithText(1, "x", source)).toThrow(UntrackedConflictError);
+    expect(buffer.list(source)).toEqual(before);
+    expect(buffer.resolveWithText(99, "x", source)).toBeUndefined();
+    buffer.pause();
+    expect(buffer.resolveWithText(1, "x", source)).toBeUndefined();
+});
+
 test("@core conflict projection retains typing without protecting the next paragraph", () => {
     const buffer = new ConflictBuffer();
     const first = buffer.prepare("Old\nNext\n", "Mine\nNext\n", "Theirs\nNext\n");

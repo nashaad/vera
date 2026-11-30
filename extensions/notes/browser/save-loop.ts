@@ -26,6 +26,7 @@ export interface SaveLoopOptions {
     readonly blockedReason?: () => string | undefined;
     readonly unsavedReason?: () => string | undefined;
     readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[], mergeBase?: string, mergeHead?: string) => void;
+    readonly recoverSaveResult?: (error: unknown, sent: string, conflicts: readonly NoteConflict[]) => Promise<boolean>;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
@@ -320,14 +321,20 @@ export class SaveLoop {
             const patch = previous === text
                 ? result.patch
                 : previous === savedText ? null : [{ from: 0, to: previous.length, insert: savedText }];
-            if (this.options.applySaveResult !== undefined) {
-                this.options.applySaveResult(previous, savedText, patch, result.conflicts, result.rejected_conflict_updates ?? []);
-            } else if (patch !== null) {
-                this.options.buffer.applyPatch(patch);
+            try {
+                if (this.options.applySaveResult !== undefined) {
+                    this.options.applySaveResult(previous, savedText, patch, result.conflicts, result.rejected_conflict_updates ?? []);
+                } else if (patch !== null) {
+                    this.options.buffer.applyPatch(patch);
+                }
+                this.rev = result.rev;
+                this.savedText = savedText;
+            } catch (error) {
+                this.rev = result.rev;
+                this.savedText = savedText;
+                if (!await this.options.recoverSaveResult?.(error, previous, result.conflicts)) throw error;
             }
-            this.rev = result.rev;
-            this.savedText = savedText;
-            this.options.onSaved?.(baseRev, result.rev);
+            this.options.onSaved?.(baseRev, this.rev);
             if (result.conflicts.length > 0) this.options.onConflicts(result.conflicts);
             if (this.preparedText() !== savedText) this.changed();
             else this.options.onStatus(this.options.buffer.getText() === savedText ? "saved" : "waiting");
@@ -477,14 +484,20 @@ export class SaveLoop {
             this.savedText = savedText;
             return false;
         }
-        if (this.options.applySaveResult !== undefined) {
-            this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected, retryPredecessor?.operation.text, retryPredecessor?.head);
-        } else if (result.patch !== null) {
-            this.options.buffer.applyPatch(result.patch);
+        try {
+            if (this.options.applySaveResult !== undefined) {
+                this.options.applySaveResult(operation.text, savedText, result.patch, result.conflicts, rejected, retryPredecessor?.operation.text, retryPredecessor?.head);
+            } else if (result.patch !== null) {
+                this.options.buffer.applyPatch(result.patch);
+            }
+            this.rev = result.rev;
+            this.savedText = savedText;
+        } catch (error) {
+            this.rev = result.rev;
+            this.savedText = savedText;
+            if (!await this.options.recoverSaveResult?.(error, operation.text, result.conflicts)) throw error;
         }
-        this.rev = result.rev;
-        this.savedText = savedText;
-        this.options.onSaved?.(operation.baseRev, result.rev);
+        this.options.onSaved?.(operation.baseRev, this.rev);
         if (operation.updates.length > 0 || rejected.length > 0) {
             if (this.suspended) this.deferredUpdatesSettled = rejected;
             else await this.options.onUpdatesSettled?.(rejected);
