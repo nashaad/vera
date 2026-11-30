@@ -105,12 +105,26 @@ window.
   conversation. A title-only result does not open Find. Find does not search
   unloaded history; its usual keys and Escape apply. When the host stops at its
   first 20 sessions, a note under the results asks for more words.
-- Work lists sessions in three sections: Needs you, for sessions stopped at an
-  approval or a question, Running, and Finished since you last looked, for
-  sessions whose turn ended while the window was open and that you have not
+- Work lists sessions waiting at an approval or a question, running sessions,
+  and sessions whose turn ended while the window was open and that you have not
   opened since. A finished session leaves the list after an hour or when you open
-  it. A section appears only when it has a session. With none, the page says that
-  nothing is waiting on you.
+  it. Group by State shows Needs you, Running and Finished since you last looked
+  sections. Group by Folder shows a section per folder, with families ordered by
+  their most urgent member: Needs you, then Running, then Finished. The choice is
+  kept per home. A section appears only when it has a session. With none, the
+  page says that nothing is waiting on you.
+  A row shows the session's title and, when known, its last tool, folder and
+  branch. Context use appears as a token count when the window is unknown, or as
+  a meter and percentage when it is known. When the time is known, the row shows
+  how long a running turn has run, how long a session has waited for you, or how
+  long ago a turn finished. Wait age is kept in host memory and may be unknown
+  after a host restart; an unknown age is omitted. A subagent sits beneath its
+  direct parent at any depth when the parent is listed; otherwise it stands
+  alone. Under State, the whole family sits in the section of its most urgent
+  member: Needs you, then Running, then Finished. Under Folder, the family sits
+  under its root's folder, even when a child has another folder. Each row keeps
+  its own status and details. Click a row to open its conversation. An older host
+  that does not provide the extra details still shows Work without them.
 - A workspace page opens when you click a folder's title in the Sessions view. It
   shows the folder's path, its git branch and the machine, a New chat here
   button that opens New Chat in that folder, and Show in Finder (Open folder on

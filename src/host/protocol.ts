@@ -174,6 +174,24 @@ export interface RefreshCatalogsFailedResponse {
     readonly reason: string;
 }
 
+export interface WorkRowFacts {
+    readonly turn_started_at?: number;
+    readonly waiting_started_at?: number;
+    readonly last_tool?: { readonly name: string; readonly at: number };
+    readonly branch?: string;
+    readonly context?: { readonly used: number; readonly window?: number };
+}
+
+export interface GetWorkRowsRequest {
+    readonly type: "get_work_rows";
+    readonly session_ids: readonly string[];
+}
+
+export interface WorkRowsResponse {
+    readonly type: "work_rows";
+    readonly sessions: Readonly<Record<string, WorkRowFacts>>;
+}
+
 export interface ListAgentsRequest {
     readonly type: "list_agents";
     readonly query?: string;
@@ -1122,6 +1140,7 @@ export type HostRequest =
     | ExtensionRequest
     | RefreshCatalogsRequest
     | ListAgentsRequest
+    | GetWorkRowsRequest
     | ListExtensionCommandsRequest
     | SearchSessionsRequest
     | ScheduleOperationRequest
@@ -1185,6 +1204,7 @@ export type HostResponse =
     | RefreshCatalogsResultResponse
     | RefreshCatalogsFailedResponse
     | AgentListResponse
+    | WorkRowsResponse
     | SearchSessionsResponse
     | SearchSessionsUnavailableResponse
     | ScheduleOperationResponse
@@ -1463,6 +1483,10 @@ export function parseHostRequest(source: string): HostRequest | undefined {
             type: "checkpoint_stores",
             destination: value.destination,
         };
+    }
+    if (value?.type === "get_work_rows" && Array.isArray(value.session_ids)
+        && value.session_ids.every((id: unknown) => typeof id === "string")) {
+        return { type: "get_work_rows", session_ids: value.session_ids.slice(0, 100) };
     }
     if (value?.type === "list_agents") {
         const include = parseSessionFactNames(value.include);

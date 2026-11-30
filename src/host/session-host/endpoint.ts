@@ -139,6 +139,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         async list() {
             return await host.handlers.listAgents();
         },
+        workRows: (ids) => host.handlers.readWorkRows(ids.slice(0, 100)),
         rememberStored: async (summary) => host.handlers.rememberStored(summary),
         forgetStored: async (id) => host.handlers.forgetStored(id),
         rename: (id, name, reserved) => reserved

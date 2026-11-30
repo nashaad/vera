@@ -15,6 +15,14 @@ export interface AgentListFacts {
     readonly unavailable_worker_reasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
+export interface WorkRowFacts {
+    readonly turn_started_at?: number;
+    readonly waiting_started_at?: number;
+    readonly last_tool?: { readonly name: string; readonly at: number };
+    readonly branch?: string;
+    readonly context?: { readonly used: number; readonly window?: number };
+}
+
 export interface ListAgentsOptions {
     readonly query?: string;
     readonly limit?: number;
@@ -53,6 +61,8 @@ export class HostProtocolClient {
     private readonly pending = new Map<string, Pending>();
     private buffered = "";
     private failed: Error | undefined;
+    private workRowsBusy = false;
+    private readonly queuedWorkRows: Array<() => void> = [];
     private listAgentsBusy = false;
     private readonly queuedListAgents: Array<() => void> = [];
 
@@ -94,6 +104,36 @@ export class HostProtocolClient {
             };
             if (this.listAgentsBusy) this.queuedListAgents.push(start);
             else start();
+        });
+    }
+
+    getWorkRows(sessionIds: readonly string[], signal?: AbortSignal): Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }> {
+        const ids = [...sessionIds];
+        return new Promise((resolve, reject) => {
+            if (signal?.aborted === true) {
+                reject(new Error("Work details request cancelled."));
+                return;
+            }
+            const cancel = (): void => {
+                const index = this.queuedWorkRows.indexOf(start);
+                if (index === -1) return;
+                this.queuedWorkRows.splice(index, 1);
+                reject(new Error("Work details request cancelled."));
+            };
+            const start = (): void => {
+                signal?.removeEventListener("abort", cancel);
+                this.workRowsBusy = true;
+                void this.request<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>(
+                    { type: "get_work_rows", session_ids: ids }, "work_rows", isWorkRows,
+                ).then(resolve, reject).then(() => {
+                    this.workRowsBusy = false;
+                    this.queuedWorkRows.shift()?.();
+                });
+            };
+            if (this.workRowsBusy) {
+                this.queuedWorkRows.push(start);
+                signal?.addEventListener("abort", cancel, { once: true });
+            } else start();
         });
     }
 
@@ -186,6 +226,26 @@ function isHostIdentity(value: unknown): value is HostIdentityFacts {
         && (identity.capabilities === undefined
             || (Array.isArray(identity.capabilities)
                 && identity.capabilities.every((entry) => typeof entry === "string")));
+}
+
+function isWorkRows(value: unknown): value is { readonly sessions: Readonly<Record<string, WorkRowFacts>> } {
+    if (typeof value !== "object" || value === null) return false;
+    const response = value as Record<string, unknown>;
+    if (response.type !== "work_rows" || typeof response.sessions !== "object"
+        || response.sessions === null || Array.isArray(response.sessions)) return false;
+    return Object.values(response.sessions).every((value) => {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+        const row = value as Record<string, unknown>;
+        const tool = row.last_tool as Record<string, unknown> | null | undefined;
+        const context = row.context as Record<string, unknown> | null | undefined;
+        return (row.turn_started_at === undefined || typeof row.turn_started_at === "number")
+            && (row.waiting_started_at === undefined || typeof row.waiting_started_at === "number")
+            && (row.branch === undefined || typeof row.branch === "string")
+            && (tool === undefined || (tool !== null && typeof tool === "object"
+                && typeof tool.name === "string" && typeof tool.at === "number"))
+            && (context === undefined || (context !== null && typeof context === "object"
+                && typeof context.used === "number" && (context.window === undefined || typeof context.window === "number")));
+    });
 }
 
 function isAgentList(value: unknown): value is AgentListFacts {
