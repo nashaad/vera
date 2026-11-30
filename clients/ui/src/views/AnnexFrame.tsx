@@ -35,6 +35,7 @@ export function AnnexFrame({ annex, entry, title, round, path, visible, eligible
                 context.loaded();
             }}
             sandbox="allow-scripts allow-same-origin allow-forms"
+            allow="clipboard-write"
         />
     );
 }

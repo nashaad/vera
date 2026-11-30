@@ -46,6 +46,7 @@
     "test/desktop",
     "test/extensions/notes/conflict-boxes.test.ts",
     "test/extensions/notes/page-editor.test.ts",
+    "test/extensions/notes/page-copy.test.ts",
     "test/extensions/notes/page-live.test.ts",
     "test/extensions/notes/page-revision-cache.test.ts",
     "test/extensions/notes/live-history-integration.test.ts",

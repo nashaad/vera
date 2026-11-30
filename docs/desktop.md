@@ -399,7 +399,8 @@ its own pane returns to its list. The saved default remains.
 
 In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
 paragraph, right-click it and choose Copy link to paragraph, then paste the link into
-another note. The copied title escapes `\`, `#`, `]` and `|`; when typing a link
+another note. If copying fails, Notes shows the link so you can select and copy it.
+The copied title escapes `\`, `#`, `]` and `|`; when typing a link
 by hand, add a backslash before those characters in the title. Cmd-click a link
 (Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
 that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
