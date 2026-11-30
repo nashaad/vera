@@ -11,6 +11,7 @@ export class HistoryView {
     private readonly list = document.createElement("div");
     private readonly detail = document.createElement("div");
     private readonly paging = document.createElement("div");
+    private readonly rows = new Map<number, HTMLButtonElement>();
     private revisions: readonly NoteRevision[] = [];
     private next: number | null = null;
     private generation = 0;
@@ -39,6 +40,7 @@ export class HistoryView {
         this.next = null;
         this.droppedPages = false;
         this.list.replaceChildren();
+        this.rows.clear();
         this.detail.textContent = "Loading history...";
         void this.load();
     }
@@ -49,7 +51,7 @@ export class HistoryView {
         this.selection++;
     }
 
-    private async load(before?: number): Promise<void> {
+    private async load(before?: number, reset = false): Promise<void> {
         if (this.loading) return;
         this.loading = true;
         const generation = ++this.generation;
@@ -57,6 +59,14 @@ export class HistoryView {
         try {
             const page = await this.api.history(this.id, before);
             if (this.destroyed || generation !== this.generation) return;
+            if (reset) {
+                this.selection++;
+                this.selectedRev = undefined;
+                this.revisions = [];
+                this.droppedPages = false;
+                this.list.replaceChildren();
+                this.rows.clear();
+            }
             while (this.revisions.length + page.revisions.length > MAX_REVISIONS && this.revisions.length > 0) {
                 this.revisions = this.revisions.slice(PAGE_SIZE);
                 this.droppedPages = true;
@@ -77,8 +87,21 @@ export class HistoryView {
     }
 
     private renderList(): void {
-        this.list.replaceChildren();
+        const retained = new Set(this.revisions.map(revision => revision.rev));
+        for (const [rev, row] of this.rows) {
+            if (!retained.has(rev)) {
+                if (row.remove) row.remove();
+                else this.list.replaceChildren(...Array.from(this.rows).filter(([key]) => retained.has(key)).map(([, item]) => item));
+                this.rows.delete(rev);
+            }
+        }
         for (const revision of this.revisions) {
+            const existing = this.rows.get(revision.rev);
+            if (existing) {
+                if (revision.rev === this.selectedRev) existing.setAttribute("aria-current", "true");
+                else if (existing.removeAttribute) existing.removeAttribute("aria-current");
+                continue;
+            }
             const row = document.createElement("button");
             row.type = "button";
             row.className = "notes-history-row";
@@ -97,28 +120,36 @@ export class HistoryView {
             row.append(number, author, time);
             row.addEventListener("click", () => void this.select(revision.rev));
             this.list.append(row);
+            this.rows.set(revision.rev, row);
         }
     }
 
     private renderPaging(): void {
+        const active = document.activeElement;
+        const focused = active && this.paging.contains(active) && active instanceof HTMLButtonElement ? active : null;
         this.paging.replaceChildren();
         if (this.next !== null) {
-            const button = document.createElement("button");
+            const button = focused?.textContent === "Load more" ? focused : document.createElement("button");
             button.type = "button";
             button.className = "notes-button";
             button.textContent = "Load more";
-            button.disabled = this.loading;
-            button.addEventListener("click", () => { if (this.next !== null) void this.load(this.next); });
+            button.setAttribute("aria-disabled", String(this.loading));
+            if (button !== focused) button.addEventListener("click", () => { if (!this.loading && this.next !== null) void this.load(this.next); });
             this.paging.append(button);
         }
         if (this.droppedPages) {
-            const button = document.createElement("button");
+            const button = focused?.textContent === "Back to latest" ? focused : document.createElement("button");
             button.type = "button";
             button.className = "notes-button";
             button.textContent = "Back to latest";
-            button.disabled = this.loading;
-            button.addEventListener("click", () => this.open());
+            button.setAttribute("aria-disabled", String(this.loading));
+            if (button !== focused) button.addEventListener("click", () => { if (!this.loading) void this.load(undefined, true); });
             this.paging.append(button);
+        }
+        if (focused && !this.paging.contains(focused)) {
+            this.paging.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+        } else if (focused && document.activeElement !== focused) {
+            focused.focus({ preventScroll: true });
         }
     }
 
@@ -156,6 +187,12 @@ export class HistoryView {
                 });
             });
             this.detail.append(heading, diff, restore);
+            const firstChange = diff.querySelector?.("ins, del");
+            if (firstChange) {
+                const detailRect = this.detail.getBoundingClientRect();
+                const changeRect = firstChange.getBoundingClientRect();
+                this.detail.scrollTop += changeRect.top - detailRect.top;
+            }
         } catch (error) {
             if (!this.destroyed && selection === this.selection) this.detail.textContent = message(error);
         }
