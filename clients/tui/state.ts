@@ -398,7 +398,11 @@ export function renderTuiQueuedPrompt(state: TuiState): string {
     const compact = [imageLabel, text].filter((part) => part !== "").join(" ");
     const remaining = state.queuedPrompts.length - 1;
     const phase = prompt.state === "released" ? "sending" : "queued";
-    return `${phase} · ${compact}${remaining === 0 ? "" : ` · +${remaining}`}`;
+    const waiting = prompt.state === "held" && state.entries.some((entry) =>
+        entry.kind === "tool" && entry.tool === "subagent" && entry.active === true
+    );
+    return `${phase} · ${compact}${remaining === 0 ? "" : ` · +${remaining}`}`
+        + (waiting ? " · waits for subagent" : "");
 }
 
 export function applyAgentUpdate(state: TuiState, update: AgentUpdate): TuiState {
