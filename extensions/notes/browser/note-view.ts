@@ -43,6 +43,8 @@ interface PendingLinkClick {
     doc: EditorState["doc"];
 }
 
+let tabInstance = 0;
+
 export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
@@ -93,6 +95,8 @@ export class NoteView {
     private readonly historyTab: HTMLButtonElement;
     private readonly revision: HTMLElement;
     private readonly noteBody: HTMLElement;
+    private readonly historyPanel: HTMLElement;
+    private historyGeneration = 0;
     private history: HistoryView | undefined;
     private transition: Promise<void> | undefined;
     private destroyed = false;
@@ -167,6 +171,9 @@ export class NoteView {
         head.append(actions);
         const tabs = document.createElement("div");
         tabs.className = "notes-tabs";
+        tabs.setAttribute("role", "tablist");
+        tabs.setAttribute("aria-label", "Note views");
+        const tabId = `notes-view-${++tabInstance}`;
         this.noteTab = document.createElement("button");
         this.noteTab.type = "button";
         this.noteTab.textContent = "Note";
@@ -174,6 +181,26 @@ export class NoteView {
         this.historyTab = document.createElement("button");
         this.historyTab.type = "button";
         this.historyTab.textContent = "History";
+        this.noteTab.id = `${tabId}-note-tab`;
+        this.historyTab.id = `${tabId}-history-tab`;
+        for (const [tab, panel] of [[this.noteTab, `${tabId}-note-panel`], [this.historyTab, `${tabId}-history-panel`]] as const) {
+            tab.setAttribute("role", "tab");
+            tab.setAttribute("aria-controls", panel);
+        }
+        this.noteTab.setAttribute("aria-selected", "true");
+        this.historyTab.setAttribute("aria-selected", "false");
+        this.historyTab.tabIndex = -1;
+        tabs.addEventListener("keydown", event => {
+            if (event.target !== this.noteTab && event.target !== this.historyTab) return;
+            let target: HTMLButtonElement;
+            if (event.key === "Home") target = this.noteTab;
+            else if (event.key === "End") target = this.historyTab;
+            else if (event.key === "ArrowLeft" || event.key === "ArrowRight") target = event.target === this.noteTab ? this.historyTab : this.noteTab;
+            else return;
+            event.preventDefault();
+            target.focus();
+            target.click();
+        });
         this.noteTab.addEventListener("click", () => this.showNote());
         this.historyTab.addEventListener("click", () => void this.showHistory());
         this.revision = document.createElement("span");
@@ -182,9 +209,18 @@ export class NoteView {
         tabs.append(this.noteTab, this.historyTab, this.revision);
         this.noteBody = document.createElement("div");
         this.noteBody.className = "notes-note-body";
+        this.noteBody.id = `${tabId}-note-panel`;
+        this.noteBody.setAttribute("role", "tabpanel");
+        this.noteBody.setAttribute("aria-labelledby", this.noteTab.id);
+        this.historyPanel = document.createElement("div");
+        this.historyPanel.id = `${tabId}-history-panel`;
+        this.historyPanel.setAttribute("role", "tabpanel");
+        this.historyPanel.setAttribute("aria-labelledby", this.historyTab.id);
+        this.historyPanel.hidden = true;
+        this.historyPanel.style.cssText = "flex: 1 1 0; min-height: 0; display: none;";
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody);
+        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody, this.historyPanel);
         this.noteBody.append(this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
@@ -229,6 +265,7 @@ export class NoteView {
                 },
             },
         );
+        this.buffer.view.contentDOM.setAttribute("aria-label", "Note body");
         let pendingLinkClick: PendingLinkClick | null = null;
         this.buffer.view.contentDOM.addEventListener("mousedown", (event) => {
             pendingLinkClick = null;
@@ -678,21 +715,19 @@ export class NoteView {
 
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
-        this.editor.hidden = true;
-        this.noteBody.hidden = true;
+        const generation = ++this.historyGeneration;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
-                || this.conflicts.isPaused() || this.rows.size > 0) {
-                if (!this.destroyed) {
-                    this.editor.hidden = false;
-                    this.noteBody.hidden = false;
-                }
+                || this.conflicts.isPaused() || this.rows.size > 0 || generation !== this.historyGeneration) {
+                if (!this.destroyed && generation === this.historyGeneration && document.activeElement === this.historyTab) this.noteTab.focus();
                 return;
             }
-            this.noteTab.removeAttribute("aria-current");
-            this.historyTab.setAttribute("aria-current", "true");
+            this.noteBody.hidden = true;
+            this.historyPanel.hidden = false;
+            this.historyPanel.style.display = "flex";
+            this.selectTab(true);
             this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
-            this.element.append(this.history.element);
+            this.historyPanel.append(this.history.element);
             this.history.open();
         })();
         this.transition = pending;
@@ -700,14 +735,30 @@ export class NoteView {
     }
 
     private showNote(): void {
+        this.historyGeneration++;
         if (this.transition !== undefined) return;
         this.history?.destroy();
         this.history?.element.remove();
         this.history = undefined;
         this.editor.hidden = false;
         this.noteBody.hidden = false;
-        this.historyTab.removeAttribute("aria-current");
-        this.noteTab.setAttribute("aria-current", "true");
+        this.historyPanel.hidden = true;
+        this.historyPanel.style.display = "none";
+        this.selectTab(false);
+    }
+
+    private selectTab(history: boolean): void {
+        this.noteTab.setAttribute("aria-selected", String(!history));
+        this.historyTab.setAttribute("aria-selected", String(history));
+        this.noteTab.tabIndex = history ? -1 : 0;
+        this.historyTab.tabIndex = history ? 0 : -1;
+        if (history) {
+            this.noteTab.removeAttribute("aria-current");
+            this.historyTab.setAttribute("aria-current", "true");
+        } else {
+            this.historyTab.removeAttribute("aria-current");
+            this.noteTab.setAttribute("aria-current", "true");
+        }
     }
 
     private async restoreRevision(rev: number): Promise<void> {
