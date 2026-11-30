@@ -7,6 +7,7 @@ import { calloutHeader, wikiDisplays } from "./inline-markup";
 import { imageFailures } from "./image-failures";
 import { imageSize, SizedImage, type ImageResolver } from "./image-size";
 import { tableBlocks, tableNavigation } from "./table-block";
+import { tableInput } from "./table-input";
 import { tableSource } from "./table-state";
 import { tableTheme } from "./table-theme";
 import { tableUpdates } from "./table-widget";
@@ -453,5 +454,5 @@ export function livePreview(options: PreviewOptions = {}): Extension {
             }
         }
     }, { decorations: value => value.decorations });
-    return [imageFailures, imageGeneration, tableSource, tableUpdates, candidates, blocks, inline, tableNavigation, tableTheme, previewTheme];
+    return [imageFailures, imageGeneration, tableSource, tableInput(options.keepSource), tableUpdates, candidates, blocks, inline, tableNavigation(options.keepSource), tableTheme, previewTheme];
 }

@@ -188,7 +188,7 @@ class NotesPage {
         }
     }
 
-    private async refresh(): Promise<void> {
+    private async refresh(pressed?: HTMLButtonElement, previousCursor?: NoteCursor | null): Promise<void> {
         const generation = ++this.listGeneration;
         if (this.refusedQuery === this.search.value || searchWords(this.search.value) === undefined) {
             this.refuseSearch();
@@ -203,9 +203,10 @@ class NotesPage {
             this.notes = result.notes;
             this.nextCursor = result.next_cursor;
             this.showError();
-            this.renderList();
+            this.renderList(pressed);
         } catch (error) {
             if (!this.stopped && generation === this.listGeneration) {
+                if (pressed !== undefined) this.cursor = previousCursor ?? null;
                 if (error instanceof Error && error.message === SEARCH_LIMIT_MESSAGE) this.refuseSearch();
                 else {
                     this.list.querySelector(".notes-loading")?.remove();
@@ -223,7 +224,8 @@ class NotesPage {
         this.renderList();
     }
 
-    private renderList(): void {
+    private renderList(pressed?: HTMLButtonElement): void {
+        const pagerFocused = pressed !== undefined && document.activeElement === pressed;
         const scrollTop = this.list.scrollTop;
         const hadFocus = this.list.contains(document.activeElement);
         const focusedId = this.notes.some(note => note.id === this.focusedNote)
@@ -281,19 +283,25 @@ class NotesPage {
         }
         if (hadFocus) this.list.querySelector<HTMLButtonElement>('.notes-row[tabindex="0"]')?.focus();
         this.list.scrollTop = scrollTop;
-        this.paging.replaceChildren();
-        if (this.cursor !== null) {
-            this.paging.append(button("First page", () => {
-                this.cursor = null;
-                void this.refresh();
-            }));
-        }
-        if (this.nextCursor !== null) {
-            this.paging.append(button("Next page", () => {
-                this.cursor = this.nextCursor;
-                void this.refresh();
-            }));
-        }
+        const focused = this.paging.contains(document.activeElement) ? document.activeElement as HTMLButtonElement : undefined;
+        const first = this.paging.querySelector<HTMLButtonElement>('[data-page="first"]') ?? button("First page", () => {
+            const previousCursor = this.cursor;
+            this.cursor = null;
+            void this.refresh(first, previousCursor);
+        });
+        const next = this.paging.querySelector<HTMLButtonElement>('[data-page="next"]') ?? button("Next page", () => {
+            const previousCursor = this.cursor;
+            this.cursor = this.nextCursor;
+            void this.refresh(next, previousCursor);
+        });
+        first.dataset.page = "first";
+        next.dataset.page = "next";
+        if (this.cursor !== null && !first.isConnected) this.paging.prepend(first);
+        if (this.nextCursor !== null && !next.isConnected) this.paging.append(next);
+        if (pagerFocused) (pressed === first ? next : this.nextCursor !== null ? next : first).focus();
+        if (this.cursor === null) first.remove();
+        if (this.nextCursor === null) next.remove();
+        if (!pagerFocused && focused && !focused.isConnected) (this.nextCursor !== null ? next : this.cursor !== null ? first : undefined)?.focus();
     }
 
     private async open(id: string, paragraph: number | null = null, blockId?: string | null, rev?: number, heading?: string | null): Promise<void> {

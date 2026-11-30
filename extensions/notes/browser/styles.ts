@@ -22,8 +22,8 @@ export function installStyle(): void {
         .notes-tools { margin-bottom: calc(var(--vera-space) * 4); }
         .notes-page button, .notes-page input, .notes-page select { font: inherit; }
         .notes-button, .notes-menu-trigger { display: inline-flex; justify-content: center; align-items: center; gap: calc(var(--vera-space) * 1.5); min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; cursor: pointer; transition: background var(--vera-motion); }
-        .notes-button:hover:not(:disabled), .notes-menu-trigger:hover:not(:disabled) { background: var(--vera-surface-hover); }
-        .notes-button:disabled, .notes-menu-trigger:disabled { opacity: .5; cursor: default; }
+        .notes-button:hover:not(:disabled):not([aria-disabled="true"]), .notes-menu-trigger:hover:not(:disabled) { background: var(--vera-surface-hover); }
+        .notes-button:disabled, .notes-button[aria-disabled="true"], .notes-menu-trigger:disabled { opacity: .5; cursor: default; }
         .notes-button-primary { color: var(--vera-accent-text); border-color: var(--vera-accent); background: var(--vera-accent); }
         .notes-button-primary:hover:not(:disabled) { color: var(--vera-accent-text); background: var(--vera-accent); filter: brightness(.94); }
         .notes-page :where(button, input, select):focus-visible { outline: thin solid var(--vera-focus); outline-offset: calc(var(--vera-space) / 2); }
@@ -59,6 +59,7 @@ export function installStyle(): void {
         .notes-draft-chips button { padding: var(--vera-space) calc(var(--vera-space) * 2); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); background: transparent; color: var(--vera-text); font-size: var(--vera-font-size-label); }
         .notes-draft-chips button:hover { background: var(--vera-surface-hover); }
         .notes-context-notice, .notes-notice, .notes-upload-warnings { margin: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4.5) 0; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
+        .notes-link-notice:empty { margin: 0; }
         .notes-title { flex: 1 1 calc(var(--vera-space) * 30); width: 100%; min-width: 0; border: 0; padding: 0; color: var(--vera-text); background: transparent; font-size: calc(var(--vera-font-size) * 22 / 13) !important; font-weight: 500 !important; }
         .notes-title:disabled { opacity: .5; }
         .notes-tabs { display: flex; gap: calc(var(--vera-space) * 4); padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 4.5) 0; border-bottom: thin solid var(--vera-border); }
@@ -67,6 +68,8 @@ export function installStyle(): void {
         .notes-revision { align-self: center; margin-left: auto; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-note-body { flex: 1 1 0; min-height: 0; overflow: auto; }
         .notes-note-body[hidden] { display: none; }
+        .notes-history-panel { display: flex; flex: 1 1 0; min-height: 0; }
+        .notes-history-panel[hidden] { display: none; }
         .notes-editor-content { max-width: calc(var(--vera-space) * 180); padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5); }
         .notes-history { display: grid; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: calc(var(--vera-space) * 3); padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5); }
         .notes-history-sidebar { min-height: 0; overflow: auto; }

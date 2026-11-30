@@ -163,7 +163,7 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
             if (!box) throw new Error("Missing paragraph layout");
             await page.mouse.click(Math.min(box.x + box.width - 2, width - 2), box.y + box.height / 2, { button: "right" });
             await checkMenu(page, page.locator(".notes-context-menu"));
-            await page.getByRole("button", { name: "History", exact: true }).click();
+            await page.getByRole("tab", { name: "History", exact: true }).click();
             await page.locator(".notes-history-diff").waitFor();
             expect(await page.locator(".notes-backlinks").isVisible()).toBe(false);
             const rowLayout = await page.locator(".notes-history-row").first().evaluate(element => {
@@ -175,7 +175,7 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
                 const diff = await page.locator(".notes-history-detail").boundingBox();
                 expect(diff?.width ?? 0).toBeGreaterThanOrEqual(240);
             }
-            await page.getByRole("button", { name: "Note", exact: true }).click();
+            await page.getByRole("tab", { name: "Note", exact: true }).click();
         }
 
         await page.setViewportSize({ width: 1200, height: 900 });

@@ -1,5 +1,5 @@
 import { EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { remoteChange } from "../../../packages/notes/src/editor.ts";
 
 export interface RemoteMark {
@@ -106,7 +106,85 @@ const field = StateField.define<MarkState>({
     provide: state => EditorView.decorations.from(state, value => value.decorations),
 });
 
-export const remoteMarks: Extension = [field, EditorView.baseTheme({
+interface TableMark {
+    grid: HTMLElement;
+    text: string;
+}
+
+const tableMarks = ViewPlugin.fromClass(class {
+    private readonly labels = new Map<HTMLElement, HTMLElement>();
+    private stopped = false;
+
+    constructor(private readonly view: EditorView) {}
+
+    update(update: ViewUpdate): void {
+        if (update.state.field(field).marks.length === 0 && this.labels.size === 0) return;
+        this.view.requestMeasure({
+            key: this,
+            read: view => {
+                const marks = view.state.field(field).marks;
+                const grids = Array.from(view.dom.querySelectorAll<HTMLElement>(".cm-note-table-grid[data-note-from][data-note-to]"), grid => ({
+                    grid,
+                    from: Number(grid.dataset.noteFrom),
+                    to: Number(grid.dataset.noteTo),
+                    latest: undefined as LineMark | undefined,
+                }));
+                for (const mark of marks) {
+                    let left = 0;
+                    let right = grids.length - 1;
+                    while (left <= right) {
+                        const middle = (left + right) >> 1;
+                        const grid = grids[middle]!;
+                        if (mark.pos < grid.from) right = middle - 1;
+                        else if (mark.pos > grid.to) left = middle + 1;
+                        else {
+                            if (!grid.latest || mark.rev > grid.latest.rev) grid.latest = mark;
+                            break;
+                        }
+                    }
+                }
+                const result: TableMark[] = [];
+                for (const grid of grids) {
+                    if (grid.latest) result.push({ grid: grid.grid, text: `${kind(grid.latest.author)}, rev ${grid.latest.rev}` });
+                }
+                return result;
+            },
+            write: marks => {
+                if (this.stopped) return;
+                const active = new Set(marks.map(mark => mark.grid));
+                for (const [grid, label] of this.labels) {
+                    if (active.has(grid)) continue;
+                    grid.classList.remove("notes-remote-table");
+                    label.remove();
+                    this.labels.delete(grid);
+                }
+                for (const mark of marks) {
+                    let label = this.labels.get(mark.grid);
+                    if (!label) {
+                        label = document.createElement("span");
+                        label.className = "notes-remote-label notes-remote-table-label";
+                        label.contentEditable = "false";
+                        mark.grid.classList.add("notes-remote-table");
+                        mark.grid.prepend(label);
+                        this.labels.set(mark.grid, label);
+                    }
+                    if (label.textContent !== mark.text) label.textContent = mark.text;
+                }
+            },
+        });
+    }
+
+    destroy(): void {
+        this.stopped = true;
+        for (const [grid, label] of this.labels) {
+            grid.classList.remove("notes-remote-table");
+            label.remove();
+        }
+        this.labels.clear();
+    }
+});
+
+export const remoteMarks: Extension = [field, tableMarks, EditorView.baseTheme({
     ".notes-remote-line": {
         backgroundColor: "var(--vera-surface-hover)",
         borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)",
@@ -119,19 +197,20 @@ export const remoteMarks: Extension = [field, EditorView.baseTheme({
         paddingLeft: "calc(var(--vera-space) * 2)",
         userSelect: "none",
     },
+    ".notes-remote-table": {
+        borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)",
+    },
+    ".notes-remote-table-label": {
+        display: "block",
+        float: "none",
+        textAlign: "right",
+    },
 })];
 
 export function remoteMarksChanged(before: EditorState, after: EditorState): boolean {
     const previous = before.field(field).marks;
     const next = after.field(field).marks;
     return previous !== next && (previous.length > 0 || next.length > 0);
-}
-
-export function remoteMarksIntersect(view: EditorView, from: number, to: number): boolean {
-    return view.state.field(field).marks.some(mark => {
-        const line = view.state.doc.lineAt(mark.pos);
-        return line.from <= to && line.to >= from;
-    });
 }
 
 export function addRemoteMarks(view: EditorView, marks: readonly RemoteMark[]): void {

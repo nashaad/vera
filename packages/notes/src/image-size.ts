@@ -95,7 +95,7 @@ export class SizedImage extends WidgetType {
         let container: HTMLElement = wrapper;
         if (this.block) {
             container = document.createElement("div");
-            container.className = "cm-note-block-widget";
+            container.className = "cm-note-block-widget cm-note-block-image";
             container.append(wrapper);
         }
         const mounted: MountedImage = { widget: this, image, cleanup: () => {} };

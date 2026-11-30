@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { notesPageFixture } from "./page-fixture";
 
@@ -12,6 +12,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
     const directory = mkdtempSync(join(tmpdir(), "notes-clipboard-"));
     const store = NotesStore.open(join(directory, "notes.db"));
     const note = store.create({ title: "Chart", text: "start", author: "person" });
+    const table = store.create({ title: "Table", text: "| First | Second |\n| --- | --- |\n| one | two |\n", author: "person" });
     const result = await Bun.build({ entrypoints: ["extensions/notes/browser/main.ts"], target: "browser" });
     if (!result.success || !result.outputs[0]) throw new Error("Notes browser bundle failed");
     const bundle = await result.outputs[0].text();
@@ -36,7 +37,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
             const responses: Record<string, unknown> = {
                 conflicts: { conflicts: [], next_before: null },
                 backlinks: { backlinks: [], next_cursor: null },
-                head: { rev: store.read(note.id)!.headRev, image_version: 0, conflict_version: "0" },
+                head: { rev: store.read(body.id)?.headRev ?? 1, image_version: 0, conflict_version: "0" },
                 editors: { pages: [], nextOffset: null },
                 "editor-default": { editor: null },
             };
@@ -52,22 +53,36 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         const editor = page.locator(".cm-content");
         await editor.click();
         await page.keyboard.press("End");
-        const paste = async (text: string, includeImage: boolean) => editor.evaluate((element, value) => {
+        const paste = async (target: Locator, text: string, includeImage: boolean) => target.evaluate((element, value) => {
             const data = new DataTransfer();
             if (value.text) data.setData("text/plain", value.text);
             if (value.includeImage) data.items.add(new File(["image"], "chart.png", { type: "image/png" }));
             element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
         }, { text, includeImage });
-        await paste("", true);
+        await paste(editor, "", true);
         expect(await page.locator(".notes-status").textContent()).toBe("Images can't be pasted yet. Use Upload to add an image.");
         expect(await editor.textContent()).toBe("start");
-        await paste(" mixed", true);
+        await paste(editor, " mixed", true);
         expect(await editor.textContent()).toBe("start mixed");
-        await paste(" text", false);
+        await paste(editor, " text", false);
         expect(await editor.textContent()).toBe("start mixed text");
         await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+S`);
         await page.waitForFunction(() => document.querySelector(".notes-status")?.textContent === "Saved");
         expect(store.read(note.id)?.text).toBe("start mixed text");
+
+        await page.getByRole("button", { name: /Table/ }).click();
+        await page.locator(".cm-note-table-grid td").first().click();
+        const input = page.locator(".cm-note-table-grid input");
+        await input.selectText();
+        await paste(input, "", true);
+        expect(await page.locator(".notes-status").textContent()).toBe("Images can't be pasted yet. Use Upload to add an image.");
+        expect(await input.inputValue()).toBe("one");
+        await input.evaluate((element: HTMLInputElement) => element.setSelectionRange(element.value.length, element.value.length));
+        await paste(input, " plus", true);
+        expect(await input.inputValue()).toBe("one plus");
+        await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+S`);
+        await page.waitForFunction(() => document.querySelector(".notes-status")?.textContent === "Saved");
+        expect(store.read(table.id)?.text).toContain("| one plus | two |");
     } finally {
         try { await browser?.close(); } finally {
             server.stop(true);
