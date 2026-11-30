@@ -99,6 +99,27 @@ test("search requires every term in any order across title and text", () => {
     });
 });
 
+test("@core search matches prefixes across title and text, including accents and Chinese", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-search-"));
+    const path = join(root, "notes.db");
+    const store = NotesStore.open(path);
+    try {
+        const harbor = store.create({ title: "Harbor charts", text: "Café navigation 中文搜索", author: "person", now: 1 });
+        store.create({ title: "Harbor", text: "unrelated", author: "person", now: 2 });
+        expect(store.search("Harb").notes.map((note) => note.id)).toContain(harbor.id);
+        expect(store.search("Harb nav").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.find("harb nav").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.search("caf").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.search("cafe").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.search("café").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.search("中文").notes.map((note) => note.id)).toEqual([harbor.id]);
+        expect(store.find("中文").notes.map((note) => note.id)).toEqual([harbor.id]);
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("FTS treats punctuation, operators and unmatched quotes as text", () => {
     withMemory((store) => {
         const first = store.create({ title: "Crow", text: `foo-bar and "silver"`, author: "person", now: 1 });
@@ -114,6 +135,18 @@ test("FTS treats punctuation, operators and unmatched quotes as text", () => {
         expect(store.search("foo\0bar").notes.map((note) => note.id)).toEqual([literal.id, second.id, first.id]);
         expect(store.search("   ").notes).toEqual([]);
         expect(store.search("silver").notes[0]!.snippet.length).toBeLessThanOrEqual(200);
+    });
+});
+
+test("@core punctuation keeps phrase order and treats operators as text with prefixes", () => {
+    withMemory((store) => {
+        const phrase = store.create({ title: "Crow", text: "foo-bar", author: "person", now: 1 });
+        const apart = store.create({ title: "Squall", text: "foo and bar", author: "person", now: 2 });
+        expect(store.search("foo-ba").notes.map((note) => note.id)).toEqual([phrase.id]);
+        expect(store.search("foo*").notes.map((note) => note.id)).toEqual([apart.id, phrase.id]);
+        expect(store.search("*").notes).toEqual([]);
+        expect(store.search("(").notes).toEqual([]);
+        expect(store.search("%").notes).toEqual([]);
     });
 });
 

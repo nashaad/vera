@@ -278,8 +278,9 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-Search notes by title or text, and use Next page or First page to browse the
-results. Choose New note to create a note, then edit its title and text.
+Search notes by title or text; each search term matches the start of a word,
+and every term must match. Use Next page or First page to browse the results.
+Choose New note to create a note, then edit its title and text.
 
 The Vera editor previews Markdown as you edit. A wiki link shows its title or
 label; place the cursor on its line to see its source. Callouts show their title
