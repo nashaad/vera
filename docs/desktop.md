@@ -281,6 +281,11 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note to create a note, then edit its title and text.
 
+The Vera editor previews Markdown as you edit. A wiki link shows its title or
+label; place the cursor on its line to see its source. Callouts show their title
+and color, and task checkboxes can be toggled. A rendered block's Edit source
+button appears on hover, keyboard focus, or a touch device.
+
 In a note's header, Open with lists the Vera editor, Markdown source, and
 other available editor extensions in that order. Markdown source shows the raw
 Markdown and paragraph IDs as text, including images, embeds and links. It does

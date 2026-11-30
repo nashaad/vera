@@ -1,3 +1,5 @@
+import { notesPalette } from "./palette.ts";
+
 const STYLE_ID = "notes-page-style";
 
 export function installStyle(): void {
@@ -5,7 +7,7 @@ export function installStyle(): void {
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-        .notes-page { padding: 24px; max-width: 1200px; margin: 0 auto; }
+        .notes-page { ${notesPalette} padding: 24px; max-width: 1200px; margin: 0 auto; }
         .notes-header, .notes-tools, .notes-paging, .notes-editor-head { display: flex; align-items: center; gap: 12px; }
         .notes-header { justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; }
         .notes-header h1 { margin: 0; font-size: var(--vera-font-size-title); font-weight: 600; }

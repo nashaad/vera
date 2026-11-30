@@ -32,6 +32,11 @@ export interface NoteViewOptions {
     readonly restored?: OpenLink;
 }
 
+interface PendingLinkClick {
+    position: number;
+    doc: EditorState["doc"];
+}
+
 export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
@@ -166,10 +171,22 @@ export class NoteView {
             [remoteMarks, this.conflictBoxes.extension, this.editability.of(editable(true))],
             { imageResolver: resolve, resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target) },
         );
-        this.buffer.view.contentDOM.addEventListener("click", (event) => {
+        let pendingLinkClick: PendingLinkClick | null = null;
+        this.buffer.view.contentDOM.addEventListener("mousedown", (event) => {
+            pendingLinkClick = null;
             const mac = /^Mac/i.test(navigator.platform);
             if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
             const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (position !== null) pendingLinkClick = { position, doc: this.buffer.view.state.doc };
+        }, { capture: true });
+        this.buffer.view.contentDOM.addEventListener("click", (event) => {
+            const pending = pendingLinkClick;
+            pendingLinkClick = null;
+            const mac = /^Mac/i.test(navigator.platform);
+            if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
+            const position = pending?.doc === this.buffer.view.state.doc
+                ? pending.position
+                : this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
             if (position === null) return;
             const line = this.buffer.view.state.doc.lineAt(position);
             for (const match of line.text.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {

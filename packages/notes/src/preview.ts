@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { previewTheme } from "./theme";
+import { calloutHeader, wikiDisplays } from "./inline-markup";
 
 export interface FenceWidgetContext {
     language: string;
@@ -52,7 +53,9 @@ class Checkbox extends WidgetType {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "cm-note-checkbox";
+        button.setAttribute("role", "checkbox");
         button.setAttribute("aria-label", "Toggle task");
+        button.setAttribute("aria-checked", String(this.text !== "[ ]"));
         button.setAttribute("aria-pressed", String(this.text !== "[ ]"));
         button.textContent = this.text === "[ ]" ? "" : "✓";
         button.disabled = view.state.readOnly;
@@ -64,6 +67,17 @@ class Checkbox extends WidgetType {
         return button;
     }
     override ignoreEvent(): boolean { return false; }
+}
+
+class CalloutTitle extends WidgetType {
+    constructor(readonly title: string) { super(); }
+    override eq(other: CalloutTitle): boolean { return this.title === other.title; }
+    toDOM(): HTMLElement {
+        const title = document.createElement("span");
+        title.className = "cm-note-callout-title";
+        title.textContent = this.title;
+        return title;
+    }
 }
 
 class InlineImage extends WidgetType {
@@ -289,10 +303,28 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
                     if (!selected) push(node.from, node.to, Decoration.replace({ widget: new Rule() }));
                 }
                 if (node.name === "Blockquote" || node.name === "FencedCode" || node.name === "Table") {
-                    const className = node.name === "Blockquote" ? (/^\s*>\s*\[!/.test(line.text) ? "callout" : "quote") : node.name === "FencedCode" ? "code-block" : "table";
+                    let tone = node.name === "Blockquote" ? calloutHeader(line.text)?.tone : undefined;
                     const start = Math.max(line.number, doc.lineAt(visible.from).number);
                     const end = Math.min(last.number, doc.lineAt(visible.to).number);
-                    for (let n = start; n <= end; n++) push(doc.line(n).from, doc.line(n).from, lineStyle(className));
+                    for (let n = start; n <= end; n++) {
+                        const current = doc.line(n);
+                        const header = node.name === "Blockquote" ? calloutHeader(current.text) : null;
+                        if (header) tone = header.tone;
+                        const className = node.name === "Blockquote" ? (tone ? `callout cm-note-callout-${tone}` : "quote") : node.name === "FencedCode" ? "code-block" : "table";
+                        push(current.from, current.from, lineStyle(className));
+                        if (!header) continue;
+                        const markerFrom = current.from + header.markerFrom;
+                        const titleFrom = current.from + header.titleFrom;
+                        const titleTo = current.from + header.titleTo;
+                        if (titleFrom < titleTo) push(titleFrom, titleTo, mark("callout-title"));
+                        if (active(state, current.from, current.to)) continue;
+                        if (titleFrom < titleTo) {
+                            push(markerFrom, titleFrom, hidden);
+                        } else {
+                            const title = header.kind[0]!.toUpperCase() + header.kind.slice(1);
+                            push(markerFrom, current.to, Decoration.replace({ widget: new CalloutTitle(title) }));
+                        }
+                    }
                 }
                 if (node.name === "CodeMark" && node.node.parent?.name === "FencedCode" && !selected) {
                     const parent = node.node.parent;
@@ -313,6 +345,20 @@ function inlineDecorations(view: EditorView, options: PreviewOptions): Decoratio
         const last = doc.lineAt(visible.to).number;
         for (let n = first; n <= last; n++) {
             const line = doc.line(n);
+            for (const link of wikiDisplays(line.text)) {
+                const from = line.from + link.from;
+                let parent = syntaxTree(state).resolveInner(from, 1);
+                while (parent.parent && parent.name !== "FencedCode" && parent.name !== "CodeBlock" && parent.name !== "InlineCode" && !(parent.name === "Link" && parent.from < from)) parent = parent.parent;
+                if (parent.name === "FencedCode" || parent.name === "CodeBlock" || parent.name === "InlineCode" || parent.name === "Link") continue;
+                const labelFrom = line.from + link.labelFrom;
+                const labelTo = line.from + link.labelTo;
+                push(labelFrom, labelTo, mark("link cm-note-wiki"));
+                if (!active(state, line.from, line.to)) {
+                    push(from, labelFrom, hidden);
+                    push(labelTo, line.from + link.to, hidden);
+                    for (const escape of link.escapes) push(line.from + escape, line.from + escape + 1, hidden);
+                }
+            }
             if (options.resolveEmbed && !active(state, line.from, line.to)
                 && !/^\s*!\[\[(?:\\.|[^\\\]\r\n])+\]\]\s*\r?$/.test(line.text)) {
                 for (const embed of line.text.matchAll(/!\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {

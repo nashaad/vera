@@ -32,6 +32,11 @@ Call `view.destroy()` when the editor is no longer needed. `getText` returns the
 show markdown without live-preview decorations. Pass extra CodeMirror
 extensions in `extensions`.
 
+Away from the cursor, wiki links show their title or label and callouts show a
+bold title with a tone for their kind. Task buttons expose their checked state.
+The source remains available on the selected line. Theme colors use `--notes-*`
+CSS variables and have standalone fallbacks.
+
 To create the CodeMirror state yourself, pass the same initial text to
 `notesExtensions` so it selects the correct line separator:
 
@@ -66,9 +71,9 @@ if (start !== -1) {
 Pass a `widgets` record keyed by fence language. A renderer receives the
 language, the full fenced markdown source and a `replace` function. That
 function replaces only the widget's source range. Use the block's `Edit source`
-button or move the selection inside the block to show the source. Stale widget
-callbacks and writes in a
-read-only editor are ignored.
+button or move the selection inside the block to show the source. The button
+appears on hover, keyboard focus, or a touch device. Stale widget callbacks and
+writes in a read-only editor are ignored.
 
 ```ts
 const view = mountEditor(parent, {

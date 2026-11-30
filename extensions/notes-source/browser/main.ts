@@ -2,6 +2,7 @@ import { noteChanges } from "../../notes/changes.ts";
 import { EditorBuffer } from "../../notes/browser/editor-buffer.ts";
 import { NotesApi, type NoteContent } from "../../notes/browser/api.ts";
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
+import { notesPalette } from "../../notes/browser/palette.ts";
 import { applyPatch, SaveLoop } from "../../notes/browser/save-loop.ts";
 
 export const CONFLICT_NOTICE = "This note has conflicts. The stored text was kept. Open it in the Vera editor to resolve them.";
@@ -35,6 +36,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
     notice.setAttribute("role", "status");
     notice.hidden = true;
     const editor = doc.createElement("div");
+    editor.style.cssText = notesPalette;
     root.replaceChildren(title, status, notice, editor);
     let stopped = false;
     let paneVisible = typeof IntersectionObserver === "undefined";

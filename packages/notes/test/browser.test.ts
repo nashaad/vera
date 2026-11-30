@@ -55,7 +55,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
 
         await page.evaluate(() => window.notesTest.mount("top\n- [ ] task"));
         await page.evaluate(() => window.notesTest.remote([{ from: 0, to: 0, insert: "prefix " }]));
-        await page.getByRole("button", { name: "Toggle task" }).click();
+        await page.getByRole("checkbox", { name: "Toggle task" }).click();
         expect(await page.evaluate(() => window.notesTest.text())).toBe("prefix top\n- [x] task");
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual(["prefix top\n- [x] task"]);
 
@@ -66,8 +66,18 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         await page.locator(".test-widget").click();
         expect(await page.evaluate(() => window.notesTest.text())).toContain("```demo\nupdated\n```");
         expect(await page.locator(".test-widget").textContent()).toBe("Updated widget");
-        await page.locator(".cm-note-block-widget").filter({ has: page.locator(".test-widget") })
-            .locator(".cm-note-edit-source").click();
+        const widget = page.locator(".cm-note-block-widget").filter({ has: page.locator(".test-widget") });
+        const editSource = widget.locator(".cm-note-edit-source");
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("0");
+        await widget.hover();
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        await page.mouse.move(0, 0);
+        await editSource.focus();
+        expect(await editSource.evaluate(element => document.activeElement === element)).toBe(true);
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        await page.keyboard.press("Enter");
         expect(await page.locator(".test-widget").count()).toBe(0);
         expect(await page.locator(".cm-content").textContent()).toContain("```demo");
         await page.evaluate(() => window.notesTest.select(0));
@@ -86,11 +96,36 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual([]);
 
         await page.evaluate(() => window.notesTest.mount("top\n- [ ] task", true));
-        expect(await page.getByRole("button", { name: "Toggle task" }).isDisabled()).toBe(true);
+        expect(await page.getByRole("checkbox", { name: "Toggle task" }).isDisabled()).toBe(true);
         await editor.click();
         await page.keyboard.type("no change");
         expect(await page.evaluate(() => window.notesTest.text())).toBe("top\n- [ ] task");
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual([]);
+
+        const wiki = "intro\n[[Crow|captain]]\nend";
+        await page.evaluate(value => window.notesTest.mount(value), wiki);
+        expect(await page.locator(".cm-note-wiki").textContent()).toBe("captain");
+        const wikiStart = wiki.indexOf("[[");
+        await page.evaluate(pos => window.notesTest.select(pos), wikiStart);
+        expect(await page.locator(".cm-content").textContent()).toContain("[[Crow|captain]]");
+        await editor.focus();
+        for (let offset = 1; offset <= "[[Crow|captain]]".length; offset++) {
+            await page.keyboard.press("ArrowRight");
+            expect(await page.evaluate(() => window.notesTest.selection())).toBe(wikiStart + offset);
+        }
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wiki);
+
+        const layout = "intro\n> [!warning] Reef\n> Watch\nafter quote\n\n![map](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)\nafter image";
+        await page.evaluate(value => window.notesTest.mount(value), layout);
+        await page.locator(".cm-note-image").waitFor();
+        for (const [label, prefix] of [["after quote", "Q"], ["after image", "I"]] as const) {
+            const target = page.locator(".cm-line").filter({ hasText: label });
+            const box = await target.boundingBox();
+            if (!box) throw new Error(`Missing line: ${label}`);
+            await target.click({ position: { x: 1, y: box.height / 2 } });
+            await page.keyboard.type(prefix);
+        }
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(layout.replace("after quote", "Qafter quote").replace("after image", "Iafter image"));
     } finally {
         try {
             await context?.close();
