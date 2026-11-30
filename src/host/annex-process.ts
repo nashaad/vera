@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,8 @@ import {
     sourceCheckoutRoot,
     releaseBinaryPath,
 } from "../release/layout.ts";
+import { windowsReleaseLaunch } from "../release/wrappers.ts";
+import { releaseLaunchWarning } from "./release-launch-warning.ts";
 import { defaultVeraHomeDirectory } from "../profile-paths.ts";
 import { saveAnnexPort, wantedAnnexPort } from "./annex-port.ts";
 
@@ -44,6 +47,7 @@ export interface AnnexLaunchOptions {
     readonly checkoutRoot?: string;
     readonly command?: readonly string[];
     readonly assets?: string;
+    readonly warn?: (message: string) => void;
 }
 
 export interface AnnexLaunch {
@@ -56,8 +60,19 @@ export function residentAnnexEntrypoint(): string {
 }
 
 // An undefined root runs the checkout's annex, which serves the page `bun run pack:web` builds.
-export function annexLaunch(options: AnnexLaunchOptions): AnnexLaunch {
+export function annexLaunch(options: AnnexLaunchOptions, platform: NodeJS.Platform = process.platform): AnnexLaunch {
     if (options.root !== undefined) {
+        if (platform === "win32") {
+            let command = options.command;
+            if (command === undefined) {
+                const spec = windowsReleaseLaunch(options.root, "annex", [], residentAnnexEntrypoint(), { warn: options.warn });
+                command = [spec.executable, ...spec.args];
+            }
+            return {
+                command,
+                assets: options.assets ?? packedAnnexRoot(options.root),
+            };
+        }
         return {
             command: options.command
                 ?? [releaseBinaryPath(RELEASE_ANNEX_NAME, options.root)],
@@ -82,6 +97,15 @@ export function annexLaunch(options: AnnexLaunchOptions): AnnexLaunch {
     };
 }
 
+export function annexSpawnOptions(platform: NodeJS.Platform = process.platform): SpawnOptions {
+    return {
+        argv0: "vera-annex",
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env },
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 export async function startAnnexProcess(
     options: StartAnnexProcessOptions,
 ): Promise<AnnexProcess> {
@@ -89,6 +113,7 @@ export async function startAnnexProcess(
         root: childReleaseRoot(),
         command: options.command,
         assets: options.assets,
+        warn: releaseLaunchWarning(options.home),
     });
     const executable = launch.command;
     const [bin, ...prefix] = executable;
@@ -113,11 +138,7 @@ export async function startAnnexProcess(
             ? []
             : ["--host-socket", options.hostSocketPath]),
     ];
-    const child: ChildProcess = spawn(bin as string, args, {
-        argv0: "vera-annex",
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env },
-    });
+    const child: ChildProcess = spawn(bin as string, args, annexSpawnOptions());
     const pid = child.pid;
     if (pid === undefined || child.stdout === null || child.stderr === null) {
         throw new Error("The annex process did not start");

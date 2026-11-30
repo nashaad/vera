@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
-import { readdir, unlink } from "node:fs/promises";
+import { readFile, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { dropLiveProcessIn } from "../live-process.ts";
 import { inspectHostLockFile, defaultHostLockPath } from "./lockfile.ts";
+import { windowsPipeOccupied } from "./windows-pipe.ts";
+import { checkWindowsResetPipes, type WindowsPipeLister } from "./windows-reset-pipes.ts";
 import { requestHostStop, type HostIdentity, type HostRequester, type HostStopResult } from "./protocol.ts";
 import { cliHostRequester } from "./requester.ts";
 import { listAgentsThroughHost } from "./agent-list-client.ts";
@@ -35,6 +37,9 @@ export interface ResetOptions {
 }
 
 export interface ResetDependencies {
+    readonly platform?: NodeJS.Platform;
+    readonly pipeOccupied?: (socketPath: string) => Promise<boolean>;
+    readonly listWindowsPipes?: WindowsPipeLister;
     readonly system: ResetSystem;
     readonly confirm: (question: string) => Promise<boolean>;
     readonly output: (text: string) => void;
@@ -77,10 +82,11 @@ const PROOF_LABEL: Record<ResetCandidate["proof"], string> = {
 
 export async function runHostReset(options: ResetOptions, dependencies: ResetDependencies): Promise<number> {
     const { system, output, errorOutput } = dependencies;
-    const discovery = await discoverResetProcesses(system, { home: options.home });
+    const discovery = await discoverResetProcesses(system, { home: options.home, platform: dependencies.platform, pipeOccupied: dependencies.pipeOccupied });
     const stoppable = stoppableResetCandidates(discovery.candidates, dependencies.isAncestor);
     if (stoppable.length === 0 && discovery.candidates.length === 0 && discovery.records.length === 0
         && discovery.lock.state === "absent" && discovery.unproven.length === 0 && !hasStaleRuntimeFiles(discovery)) {
+        if ((dependencies.platform ?? process.platform) === "win32" && !await windowsResetPipesClear(discovery, dependencies)) return 1;
         output(`Nothing to reset: no Vera process or record belongs to ${discovery.home}.\n`);
         return 0;
     }
@@ -107,9 +113,22 @@ export async function runHostReset(options: ResetOptions, dependencies: ResetDep
         return 1;
     }
     for (const candidate of stopped) output(`Stopped ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.\n`);
+    if ((dependencies.platform ?? process.platform) === "win32" && !await windowsResetPipesClear(discovery, dependencies)) return 1;
     await clearRuntime(discovery, stopped, dependencies);
     output("Removed stale sockets, session process records and the host lock. The next vera starts a fresh host.\n");
     return 0;
+}
+
+async function windowsResetPipesClear(discovery: ResetDiscovery, dependencies: ResetDependencies): Promise<boolean> {
+    try {
+        const holder = await checkWindowsResetPipes(discovery.home, dependencies.listWindowsPipes, dependencies.pipeOccupied);
+        if (holder === undefined) return true;
+        dependencies.errorOutput(`A pipe is still occupied: ${holder}.\n`);
+    } catch (error) {
+        dependencies.errorOutput(`Windows pipe listing failed: ${error instanceof Error ? error.message : String(error)}.\n`);
+    }
+    dependencies.errorOutput("Stopped records and sockets were left in place. Run 'vera host reset' again after the process above exits.\n");
+    return false;
 }
 
 function hasStaleRuntimeFiles(discovery: ResetDiscovery): boolean {
@@ -175,6 +194,9 @@ async function stopProcesses(
     requester: HostRequester,
 ): Promise<ResetCandidate[]> {
     const { system } = dependencies;
+    if ((dependencies.platform ?? process.platform) === "win32") {
+        return stopWindowsProcesses(discovery, stoppable, dependencies, failures, requester);
+    }
     const ended: ResetCandidate[] = [];
     const host = stoppable.find((candidate) => candidate.role === "host");
     if (host !== undefined && discovery.hostAnswer !== undefined && stillVerified(system, host)) {
@@ -194,6 +216,30 @@ async function stopProcesses(
     for (const candidate of live) {
         if (stillVerified(system, candidate)) failures.push(`Could not stop ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.`);
         else if (!system.isAlive(candidate.pid)) ended.push(candidate);
+    }
+    return ended;
+}
+
+async function stopWindowsProcesses(
+    discovery: ResetDiscovery,
+    stoppable: readonly ResetCandidate[],
+    dependencies: ResetDependencies,
+    failures: string[],
+    requester: HostRequester,
+): Promise<ResetCandidate[]> {
+    const ended: ResetCandidate[] = [];
+    for (const candidate of stoppable) {
+        if (!dependencies.system.isAlive(candidate.pid)) continue;
+        const identity = await dependencies.system.hostIdentity(discovery.socketPath);
+        if (candidate.role !== "host" || identity?.pid !== candidate.pid
+            || identity.started_at !== discovery.hostAnswer?.started_at) {
+            failures.push(`Could not verify ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}.`);
+            continue;
+        }
+        const outcome = await gracefulHostStop(discovery, candidate, dependencies,
+            dependencies.gracefulDeadlineMs ?? GRACEFUL_STOP_DEADLINE_MS, requester);
+        if (outcome.type === "exited") ended.push(candidate);
+        else failures.push(`${outcome.reason} The process was not stopped by force.`);
     }
     return ended;
 }
@@ -286,6 +332,10 @@ async function clearRuntime(
 ): Promise<void> {
     const { system } = dependencies;
     for (const candidate of stopped) dropLiveProcessIn(discovery.home, candidate.pid);
+    if ((dependencies.platform ?? process.platform) === "win32") {
+        await clearWindowsResetRecords(discovery, dependencies);
+        return;
+    }
     for (const record of discovery.workerRecords) {
         if (system.isAlive(record.pid)) continue;
         await unlink(record.path).catch((error: NodeJS.ErrnoException) => {
@@ -301,10 +351,60 @@ async function clearRuntime(
             });
         }
     }
+    if ((dependencies.platform ?? process.platform) === "win32") return;
     const names = await readdir(discovery.runtime).catch(() => [] as string[]);
     for (const name of names.filter((value) => value.endsWith(".sock"))) {
         const path = join(discovery.runtime, name);
         await removeUnusedSocketFile(path, await socketFileIdentity(path));
     }
+}
+
+async function clearWindowsResetRecords(discovery: ResetDiscovery, dependencies: ResetDependencies): Promise<void> {
+    const occupied = dependencies.pipeOccupied ?? windowsPipeOccupied;
+    for (const record of discovery.workerRecords) {
+        const source = await readFile(record.path, "utf8").catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined;
+            throw error;
+        });
+        if (source === undefined) continue;
+        let current: Record<string, unknown>;
+        try { current = JSON.parse(source) as Record<string, unknown>; }
+        catch { throw new Error(`Session process record changed during reset: ${record.path}`); }
+        const currentSocket = typeof current?.socket_path === "string" && current.socket_path.length > 0 ? current.socket_path : undefined;
+        if (current === null || typeof current !== "object" || current.id !== record.id || current.pid !== record.pid
+            || current.started_at !== record.started_at || currentSocket !== record.socketPath) {
+            throw new Error(`Session process record changed during reset: ${record.path}`);
+        }
+        if (dependencies.system.isAlive(record.pid)) {
+            const known = discovery.records.some((item) => item.source === "worker record" && item.pid === record.pid
+                && item.startedAt === record.started_at && item.socketPath !== undefined && item.socketPath === record.socketPath);
+            if (!known || await occupied(record.socketPath!)) throw new Error(`Could not verify session process PID ${record.pid} during reset.`);
+        }
+        const after = await readFile(record.path, "utf8").catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined;
+            throw error;
+        });
+        if (after === undefined) continue;
+        if (after !== source) throw new Error(`Session process record changed during reset: ${record.path}`);
+        await unlink(record.path).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    }
+    const path = defaultHostLockPath(discovery.home);
+    const lock = await inspectHostLockFile(path);
+    if (lock.state === "absent") return;
+    if (JSON.stringify(lock) !== JSON.stringify(discovery.lock)) throw new Error(`Host lock changed during reset: ${path}`);
+    const pid = lock.state === "valid" ? lock.record.pid : lock.pid;
+    if (pid !== undefined && dependencies.system.isAlive(pid)) {
+        if (lock.state !== "valid") throw new Error(`Could not verify host PID ${pid} during reset.`);
+        const host = lock.record;
+        const known = discovery.records.some((item) => item.source === "host lock"
+            && item.pid === pid && item.startedAt === host.started_at && item.socketPath === host.socket_path);
+        if (!known || await occupied(host.socket_path)) {
+            throw new Error(`Could not verify host PID ${pid} during reset.`);
+        }
+    }
+    const current = await inspectHostLockFile(path);
+    if (current.state === "absent") return;
+    if (JSON.stringify(current) !== JSON.stringify(lock)) throw new Error(`Host lock changed during reset: ${path}`);
+    await unlink(path).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
 }
 

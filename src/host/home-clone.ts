@@ -106,11 +106,16 @@ function overlaySqliteBackups(
     }).databases;
 }
 
-export function scrubLiveIdentity(home: string): void {
+export function scrubLiveIdentity(home: string, platform: NodeJS.Platform = process.platform): void {
     const runtime = join(home, "runtime");
     if (!existsSync(runtime)) return;
     for (const name of LIVE_RUNTIME_NAMES) {
         rmSync(join(runtime, name), { force: true });
+    }
+    if (platform === "win32") {
+        rmSync(join(runtime, "pipe-key"), { force: true });
+        rmSync(join(runtime, "workers"), { recursive: true, force: true });
+        rmSync(join(runtime, "host.sock.starting"), { force: true });
     }
     rmSync(hostLifecyclePathIn(home), { force: true });
 }

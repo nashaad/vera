@@ -9,6 +9,8 @@ import {
     type LiveProcessRecord,
 } from "../live-process.ts";
 import { veraRuntimeDirectoryIn } from "../profile-paths.ts";
+import { readWindowsProcessTableAsync, type WindowsProcessEntry } from "../windows-process-table.ts";
+import { windowsProcessIdentity } from "./windows-process-identity.ts";
 import { checkRecordIdentity, processIsAlive, type RecordIdentity } from "./process-identity.ts";
 import type { HostLog } from "./host-log.ts";
 
@@ -28,6 +30,8 @@ interface TrackedClient {
 }
 
 export interface ClientWatchdogOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly readWindowsProcessTable?: () => Promise<readonly WindowsProcessEntry[] | undefined>;
     readonly now?: () => number;
     readonly isAlive?: (pid: number) => boolean;
     readonly identity?: (record: LiveProcessRecord) => RecordIdentity;
@@ -56,10 +60,14 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
     const tracked = new Map<number, TrackedClient>();
     let directory: Dir | undefined;
     let candidates: LiveProcessRecord[] = [];
+    let pendingCandidates: LiveProcessRecord[] = [];
     let nextDiscoveryAt = 0;
     let overCapacity = false;
     let capacityLogged = false;
     let closed = false;
+    const windows = (options.platform ?? process.platform) === "win32";
+    const readTable = options.readWindowsProcessTable ?? (() => readWindowsProcessTableAsync());
+    let snapshotPending = false;
 
     const append = (client: TrackedClient, type: string, ageMs?: number): boolean => {
         try {
@@ -77,7 +85,11 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
         }
     };
 
-    const observe = (record: LiveProcessRecord): void => {
+    const matchesCurrent = (current: LiveProcessRecord | undefined, record: LiveProcessRecord): boolean =>
+        windows ? sameRecord(current, record)
+            : current?.client_instance_id === record.client_instance_id && current?.started_at === record.started_at;
+
+    const observe = (record: LiveProcessRecord, table?: readonly WindowsProcessEntry[]): void => {
         const instanceId = record.client_instance_id;
         if (record.kind !== "tui" || instanceId === undefined || record.runtime_dir !== runtimeDirectory) return;
         let client = tracked.get(record.pid);
@@ -86,14 +98,16 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
             client = undefined;
         }
         const current = readLiveProcessFile(join(liveDirectory, `${record.pid}.json`));
-        if (current?.client_instance_id !== instanceId || current.started_at !== record.started_at) {
+        if (!matchesCurrent(current, record)) {
             tracked.delete(record.pid);
             return;
         }
-        const alive = isAlive(record.pid);
-        let replaced = false;
+        const windowsVerdict = windows ? windowsProcessIdentity(record, table) : undefined;
+        if (windowsVerdict === "unknown") return;
+        const alive = windows ? windowsVerdict !== "gone" : isAlive(record.pid);
+        let replaced = windowsVerdict === "mismatch";
         if (client === undefined) {
-            if (alive) {
+            if (!windows && alive) {
                 const verdict = identity(record);
                 if (verdict === "unknown") return;
                 replaced = verdict === "mismatch";
@@ -107,12 +121,12 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
         }
         if (!alive || replaced || client.lost) {
             const current = readLiveProcessFile(join(liveDirectory, `${record.pid}.json`));
-            if (current?.client_instance_id !== instanceId || current.started_at !== record.started_at) {
+            if (!matchesCurrent(current, record)) {
                 tracked.delete(record.pid);
                 return;
             }
             if (!client.lost) client.lost = append(client, "client_process_lost");
-            if (client.lost && (replaced || !isAlive(record.pid))) {
+            if (client.lost && (replaced || (windows ? !alive : !isAlive(record.pid)))) {
                 try { dropLiveProcessIn(home, record.pid); } catch {}
             }
             return;
@@ -131,7 +145,7 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
         }
     };
 
-    const discover = (): void => {
+    const discover = (table?: readonly WindowsProcessEntry[]): void => {
         if (directory === undefined && now() < nextDiscoveryAt) return;
         try {
             if (directory === undefined) {
@@ -152,11 +166,15 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
                         options.log?.({ type: "client_watchdog_capacity_reached", cap: MAX_TRACKED_CLIENTS });
                         capacityLogged = true;
                     }
+                    pendingCandidates = [];
                     for (const record of candidates) {
                         const client = tracked.get(record.pid);
                         if (client !== undefined && (client.instanceId !== record.client_instance_id
                             || client.record.started_at !== record.started_at)) tracked.delete(record.pid);
-                        if (!tracked.has(record.pid)) observe(record);
+                        if (!tracked.has(record.pid)) {
+                            if (windows) pendingCandidates.push(record);
+                            else observe(record, table);
+                        }
                     }
                     candidates = [];
                     nextDiscoveryAt = now() + DISCOVERY_INTERVAL_MS;
@@ -182,8 +200,25 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
     };
     const scan = (): void => {
         if (closed) return;
+        if (!windows) {
+            discover();
+            for (const client of [...tracked.values()]) observe(client.record);
+            return;
+        }
+        if (snapshotPending) return;
         discover();
-        for (const client of [...tracked.values()]) observe(client.record);
+        pendingCandidates = pendingCandidates.filter((record) =>
+            sameRecord(readLiveProcessFile(join(liveDirectory, `${record.pid}.json`)), record));
+        if (tracked.size === 0 && pendingCandidates.length === 0) return;
+        snapshotPending = true;
+        void Promise.resolve().then(readTable).catch(() => undefined).then((table) => {
+            snapshotPending = false;
+            if (closed) return;
+            for (const client of [...tracked.values()]) observe(client.record, table);
+            for (const record of pendingCandidates) observe(record, table);
+            pendingCandidates = pendingCandidates.filter((record) => !tracked.has(record.pid)
+                && sameRecord(readLiveProcessFile(join(liveDirectory, `${record.pid}.json`)), record));
+        });
     };
     scan();
     const timer = setInterval(scan, options.intervalMs ?? CHECK_INTERVAL_MS);
@@ -197,8 +232,16 @@ export function startClientWatchdog(home: string, options: ClientWatchdogOptions
             try { directory?.closeSync(); } catch {}
             directory = undefined;
             tracked.clear();
+            pendingCandidates = [];
         },
     };
+}
+
+function sameRecord(current: LiveProcessRecord | undefined, record: LiveProcessRecord): boolean {
+    return current !== undefined && current.schema_version === record.schema_version
+        && current.pid === record.pid && current.kind === record.kind
+        && current.started_at === record.started_at && current.runtime_dir === record.runtime_dir
+        && current.client_instance_id === record.client_instance_id;
 }
 
 function readHeartbeatAge(path: string, now: number): number | undefined {

@@ -23,26 +23,26 @@ export async function rewriteSessionCwd(
     const temporaryPath = `${path}.moving`;
     const source = await open(path, "r");
     try {
-        const { mode, size } = await source.stat();
-        const { line, bodyStart } = await readHeaderLine(path, source);
-        const record = parseHeaderLine(path, line);
-        const header = Buffer.from(`${JSON.stringify({ ...record, cwd })}\n`, "utf8");
-
-        // A leftover from a crashed move is ours to replace; the reservation keeps a second move out.
-        await rm(temporaryPath, { force: true });
         try {
+            const { mode, size } = await source.stat();
+            const { line, bodyStart } = await readHeaderLine(path, source);
+            const record = parseHeaderLine(path, line);
+            const header = Buffer.from(`${JSON.stringify({ ...record, cwd })}\n`, "utf8");
+
+            // A leftover from a crashed move is ours to replace; the reservation keeps a second move out.
+            await rm(temporaryPath, { force: true });
             const copied = await writeCopy(source, temporaryPath, header, bodyStart, mode & 0o7777);
             if (copied !== size - bodyStart || (await stat(path)).size !== size) {
                 throw new Error(`Session file ${path} changed while its workspace was being rewritten`);
             }
-            await hooks.beforeReplace?.();
-            await rename(temporaryPath, path);
-        } catch (error) {
-            await rm(temporaryPath, { force: true }).catch(() => {});
-            throw error;
+        } finally {
+            await source.close();
         }
-    } finally {
-        await source.close();
+        await hooks.beforeReplace?.();
+        await rename(temporaryPath, path);
+    } catch (error) {
+        await rm(temporaryPath, { force: true }).catch(() => {});
+        throw error;
     }
 }
 

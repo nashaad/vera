@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { signalVerifiedProcessGroup } from "../../src/process-group.ts";
 import { processStartedAt } from "../../src/host/process-identity.ts";
 import { expect, test } from "bun:test";
@@ -12,6 +13,8 @@ import { startExtensionRegistry } from "../../src/extensions/registry.ts";
 import { ConsumerRegistry } from "../../src/host/consumers.ts";
 import { InboxDeliveryCoordinator } from "../../src/host/inbox-delivery.ts";
 import { ProcessObservationCoordinator } from "../../src/host/process-observations.ts";
+import { cleanupObservedProcess } from "../../src/host/process-observation-recovery.ts";
+import type { WindowsProcessEntry } from "../../src/windows-process-table.ts";
 import { Inbox } from "../../src/store/inbox.ts";
 import type { ManagedProcessObservationSettlement, ManagedProcessObservationStart } from "../../src/tools/process-runtime.ts";
 
@@ -47,6 +50,10 @@ test("@core pending observations are bounded and delivered rows retain only auth
         enabled = true;
         expect(await observations.replayPending()).toEqual({ delivered: 8, deferred: 0, failed: 0 });
         expect(inbox.tail()).toBe(8);
+        const legacyIdentity = ["crow-executor", start(0).ownerId, start(0).processId, start(0).extensionId,
+            start(0).description, start(0).pid, start(0).startedAt];
+        const legacyHash = createHash("sha256").update(JSON.stringify(legacyIdentity)).digest("hex");
+        expect(JSON.parse(inbox.readAfter(0, { limit: 1 })[0]!.payload).proof.identity).toBe(legacyHash);
         expect(inbox.processObservations.pending("", 20)).toEqual([]);
         expect(inbox.processObservations.get(start(0).processId)).toBeUndefined();
         delivery.close();
@@ -109,14 +116,16 @@ test("@core startup recovers more than one page while preserving live and unknow
     const delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
     const observations = new ProcessObservationCoordinator(inbox, delivery, {
         async formatProcessOutcome(_extensionId, outcome) { return `Interrupted ${outcome.description}`; },
-    });
+    }, process.platform === "win32"
+        ? (observation) => cleanupObservedProcess(observation, { platform: "win32", read: async () => [] })
+        : undefined);
     try {
         for (let index = 0; index < 137; index += 1) {
             observations.start("local:old-host", {
                 ...start(index), ownerId: `crow-owner-${index}`, pid: 2_000_000_000 + index,
             });
         }
-        const ownStarted = processStartedAt(process.pid);
+        const ownStarted = process.platform === "win32" ? Date.now() : processStartedAt(process.pid);
         expect(ownStarted).toBeDefined();
         const liveExecutor = `worker:w0:${process.pid}:${new Date(ownStarted!).toISOString()}`;
         observations.start(liveExecutor, { ...start(200), pid: 2_000_001_000 });
@@ -146,9 +155,43 @@ test("@core lost child cleanup verifies identity and interrupts only that observ
     const directory = mkdtempSync(join(root, "crow-cleanup-"));
     const inbox = Inbox.open(join(directory, "inbox.db"));
     const delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
+    let table: WindowsProcessEntry[] = [
+        { pid: 12345, parentPid: 1, createdAt: "100" },
+        { pid: 12346, parentPid: 12345, createdAt: "101" },
+    ];
+    const stopped: number[] = [];
     const observations = new ProcessObservationCoordinator(inbox, delivery, {
         async formatProcessOutcome() { return "Interrupted"; },
-    });
+    }, process.platform === "win32" ? (observation) => cleanupObservedProcess(observation, {
+        platform: "win32",
+        read: async () => table,
+        stop: async (pid) => { stopped.push(pid); table = table.filter((entry) => entry.pid !== pid); return undefined; },
+    }) : undefined);
+    if (process.platform === "win32") {
+        const real = { ...start(300), pid: 12345, windowsCreatedAt: "100" };
+        const wrong = { ...start(301), pid: 12345, windowsCreatedAt: "99" };
+        const other = { ...start(302), pid: 12347, windowsCreatedAt: "102" };
+        try {
+            observations.start("local:executor", wrong);
+            observations.start("local:executor", real);
+            observations.start("local:executor", other);
+            await observations.interruptObservation("local:executor", wrong);
+            expect(stopped).toEqual([]);
+            expect(table).toHaveLength(2);
+            await observations.interruptObservation("local:executor", real);
+            expect(stopped).toEqual([12346, 12345]);
+            expect(inbox.tail()).toBe(2);
+            expect(inbox.processObservations.get(other.processId)?.outcome).toBe("running");
+            expect(inbox.readAfter(0, { limit: 10 }).map((entry) => entry.kind)).toEqual(["process.interrupted", "process.interrupted"]);
+            await observations.interruptObservation("local:executor", real);
+            expect(inbox.tail()).toBe(2);
+        } finally {
+            delivery.close();
+            inbox.close();
+            rmSync(directory, { recursive: true, force: true });
+        }
+        return;
+    }
     const startedAt = new Date().toISOString();
     const child = spawn("/bin/bash", ["-c", "sleep 60 & wait"], {
         detached: true, stdio: "ignore", cwd: directory, env: { ...process.env, VERA_HOME: join(directory, "home") },
@@ -172,6 +215,58 @@ test("@core lost child cleanup verifies identity and interrupts only that observ
     } finally {
         signalVerifiedProcessGroup({ pid, started_at: startedAt }, "SIGKILL");
         await exited;
+        delivery.close();
+        inbox.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core cleanup warning survives unavailable formatter and restart and is included in the durable notice", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-crow-warning-"));
+    const path = join(directory, "inbox.db");
+    let inbox = Inbox.open(path);
+    let delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
+    let received: readonly number[] | undefined;
+    let enabled = false;
+    const extensions = {
+        async formatProcessOutcome(_id: string, outcome: import("../../src/sdk/extensions.ts").VeraExtensionProcessOutcome) {
+            received = outcome.cleanupWarning;
+            return enabled ? "Custom formatter" : undefined;
+        },
+    };
+    let coordinator = new ProcessObservationCoordinator(inbox, delivery, extensions);
+    try {
+        coordinator.start("crow-executor", start(0));
+        inbox.processObservations.interrupt("crow-executor", start(0).ownerId, start(0).processId, [431, 432]);
+        expect(await coordinator.replayPending()).toEqual({ delivered: 0, deferred: 1, failed: 0 });
+        expect(received).toEqual([431, 432]);
+        expect(inbox.tail()).toBe(0);
+        delivery.close();
+        inbox.close();
+        inbox = Inbox.open(path);
+        delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
+        coordinator = new ProcessObservationCoordinator(inbox, delivery, extensions);
+        enabled = true;
+        const raw = new Database(path);
+        raw.exec("CREATE TRIGGER refuse_warning_removal BEFORE DELETE ON process_observations BEGIN SELECT RAISE(ABORT, 'removal refused'); END");
+        expect(await coordinator.replayPending()).toEqual({ delivered: 0, deferred: 0, failed: 1 });
+        expect(inbox.tail()).toBe(1);
+        raw.exec("DROP TRIGGER refuse_warning_removal");
+        raw.close();
+        delivery.close();
+        inbox.close();
+        inbox = Inbox.open(path);
+        delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-crow"));
+        coordinator = new ProcessObservationCoordinator(inbox, delivery, extensions);
+        expect(await coordinator.replayPending()).toEqual({ delivered: 1, deferred: 0, failed: 0 });
+        expect(inbox.tail()).toBe(1);
+        const text = JSON.parse(inbox.readAfter(0, { limit: 1 })[0]!.payload).text;
+        expect(text).toContain("Custom formatter");
+        expect(text).toBe("Custom formatter\nPID 431: Vera no longer manages it and it may still be running.\nPID 432: Vera no longer manages it and it may still be running.");
+        const proof = JSON.parse(inbox.readAfter(0, { limit: 1 })[0]!.payload).proof;
+        expect(proof.fingerprint).toBe(createHash("sha256").update(JSON.stringify(["interrupted", [431, 432]])).digest("hex"));
+        expect(inbox.processObservations.pending("", 10)).toEqual([]);
+    } finally {
         delivery.close();
         inbox.close();
         rmSync(directory, { recursive: true, force: true });

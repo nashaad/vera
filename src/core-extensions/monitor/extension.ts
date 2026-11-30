@@ -1,3 +1,4 @@
+import { formatProcessCleanupWarning } from "../../process-cleanup-warning.ts";
 import type { VeraExtensionApi, VeraExtensionProcessOutcome } from "../../sdk/extensions.ts";
 
 export function activate(vera: VeraExtensionApi): void {
@@ -37,5 +38,7 @@ function formatOutcome(outcome: VeraExtensionProcessOutcome): string {
         ? "(no output)"
         : outcome.outputTail;
     const label = outcome.outputTruncated === true ? "Last output (truncated)" : "Last output";
-    return `${outcome.description}\nProcess ${outcome.processId} (PID ${outcome.pid}). ${status}\n${label}:\n${output}`;
+    const text = `${outcome.description}\nProcess ${outcome.processId} (PID ${outcome.pid}). ${status}\n${label}:\n${output}`;
+    const warning = formatProcessCleanupWarning(outcome.cleanupWarning);
+    return warning.length > 0 ? `${text}\n${warning}` : text;
 }

@@ -4,6 +4,9 @@ import { StringDecoder } from "node:string_decoder";
 import { decodeJsonLine, LineReader, MAX_STDERR_LINE_CHARS } from "./lines.ts";
 import { logMessage } from "./messages.ts";
 import type { TaskProcess } from "./runner.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../../../../src/windows-script.ts";
+import { stopWindowsTask, usesWindowsTaskStop } from "./windows-stop.ts";
+import type { WindowsProcessLister } from "./windows-descendants.ts";
 
 // A child that has exited can leave stdout open through a grandchild; this is how long the last output gets.
 const DRAIN_AFTER_EXIT_MS = 250;
@@ -14,12 +17,21 @@ export interface StdioTaskOptions {
     readonly env?: NodeJS.ProcessEnv;
     // Time between the polite stop (stdin closed, SIGTERM) and SIGKILL.
     readonly killGraceMs?: number;
+    readonly windowsProcessLister?: WindowsProcessLister;
 }
 
 // For any executable: JSON lines on stdin and stdout. The task must exit when stdin reaches end-of-file,
 // which is how it dies with the desktop even after SIGKILL. stderr is drained and surfaced as `error` log lines.
 export function startStdioTaskProcess<Task>(command: string, args: readonly string[], options: StdioTaskOptions = {}): TaskProcess<Task> {
-    const child = spawn(command, [...args], {
+    const argv = process.platform === "win32" ? windowsScriptArgv(command, args, { env: options.env ?? process.env }) : undefined;
+    const child = argv !== undefined ? spawn(argv[0]!, argv.slice(1), {
+        cwd: options.cwd,
+        env: options.env,
+        shell: false,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        ...windowsScriptSpawnOptions(argv, "win32"),
+    }) : spawn(command, [...args], {
         cwd: options.cwd,
         env: options.env,
         shell: false,
@@ -32,6 +44,8 @@ export function startStdioTaskProcess<Task>(command: string, args: readonly stri
     let closed = false;
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let windowsStopping = false;
+    let windowsTaskExited: (() => void) | undefined;
 
     const deliver = (message: unknown): void => {
         for (const listener of messages) listener(message);
@@ -90,6 +104,7 @@ export function startStdioTaskProcess<Task>(command: string, args: readonly stri
         close();
     });
     child.on("exit", () => {
+        windowsTaskExited?.();
         exitTimer = setTimeout(close, DRAIN_AFTER_EXIT_MS);
         exitTimer.unref();
     });
@@ -108,6 +123,20 @@ export function startStdioTaskProcess<Task>(command: string, args: readonly stri
         kill: () => {
             stopped = true;
             if (closed || killTimer !== undefined) return;
+            if (usesWindowsTaskStop()) {
+                if (windowsStopping) return;
+                windowsStopping = true;
+                windowsTaskExited = stopWindowsTask({
+                    pid: child.pid,
+                    list: options.windowsProcessLister,
+                    alive: () => child.exitCode === null && child.signalCode === null,
+                    endInput: () => child.stdin.end(),
+                    killChild: () => child.kill(),
+                    graceMs: options.killGraceMs ?? KILL_GRACE_MS,
+                    log: (message) => console.error(message),
+                });
+                return;
+            }
             child.stdin.end();
             child.kill("SIGTERM");
             killTimer = setTimeout(() => child.kill("SIGKILL"), options.killGraceMs ?? KILL_GRACE_MS);

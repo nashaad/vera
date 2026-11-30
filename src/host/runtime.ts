@@ -83,6 +83,7 @@ import { hasInterruptedPoolScan } from "./pool/crash-scan.ts";
 import { stopRecordedWorkers } from "./pool/stop-worker.ts";
 import { RestartLedger } from "./pool/restart-ledger.ts";
 import { acquireHostStartupClaim, type HostStartupClaim } from "./startup-claim.ts";
+import { startupClaimPath } from "./windows-pipe.ts";
 import { HostSocketHeldError } from "./server.ts";
 import { inspectWorkerRecords, settleWorkerRecords, type WorkerRecordScan } from "./pool/worker-record.ts";
 import { occupiedWorkerSockets, workerCountFromReconnect } from "./pool/worker-sockets.ts";
@@ -339,13 +340,15 @@ export async function startResidentHost(
     let claim: HostStartupClaim | undefined;
     let started = false;
     try {
-        claim = await acquireHostStartupClaim({ path: `${socketPath}.starting`, pid: options.pid });
+        claim = await acquireHostStartupClaim({ path: process.platform === "win32" ? startupClaimPath(home) : `${socketPath}.starting`, pid: options.pid });
         const diagnosis = await createHostLockfile({ path: lockPath, socketPath }).diagnose!();
         if (diagnosis.record !== undefined && !(diagnosis.wedged === true && diagnosis.record.pid === process.pid)) {
             throw new HostSocketHeldError(diagnosis.record.pid, socketPath, diagnosis.wedged !== true);
         }
-        const answering = await requestHostIdentity(socketPath);
-        if (answering !== undefined) throw new HostSocketHeldError(answering.pid, socketPath, true);
+        if (process.platform !== "win32") {
+            const answering = await requestHostIdentity(socketPath);
+            if (answering !== undefined) throw new HostSocketHeldError(answering.pid, socketPath, true);
+        }
         const heartbeatDeadline = options.processWorkerHeartbeatDeadlineMs ?? 10_000;
         if (!Number.isFinite(heartbeatDeadline) || heartbeatDeadline <= 0) throw new Error("Invalid worker heartbeat deadline");
         const startupLog = options.startupLog ?? createHostLogger({ path: defaultHostLogPath(home) });
@@ -1466,6 +1469,7 @@ async function startHostRuntime(
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                readWorkerHealth: () => inProcessWorker?.workerHealth?.() ?? [],
                 storageMeasure: (refresh) => storageMeasurer.measure(refresh),
                 storageCleanupPreview: (area, maxAgeDays) =>
                     previewStorageCleanup(area, maxAgeDays, storageCleanupOptions()),
@@ -1473,6 +1477,7 @@ async function startHostRuntime(
                     runStorageCleanup(area, maxAgeDays, storageCleanupOptions()),
                 capabilities: HOST_CAPABILITIES,
                 socketPath,
+                home,
                 lockPath,
                 log: hostLog,
                 ...(options.processWorker === true ? { poolWorkerCount: workerCount } : {}),

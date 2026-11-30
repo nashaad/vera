@@ -10,8 +10,13 @@ const TEST_VERA_HOME = join(TEST_TEMP_ROOT.path, "home");
 
 process.env.VERA_HOME = TEST_VERA_HOME;
 process.env.VERA_TEST_HOME = TEST_VERA_HOME;
-process.env.HOME = TEST_USER_HOME;
+pinUserHome(TEST_USER_HOME);
 delete process.env.VERA_DEV_INSTANCE;
+
+export function pinUserHome(home: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): void {
+    env.HOME = home;
+    if (platform === "win32") env.USERPROFILE = home;
+}
 
 type SpawnOptions = NonNullable<Parameters<typeof Bun.spawn>[1]>;
 type SpawnSyncOptions = NonNullable<Parameters<typeof Bun.spawnSync>[1]>;

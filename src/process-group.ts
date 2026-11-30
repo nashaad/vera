@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 import { checkRecordIdentity, parseElapsedTime, processIsAlive } from "./host/process-identity.ts";
+import { backgroundWindowsSpawnOptions } from "./windows-background-spawn.ts";
 
 export interface ProcessGroupIdentity {
     readonly pid: number;
@@ -36,6 +37,7 @@ export function readProcessGroupSnapshot(): readonly ProcessGroupMember[] | unde
         const output = execFileSync("ps", ["-axo", "pid=,pgid=,stat=,etime="], {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
+            ...backgroundWindowsSpawnOptions(),
         });
         const now = Date.now();
         const members: ProcessGroupMember[] = [];

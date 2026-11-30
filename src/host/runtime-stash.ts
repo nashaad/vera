@@ -4,6 +4,7 @@ import { join, sep } from "node:path";
 import { Database } from "bun:sqlite";
 
 import { veraRuntimeDirectoryIn } from "../profile-paths.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { backupSqliteDatabase } from "../store/sqlite-backup.ts";
 
 // Durable state that lives in the runtime folder and is carried into a fresh one.
@@ -112,6 +113,7 @@ export function openFilesUnder(pid: number, home: string): readonly string[] {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
             timeout: 3_000,
+            ...backgroundWindowsSpawnOptions(),
         });
     } catch {
         return [];

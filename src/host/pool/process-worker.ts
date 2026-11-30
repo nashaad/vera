@@ -62,6 +62,8 @@ interface WorkerSlot {
     inbox: HostInboxBridge;
     peer?: ControlPeer;
     supervisor?: SessionWorkerSupervisor;
+    cleanup?: () => Promise<void>;
+    cleanupPending: boolean;
     generation: number;
     catalogRevision: number;
     ready: boolean;
@@ -110,7 +112,66 @@ function workerExecutor(id: string, worker: Pick<SessionWorkerSupervisor, "pid" 
     return `worker:${id}:${worker.pid}:${worker.startedAt}`;
 }
 
-export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWorker {
+export async function retryWorkerRecoveryStage(options: {
+    readonly slot: string;
+    readonly stage: string;
+    readonly action: () => Promise<void>;
+    readonly isClosing: () => boolean;
+    readonly onFailure: () => void;
+    readonly log: (entry: { type: string; slot: string; stage: string; message?: string }) => void;
+    readonly sleep?: (delay: number) => Promise<unknown>;
+    readonly closingSignal?: AbortSignal;
+}): Promise<void> {
+    let delay = 250;
+    let failed = false;
+    options.log({ type: "session_process_recovery_stage", slot: options.slot, stage: options.stage });
+    while (!options.isClosing()) {
+        try {
+            await options.action();
+            return;
+        } catch (error) {
+            options.onFailure();
+            if (!failed) {
+                failed = true;
+                options.log({
+                    type: "session_process_recovery_failed", slot: options.slot, stage: options.stage,
+                    message: error instanceof Error ? error.message : String(error),
+                });
+            }
+            if (options.closingSignal === undefined) {
+                await (options.sleep ?? Bun.sleep)(delay);
+            } else if (!options.closingSignal.aborted) {
+                const signal = options.closingSignal;
+                await new Promise<void>((resolve, reject) => {
+                    let timer: ReturnType<typeof setTimeout> | undefined;
+                    const finish = () => {
+                        signal.removeEventListener("abort", finish);
+                        if (timer !== undefined) clearTimeout(timer);
+                        resolve();
+                    };
+                    signal.addEventListener("abort", finish, { once: true });
+                    if (options.sleep === undefined) {
+                        timer = setTimeout(finish, delay);
+                    } else {
+                        options.sleep(delay).then(finish, (error) => {
+                            signal.removeEventListener("abort", finish);
+                            reject(error);
+                        });
+                    }
+                });
+            }
+            delay = Math.min(delay * 2, 30_000);
+        }
+    }
+    throw new Error("Session process recovery stopped");
+}
+
+export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies: {
+    readonly startSupervisor?: typeof startSessionWorkerSupervisor;
+    readonly startControlServer?: typeof startWorkerControlServer;
+    readonly recoverySleep?: (delay: number) => Promise<unknown>;
+    readonly processIsAlive?: typeof processIsAlive;
+} = {}): InProcessWorker {
     const reservations = options.sessionOptions.restoringSessions ?? new Map();
     const forwardedShutdowns = new ForwardedShutdowns();
     const generations = new WorkerGenerations();
@@ -118,6 +179,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
     const knownSessions = new Set<string>();
     let control: WorkerControlServer | undefined;
     let closing = false;
+    const closingController = new AbortController();
     let initializing = true;
     let turnsHeld = false;
     let stopWaitVersion = 0;
@@ -166,7 +228,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             started: Promise.withResolvers<void>(), exited, endpoint: remoteSessionEndpoint(() => slot.connected.promise),
             broker: new ControlReservations(reservations),
             inbox: makeInbox(index, () => slot.connected.promise),
-            generation: 0, catalogRevision: 0, ready: false, starting: true, closed: false,
+            generation: 0, catalogRevision: 0, ready: false, starting: true, closed: false, cleanupPending: false,
             lastHeartbeat: performance.now(), lastInbound: performance.now(), failures: [], recoverySessions: [],
         };
         return slot;
@@ -226,6 +288,18 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         onWorkerChanged: (listener) => { changes.add(listener); return () => { changes.delete(listener); }; },
     });
     const notifyChanges = (): void => { for (const listener of [...changes]) listener(); };
+    const recoveryFenced = (slot: WorkerSlot): boolean =>
+        slot.reason?.startsWith("recovery_") === true && slot.reason.endsWith("_pending");
+    const waitForReplacement = async (slot: WorkerSlot, replacement: Promise<void>): Promise<void> => {
+        if (recoveryFenced(slot)) return;
+        await new Promise<void>((resolve, reject) => {
+            const finish = () => { changes.delete(onChange); resolve(); };
+            const onChange = () => { if (recoveryFenced(slot)) finish(); };
+            changes.add(onChange);
+            replacement.then(finish, (error) => { changes.delete(onChange); reject(error); });
+            onChange();
+        });
+    };
     const stopSnapshots = routed.snapshots.onChanged(() => {
         const value = { summaries: routed.snapshots.list(), workIndex: routed.snapshots.workIndex() };
         for (const summary of value.summaries) knownSessions.add(summary.id);
@@ -259,12 +333,13 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                     startupDeadline - performance.now()))
                 : adopted?.unrecorded === true ? 2_000 : undefined;
             slot.catalogRevision = catalogRevision;
-            slot.supervisor = await startSessionWorkerSupervisor({
+            slot.supervisor = await (dependencies.startSupervisor ?? startSessionWorkerSupervisor)({
                 home: options.sessionOptions.home, socket: slot.socket, bootstrap,
                 control,
                 ...(adopted === undefined ? {} : { adopt: adopted }),
                 ...(startupTimeoutMs === undefined ? {} : { startupTimeoutMs }),
                 index: slot.index, count: slots.length, generation: slot.generation,
+                onCleanupReady(cleanup) { slot.cleanup = cleanup; },
                 onSpawn(pid, startedAt) {
                     slot.spawnPid = pid;
                     slot.spawnIdentity = { pid, started_at: startedAt ?? new Date().toISOString() };
@@ -390,7 +465,10 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                 },
             });
             slot.spawnIdentity ??= { pid: slot.supervisor.pid, started_at: slot.supervisor.startedAt };
-            void slot.supervisor.exited.then(() => slotLost(slot, generation, "process_exited"));
+            void slot.supervisor.exited.then(
+                () => slotLost(slot, generation, "process_exited"),
+                () => slotLost(slot, generation, "process_exited"),
+            );
             if (closing || slot.closed) throw new Error("Session worker closed before ready");
             if (generation > 1 && adopted === undefined) {
                 const candidates = await Promise.all(slot.recoverySessions.map(async (session) => {
@@ -444,12 +522,16 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                 });
             }
         } catch (error) {
-            if (slot.supervisor !== undefined) await slot.supervisor.close();
+            if (slot.cleanup !== undefined) {
+                try { await slot.cleanup(); } catch { slot.cleanupPending = true; }
+            }
             slot.closed = true;
-            slot.inbox.close();
-            slot.broker.close();
-            routed.router.workerExited(slot.id);
-            slot.exited.resolve();
+            if (!slot.cleanupPending) {
+                slot.inbox.close();
+                slot.broker.close();
+                routed.router.workerExited(slot.id);
+                slot.exited.resolve();
+            }
             slot.connected.reject(error);
             throw error;
         } finally {
@@ -470,6 +552,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         slot.inbox = makeInbox(slot.index, () => slot.connected.promise);
         slot.peer = undefined;
         slot.supervisor = undefined;
+        slot.cleanup = undefined;
+        slot.cleanupPending = false;
         slot.spawnPid = undefined;
         slot.spawnIdentity = undefined;
         slot.spawnStop = undefined;
@@ -478,6 +562,16 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         slot.ready = false;
         slot.starting = true;
         slot.closed = false;
+    };
+    const retrySlotStage = (slot: WorkerSlot, stage: string, action: () => Promise<void>): Promise<void> =>
+        retryWorkerRecoveryStage({
+            slot: slot.id, stage, action, isClosing: () => closing, closingSignal: closingController.signal,
+            onFailure: () => { slot.reason = `recovery_${stage}_pending`; notifyChanges(); },
+            log: options.sessionOptions.hostLog,
+            ...(dependencies.recoverySleep === undefined ? {} : { sleep: dependencies.recoverySleep }),
+        });
+    const cleanupSlot = async (slot: WorkerSlot): Promise<void> => {
+        await slot.cleanup?.();
     };
     const replaceSlot = async (slot: WorkerSlot, firstReason: string): Promise<void> => {
         const processWakes = slot.recoverySessions.filter((session) => session.processWake === true);
@@ -515,6 +609,14 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             } catch (error) {
                 reason = error instanceof Error && error.message.includes("worker_socket_busy")
                     ? "worker_socket_busy" : "startup_failed";
+                if (slot.cleanupPending) {
+                    await retrySlotStage(slot, "cleanup", () => cleanupSlot(slot));
+                    slot.cleanupPending = false;
+                    slot.inbox.close();
+                    slot.broker.close();
+                    routed.router.workerExited(slot.id);
+                    slot.exited.resolve();
+                }
             }
         }
     };
@@ -523,7 +625,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         const wasReady = slot.ready;
         const supervisor = slot.supervisor;
         const observed = supervisor?.exitDetails();
-        const aliveAtLoss = supervisor === undefined ? null : processIsAlive(supervisor.pid);
+        const aliveAtLoss = supervisor === undefined ? null : (dependencies.processIsAlive ?? processIsAlive)(supervisor.pid);
         const heartbeatAgeMs = performance.now() - slot.lastHeartbeat;
         const eventLoopLagMs = slot.eventLoopLagMs ?? null;
         const sessionIds = [...knownSessions].filter((id) => routed.router.inboxOwner(id) === slot.id);
@@ -537,7 +639,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         slot.stopping = (async () => {
             await slot.started.promise;
             try {
-                await supervisor?.close();
+                await retrySlotStage(slot, "cleanup", () => cleanupSlot(slot));
             } finally {
                 if (wasReady) {
                     const details = supervisor?.exitDetails();
@@ -557,7 +659,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             slot.broker.close();
             routed.router.workerExited(slot.id);
             if (supervisor !== undefined && options.host.processObservations !== undefined) {
-                const result = await options.host.processObservations.interruptExecutor(workerExecutor(slot.id, supervisor), (ownerId) => {
+                await retrySlotStage(slot, "observations", async () => {
+                const result = await options.host.processObservations!.interruptExecutor(workerExecutor(slot.id, supervisor), (ownerId) => {
                     const existing = slot.recoverySessions.find((session) => session.id === ownerId);
                     if (existing !== undefined) {
                         existing.processWake = true;
@@ -567,10 +670,9 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                     if (path !== undefined) slot.recoverySessions = [...slot.recoverySessions, { id: ownerId, path, processWake: true }];
                 });
                 if (result.failed > 0) {
-                    slot.reason = "process_observation_recovery_failed";
-                    notifyChanges();
-                    throw new Error(`Process observation recovery failed for ${result.failed} item(s); restart the host to retry.`);
+                    throw new Error(`Process observation recovery failed for ${result.failed} item(s).`);
                 }
+                });
             }
             slot.exited.resolve();
             notifyChanges();
@@ -580,19 +682,33 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
     };
     const scheduleReplacement = (slot: WorkerSlot, reason: string): void => {
         if (closing) return;
-        if (slot.restarting !== undefined) {
-            void slot.restarting.then(() => {
-                if (!closing && slot.closed) scheduleReplacement(slot, slot.reason ?? reason);
-            }).catch(() => {});
-            return;
-        }
+        if (slot.restarting !== undefined) return;
         const restarting = (async () => {
             await slot.stopping;
+            if (slot.cleanupPending) {
+                await retrySlotStage(slot, "cleanup", () => cleanupSlot(slot));
+                slot.cleanupPending = false;
+                slot.inbox.close();
+                slot.broker.close();
+                routed.router.workerExited(slot.id);
+                slot.exited.resolve();
+            }
             if (!closing) await replaceSlot(slot, reason);
         })();
         slot.restarting = restarting;
-        void restarting.catch((error: unknown) => slot.exited.reject(error)).finally(() => {
+        void restarting.then(() => {
+            if (slot.restarting !== restarting) return;
+            slot.restarting = undefined;
+            if (!closing && slot.closed && slot.reason !== "crash_loop" && slot.reason !== "worker_socket_busy") {
+                scheduleReplacement(slot, slot.reason ?? reason);
+            }
+        }, (error: unknown) => {
             if (slot.restarting === restarting) slot.restarting = undefined;
+            if (!closing) options.sessionOptions.hostLog({
+                type: "session_process_recovery_failed", slot: slot.id, stage: "restart",
+                message: error instanceof Error ? error.message : String(error),
+            });
+            slot.exited.reject(error);
         });
     };
     const unknownTasks = new Map<string, Promise<void>>();
@@ -753,7 +869,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         },
         async start() {
             startupDeadline = performance.now() + SESSION_WORKER_STARTUP_TIMEOUT_MS;
-            control = await startWorkerControlServer(options.sessionOptions.home);
+            control = await (dependencies.startControlServer ?? startWorkerControlServer)(options.sessionOptions.home);
             const recovering = restoring;
             const settled = options.pendingWorkers.length === 0 ? Promise.resolve() : (async () => {
                 if (options.settleRecovery === undefined) throw new Error("Session process recovery is unavailable");
@@ -776,13 +892,14 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             await settled;
             // A fresh pool with no session process up must fail startup before the host publishes,
             // so the startup check can fall back to one process instead of a host that cannot open sessions.
-            if (!recovering && !slots.some((slot) => slot.ready)) {
+            if (!recovering && !slots.some((slot) => slot.ready) && !slots.some((slot) => slot.cleanupPending)) {
                 const failed = results.find((result) => result.status === "rejected");
                 throw failed?.reason ?? new Error("No session process started");
             }
             if (recovering && !options.interruptedScan) {
                 for (const [index, result] of results.entries()) {
-                    if ((adoptedIndices.has(index) || stoppedIndices.has(index)) && result.status === "rejected") throw result.reason;
+                    if ((adoptedIndices.has(index) || stoppedIndices.has(index)) && result.status === "rejected"
+                        && !slots[index]!.cleanupPending) throw result.reason;
                 }
             }
             initializing = false;
@@ -810,6 +927,9 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             } else if (recovering && unknownSockets.size > 0) {
                 restoring = false;
                 deferRecovery();
+            } else if (recovering && slots.some((slot) => !slot.ready)) {
+                restoring = false;
+                deferRecovery();
             } else if (recovering) {
                 await finishRecovery();
                 restoring = false;
@@ -833,6 +953,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         }),
         stopSupervising() {
             closing = true;
+            closingController.abort();
             if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
         },
         stopMaintenance() {
@@ -841,7 +962,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         async setTurnsHeld(held) {
             turnsHeld = held;
             await Promise.all(slots.map(async (slot) => {
-                if (slot.closed && slot.restarting !== undefined) await slot.restarting;
+                if (slot.closed && slot.restarting !== undefined) await waitForReplacement(slot, slot.restarting);
                 if (slot.starting && !slot.closed) await slot.controlReady.promise;
                 if (slot.controlReadyReceived && !slot.closed) await requestWorker(slot, "worker.setTurnsHeld", [held]);
             }));
@@ -865,7 +986,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             const workers = await Promise.all(slots.map(async (slot) => {
                 while (true) {
                     if (slot.restarting !== undefined) {
-                        await slot.restarting;
+                        await waitForReplacement(slot, slot.restarting);
+                        if (recoveryFenced(slot)) return [];
                         continue;
                     }
                     const generation = slot.generation;
@@ -875,7 +997,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                             await slot.controlReady.promise;
                             continue;
                         }
-                        if (slot.closed) await exited;
+                        if (slot.closed) await waitForReplacement(slot, exited);
+                        if (recoveryFenced(slot)) return [];
                         if (slot.restarting !== undefined || slot.generation !== generation) continue;
                         return [];
                     }
@@ -886,7 +1009,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
                     } catch (error) {
                         if (slot.generation !== generation) continue;
                         if (!slot.closed) throw error;
-                        await exited;
+                        await waitForReplacement(slot, exited);
+                        if (recoveryFenced(slot)) return [];
                         if (slot.restarting !== undefined || slot.generation !== generation) continue;
                         return [];
                     }
@@ -952,6 +1076,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
         waitForForwardedShutdowns: () => forwardedShutdowns.wait(),
         async close() {
             closing = true;
+            closingController.abort();
             if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
             for (const slot of slots) {
                 slot.ready = false;
@@ -965,12 +1090,12 @@ export function prepareProcessWorker(options: ProcessWorkerOptions): InProcessWo
             await Promise.allSettled([...unknownTasks.values()]);
             await recoveryWork;
             const results = await Promise.allSettled(slots.map(async (slot) => {
-                await slot.spawnStop;
+                await slot.spawnStop?.catch(() => {});
                 if (slot.supervisor === undefined && slot.starting) await slot.started.promise;
-                if (slot.supervisor !== undefined) await slot.supervisor.close();
+                await slot.stopping?.catch(() => {});
+                await slot.restarting?.catch(() => {});
+                if (slot.cleanup !== undefined) await slot.cleanup();
                 else slot.connected.reject(new Error("Session worker was not started"));
-                await slot.stopping;
-                await slot.restarting;
                 slot.inbox.close();
                 slot.broker.close();
             }));

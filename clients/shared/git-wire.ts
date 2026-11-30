@@ -161,7 +161,15 @@ export function validGitScope(scope: unknown): scope is GitScope {
 
 // Paths travel from `git diff -z` back through the renderer. Refuse the ones a
 // repository path can never be, so a worktree read cannot leave the root.
-export function validGitPath(path: unknown): path is string {
+function gitPathPlatform(): string {
+    const desktop = (globalThis as { window?: { veraDesktop?: { platform?: string } } }).window?.veraDesktop;
+    return desktop?.platform ?? (typeof process === "undefined" ? "" : process.platform);
+}
+
+export function validGitPath(path: unknown, platform: string = gitPathPlatform()): path is string {
+    if (platform === "win32" && typeof path === "string") {
+        if (/^[A-Za-z]:/.test(path) || path.startsWith("\\") || path.split(/[\\/]/).includes("..")) return false;
+    }
     if (typeof path !== "string" || path === "" || path.includes("\0") || path.startsWith("/")) return false;
     return path.split("/").every((part) => part !== "..");
 }

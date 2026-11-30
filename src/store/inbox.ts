@@ -9,7 +9,7 @@ import {
 import { backupSqliteDatabase } from "./sqlite-backup.ts";
 import { createProcessObservationTable, ProcessObservationStore } from "./process-observations.ts";
 
-export const INBOX_SCHEMA_VERSION = 4;
+export const INBOX_SCHEMA_VERSION = 5;
 
 export interface ConsumerId {
     readonly nodeId: string;
@@ -537,5 +537,10 @@ const MIGRATIONS: readonly Migration[] = [
         );
     `);
         createProcessObservationTable(database);
+    },
+    (database) => {
+        const columns = new Set(database.query<{ name: string }, []>("PRAGMA table_info(process_observations)").all().map((column) => column.name));
+        if (!columns.has("windows_created_at")) database.exec("ALTER TABLE process_observations ADD COLUMN windows_created_at TEXT");
+        if (!columns.has("cleanup_warning")) database.exec("ALTER TABLE process_observations ADD COLUMN cleanup_warning TEXT");
     },
 ];

@@ -1,18 +1,27 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { recoverCurrentJunction } from "./activate.ts";
 import { cleanDesktopPackages } from "./desktop-package-gc.ts";
+import { retryWindowsFileOperation } from "./windows-retry.ts";
 import {
     defaultInstallPrefix,
+    currentReleaseBuildId,
     currentSymlinkPath,
     releasesDirectory,
     rollbackSymlinkPath,
+    rollbackReleaseBuildId,
+    windowsReleaseLinkBuildId,
 } from "./layout.ts";
 
 export interface GcOptions {
     readonly onHeld?: (reason: string) => void;
     readonly listProcessExecutables?: () => readonly string[];
+    readonly platform?: NodeJS.Platform;
+    readonly removeWindowsRelease?: (path: string) => void;
+    readonly renameWindowsRelease?: (from: string, to: string) => void;
 }
 
 export function processExecutables(): readonly string[] {
@@ -74,6 +83,7 @@ export function gcReleases(
     prefix = defaultInstallPrefix(),
     options: GcOptions = {},
 ): readonly string[] {
+    recoverCurrentJunction(prefix, options.platform);
     const removed = sweepReleases(prefix, options);
     try {
         cleanDesktopPackages(prefix, { onHeld: options.onHeld });
@@ -96,6 +106,42 @@ function sweepReleases(prefix: string, options: GcOptions): readonly string[] {
     kept.add(linkTarget(currentSymlinkPath(prefix), root) ?? "");
     kept.add(linkTarget(rollbackSymlinkPath(prefix), root) ?? "");
     const removed: string[] = [];
+    if ((options.platform ?? process.platform) === "win32") {
+        kept.add(currentReleaseBuildId(prefix, "win32") ?? "");
+        kept.add(rollbackReleaseBuildId(prefix, "win32") ?? "");
+        try {
+            kept.add(windowsReleaseLinkBuildId(readlinkSync(join(dirname(root), ".current.previous")), root) ?? "");
+        } catch { }
+        const windowsKept = new Set([...kept].map((name) => name.toLowerCase()));
+        const remove = options.removeWindowsRelease ?? ((target: string) => rmSync(target, { recursive: true, force: false }));
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !entry.name.startsWith(".windows-gc-")) continue;
+            const trash = join(root, entry.name);
+            try {
+                retryWindowsFileOperation(() => remove(trash), "win32");
+            } catch (error) {
+                options.onHeld?.(`Could not remove ${trash}: ${String(error)}`);
+            }
+        }
+        for (const { name } of entries) {
+            if (windowsKept.has(name.toLowerCase())) continue;
+            const path = join(root, name);
+            const trash = join(root, `.windows-gc-${randomUUID()}`);
+            try {
+                retryWindowsFileOperation(() => (options.renameWindowsRelease ?? renameSync)(path, trash), "win32");
+            } catch (error) {
+                options.onHeld?.(`Could not remove ${path}: ${String(error)}`);
+                continue;
+            }
+            try {
+                retryWindowsFileOperation(() => remove(trash), "win32");
+                removed.push(name);
+            } catch (error) {
+                options.onHeld?.(`Could not remove ${trash}: ${String(error)}`);
+            }
+        }
+        return removed;
+    }
     let processes: readonly string[];
     let roots: readonly string[];
     const listProcesses = options.listProcessExecutables ?? processExecutables;

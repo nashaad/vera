@@ -4,6 +4,7 @@ import type {
     ManagedProcessObservationStart,
 } from "../../tools/process-runtime.ts";
 import { validateObservationStart } from "../../store/process-observations.ts";
+import { windowsFiletimeToEpochMs } from "../../windows-process-table.ts";
 
 interface Entry {
     readonly start: ManagedProcessObservationStart;
@@ -27,12 +28,17 @@ export function createChildObservationTracker(
     let closing = false;
     const validate = (start: ManagedProcessObservationStart): void => {
         validateObservationStart("child", start);
+        if (start.windowsCreatedAt !== undefined
+            && (typeof start.windowsCreatedAt !== "string" || windowsFiletimeToEpochMs(start.windowsCreatedAt) === undefined)) {
+            throw new Error("Invalid Windows process creation time");
+        }
         if (start.ownerId !== ownerId) throw new Error("Invalid child process observation owner");
     };
     const matches = (left: ManagedProcessObservationStart, right: ManagedProcessObservationStart): boolean =>
         left.ownerId === right.ownerId && left.processId === right.processId
         && left.extensionId === right.extensionId && left.description === right.description
-        && left.pid === right.pid && left.startedAt === right.startedAt;
+        && left.pid === right.pid && left.startedAt === right.startedAt
+        && left.windowsCreatedAt === right.windowsCreatedAt;
     const existing = (start: ManagedProcessObservationStart): Entry | undefined => {
         validate(start);
         const entry = entries.get(start.processId);

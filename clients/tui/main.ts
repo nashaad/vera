@@ -1055,6 +1055,7 @@ export async function startTui(
             maxFps: RENDERER_MAX_FPS,
             debounceDelay: 33,
         }));
+    rt.renderer.setMaxListeners(32);
     // Request the kitty keyboard protocol so ctrl+shift chords actually arrive.
     rt.renderer.enableKittyKeyboard();
     markKittyKeyboardEnabled();

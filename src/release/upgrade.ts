@@ -9,6 +9,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { canonicalPath } from "../canonical-path.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 import { activateRelease, repointRollbackLink } from "./activate.ts";
 import { exitAt } from "./exit-at.ts";
@@ -51,6 +52,7 @@ import { assertWorkerStopped, readRecordedWorkers } from "../host/pool/worker-re
 import { acquireStopStartupClaim } from "../host/stop-claim.ts";
 import { veraHomeDirectory } from "../profile-paths.ts";
 import { hostLaunchEnvironment } from "../host/host-environment.ts";
+import { startupClaimPath } from "../host/windows-pipe.ts";
 
 export type UpgradePhase = "draining" | "activating" | "starting";
 
@@ -403,6 +405,7 @@ function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
 
 async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promise<boolean> {
     if (hasExited(child)) return true;
+    if (process.platform === "win32") return false;
     child.kill("SIGTERM");
     if (await waitForExit(child, graceMs)) return true;
     child.kill("SIGKILL");
@@ -412,7 +415,9 @@ async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promis
 export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     if ((await readRecordedWorkers(home)).length === 0) return;
     const lockPath = defaultHostLockPath(home);
-    const claim = await acquireStopStartupClaim(`${defaultHostSocketPath(home)}.starting`);
+    const claim = await acquireStopStartupClaim(process.platform === "win32"
+        ? startupClaimPath(home)
+        : `${defaultHostSocketPath(home)}.starting`);
     try {
         refuseDamagedHostLock(await inspectHostLockFile(lockPath));
         const live = await liveHostRecord(lockPath);
@@ -457,6 +462,18 @@ export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     }
 }
 
+const nativeHostSpawn = spawn;
+
+function spawnWindowsReleaseHost(releaseRoot: string, pool: boolean, home: string): ChildProcess {
+    return spawn(join(releaseRoot, "bun.exe"), [join(releaseRoot, "clients", "host", "main.ts"), ...(pool ? ["--pool"] : [])], {
+        cwd: home,
+        env: hostLaunchEnvironment(home),
+        detached: true,
+        stdio: "ignore",
+        ...backgroundWindowsSpawnOptions(),
+    });
+}
+
 export async function defaultEnsureHost(
     releaseRoot: string,
     options: EnsureHostOptions = {},
@@ -484,6 +501,9 @@ export async function defaultEnsureHost(
     const pool = options.pool ?? previous?.worker_count !== undefined;
     const home = resolve(veraHomeDirectory());
     await stopLeftoverPoolWorkers(home);
+    const spawn = process.platform === "win32"
+        ? (() => spawnWindowsReleaseHost(releaseRoot, pool, home)) as typeof nativeHostSpawn
+        : nativeHostSpawn;
     const child = spawn(join(releaseRoot, RELEASE_HOST_NAME), pool ? ["--pool"] : [], {
         argv0: "vera-host",
         cwd: home,
@@ -717,6 +737,7 @@ async function stopRecordedHost(
         case "not_ours":
             return;
         case "unverified":
+            if (process.platform === "win32") throw new Error(`${unverifiedHostMessage(outcome)} Nothing was changed.`);
             throw new Error(
                 `Could not confirm PID ${host.pid} is the host an earlier install or `
                     + "rollback started (its start time is unreadable); left it running. "

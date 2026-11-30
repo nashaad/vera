@@ -61,6 +61,7 @@ export interface TmuxSocketReport {
     readonly healthy: boolean;
     readonly directory: string;
     readonly sockets: readonly DiagnosedTmuxSocket[];
+    readonly notApplicable?: boolean;
 }
 
 export interface TmuxSocketSweepResult {
@@ -69,6 +70,7 @@ export interface TmuxSocketSweepResult {
 }
 
 export interface TmuxSocketDoctorOptions {
+    readonly platform?: NodeJS.Platform;
     readonly directory?: string;
     readonly listNames?: () => Promise<readonly string[]>;
     readonly sampleLiveNames?: () => Promise<ReadonlySet<string>>;
@@ -114,6 +116,9 @@ export function classifyTmuxSocket(
 export async function diagnoseTmuxSockets(
     options: TmuxSocketDoctorOptions = {},
 ): Promise<TmuxSocketReport> {
+    if ((options.platform ?? process.platform) === "win32") {
+        return { healthy: true, directory: "", sockets: [], notApplicable: true };
+    }
     const directory = options.directory ?? tmuxSocketDirectory();
     const names = await (options.listNames ?? listSocketNames)(directory);
     const liveNames = await (options.sampleLiveNames ?? sampleLiveTmuxSocketNames)();
@@ -128,6 +133,7 @@ export async function diagnoseTmuxSockets(
 }
 
 export function renderTmuxSocketDoctor(report: TmuxSocketReport): string {
+    if (report.notApplicable) return "Tmux sockets\n  Not applicable on Windows.\n";
     const strays = report.sockets.filter((socket) => socket.stray);
     const live = report.sockets.filter((socket) => socket.live);
     const liveLeftovers = strays.filter((socket) => socket.live);

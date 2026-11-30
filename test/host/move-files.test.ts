@@ -58,6 +58,22 @@ test("a name that is taken in the target moves nothing and leaves the target's f
     });
 });
 
+test("a failed folder move preserves its underlying error", async () => {
+    await withFolders(async (source, target) => {
+        await writeFile(join(source, "file.txt"), "source\n");
+        const blocker = join(target, "blocker");
+        await writeFile(blocker, "not a folder\n");
+
+        const outcome = await moveFolderContents(source, blocker);
+
+        expect(outcome.status).toBe("failed");
+        if (outcome.status !== "failed") throw new Error("Expected a failed move");
+        expect(outcome.error).toBeInstanceOf(Error);
+        expect(String(outcome.error)).toContain("blocker");
+        expect(await readFile(join(source, "file.txt"), "utf8")).toBe("source\n");
+    });
+});
+
 test("a broken link in the target counts as taken", async () => {
     await withFolders(async (source, target) => {
         await writeFile(join(source, "dangling"), "x\n");

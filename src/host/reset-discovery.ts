@@ -11,6 +11,7 @@ import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "./process-identity
 import { defaultHostLockPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
 import { readRecordedWorkers, type RecordedWorker } from "./pool/worker-records.ts";
 import type { HostIdentity } from "./protocol.ts";
+import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 export type ResetRole = "host" | "worker" | "annex" | "supervisor" | "watchdog" | "client";
 export type ResetProof = "launch_home" | "default_home" | "host_socket" | "socket_holder";
@@ -62,6 +63,7 @@ export interface ResetRecordedProcess {
     readonly pid: number;
     readonly startedAt: string;
     readonly source: "worker record" | "annex record" | "host lock";
+    readonly socketPath?: string;
 }
 
 export interface ResetDiscovery {
@@ -144,8 +146,9 @@ export function startsMatch(osStartedAt: number, recorded: string): boolean {
 
 export async function discoverResetProcesses(
     system: ResetProcessSystem,
-    options: { readonly home?: string; readonly selfPid?: number } = {},
+    options: { readonly home?: string; readonly selfPid?: number; readonly platform?: NodeJS.Platform; readonly pipeOccupied?: (socketPath: string) => Promise<boolean> } = {},
 ): Promise<ResetDiscovery> {
+    if ((options.platform ?? process.platform) === "win32") return discoverWindowsResetProcesses(system, options);
     const home = normalizeResetHome(selectedVeraHome(options.home));
     const runtime = veraRuntimeDirectoryIn(home);
     const socketPath = join(runtime, "host.sock");
@@ -215,6 +218,55 @@ export async function discoverResetProcesses(
         workerRecords,
         unproven,
     };
+}
+
+async function discoverWindowsResetProcesses(
+    system: ResetProcessSystem,
+    options: { readonly home?: string; readonly selfPid?: number; readonly pipeOccupied?: (socketPath: string) => Promise<boolean> },
+): Promise<ResetDiscovery> {
+    const home = normalizeResetHome(selectedVeraHome(options.home));
+    const runtime = veraRuntimeDirectoryIn(home);
+    const hostPipe = existingWindowsPipeName(home, "host");
+    const socketPath = hostPipe ?? "";
+    const lock = await inspectHostLockFile(defaultHostLockPath(home));
+    const hostAnswer = hostPipe === undefined ? undefined : await system.hostIdentity(hostPipe);
+    const workerRecords = await readRecordedWorkers(home, "win32");
+    const liveRecords = await readLiveRecords(home);
+    const records: ResetRecordedProcess[] = [
+        ...workerRecords.map((record) => ({ pid: record.pid, startedAt: record.started_at, source: "worker record" as const,
+            ...(record.socketPath !== undefined && isWindowsResetPipe(record.socketPath, record.id) ? { socketPath: record.socketPath } : {}) })),
+        ...liveRecords.filter((record) => record.kind === "annex").map((record) => ({
+            pid: record.pid, startedAt: record.started_at, source: "annex record" as const,
+        })),
+        ...(lock.state === "valid" ? [{ pid: lock.record.pid, startedAt: lock.record.started_at, source: "host lock" as const,
+            ...(isWindowsResetPipe(lock.record.socket_path, "host") ? { socketPath: lock.record.socket_path } : {}) }] : []),
+    ];
+    const candidates: ResetCandidate[] = [];
+    const unproven: { pid: number; reason: string }[] = [];
+    if (hostAnswer !== undefined && system.isAlive(hostAnswer.pid)) {
+        if (lock.state === "valid" && lock.record.pid === hostAnswer.pid && lock.record.socket_path === socketPath
+            && lock.record.started_at === hostAnswer.started_at && hostAnswer.pid !== (options.selfPid ?? process.pid)) {
+            candidates.push({ pid: hostAnswer.pid, role: "host", startedAt: Date.parse(hostAnswer.started_at), command: "",
+                proof: "host_socket", recorded: true, ...(hostAnswer.build_id === undefined ? {} : { build: hostAnswer.build_id }) });
+        } else {
+            unproven.push({ pid: hostAnswer.pid, reason: "its pipe identity does not match the host lock" });
+        }
+    }
+    for (const record of records) {
+        if (candidates.some((candidate) => candidate.pid === record.pid)) continue;
+        if (!system.isAlive(record.pid)) continue;
+        if (record.socketPath !== undefined && !await (options.pipeOccupied ?? windowsPipeOccupied)(record.socketPath)) continue;
+        unproven.push({ pid: record.pid, reason: `recorded as the ${record.source} but its identity cannot be verified` });
+    }
+    if (lock.state === "damaged" && (lock.pid === undefined || system.isAlive(lock.pid))) {
+        unproven.push({ pid: lock.pid ?? 0, reason: "the host lock is damaged" });
+    }
+    return { home, runtime, socketPath, candidates, hostAnswer, lock, records, workerRecords, unproven };
+}
+
+function isWindowsResetPipe(path: string, name: string): boolean {
+    const match = /^\\\\\.\\pipe\\vera-([a-f0-9]{64})-(host|w(?:0|[1-9][0-9]*))$/.exec(path);
+    return match !== null && match[2] === name;
 }
 
 async function readLiveRecords(home: string): Promise<{ pid: number; kind: string; started_at: string }[]> {

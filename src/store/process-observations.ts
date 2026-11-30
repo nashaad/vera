@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 
 import { MAX_LIVE_PROCESSES_PER_OWNER } from "../tools/process-limits.ts";
+import { windowsFiletimeToEpochMs } from "../windows-process-table.ts";
 import type {
     ManagedProcessObservationSettlement,
     ManagedProcessObservationStart,
@@ -16,6 +17,7 @@ export interface ProcessObservation extends ManagedProcessObservationStart {
     readonly exitCode?: number;
     readonly outputTail?: string;
     readonly outputTruncated?: boolean;
+    readonly cleanupWarning?: readonly number[];
 }
 
 interface ObservationRow {
@@ -26,12 +28,14 @@ interface ObservationRow {
     readonly description: string;
     readonly pid: number;
     readonly started_at: string;
+    readonly windows_created_at: string | null;
     readonly outcome: ProcessObservationOutcome;
     readonly delivered: number;
     readonly elapsed_ms: number | null;
     readonly exit_code: number | null;
     readonly output_tail: string | null;
     readonly output_truncated: number | null;
+    readonly cleanup_warning: string | null;
 }
 
 const PAGE_LIMIT = 100;
@@ -51,6 +55,8 @@ export function createProcessObservationTable(database: Database): void {
             description TEXT NOT NULL,
             pid INTEGER NOT NULL,
             started_at TEXT NOT NULL,
+            windows_created_at TEXT,
+            cleanup_warning TEXT,
             outcome TEXT NOT NULL CHECK (outcome IN ('running', 'settled', 'interrupted')),
             delivered INTEGER NOT NULL DEFAULT 0,
             elapsed_ms REAL,
@@ -86,11 +92,11 @@ export class ProcessObservationStore {
             if (outstanding >= MAX_LIVE_PROCESSES_PER_OWNER) {
                 throw new Error("Process observation limit reached for this owner");
             }
-            this.database.query<null, [string, string, string, string, string, number, string]>(
+            this.database.query<null, [string, string, string, string, string, number, string, string | null]>(
                 `INSERT INTO process_observations
-                 (process_id, executor_id, owner_id, extension_id, description, pid, started_at, outcome)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'running')`,
-            ).run(start.processId, executorId, start.ownerId, start.extensionId, start.description, start.pid, start.startedAt);
+                 (process_id, executor_id, owner_id, extension_id, description, pid, started_at, windows_created_at, outcome)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')`,
+            ).run(start.processId, executorId, start.ownerId, start.extensionId, start.description, start.pid, start.startedAt, start.windowsCreatedAt ?? null);
             return this.get(start.processId)!;
         }).immediate();
     }
@@ -118,16 +124,17 @@ export class ProcessObservationStore {
         }).immediate();
     }
 
-    interrupt(executorId: string, ownerId: string, processId: string): ProcessObservation {
+    interrupt(executorId: string, ownerId: string, processId: string, cleanupWarning?: readonly number[]): ProcessObservation {
+        const warning = cleanupWarning === undefined ? null : encodeCleanupWarning(cleanupWarning);
         return this.database.transaction(() => {
             const current = this.get(processId);
             if (current === undefined || current.executorId !== executorId || current.ownerId !== ownerId) {
                 throw new Error("Process observation is not owned by this executor and session");
             }
             if (current.outcome === "running") {
-                this.database.query<null, [string]>(
-                    "UPDATE process_observations SET outcome = 'interrupted' WHERE process_id = ?",
-                ).run(processId);
+                this.database.query<null, [string | null, string]>(
+                    "UPDATE process_observations SET outcome = 'interrupted', cleanup_warning = ? WHERE process_id = ?",
+                ).run(warning, processId);
                 return this.get(processId)!;
             }
             return current;
@@ -202,7 +209,9 @@ export function validateObservationStart(executorId: string, start: ManagedProce
         || Buffer.byteLength(start.description, "utf8") > MAX_DESCRIPTION_BYTES
         || !Number.isSafeInteger(start.pid) || start.pid <= 0
         || typeof start.startedAt !== "string" || start.startedAt.length > 64
-        || !Number.isFinite(Date.parse(start.startedAt))) {
+        || !Number.isFinite(Date.parse(start.startedAt))
+        || (start.windowsCreatedAt !== undefined && (typeof start.windowsCreatedAt !== "string"
+            || windowsFiletimeToEpochMs(start.windowsCreatedAt) === undefined))) {
         throw new Error("Invalid process observation start");
     }
 }
@@ -210,7 +219,8 @@ export function validateObservationStart(executorId: string, start: ManagedProce
 function assertIdentity(current: ProcessObservation, executorId: string, start: ManagedProcessObservationStart): void {
     if (current.executorId !== executorId || current.ownerId !== start.ownerId
         || current.extensionId !== start.extensionId || current.processId !== start.processId
-        || current.description !== start.description || current.pid !== start.pid || current.startedAt !== start.startedAt) {
+        || current.description !== start.description || current.pid !== start.pid || current.startedAt !== start.startedAt
+        || current.windowsCreatedAt !== start.windowsCreatedAt) {
         throw new Error("Process observation identity does not match");
     }
 }
@@ -220,11 +230,28 @@ function observationFrom(row: ObservationRow): ProcessObservation {
         executorId: row.executor_id, ownerId: row.owner_id, processId: row.process_id,
         extensionId: row.extension_id, description: row.description, pid: row.pid, startedAt: row.started_at,
         outcome: row.outcome, delivered: row.delivered === 1,
+        ...(row.windows_created_at == null ? {} : { windowsCreatedAt: row.windows_created_at }),
         ...(row.elapsed_ms === null ? {} : { elapsedMs: row.elapsed_ms }),
         ...(row.exit_code === null ? {} : { exitCode: row.exit_code }),
         ...(row.output_tail === null ? {} : { outputTail: row.output_tail }),
         ...(row.output_truncated === null ? {} : { outputTruncated: row.output_truncated === 1 }),
+        ...(row.cleanup_warning == null ? {} : { cleanupWarning: decodeCleanupWarning(row.cleanup_warning) }),
     };
+}
+
+function encodeCleanupWarning(pids: readonly number[]): string {
+    if (!Array.isArray(pids) || pids.length === 0 || pids.length > 1024
+        || pids.some((pid) => !Number.isSafeInteger(pid) || pid <= 0)) {
+        throw new Error("Invalid process cleanup warning");
+    }
+    return JSON.stringify(pids);
+}
+
+function decodeCleanupWarning(value: string): readonly number[] {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) throw new Error("Invalid process cleanup warning");
+    encodeCleanupWarning(parsed);
+    return parsed;
 }
 
 function pageLimit(limit: number): number {

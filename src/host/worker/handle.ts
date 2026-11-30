@@ -1,3 +1,5 @@
+import { windowsReleaseLaunch } from "../../release/wrappers.ts";
+import { releaseLaunchWarning } from "../release-launch-warning.ts";
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -5,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { signalVerifiedProcessGroup } from "../../process-group.ts";
+import { stopWindowsProcessTree } from "../../windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 import {
     childReleaseRoot,
     RELEASE_WORKER_NAME,
@@ -144,8 +148,14 @@ export function residentWorkerEntrypoint(): string {
 
 export function residentWorkerSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
+    platform: NodeJS.Platform = process.platform,
+    warn?: (message: string) => void,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseLaunch(releaseRoot, "worker", [], residentWorkerEntrypoint(), { warn });
+            return [spec.executable, ...spec.args];
+        }
         const packed = releaseBinaryPath(RELEASE_WORKER_NAME, releaseRoot);
         if (existsSync(packed)) return [packed];
     }
@@ -176,13 +186,14 @@ export function startSeededWorker(
 export async function startWorker(
     options: StartWorkerOptions,
 ): Promise<WorkerHandle> {
-    const command = options.command ?? residentWorkerSpawnCommand();
+    const command = options.command ?? residentWorkerSpawnCommand(undefined, process.platform, releaseLaunchWarning(options.home));
     const [executable, ...args] = command;
     const startedAt = new Date().toISOString();
     const child: ChildProcess = spawn(executable as string, args, {
         argv0: "vera-worker",
         stdio: ["pipe", "pipe", "inherit"],
         detached: true,
+        ...backgroundWindowsSpawnOptions(),
         ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
         ...(options.env === undefined
             ? {}
@@ -298,6 +309,7 @@ export async function startWorker(
         startedAt,
         deadlineMs: options.deadlineMs ?? NO_DEADLINE,
         processGroup: true,
+        home: options.home,
     });
 
     if (!options.store.isMaterialized() && options.session.lineCount === 1) {
@@ -377,6 +389,10 @@ export async function startWorker(
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs),
         kill(): void {
             supervisor?.killNow();
+            if (process.platform === "win32") {
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(pid);
+                return;
+            }
             const result = signalVerifiedProcessGroup({ pid, started_at: startedAt }, "SIGKILL");
             if (result !== "sent") {
                 try {

@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 
 import type { ConfiguredTurnPolicy } from "../../turn-policy.ts";
 import { AsyncQueue } from "../../engine/async-queue.ts";
@@ -547,7 +548,7 @@ export function readInstructionRoot(workspace: string): InstructionRoot {
         const git = spawnSync(
             "git",
             ["rev-parse", "--git-common-dir"],
-            { cwd: workspace, encoding: "utf8" },
+            { cwd: workspace, encoding: "utf8", ...backgroundWindowsSpawnOptions() },
         );
         const output = git.status === 0 ? git.stdout.trim() : "";
         if (output.length > 0) {
@@ -677,6 +678,7 @@ export function gitOutput(
             encoding: "utf8",
             maxBuffer: 4 * 1024 * 1024,
             timeout: 2_000,
+            ...backgroundWindowsSpawnOptions(),
         });
         if (result.status !== 0) return undefined;
         return trim ? result.stdout.trim() : result.stdout;

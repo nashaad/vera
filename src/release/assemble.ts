@@ -24,6 +24,9 @@ const RUNTIME_ENTRIES = [
 export async function assembleRunnableRelease(
     releaseRoot: string,
     sourceRoot: string,
+    platform: NodeJS.Platform = process.platform,
+    bunPath: string = process.execPath,
+    arch: string = process.arch,
 ): Promise<void> {
     if (!existsSync(packedAnnexRoot(releaseRoot))) {
         throw new Error(
@@ -34,6 +37,11 @@ export async function assembleRunnableRelease(
         const from = join(sourceRoot, entry);
         if (!existsSync(from)) {
             throw new Error(`Release source is missing ${entry} at ${from}`);
+        }
+        if (platform === "win32") {
+            if (entry === "clients") copyWindowsClients(from, join(releaseRoot, entry));
+            else copyWindowsInto(from, join(releaseRoot, entry));
+            continue;
         }
         if (entry === "clients") copyClients(from, join(releaseRoot, entry));
         else copyInto(from, join(releaseRoot, entry));
@@ -46,6 +54,11 @@ export async function assembleRunnableRelease(
             `Release source has no node_modules at ${modules}. Run bun install.`,
         );
     }
+    if (platform === "win32" && !existsSync(join(modules, "@opentui", `core-win32-${arch}`))) {
+        throw new Error(`Release source has no Windows OpenTUI package for ${arch} in ${modules}. Run bun install on Windows.`);
+    }
+    if (platform === "win32") copyWindowsModules(modules, join(releaseRoot, "node_modules"));
+    else
     copyInto(modules, join(releaseRoot, "node_modules"));
     const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
     const parserSource = readFileSync(parserWorker, "utf8");
@@ -57,11 +70,42 @@ export async function assembleRunnableRelease(
         .replaceAll('"web-tree-sitter/tree-sitter.wasm"', '"../../web-tree-sitter/tree-sitter.wasm"'));
     const sdkPackage = join(releaseRoot, "node_modules", "vera");
     mkdirSync(sdkPackage, { recursive: true });
+    if (platform === "win32") copyWindowsInto(join(releaseRoot, "src"), sdkPackage);
     writeFileSync(join(sdkPackage, "package.json"), JSON.stringify({ name: "vera", type: "module", main: "index.ts" }));
     writeFileSync(join(sdkPackage, "index.ts"), 'export * from "../../index.ts";\n');
+    if (platform === "win32") {
+        cpSync(bunPath, join(releaseRoot, "bun.exe"));
+        return;
+    }
     symlinkSync("../../src/sdk", join(sdkPackage, "sdk"));
     await bundleRelease(releaseRoot, sourceRoot);
     writeSelfContainedWrappers(releaseRoot);
+}
+
+function copyWindowsModules(from: string, to: string): void {
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(from, to, {
+        recursive: true,
+        dereference: true,
+        filter: (path) => {
+            const name = path.slice(from.length).replaceAll("\\", "/");
+            return !/^\/@opentui\/core-(?:darwin|linux)-[^/]+$/.test(name)
+                && !/^\/@img\/sharp(?:-libvips)?-(?:darwin|linux|linuxmusl)-[^/]+$/.test(name);
+        },
+    });
+}
+
+function copyWindowsClients(from: string, to: string): void {
+    mkdirSync(to, { recursive: true });
+    for (const name of readdirSync(from)) {
+        if (EXCLUDED_CLIENT_DIRECTORIES.has(name)) continue;
+        copyWindowsInto(join(from, name), join(to, name));
+    }
+}
+
+function copyWindowsInto(from: string, to: string): void {
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(from, to, { recursive: true, dereference: true });
 }
 
 function copyClients(from: string, to: string): void {

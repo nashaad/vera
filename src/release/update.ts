@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { recoverCurrentJunction } from "./activate.ts";
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { readyDesktopPackage, type DesktopUpdateOutcome } from "./desktop-update.ts";
 import {
@@ -207,6 +209,7 @@ export async function runUpdate(options: UpdateOptions = {}): Promise<number> {
 export async function performUpdate(options: UpdateOptions = {}): Promise<UpdateReport> {
     const running = options.running ?? installedRunningRelease();
     const prefix = options.prefix ?? running.prefix;
+    recoverCurrentJunction(prefix, options.platform);
     const requestedVersion = requestedVersionOf(options);
 
     if (requestedVersion !== undefined && compareVersions(requestedVersion, running.version) === 0) {
@@ -610,6 +613,10 @@ function printInstallOutcome(
 }
 
 function refuseUnsupportedPlatform(platform: string, arch: string): void {
+    if (platform === "win32") {
+        if (arch !== "arm64" && arch !== "x64") throw new Error(`Unsupported architecture: ${arch}`);
+        return;
+    }
     if (platform !== "darwin" && platform !== "linux") {
         throw new Error(`Unsupported OS: ${platform}`);
     }
@@ -695,7 +702,10 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
 
         const extractRoot = join(staging, "x");
         mkdirSync(extractRoot);
-        const untar = spawnSync("tar", ["-xzf", tarball, "-C", extractRoot], { encoding: "utf8" });
+        const untar = spawnSync("tar", ["-xzf", tarball, "-C", extractRoot], {
+            encoding: "utf8",
+            ...backgroundWindowsSpawnOptions(),
+        });
         if (untar.status !== 0) {
             const detail = (untar.stderr ?? "").trim() || `tar exited ${untar.status}`;
             throw new Error(`Could not unpack ${asset}: ${detail}`);
@@ -711,6 +721,11 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
         if (!existsSync(releaseManifestPath(extracted))) {
             throw new Error(`${asset} has no release manifest.`);
         }
+        if (platform === "win32") {
+            if (!existsSync(join(extracted, "bun.exe"))) {
+                throw new Error(`${asset} has no bun.exe runtime.`);
+            }
+        } else
         try {
             accessSync(join(extracted, "vera"), constants.X_OK);
         } catch {

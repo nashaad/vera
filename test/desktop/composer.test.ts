@@ -12,6 +12,7 @@ import {
     sessionTitle,
 } from "../../clients/ui/src/composer/rules.ts";
 import { sendPrompt } from "../../clients/ui/src/composer/requests.ts";
+import { createWatchEnd } from "../../clients/ui/src/session/watchEnd.ts";
 import { takePendingPrompt, setPendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 
@@ -194,5 +195,16 @@ describe("moving a conversation to a folder", () => {
         expect(moveRefusalNotice("invalid")).toBe("That folder can't be used.");
         expect(moveRefusalNotice("not_found")).toBe("This conversation no longer exists.");
         expect(moveRefusalNotice("failed")).toBe("The conversation could not be moved.");
+    });
+
+    test("a close during the watch's attempt is seen by a refusal, and a new attempt forgets it", () => {
+        // The host closes the watch before it moves the files, so a failure after that finds it ended.
+        const end = createWatchEnd();
+        end.begin();
+        expect(end.ended()).toBe(false);
+        end.close();
+        expect(end.ended()).toBe(true);
+        end.begin();
+        expect(end.ended()).toBe(false);
     });
 });

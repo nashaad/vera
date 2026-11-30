@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 
 import {
     ImportRejectedError,
@@ -58,6 +59,7 @@ export function parseSourceFileInChild(path: string): Promise<SourceParse> {
         const child = spawn(process.execPath, [isCompiledRelease() ? "--vera-role=import" : CHILD_ENTRY, path], {
             argv0: "vera-import",
             stdio: ["ignore", "pipe", "pipe"],
+            ...backgroundWindowsSpawnOptions(),
         });
         const stdout: Buffer[] = [];
         let stderr = "";

@@ -15,6 +15,7 @@ export interface ListedAgentsPage {
     readonly nextCursor?: string;
     readonly total?: number;
     readonly unavailableWorkers?: readonly string[];
+    readonly unavailableWorkerReasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
 export async function listAgentsThroughHost(
@@ -51,11 +52,17 @@ export async function listAgentPageThroughHost(
             || (response.unavailable_workers !== undefined
                 && (!Array.isArray(response.unavailable_workers)
                     || !response.unavailable_workers.every((value) => typeof value === "string" && value.length > 0)))
+            || (response.unavailable_worker_reasons !== undefined
+                && (!Array.isArray(response.unavailable_worker_reasons)
+                    || !response.unavailable_worker_reasons.every(isWorkerReason)))
         ) {
             throw new Error("Host returned an invalid agent list");
         }
         return {
             agents: response.agents,
+            ...(Array.isArray(response.unavailable_worker_reasons)
+                ? { unavailableWorkerReasons: response.unavailable_worker_reasons as { id: string; reason: string }[] }
+                : {}),
             ...(Array.isArray(response.unavailable_workers)
                 ? { unavailableWorkers: response.unavailable_workers as string[] }
                 : {}),
@@ -71,6 +78,12 @@ export async function listAgentPageThroughHost(
     } finally {
         connection.close();
     }
+}
+
+function isWorkerReason(value: unknown): boolean {
+    const row = asRecord(value);
+    return typeof row?.id === "string" && row.id.length > 0
+        && typeof row.reason === "string" && row.reason.length > 0;
 }
 
 function isAgentSummary(value: unknown): value is RegisteredAgentSummary {

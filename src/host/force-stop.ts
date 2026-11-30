@@ -2,9 +2,11 @@ import { unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { selectedVeraHome } from "../profile-paths.ts";
 import { listLiveProcessesIn } from "../live-process.ts";
-import { assertRecordedWorkersStopped, readRecordedWorkers, removeStoppedPoolLock } from "./pool/worker-records.ts";
+import { stopWindowsProcess } from "../windows-process.ts";
+import { assertRecordedWorkersStopped, assertWindowsWorkerStopped, readRecordedWorkers, removeStoppedPoolLock } from "./pool/worker-records.ts";
 import type { HostStartupClaim } from "./startup-claim.ts";
 import { acquireStopStartupClaim } from "./stop-claim.ts";
+import { startupClaimPath, windowsPipeOccupied } from "./windows-pipe.ts";
 import { removeSocketFile, removeUnusedSocketFile, socketFileIdentity, type SocketFileIdentity } from "./socket-file.ts";
 
 import {
@@ -14,6 +16,7 @@ import {
 } from "./process-identity.ts";
 import {
     requestHostStop,
+    requestHostIdentity,
     type HostStopOptions,
     type HostStopResult,
     type HostRequester,
@@ -41,6 +44,7 @@ export interface ForceStopOutcome {
     readonly lockStartTimeInvalid?: boolean;
     // Set when the lockfile did not parse as a whole and only its PID was read.
     readonly lockDamaged?: boolean;
+    readonly unverifiedWorkerPids?: readonly number[];
 }
 
 export function unverifiedHostMessage(
@@ -49,8 +53,10 @@ export function unverifiedHostMessage(
         "pid" | "lockStartTimeInvalid" | "lockDamaged"
     >,
     lockPath: string = defaultHostLockPath(),
+    platform: NodeJS.Platform = process.platform,
 ): string {
     const pid = outcome.pid;
+    if (platform === "win32") return `Could not confirm PID ${pid} is the Vera host; left it running. To end it, run taskkill /pid ${pid} /t /f.`;
     if (outcome.lockDamaged === true) {
         return `Could not confirm PID ${pid} is the Vera host (its lockfile is`
             + " damaged); left it running and kept its lockfile."
@@ -69,6 +75,7 @@ export function unverifiedHostMessage(
 
 // The host answers a stop request by waiting for its turns; it never gets a signal here.
 export interface WaitStopOutcome {
+    readonly unverifiedWorkerPids?: readonly number[];
     readonly pid?: number;
     readonly endedBy:
         | "stopped"
@@ -122,6 +129,11 @@ export class HostKillNotPermittedError extends Error {
 }
 
 export interface ForceStopOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly requestWindowsIdentity?: (socketPath: string) => Promise<{ readonly pid: number } | undefined>;
+    readonly pipeOccupied?: (socketPath: string) => Promise<boolean>;
+    readonly requestWindowsStop?: typeof requestHostStop;
+    readonly stopWindowsProcess?: typeof stopWindowsProcess;
     readonly lockPath?: string;
     readonly home?: string;
     readonly startupClaim?: HostStartupClaim;
@@ -138,6 +150,8 @@ export interface ForceStopOptions {
     readonly readCommand?: (pid: number) => string | undefined;
     readonly escalateToKill?: boolean;
     readonly firstSignal?: "SIGTERM" | "SIGKILL";
+    readonly reportUnverifiedWindowsWorkers?: boolean;
+    readonly inspectWindowsWorker?: typeof assertWindowsWorkerStopped;
 }
 
 export const DEFAULT_SIGTERM_GRACE_MS = 3_000;
@@ -175,8 +189,13 @@ function stopHome(options: ForceStopOptions, lockPath: string): string {
 }
 
 async function withStopClaim<T>(
-    lockPath: string, run: (claim: HostStartupClaim) => Promise<T>, socketPath?: string,
+    lockPath: string, home: string, run: (claim: HostStartupClaim) => Promise<T>, socketPath?: string,
 ): Promise<T> {
+    if (process.platform === "win32") {
+        const claim = await acquireStopStartupClaim(startupClaimPath(home));
+        try { return await run(claim); }
+        finally { await claim.release(); }
+    }
     const path = socketPath === undefined ? join(dirname(lockPath), "host.sock.starting") : `${socketPath}.starting`;
     const claim = await acquireStopStartupClaim(path);
     try { return await run(claim); }
@@ -189,21 +208,41 @@ async function clearExitedHost(
     record: HostLockRecord,
     socket: SocketFileIdentity | undefined,
     claim?: HostStartupClaim,
-): Promise<void> {
+    options: ForceStopOptions = {},
+): Promise<readonly number[]> {
+    let unverifiedWorkerPids: readonly number[] = [];
     const clear = async (): Promise<void> => {
-        await assertRecordedWorkersStopped(home);
+        const reportWorkers = options.reportUnverifiedWindowsWorkers === true
+            && (options.platform ?? process.platform) === "win32";
+        if (reportWorkers) unverifiedWorkerPids = await inspectUnverifiedWindowsWorkers(home, options);
+        else await assertRecordedWorkersStopped(home);
         const current = await inspectHostLockFile(lockPath);
         if (current.state === "absent") {
             await removeSocketFile(record.socket_path, socket);
         } else if (current.state === "valid"
             && current.record.pid === record.pid && current.record.started_at === record.started_at) {
             await removeSocketFile(record.socket_path, socket);
-            await removeStoppedPoolLock(home, lockPath, record);
+            if (reportWorkers) await removeFile(lockPath);
+            else await removeStoppedPoolLock(home, lockPath, record);
         }
         listLiveProcessesIn(home);
     };
-    if (claim === undefined) await withStopClaim(lockPath, clear);
+    if (claim === undefined) await withStopClaim(lockPath, home, clear);
     else await clear();
+    return unverifiedWorkerPids;
+}
+
+async function inspectUnverifiedWindowsWorkers(home: string, options: ForceStopOptions): Promise<number[]> {
+    const pids: number[] = [];
+    for (const worker of await readRecordedWorkers(home, "win32")) {
+        try {
+            await (options.inspectWindowsWorker ?? assertWindowsWorkerStopped)(worker);
+        } catch (error) {
+            if (!(error instanceof Error) || error.message !== `Could not confirm session process PID ${worker.pid} stopped.`) throw error;
+            pids.push(worker.pid);
+        }
+    }
+    return pids;
 }
 
 async function inspectHostForStop(
@@ -217,7 +256,7 @@ async function inspectHostForStop(
         if (inspection.state === "absent") await assertRecordedWorkersStopped(home);
         return inspection;
     };
-    return ownedClaim === undefined ? await withStopClaim(lockPath, inspect) : await inspect();
+    return ownedClaim === undefined ? await withStopClaim(lockPath, home, inspect) : await inspect();
 }
 
 function markDamaged(
@@ -241,19 +280,28 @@ export async function forceStopResidentHost(
     const { record } = target;
     const socket = target.socketPath === undefined ? undefined : await socketFileIdentity(target.socketPath);
     const outcome = markDamaged(
-        await forceStopHostProcess(record, options),
+        (options.platform ?? process.platform) === "win32"
+            ? await stopWindowsHost(record, target.socketPath, options)
+            : await forceStopHostProcess(record, options),
         target.damaged,
     );
     if (options.startupClaim === undefined && (outcome.endedBy === "already_dead" || outcome.endedBy === "not_ours")) {
-        return await withStopClaim(lockPath, (startupClaim) => forceStopResidentHost({ ...options, lockPath, startupClaim }));
+        return await withStopClaim(lockPath, stopHome(options, lockPath), (startupClaim) => forceStopResidentHost({ ...options, lockPath, startupClaim }));
     }
     const clearable = outcome.endedBy !== "unverified"
         && (outcome.endedBy === "not_ours"
             || !(options.isProcessAlive ?? processIsAlive)(record.pid));
+    let unverifiedWorkerPids: number[] = [];
     if (clearable) {
         const clear = async (): Promise<void> => {
             const home = stopHome(options, lockPath);
-            await assertRecordedWorkersStopped(home);
+            const reportWorkers = options.reportUnverifiedWindowsWorkers === true
+                && (options.platform ?? process.platform) === "win32";
+            if (reportWorkers) {
+                unverifiedWorkerPids = await inspectUnverifiedWindowsWorkers(home, options);
+            } else {
+                await assertRecordedWorkersStopped(home);
+            }
             const current = await inspectHostLockFile(lockPath);
             if (target.damaged) {
                 if (current.state === "damaged" && current.pid === record.pid) await removeFile(lockPath);
@@ -264,14 +312,15 @@ export async function forceStopResidentHost(
                 } else if (target.socketPath !== undefined) {
                     await removeUnusedSocketFile(target.socketPath, socket);
                 }
-                await removeStoppedPoolLock(home, lockPath, record);
+                if (reportWorkers) await removeFile(lockPath);
+                else await removeStoppedPoolLock(home, lockPath, record);
             }
             listLiveProcessesIn(home);
         };
-        if (options.startupClaim === undefined) await withStopClaim(lockPath, clear);
+        if (options.startupClaim === undefined) await withStopClaim(lockPath, stopHome(options, lockPath), clear);
         else await clear();
     }
-    return outcome;
+    return unverifiedWorkerPids.length === 0 ? outcome : { ...outcome, unverifiedWorkerPids };
 }
 
 export async function gracefulStopResidentHost(
@@ -301,7 +350,9 @@ export async function stopResidentHostWhenIdle(
                 listLiveProcessesIn(home);
                 return undefined;
             }
-            await assertRecordedWorkersStopped(home);
+            if (!(options.reportUnverifiedWindowsWorkers === true && (options.platform ?? process.platform) === "win32")) {
+                await assertRecordedWorkersStopped(home);
+            }
             return gracefulStopResidentHost({ ...options, lockPath });
         }
         if (inspection.state === "absent") return undefined;
@@ -315,16 +366,20 @@ export async function stopResidentHostWhenIdle(
     const record = inspection.record;
     const pool = record.role === "host" && record.worker_count !== undefined;
     if (pool && !isUpdate && options.startupClaim === undefined) {
-        return await withStopClaim(lockPath, (startupClaim) => stopResidentHostWhenIdle({ ...options, lockPath, startupClaim }), record.socket_path);
+        return await withStopClaim(lockPath, home, (startupClaim) => stopResidentHostWhenIdle({ ...options, lockPath, startupClaim }), record.socket_path);
     }
-    const identity = options.matchesRecord === undefined
-        ? checkRecordIdentity(record, options.readStartedAt, options.readCommand)
-        : options.matchesRecord(record) ? "match" : "mismatch";
+    const identity = (options.platform ?? process.platform) === "win32"
+        ? await windowsHostIdentity(record, record.socket_path, isAlive, options.requestWindowsIdentity, options.pipeOccupied)
+        : options.matchesRecord === undefined
+            ? checkRecordIdentity(record, options.readStartedAt, options.readCommand)
+            : options.matchesRecord(record) ? "match" : "mismatch";
     if (identity !== "match" || !isAlive(record.pid)) {
         if (options.startupClaim === undefined) {
-            return await withStopClaim(lockPath, (startupClaim) => stopResidentHostWhenIdle({ ...options, lockPath, startupClaim }));
+            return await withStopClaim(lockPath, home, (startupClaim) => stopResidentHostWhenIdle({ ...options, lockPath, startupClaim }));
         }
-        await assertRecordedWorkersStopped(home);
+        if (isUpdate || !(options.reportUnverifiedWindowsWorkers === true && (options.platform ?? process.platform) === "win32")) {
+            await assertRecordedWorkersStopped(home);
+        }
         if (!isUpdate) return gracefulStopResidentHost({ ...options, lockPath });
         if (identity === "match") return undefined;
         return {
@@ -364,14 +419,14 @@ export async function stopResidentHostWhenIdle(
         if (Date.now() >= deadline) return { pid: record.pid, endedBy: "still_running" };
         await wait(pollIntervalMs);
     }
-    await clearExitedHost(home, lockPath, record, socket, options.startupClaim);
+    const unverifiedWorkerPids = await clearExitedHost(home, lockPath, record, socket, options.startupClaim, options);
     if (pool) {
         const remaining = await inspectHostLockFile(lockPath);
         if (remaining.state !== "absent") {
             throw new HostLockUnreadableError(lockPath, remaining.state === "valid" ? remaining.record.pid : remaining.pid);
         }
     }
-    return { pid: record.pid, endedBy: "stopped" };
+    return { pid: record.pid, endedBy: "stopped", ...(unverifiedWorkerPids.length === 0 ? {} : { unverifiedWorkerPids }) };
 }
 
 // Never signals. Every case that cannot be answered returns no_answer, so the caller's signal
@@ -386,7 +441,7 @@ async function cutResidentHostForStop(
     }
     if (inspection.state !== "valid") {
         if (options.startupClaim === undefined) {
-            return await withStopClaim(options.lockPath, async (startupClaim) => cutResidentHostForStop(
+            return await withStopClaim(options.lockPath, stopHome(options, options.lockPath), async (startupClaim) => cutResidentHostForStop(
                 { ...options, startupClaim },
                 await inspectHostForStop(options.lockPath, stopHome(options, options.lockPath), startupClaim),
             ));
@@ -398,12 +453,14 @@ async function cutResidentHostForStop(
     }
     const record = inspection.record;
     const isAlive = options.isProcessAlive ?? processIsAlive;
-    const identity = options.matchesRecord === undefined
-        ? checkRecordIdentity(record, options.readStartedAt, options.readCommand)
-        : options.matchesRecord(record) ? "match" : "mismatch";
+    const identity = (options.platform ?? process.platform) === "win32"
+        ? await windowsHostIdentity(record, record.socket_path, isAlive, options.requestWindowsIdentity, options.pipeOccupied)
+        : options.matchesRecord === undefined
+            ? checkRecordIdentity(record, options.readStartedAt, options.readCommand)
+            : options.matchesRecord(record) ? "match" : "mismatch";
     if (identity !== "match" || !isAlive(record.pid)) {
         if (options.startupClaim === undefined) {
-            return await withStopClaim(options.lockPath, async (startupClaim) => cutResidentHostForStop(
+            return await withStopClaim(options.lockPath, stopHome(options, options.lockPath), async (startupClaim) => cutResidentHostForStop(
                 { ...options, startupClaim },
                 await inspectHostForStop(options.lockPath, stopHome(options, options.lockPath), startupClaim),
             ));
@@ -442,14 +499,17 @@ async function cutResidentHostForStop(
         if (Date.now() >= deadline) return { pid: record.pid, endedBy: "still_running" };
         await wait(pollIntervalMs);
     }
-    await clearExitedHost(stopHome(options, options.lockPath), options.lockPath, record, socket, options.startupClaim);
-    return { pid: record.pid, endedBy: "stopped" };
+    const unverifiedWorkerPids = await clearExitedHost(stopHome(options, options.lockPath), options.lockPath, record, socket, options.startupClaim, options);
+    return { pid: record.pid, endedBy: "stopped", ...(unverifiedWorkerPids.length === 0 ? {} : { unverifiedWorkerPids }) };
 }
 
 export async function forceStopHostProcess(
-    record: Pick<HostLockRecord, "pid" | "started_at">,
+    record: Pick<HostLockRecord, "pid" | "started_at"> & Partial<Pick<HostLockRecord, "socket_path">>,
     options: ForceStopOptions = {},
 ): Promise<ForceStopOutcome> {
+    if ((options.platform ?? process.platform) === "win32") {
+        return await windowsHostStopVerified(record, options);
+    }
     const kill = options.kill ?? defaultKill;
     const isProcessAlive = options.isProcessAlive ?? processIsAlive;
     const wait = options.wait ?? waitFor;
@@ -511,6 +571,72 @@ export async function forceStopHostProcess(
         options.sigkillGraceMs ?? DEFAULT_SIGKILL_GRACE_MS,
     );
     return { pid: record.pid, endedBy: dead ? "sigkill" : "survived" };
+}
+
+async function windowsHostStopVerified(
+    record: Pick<HostLockRecord, "pid"> & Partial<Pick<HostLockRecord, "socket_path">>,
+    options: ForceStopOptions,
+): Promise<ForceStopOutcome> {
+    const isAlive = options.isProcessAlive ?? processIsAlive;
+    if (!isAlive(record.pid)) return { pid: record.pid, endedBy: "already_dead" };
+    if (record.socket_path === undefined) return { pid: record.pid, endedBy: "unverified" };
+    const identity = await windowsHostIdentity(record, record.socket_path, isAlive, options.requestWindowsIdentity, options.pipeOccupied);
+    if (identity === "absent") return { pid: record.pid, endedBy: "not_ours" };
+    if (identity !== "match") return { pid: record.pid, endedBy: "unverified" };
+    try {
+        const failure = (options.stopWindowsProcess ?? stopWindowsProcess)(record.pid);
+        if (failure !== undefined) return { pid: record.pid, endedBy: "survived" };
+    } catch {
+        return { pid: record.pid, endedBy: "survived" };
+    }
+    const deadline = Date.now() + (options.sigkillGraceMs ?? DEFAULT_SIGKILL_GRACE_MS);
+    while (isAlive(record.pid)) {
+        if (Date.now() >= deadline) return { pid: record.pid, endedBy: "survived" };
+        await (options.wait ?? waitFor)(options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+    }
+    return { pid: record.pid, endedBy: "sigkill" };
+}
+
+async function windowsHostIdentity(
+    record: Pick<HostLockRecord, "pid">,
+    socketPath: string,
+    isAlive: (pid: number) => boolean,
+    inspect: (socketPath: string) => Promise<{ readonly pid: number } | undefined> = requestHostIdentity,
+    occupied: (socketPath: string) => Promise<boolean> = windowsPipeOccupied,
+): Promise<RecordIdentity | "absent"> {
+    if (!isAlive(record.pid)) return "unknown";
+    const identity = await inspect(socketPath);
+    if (identity === undefined) return await occupied(socketPath) ? "unknown" : "absent";
+    return identity.pid === record.pid && isAlive(record.pid) ? "match" : "unknown";
+}
+
+async function stopWindowsHost(
+    record: Pick<HostLockRecord, "pid" | "started_at">,
+    socketPath: string | undefined,
+    options: ForceStopOptions,
+): Promise<ForceStopOutcome> {
+    const isAlive = options.isProcessAlive ?? processIsAlive;
+    if (!isAlive(record.pid)) return { pid: record.pid, endedBy: "already_dead" };
+    if (socketPath === undefined) return { pid: record.pid, endedBy: "unverified" };
+    const identity = await windowsHostIdentity(record, socketPath, isAlive, options.requestWindowsIdentity, options.pipeOccupied);
+    if (identity === "absent") return { pid: record.pid, endedBy: "not_ours" };
+    if (identity !== "match") return { pid: record.pid, endedBy: "unverified" };
+    const response = await (options.requestWindowsStop ?? requestHostStop)(socketPath, record, () => {}, {
+        force: true,
+        deadlineMs: options.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS,
+    });
+    if (response.type === "refused" || response.type === "abandoned") {
+        return { pid: record.pid, endedBy: "unverified" };
+    }
+    if (response.type === "stopped" || response.type === "accepted") {
+        const deadline = Date.now() + (options.sigtermGraceMs ?? DEFAULT_SIGTERM_GRACE_MS);
+        while (isAlive(record.pid) && Date.now() < deadline) {
+            await (options.wait ?? waitFor)(options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+        }
+        if (!isAlive(record.pid)) return { pid: record.pid, endedBy: "sigterm" };
+    }
+    if (options.escalateToKill === false) return { pid: record.pid, endedBy: "survived" };
+    return await windowsHostStopVerified({ pid: record.pid, socket_path: socketPath }, options);
 }
 
 export function defaultKill(pid: number, signal: NodeJS.Signals): void {

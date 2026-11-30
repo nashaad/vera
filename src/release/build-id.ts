@@ -1,4 +1,5 @@
 import { runtimePath } from "./runtime-path.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ function git(
         cwd,
         stdout: "pipe",
         stderr: "pipe",
+        ...backgroundWindowsSpawnOptions(),
     });
 }
 

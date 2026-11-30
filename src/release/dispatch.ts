@@ -2,6 +2,9 @@ import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
+import { selectedVeraHome } from "../profile-paths.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { existingWindowsPipeName } from "../host/windows-pipe.ts";
 import {
     createHostLockfile,
     HostBuildMismatchError,
@@ -95,7 +98,18 @@ async function resolve(
 export function retainedClientPath(
     buildId: string,
     prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+    if (platform === "win32") {
+        const root = releaseDirectory(buildId, prefix);
+        try {
+            accessSync(join(root, "bun.exe"), constants.F_OK);
+            accessSync(join(root, "clients", "cli", "main.ts"), constants.F_OK);
+            return join(root, "bun.exe");
+        } catch {
+            return undefined;
+        }
+    }
     const path = join(releaseDirectory(buildId, prefix), RELEASE_CLI_NAME);
     try {
         accessSync(path, constants.X_OK);
@@ -107,7 +121,8 @@ export function retainedClientPath(
 
 // A damaged lock names no build, so nothing is dispatched. It must not throw
 // here: this runs before 'vera host stop' and 'vera doctor', which handle the lock.
-async function inspectLiveHostBuild(): Promise<string | undefined> {
+export async function inspectLiveHostBuild(platform: NodeJS.Platform = process.platform, home = selectedVeraHome()): Promise<string | undefined> {
+    if (platform === "win32" && existingWindowsPipeName(home, "host") === undefined) return undefined;
     try {
         const record = await createHostLockfile().read();
         return record?.build_id;
@@ -122,10 +137,21 @@ async function execRetainedClient(
     argv: readonly string[],
     env: NodeJS.ProcessEnv,
 ): Promise<number> {
+    if (process.platform === "win32") {
+        return await waitForClient(spawn(clientPath, [join(clientPath, "..", "clients", "cli", "main.ts"), ...argv], {
+            stdio: "inherit",
+            env,
+            ...backgroundWindowsSpawnOptions(),
+        }));
+    }
     const child = spawn(clientPath, [...argv], {
         stdio: "inherit",
         env,
     });
+    return await waitForClient(child);
+}
+
+async function waitForClient(child: ReturnType<typeof spawn>): Promise<number> {
     return await new Promise<number>((resolve, reject) => {
         child.once("error", reject);
         child.once("exit", (code, signal) => {

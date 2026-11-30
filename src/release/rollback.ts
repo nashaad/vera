@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 
+import { recoverCurrentJunction } from "./activate.ts";
+
 import {
     currentReleaseBuildId,
     defaultInstallPrefix,
@@ -57,7 +59,9 @@ export type RollbackHostOptions = Pick<
 export async function rollbackLocalInstall(
     prefix = defaultInstallPrefix(),
     hosts: RollbackHostOptions = {},
+    platform: NodeJS.Platform = process.platform,
 ): Promise<RollbackOutcome> {
+    recoverCurrentJunction(prefix, platform);
     const releaseLock = acquireUpdateLock(prefix);
     try {
         return await rollbackUnderLock(prefix, hosts);

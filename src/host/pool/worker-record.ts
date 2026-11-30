@@ -3,12 +3,16 @@ import { mkdir, open, readFile, readdir, rename, unlink } from "node:fs/promises
 import { dirname, join } from "node:path";
 
 import { defaultHostSocketPath } from "../lockfile.ts";
+import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
+import { windowsPipeName, windowsPipeOccupied } from "../windows-pipe.ts";
 import { checkRecordIdentity, processIsAlive, processStartStamp } from "../process-identity.ts";
 import { forceStopHostProcess } from "../force-stop.ts";
 import { requestHostIdentity, type HostIdentity } from "../protocol.ts";
 import type { WorkerHello } from "./worker-control.ts";
 import type { WorkerSocket } from "./worker-sockets.ts";
-import { recordedWorkerState } from "./worker-records.ts";
+import { recordedWorkerState, type WindowsTableReader } from "./worker-records.ts";
+import { windowsProcessIdentity } from "../windows-process-identity.ts";
+import { readWindowsProcessTableAsync } from "../../windows-process-table.ts";
 
 export interface WorkerRecord {
     readonly id: string;
@@ -51,7 +55,7 @@ export interface WorkerRecordHandle {
 }
 
 export async function publishWorkerRecord(home: string, hello: WorkerHello, controlPath: string): Promise<WorkerRecordHandle> {
-    const directory = join(dirname(defaultHostSocketPath(home)), "workers");
+    const directory = join(process.platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home)), "workers");
     const path = join(directory, `${hello.id}.json`);
     const record: WorkerRecord = {
         id: hello.id, index: hello.index, pid: hello.pid, started_at: hello.started_at,
@@ -68,7 +72,11 @@ export async function publishWorkerRecord(home: string, hello: WorkerHello, cont
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         const previous = await readFile(path, "utf8");
         const identity = parseIdentity(previous);
-        if (identity === undefined || (processIsAlive(identity.pid) && checkRecordIdentity(identity) !== "mismatch")) {
+        const windowsState = process.platform === "win32" && identity !== undefined
+            ? windowsProcessIdentity(identity, await readWindowsProcessTableAsync()) : undefined;
+        if (identity === undefined || (process.platform === "win32"
+            ? windowsState === "match" || windowsState === "unknown" || await windowsPipeOccupied(hello.socket)
+            : processIsAlive(identity.pid) && checkRecordIdentity(identity) !== "mismatch")) {
             throw new Error(`Session process record is still in use: ${path}`);
         }
         if (await readFile(path, "utf8") !== previous) throw new Error(`Session process record changed: ${path}`);
@@ -97,9 +105,12 @@ export async function publishWorkerRecord(home: string, hello: WorkerHello, cont
 export async function inspectWorkerRecords(
     home: string,
     buildId: string,
-    options: { readonly removeStale?: boolean } = {},
+    options: { readonly removeStale?: boolean; readonly platform?: NodeJS.Platform; readonly isProcessAlive?: (pid: number) => boolean; readonly pipeOccupied?: (socketPath: string) => Promise<boolean>; readonly readWindowsTable?: WindowsTableReader } = {},
 ): Promise<WorkerRecordScan> {
-    const directory = join(dirname(defaultHostSocketPath(home)), "workers");
+    const platform = options.platform ?? process.platform;
+    const isProcessAlive = options.isProcessAlive ?? processIsAlive;
+    const readTable = options.readWindowsTable ?? readWindowsProcessTableAsync;
+    const directory = join(platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home)), "workers");
     const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return [];
         throw error;
@@ -109,7 +120,9 @@ export async function inspectWorkerRecords(
     const pending: PendingWorkerRecord[] = [];
     const stale: WorkerRecord[] = [];
     let count: number | undefined;
-    const inspections = await Promise.allSettled(names.filter((entry) => entry.endsWith(".json")).sort().map(async (name) => {
+    const recordNames = names.filter((entry) => entry.endsWith(".json")).sort();
+    const table = platform === "win32" && recordNames.length > 0 ? await readTable() : undefined;
+    const inspections = await Promise.allSettled(recordNames.map(async (name) => {
         const path = join(directory, name);
         const source = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
             if (error.code === "ENOENT") return undefined;
@@ -118,12 +131,20 @@ export async function inspectWorkerRecords(
         if (source === undefined) return;
         const record = parseWorkerRecord(source);
         if (record === undefined || name !== `${record.id}.json`) throw new Error(`Invalid session process record: ${path}`);
-        const runtime = dirname(defaultHostSocketPath(home));
-        if (record.socket_path !== join(runtime, `${record.id}.sock`) || record.control_path !== join(runtime, "control.sock")) {
+        if (platform === "win32" && !validWindowsWorkerPaths(record)) throw new Error(`Invalid session process record: ${path}`);
+        const runtime = platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home));
+        if (platform === "win32" ? record.socket_path !== windowsPipeName(home, record.id) || record.control_path !== windowsPipeName(home, "control") : record.socket_path !== join(runtime, `${record.id}.sock`) || record.control_path !== join(runtime, "control.sock")) {
             throw new Error(`Invalid session process record: ${path}`);
         }
-        const matching = processIsAlive(record.pid) ? checkRecordIdentity(record) : "mismatch";
-        if (matching === "mismatch") {
+        const matching = platform === "win32" ? windowsProcessIdentity(record, table)
+            : isProcessAlive(record.pid) ? checkRecordIdentity(record) : "mismatch";
+        if (matching === "mismatch" || matching === "gone") {
+            if (platform === "win32") {
+                const fresh = windowsProcessIdentity(record, await readTable());
+                if ((fresh !== "gone" && fresh !== "mismatch") || await (options.pipeOccupied ?? windowsPipeOccupied)(record.socket_path)) {
+                    throw new Error(`Could not verify session process PID ${record.pid}`);
+                }
+            }
             stale.push(record);
             if (options.removeStale !== false) await removeUnchanged(path, source);
             return;
@@ -136,6 +157,9 @@ export async function inspectWorkerRecords(
             return;
         }
         assertWorkerIdentity(record, identity);
+        if (platform === "win32" && windowsProcessIdentity(record, await readTable()) !== "match") {
+            throw new Error(`Could not verify session process PID ${record.pid}`);
+        }
         if (record.count !== undefined) count = mergeCount(count, record.count);
         if (record.build_id !== buildId) {
             pending.push({ record, path, source, identity });
@@ -154,12 +178,32 @@ export async function settleWorkerRecords(
     buildId: string,
     deadlineMs: number,
     onUnresponsive?: (pid: number) => void,
+    platform: NodeJS.Platform = process.platform,
+    pipeOccupied: (socketPath: string) => Promise<boolean> = windowsPipeOccupied,
+    readTable: WindowsTableReader = readWindowsProcessTableAsync,
 ): Promise<WorkerRecordScan> {
     const recoverable = [...scan.recoverable];
     const stopped = [...scan.stopped];
     let count = scan.count;
     const inspections = await Promise.allSettled(scan.pending.map(async ({ record, path, source, identity: initial }) => {
         let identity = initial;
+        if (platform === "win32" && identity === undefined) {
+            onUnresponsive?.(record.pid);
+            const deadline = performance.now() + deadlineMs;
+            while (identity === undefined) {
+                const state = windowsProcessIdentity(record, await readTable());
+                if (state === "gone" || state === "mismatch") {
+                    if (await pipeOccupied(record.socket_path)) throw new Error(`Could not verify session process PID ${record.pid}`);
+                    stopped.push(record);
+                    await removeUnchanged(path, source);
+                    return;
+                }
+                if (state === "unknown") throw new Error(`Could not verify session process PID ${record.pid}`);
+                if (performance.now() >= deadline) throw new Error(`Could not verify session process PID ${record.pid}`);
+                await Bun.sleep(Math.min(100, Math.max(1, deadline - performance.now())));
+                identity = await requestHostIdentity(record.socket_path);
+            }
+        }
         if (identity === undefined) {
             onUnresponsive?.(record.pid);
             const deadline = performance.now() + deadlineMs;
@@ -187,11 +231,15 @@ export async function settleWorkerRecords(
             }
         }
         assertWorkerIdentity(record, identity);
+        if (platform === "win32" && windowsProcessIdentity(record, await readTable()) !== "match") {
+            throw new Error(`Could not verify session process PID ${record.pid}`);
+        }
         if (record.count !== undefined) count = mergeCount(count, record.count);
         if (record.build_id === buildId) {
             recoverable.push({ record, identity });
             return;
         }
+        if (platform === "win32") throw new Error(`Could not stop session process PID ${record.pid}`);
         const outcome = await forceStopHostProcess(record, { sigtermGraceMs: 1_500, sigkillGraceMs: 1_500 });
         if (outcome.endedBy === "unverified" || outcome.endedBy === "survived") {
             throw new Error(`Could not stop session process PID ${record.pid}`);
@@ -203,6 +251,12 @@ export async function settleWorkerRecords(
     if (failure?.status === "rejected") throw failure.reason;
     return { recoverable, stopped, pending: [], unrecorded: scan.unrecorded, stale: scan.stale,
         ...(count === undefined ? {} : { count }) };
+}
+
+function validWindowsWorkerPaths(record: WorkerRecord): boolean {
+    const match = /^\\\\\.\\pipe\\vera-([a-f0-9]{64})-w(0|[1-9][0-9]*)$/.exec(record.socket_path);
+    return match !== null && match[2] === String(record.index)
+        && record.control_path === `\\\\.\\pipe\\vera-${match[1]}-control`;
 }
 
 function assertWorkerIdentity(record: WorkerRecord, identity: HostIdentity): void {
@@ -221,7 +275,7 @@ function mergeCount(current: number | undefined, next: number): number {
 }
 
 export async function removeOwnWorkerRecord(home: string, hello: WorkerHello): Promise<void> {
-    const path = join(dirname(defaultHostSocketPath(home)), "workers", `${hello.id}.json`);
+    const path = join(process.platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home)), "workers", `${hello.id}.json`);
     const source = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return undefined;
         throw error;
@@ -232,7 +286,7 @@ export async function removeOwnWorkerRecord(home: string, hello: WorkerHello): P
 }
 
 export async function adoptWorkerRecord(home: string, previous: WorkerRecord, hello: WorkerHello, controlPath: string): Promise<WorkerRecordHandle> {
-    const path = join(dirname(defaultHostSocketPath(home)), "workers", `${previous.id}.json`);
+    const path = join(process.platform === "win32" ? veraRuntimeDirectoryIn(home) : dirname(defaultHostSocketPath(home)), "workers", `${previous.id}.json`);
     const source = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return undefined;
         throw error;

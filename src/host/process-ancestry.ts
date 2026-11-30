@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readWindowsProcessTable, type WindowsProcessEntry } from "../windows-process-table.ts";
 
 // "  PID  PPID", tolerant of leading whitespace from ps's column padding.
 const PID_LINE = /^\s*(\d+)\s+(\d+)\s*$/;
@@ -6,8 +7,10 @@ const PID_LINE = /^\s*(\d+)\s+(\d+)\s*$/;
 export interface ProcessAncestryOptions {
     // Returns the whole process table as `ps -A -o pid=,ppid=` would, or
     // undefined when it could not be read. Injectable for tests.
+    readonly platform?: NodeJS.Platform;
     readonly listProcesses?: () => string | undefined;
     readonly currentPid?: number;
+    readonly readWindowsTable?: () => readonly WindowsProcessEntry[] | undefined;
 }
 
 function defaultProcessList(): string | undefined {
@@ -33,6 +36,14 @@ export function targetPidIsAncestor(
     targetPid: number,
     options: ProcessAncestryOptions = {},
 ): boolean | undefined {
+    if ((options.platform ?? process.platform) === "win32" && options.listProcesses === undefined) {
+        const table = (options.readWindowsTable ?? (() => readWindowsProcessTable("win32")))();
+        if (table === undefined) return undefined;
+        return targetPidIsAncestor(targetPid, {
+            ...options,
+            listProcesses: () => table.map((entry) => `${entry.pid} ${entry.parentPid}`).join("\n"),
+        });
+    }
     const raw = (options.listProcesses ?? defaultProcessList)();
     if (raw === undefined) return undefined;
     const ppidOf = parsePpidMap(raw);

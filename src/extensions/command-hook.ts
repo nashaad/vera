@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree } from "../windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../windows-script.ts";
 import type {
     ContextSizeTriggerHook,
     ContextSizeTriggerHookPayload,
@@ -111,6 +114,13 @@ const PHASE_CLAUDE_EVENTS: Readonly<Partial<Record<CommandHookPhase, ClaudeHookE
 interface CommandRun {
     readonly argv: readonly string[];
     readonly timeoutMs: number;
+    readonly spawnPlatform: NodeJS.Platform;
+    readonly spawn: typeof spawn;
+}
+
+export interface CommandHookSpawnOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly spawn?: typeof spawn;
 }
 
 interface CommandLimits {
@@ -158,12 +168,14 @@ export function commandHookPhase(phase: unknown, protocol: unknown): CommandHook
     return veraPhase;
 }
 
-export function createCommandHook(spec: CommandHookSpec): CommandHookFunction {
+export function createCommandHook(spec: CommandHookSpec, options: CommandHookSpawnOptions = {}): CommandHookFunction {
     const phase = commandHookPhase(spec.phase, spec.protocol);
     validateCommandHookSpec(spec);
     const command: CommandRun = {
         argv: spec.argv,
         timeoutMs: spec.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        spawnPlatform: options.platform ?? process.platform,
+        spawn: options.spawn ?? spawn,
     };
     if (spec.protocol === "claude") {
         const event = Object.hasOwn(CLAUDE_EVENT_PHASES, spec.phase)
@@ -282,13 +294,18 @@ async function runCommand(
     if (Buffer.byteLength(input, "utf8") > MAX_INPUT_BYTES) {
         throw new Error("Command hook input exceeded its byte bound");
     }
-    const { argv, timeoutMs } = command;
+    if (command.spawnPlatform === "win32") {
+        command = { ...command, argv: windowsScriptArgv(command.argv[0]!, command.argv.slice(1), { platform: command.spawnPlatform }) };
+    }
+    const { argv, timeoutMs, spawnPlatform } = command;
     const { maxOutputBytes, waitForExit } = limits;
     return await new Promise<CommandOutput>((resolve, reject) => {
         const startedAt = new Date().toISOString();
-        const child = spawn(argv[0]!, argv.slice(1), {
+        const child = command.spawn(argv[0]!, argv.slice(1), {
+            ...backgroundWindowsSpawnOptions(spawnPlatform),
+            ...(spawnPlatform === "win32" ? { env: { ...process.env, CHERE_INVOKING: "1" }, ...windowsScriptSpawnOptions(argv, spawnPlatform) } : {}),
             shell: false,
-            detached: waitForExit && process.platform !== "win32",
+            detached: waitForExit && spawnPlatform !== "win32",
             stdio: ["pipe", "pipe", "pipe"],
         });
         const chunks: Buffer[] = [];
@@ -298,6 +315,12 @@ async function runCommand(
         let settled = false;
         let terminationError: Error | undefined;
         const terminate = (error: Error): void => {
+            if (process.platform === "win32" && child.pid !== undefined) {
+                terminationError ??= error;
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(child.pid);
+                if (!waitForExit) finish(error);
+                return;
+            }
             if (waitForExit) {
                 terminationError ??= error;
                 if (process.platform !== "win32" && child.pid !== undefined) {

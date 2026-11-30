@@ -8,22 +8,23 @@ import { openAnnexPath } from "./open.ts";
 interface PageLinks {
     // The pages the host's annex serves; undefined until the window has read them.
     readonly annex: AnnexPagesAnswer | undefined;
+    readonly annexFailure: string | undefined;
     readonly open: (link: AnnexLink) => void;
 }
 
-const PageLinksContext = createContext<PageLinks>({ annex: undefined, open: () => undefined });
+const PageLinksContext = createContext<PageLinks>({ annex: undefined, annexFailure: undefined, open: () => undefined });
 
 export function usePageLinks(): PageLinks {
     return useContext(PageLinksContext);
 }
 
 // Lets text anywhere in the window open a page of the host's annex inside the window.
-export function PageLinksProvider({ annex, children }: { readonly annex: AnnexPagesAnswer | undefined; readonly children: ReactNode }) {
+export function PageLinksProvider({ annex, annexFailure, children }: { readonly annex: AnnexPagesAnswer | undefined; readonly annexFailure?: string | undefined; readonly children: ReactNode }) {
     const workbench = useWorkbench();
     const latest = useRef(workbench);
     latest.current = workbench;
     const open = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path), []);
-    const value = useMemo(() => ({ annex, open }), [annex, open]);
+    const value = useMemo(() => ({ annex, annexFailure, open }), [annex, annexFailure, open]);
     return <PageLinksContext.Provider value={value}>{children}</PageLinksContext.Provider>;
 }
 

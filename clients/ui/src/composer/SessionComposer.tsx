@@ -6,6 +6,7 @@ import { effortCommand, switchModelCommand } from "../models/commands.ts";
 import { ModelPills } from "../models/ModelPills.tsx";
 import { useSessionModels } from "../models/useSessionModels.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
 import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
@@ -54,7 +55,7 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, agentStart }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart }: SessionComposerProps) {
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -92,7 +93,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const empty = promptText.trim().length === 0;
     const branch = useBranch(bridge, chat ? undefined : folder);
     const missing = useFolderMissing(bridge, folder, chat);
-    const move = useMoveToFolder(bridge, agentId, onMoved);
+    const move = useMoveToFolder(bridge, agentId, onMoved, onMoveRefused);
     const onRefused = useCallback((reason: string) => {
         setNotice(reason);
         setAutoSend(false);
@@ -368,12 +369,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 ? "Queue a message for when this turn ends"
                 : "Reply to Vera";
     const captureIds = new Set(pageCaptures.map((capture) => capture.key));
+    const fileChips = uiPlatform() === "win32"
+        ? selected.files.map((path) => ({ key: path, label: windowsPathName(path, "win32")!, name: path, attaching: false }))
+        : selected.files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }));
     const chips = [...images.filter((image) => !captureIds.has(image.requestId)).map((image) => ({
         key: image.requestId,
         label: imageLabel(image),
         name: image.name,
         attaching: imageState(image, watch.images).kind === "attaching",
-    })), ...selected.files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }))];
+    })), ...fileChips];
 
     return (
         <div className="composer-inner wide">

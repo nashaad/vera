@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../../src/windows-script.ts";
 
 export interface JsonRpcError {
     readonly code: number;
@@ -33,16 +35,40 @@ interface PendingRequest {
     reject(error: Error): void;
 }
 
+export function stdioSpawnOptions(
+    env: Readonly<Record<string, string>>,
+    cwd: string | undefined,
+    platform: NodeJS.Platform = process.platform,
+) {
+    return {
+        cwd,
+        env: { ...process.env, ...env },
+        stdio: ["pipe", "pipe", "ignore"] as ["pipe", "pipe", "ignore"],
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
+export function stdioCommand(
+    command: readonly string[],
+    env: NodeJS.ProcessEnv,
+    platform: NodeJS.Platform = process.platform,
+    cwd?: string,
+    exists?: (path: string) => boolean,
+): readonly string[] {
+    if (platform === "win32" && /\.(cmd|bat)$/i.test(command[0]!)) {
+        return windowsScriptArgv(command[0]!, command.slice(1), { platform, env, cwd, exists });
+    }
+    return command;
+}
+
 export function startStdioTransport(
     command: readonly string[],
     env: Readonly<Record<string, string>>,
     cwd: string | undefined,
 ): McpTransport {
-    const child: ChildProcess = spawn(command[0]!, command.slice(1), {
-        cwd,
-        env: { ...process.env, ...env },
-        stdio: ["pipe", "pipe", "ignore"],
-    });
+    const options = stdioSpawnOptions(env, cwd);
+    const argv = stdioCommand(command, options.env, process.platform, cwd);
+    const child: ChildProcess = spawn(argv[0]!, argv.slice(1), { ...options, ...windowsScriptSpawnOptions(argv) });
     const pending = new Map<number, PendingRequest>();
     let nextId = 1;
     let alive = true;
