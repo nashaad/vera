@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
+import { LINK_INDEX_EXPORT_MESSAGE } from "./block-frontmatter.ts";
 import { resolveImagePath, sourcePathValid } from "./image-path.ts";
 import { MAX_NOTE_BYTES } from "./limits.ts";
 import { MAX_IMAGE_BYTES } from "./image-validation.ts";
@@ -21,6 +22,8 @@ const HOST_VALIDATION_ERRORS: Readonly<Record<string, string>> = {
     "invalid Markdown filename": "Invalid Markdown filename.",
     "invalid Markdown source path": "Invalid Markdown source path.",
     "note text exceeds 1 MiB or has an invalid size": "Note text exceeds 1 MiB or has an invalid size.",
+    "invalid note text size": "The exported note exceeds 1 MiB.",
+    [LINK_INDEX_EXPORT_MESSAGE]: LINK_INDEX_EXPORT_MESSAGE,
     "invalid note identifier": "Invalid note identifier.",
     "invalid base revision": "Invalid base revision.",
     "invalid image manifest": "Invalid image manifest.",
@@ -140,7 +143,12 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         if (request.method !== "GET") return errorResponse("use GET", 405);
         try {
             const doc = requiredQuery(url, "doc");
-            const meta = await exportMeta(page, doc, request.signal);
+            if (url.searchParams.get("check") === "1") {
+                const result = object(await host(page, "export-meta", { doc, check_only: true }, request.signal));
+                if (result.ready !== true) throw new ValidationError("Invalid note export information.");
+                return Response.json({ ready: true }, { headers: { "cache-control": "no-store" } });
+            }
+            const meta = await exportMeta(page, doc, request.signal, true);
             return new Response(abortOnError(zipStream(exportEntries(page, doc, meta, request.signal)), () => closeExport(page, meta.token)), {
                 headers: { "content-type": "application/zip", "cache-control": "no-store", "x-content-type-options": "nosniff" },
             });
@@ -219,8 +227,8 @@ function abortOnError(body: ReadableStream<Uint8Array>, close: () => Promise<voi
     }, { highWaterMark: 0 });
 }
 
-async function exportMeta(page: VeraAnnexPageApi, doc: string, signal: AbortSignal): Promise<ExportMeta> {
-    const value = object(await host(page, "export-meta", { doc }, signal));
+async function exportMeta(page: VeraAnnexPageApi, doc: string, signal: AbortSignal, frontmatter = false): Promise<ExportMeta> {
+    const value = object(await host(page, "export-meta", { doc, ...(frontmatter ? { frontmatter: true } : {}) }, signal));
     if (typeof value.name !== "string" || !sourcePathValid(value.name) || typeof value.title !== "string"
         || !Number.isSafeInteger(value.rev) || (value.rev as number) < 1
         || !Number.isSafeInteger(value.textSize) || (value.textSize as number) < 0 || (value.textSize as number) > MAX_NOTE_BYTES
@@ -283,6 +291,9 @@ async function host(page: VeraAnnexPageApi, name: string, value: unknown, signal
     } catch (error) {
         if (error instanceof Error && Object.hasOwn(HOST_VALIDATION_ERRORS, error.message)) {
             throw new ValidationError(HOST_VALIDATION_ERRORS[error.message]);
+        }
+        if (error instanceof Error && error.message.startsWith("Conflicting frontmatter key: ")) {
+            throw new ValidationError("The note has a conflicting block metadata key. Edit it before exporting.");
         }
         throw error;
     }

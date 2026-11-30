@@ -46,6 +46,19 @@ describe("Notes upload save", () => {
         expect(saves.at(-1)).toEqual({ rev: 3, text: "merged and edited" });
     });
 
+    test("applies a source-relative patch before replacing the open note", async () => {
+        const buffer = new Buffer("Old note with different length");
+        const loop = new SaveLoop({
+            rev: 1, text: buffer.text, buffer,
+            save: async rev => success(rev + 1),
+            onStatus: () => {}, onConflicts: () => {},
+        });
+        const source = "---\nmetadata\n---\nCrow sails";
+        expect(await loop.upload(source, async () => success(2, [{ from: 0, to: 17, insert: "" }]))).toBe(true);
+        expect(buffer.text).toBe("Crow sails");
+        expect(loop.snapshot()).toEqual({ rev: 2, text: "Crow sails" });
+    });
+
     test("blocks live updates during upload and applies the result through the save callback", async () => {
         const buffer = new Buffer("old");
         const applied: Array<{ sent: string; saved: string; patch: readonly NoteTextChange[] | null }> = [];

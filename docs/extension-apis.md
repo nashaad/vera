@@ -712,7 +712,8 @@ export function activatePage(page) {
 }
 ```
 
-`read` takes `{ id }` and returns `{ rev, title, text }`. `head` takes
+`read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text
+rather than export frontmatter. `head` takes
 `{ id }` and returns `{ rev, image_version }`. The image version changes when
 active image path-to-item mappings change, including when the text revision
 stays the same. `changes` takes `{ id, from }`, where `from` is the revision
@@ -767,7 +768,8 @@ extensions. Paragraph numbers are zero-based source line numbers.
   first 200 UTF-16 code units of the note. For a block link, `block_id` is the
   resolved ID, `paragraph` is its starting line, and `text` is the block text.
   A deleted block returns `{ status: "deleted", id, title, block_id, rev }`,
-  where `rev` is the deletion revision. An unresolved target returns
+  where `rev` is the deletion revision, or `null` for an imported deleted ID
+  with no restorable revision. An unresolved target returns
   `{ status: "missing" }` or `{ status: "ambiguous" }`.
 - `backlinks` takes `{ id, cursor?, limit? }` and returns
   `{ backlinks, next_cursor }`. Each backlink is
@@ -790,7 +792,8 @@ extensions. Paragraph numbers are zero-based source line numbers.
 - `restore-block` takes `{ id, block_id, base_rev? }` and returns
   `{ rev, patch }`. The patch has the same shape and is relative to `base_rev`,
   or to the current text before restoration when `base_rev` is omitted. It
-  rejects if the block already exists or the deleted block cannot be found.
+  rejects if the block already exists, the deleted block cannot be found, or
+  its imported deletion record has no restorable revision.
 
 The link index builds in the background after an existing store is upgraded.
 Backlinks and broken-link results can be incomplete until indexing finishes.

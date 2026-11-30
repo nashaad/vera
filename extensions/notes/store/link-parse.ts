@@ -12,7 +12,7 @@ export interface ParsedWikiLink {
     readonly embed: boolean;
 }
 
-export function parseWikiLinks(text: string): ParsedWikiLink[] {
+export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blockIdStart: number | null) => void): ParsedWikiLink[] {
     const sourceBlocks = liftIds(text).ids.some((id) => !id.leftover) ? blocks(text) : [];
     const result: ParsedWikiLink[] = [];
     let line = 0;
@@ -41,7 +41,10 @@ export function parseWikiLinks(text: string): ParsedWikiLink[] {
             else active = block;
         }
         const source = active && line < active.end ? active : list && line < list.end ? list : undefined;
-        result.push({ title: target.title, blockId: target.blockId, fromId: source?.id ?? null, line, embed: link.embed });
+        const parsed = { title: target.title, blockId: target.blockId, fromId: source?.id ?? null, line, embed: link.embed };
+        result.push(parsed);
+        const blockIdStart = target.blockId === null ? null : link.start + prefix.length + rawTarget.length - target.blockId.length;
+        onLink?.(parsed, blockIdStart);
     }
     return result;
 }

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
+import { LINK_INDEX_EXPORT_MESSAGE } from "../../../extensions/notes/block-frontmatter.ts";
+import { NotesRequestError, type NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
@@ -55,6 +56,22 @@ describe("Notes page editor saves", () => {
             button!.click();
             await settle();
             expect(note.element.querySelector(".notes-status")?.textContent).toBe("This file could not be saved.");
+        } finally {
+            note.destroy();
+        }
+    });
+
+    test("export reports when the link index is not ready", async () => {
+        const api = { checkExport: async () => { throw new NotesRequestError(LINK_INDEX_EXPORT_MESSAGE); } } as unknown as NotesApi;
+        const desktop = new FakeDesktop();
+        desktop.saveFile = async (_name, prepare) => { await prepare(); return "saved"; };
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, desktop);
+        document.body.append(note.element);
+        try {
+            const button = [...note.element.querySelectorAll("button")].find(element => element.textContent === "Export");
+            button!.click();
+            for (let attempt = 0; attempt < 30 && note.element.querySelector(".notes-status")?.textContent !== LINK_INDEX_EXPORT_MESSAGE; attempt++) await settle();
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe(LINK_INDEX_EXPORT_MESSAGE);
         } finally {
             note.destroy();
         }

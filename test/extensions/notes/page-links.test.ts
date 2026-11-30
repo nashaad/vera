@@ -46,6 +46,42 @@ describe("Notes links", () => {
         expect(opened.at(-1)).toEqual(["note_a", 2]);
     });
 
+    test("imported deletions have no restore and refresh on target polls", async () => {
+        let rev = 1;
+        let resolved = false;
+        let requests = 0;
+        const api = {
+            backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            resolveLink: async () => {
+                requests++;
+                return resolved
+                    ? { status: "resolved", id: "target", title: "Crow", rev, block_id: "abc123", paragraph: 0, text: "Restored elsewhere" }
+                    : { status: "deleted", id: "target", title: "Crow", block_id: "abc123", rev: null };
+            },
+            head: async () => ({ rev }),
+        } as unknown as NotesApi;
+        links = new NoteLinks(api, "source", () => {}, () => {});
+        document.body.append(links.backlinks);
+        links.follow("Crow#^abc123");
+        const embed = links.embed("Crow#^abc123");
+        document.body.append(embed);
+        await settle();
+        expect(embed.textContent).toBe("Deleted.");
+        expect(document.body.textContent).not.toContain("rev null");
+        expect(document.body.querySelectorAll("button")).toHaveLength(0);
+        await links.pollTarget();
+        await settle();
+        expect(requests).toBe(3);
+        await links.pollTarget();
+        await settle();
+        expect(requests).toBe(3);
+        rev = 2;
+        resolved = true;
+        await links.pollTarget();
+        await settle();
+        expect(embed.textContent).toContain("Restored elsewhere");
+    });
+
     test("bounds pending embed requests and skips detached widgets", async () => {
         const finish: Array<() => void> = [];
         let requests = 0;

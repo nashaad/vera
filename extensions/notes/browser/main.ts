@@ -37,6 +37,7 @@ class NotesPage {
     private pages: readonly EditorPage[] = [];
     private selected: EditorIdentity | null = null;
     private readonly editorError: HTMLElement;
+    private readonly uploadWarnings: HTMLElement;
 
     constructor(
         private readonly root: HTMLElement,
@@ -83,6 +84,10 @@ class NotesPage {
         this.editorError.className = "notes-error";
         this.editorError.setAttribute("role", "alert");
         this.editorError.hidden = true;
+        this.uploadWarnings = document.createElement("div");
+        this.uploadWarnings.className = "notes-notice";
+        this.uploadWarnings.setAttribute("role", "status");
+        this.uploadWarnings.hidden = true;
         const layout = document.createElement("div");
         layout.className = "notes-layout";
         const sidebar = document.createElement("aside");
@@ -99,7 +104,7 @@ class NotesPage {
         empty.textContent = "Select a note or create one.";
         this.editor.append(empty);
         layout.append(sidebar, this.editor);
-        page.append(header, tools, this.error, this.editorError, layout);
+        page.append(header, tools, this.error, this.editorError, this.uploadWarnings, layout);
         this.root.replaceChildren(page);
     }
 
@@ -213,6 +218,7 @@ class NotesPage {
             if (this.active !== undefined && !await this.active.flush()) return;
             const uploaded = await this.api.upload(files);
             if (this.stopped) return;
+            this.showUploadWarnings(uploaded.warnings ?? []);
             if (this.active !== undefined && !await this.active.flush()) {
                 await this.refresh();
                 return;
@@ -220,7 +226,14 @@ class NotesPage {
             if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
             this.search.value = "";
             this.cursor = null;
-            await this.showNote(uploaded.note.id);
+            try {
+                await this.showNote(uploaded.note.id);
+                this.active?.showUploadWarnings(uploaded.warnings ?? []);
+            } catch (error) {
+                await this.refresh();
+                if (!this.stopped) this.showError(new Error(`Upload completed, but the note could not be opened: ${error instanceof Error ? error.message : "Please try again."}`));
+                return;
+            }
             await this.refresh();
         } finally {
             this.switching = false;
@@ -234,6 +247,7 @@ class NotesPage {
         const note = await this.api.read(id);
         if (this.stopped) return;
         if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
+        this.showUploadWarnings([]);
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
             open: (target, line, targetBlock, targetRev) => void this.open(target, line, targetBlock, targetRev),
@@ -337,6 +351,16 @@ class NotesPage {
 
     private updatePicker(): void {
         this.picker?.update(this.pages, this.selected, this.switching);
+    }
+
+    private showUploadWarnings(warnings: readonly string[]): void {
+        this.uploadWarnings.replaceChildren();
+        this.uploadWarnings.hidden = warnings.length === 0;
+        for (const warning of warnings) {
+            const line = document.createElement("p");
+            line.textContent = warning;
+            this.uploadWarnings.append(line);
+        }
     }
 
     private showEditorError(error?: unknown): void {

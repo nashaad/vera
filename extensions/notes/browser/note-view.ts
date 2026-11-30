@@ -3,6 +3,7 @@ import { ChangeSet } from "@codemirror/state";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
 import { lines } from "../core/diff.ts";
@@ -33,6 +34,7 @@ export class NoteView {
     private readonly status: HTMLElement;
     private readonly notice: HTMLElement;
     private readonly contextNotice: HTMLElement;
+    private readonly uploadWarnings: HTMLElement;
     private readonly stopDraftChips: () => void;
     private readonly buffer: EditorBuffer;
     private readonly conflicts = new ConflictBuffer();
@@ -94,6 +96,10 @@ export class NoteView {
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
+        this.uploadWarnings = document.createElement("div");
+        this.uploadWarnings.className = "notes-upload-warnings";
+        this.uploadWarnings.setAttribute("role", "status");
+        this.uploadWarnings.hidden = true;
         const actions = document.createElement("div");
         actions.className = "notes-editor-actions";
         actions.append(uploadPicker({
@@ -122,7 +128,7 @@ export class NoteView {
         tabs.append(this.noteTab, this.historyTab);
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(head, chips.element, this.contextNotice, tabs, actions, this.notice, this.editor);
+        this.element.append(head, chips.element, this.contextNotice, tabs, actions, this.uploadWarnings, this.notice, this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
@@ -312,11 +318,14 @@ export class NoteView {
         this.title.readOnly = true;
         try {
             if (!await this.flushContent()) return;
+            let warnings: readonly string[] | undefined;
             const saved = await this.saver.upload(files.text, async (baseRev) => {
                 const response = await this.api.upload(files, { doc: this.id, baseRev });
+                warnings = response.warnings ?? [];
                 if (response.result === undefined) throw new Error("The upload did not return a save result.");
                 return response.result;
             });
+            if (!this.destroyed && warnings !== undefined) this.showUploadWarnings(warnings);
             if (saved) {
                 this.imageVersion++;
                 refreshImageSources(this.buffer.view);
@@ -331,6 +340,16 @@ export class NoteView {
         }
     }
 
+    showUploadWarnings(warnings: readonly string[]): void {
+        this.uploadWarnings.replaceChildren();
+        this.uploadWarnings.hidden = warnings.length === 0;
+        for (const warning of warnings) {
+            const line = document.createElement("p");
+            line.textContent = warning;
+            this.uploadWarnings.append(line);
+        }
+    }
+
     private export(): void {
         if (this.busy || this.destroyed) return;
         const name = `${this.title.value.trim().replace(/[\\/\\\\\x00-\x1f]/g, "_") || "Untitled note"}.zip`;
@@ -341,6 +360,7 @@ export class NoteView {
             this.title.readOnly = true;
             try {
                 if (!await this.flushContent()) throw new Error("Save the note before exporting.");
+                await this.api.checkExport(this.id);
                 return this.api.exportUrl(this.id);
             } finally {
                 if (!this.destroyed) {
@@ -349,8 +369,10 @@ export class NoteView {
                 }
                 this.busy = false;
             }
-        }).catch(() => {
-            if (!this.destroyed) this.showExportError();
+        }).catch((error: unknown) => {
+            if (this.destroyed) return;
+            if (error instanceof NotesRequestError && error.message === LINK_INDEX_EXPORT_MESSAGE) this.showMessage(LINK_INDEX_EXPORT_MESSAGE, true);
+            else this.showExportError();
         });
     }
 

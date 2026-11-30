@@ -1,6 +1,7 @@
 import { constants, lstatSync, mkdirSync, openSync, closeSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { imageFile, newImageId } from "./image-files.ts";
+import { noteChanges } from "./changes.ts";
 import { safeItemId } from "./image-validation.ts";
 import { UploadStaging, stagedBytes } from "./upload-staging.ts";
 import { parseUploadManifest, type UploadManifest } from "./upload-manifest.ts";
@@ -112,6 +113,7 @@ export class ImageHost {
             return this.store.transaction(() => {
                 upload.checkCancelled();
                 this.checkUploadHead(manifest);
+                const imported = this.store.prepareBlockImport(manifest.doc, text);
                 for (const image of manifest.images) {
                     const file = upload.files.get(image.path);
                     if (file === undefined) throw new Error("missing staged image");
@@ -138,11 +140,13 @@ export class ImageHost {
                 }
                 upload.commit();
                 if (manifest.doc === undefined) {
-                    const note = this.store.createWithImages({ title: manifest.name.replace(/\.md$/i, ""), text, author }, links, manifest.sourcePath, items);
-                    return this.results.pack({ note: { id: note.id } });
+                    const note = this.store.createWithImages({ title: manifest.name.replace(/\.md$/i, ""), text: imported.text, author }, links, manifest.sourcePath, items, imported.metadata);
+                    return this.results.pack({ note: { id: note.id }, ...(imported.warnings.length ? { warnings: imported.warnings } : {}) });
                 }
-                const result = this.store.saveWithImages({ id: manifest.doc, baseRev: manifest.baseRev!, text, author }, links, manifest.sourcePath, items);
-                return this.results.pack({ note: { id: manifest.doc }, result });
+                const result = this.store.saveWithImages({ id: manifest.doc, baseRev: manifest.baseRev!, text: imported.text, author }, links, manifest.sourcePath, items, imported.metadata);
+                const savedText = this.store.read(manifest.doc)!.text;
+                const patch = text === savedText ? null : noteChanges(text, savedText);
+                return this.results.pack({ note: { id: manifest.doc }, result: { ...result, patch }, ...(imported.warnings.length ? { warnings: imported.warnings } : {}) });
             });
         } catch (error) {
             for (const file of moved) { try { unlinkSync(file); } catch {} }
@@ -158,10 +162,17 @@ export class ImageHost {
     }
 
     meta(value: unknown): unknown {
-        const doc = string(object(value).doc);
+        const input = object(value);
+        const doc = string(input.doc);
+        if (input.frontmatter !== undefined && typeof input.frontmatter !== "boolean") throw new Error("invalid export mode");
+        if (input.check_only !== undefined && typeof input.check_only !== "boolean") throw new Error("invalid export mode");
         return this.store.transaction(() => {
             const note = this.store.read(doc);
             if (note === undefined) throw new Error("note not found");
+            if (input.check_only === true) {
+                this.store.checkExport(doc);
+                return { ready: true };
+            }
             const name = this.store.sourcePath(doc) ?? fallbackName(note.title);
             const links: ExportLink[] = [];
             let after = "";
@@ -175,7 +186,8 @@ export class ImageHost {
                 if (page.length <= 100) break;
                 after = items[items.length - 1]!.path;
             }
-            return { name, title: note.title, rev: note.headRev, ...this.exports.start(doc, note.headRev, note.text, links) };
+            const text = input.frontmatter === true ? this.store.exportText(doc) : note.text;
+            return { name, title: note.title, rev: note.headRev, ...this.exports.start(doc, note.headRev, text, links) };
         });
     }
 

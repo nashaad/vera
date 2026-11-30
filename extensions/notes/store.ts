@@ -9,6 +9,9 @@ import { lines } from "./core/diff.ts";
 import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./blocks.ts";
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
+import { checkBlockExport, exportBlockText } from "./store/block-export.ts";
+import { insertBlockImport, prepareBlockImport, type PreparedBlockImport } from "./store/block-import.ts";
+import type { BlockMetadata } from "./block-frontmatter.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, MAX_NOTE_IMAGE_BYTES, MAX_NOTE_IMAGE_ITEMS, noteBytes } from "./limits.ts";
@@ -248,10 +251,10 @@ export class NotesStore {
             const note = requireNote(this.database, input.id);
             const base = input.baseRev === undefined ? note.text : rebuildNoteRevision(this.database, note, input.baseRev);
             if (liftIds(note.text).ids.some((item) => item.id === input.blockId)) throw new Error("block ID already exists");
-            const record = this.database.query<{ rev: number }, [string, string]>(
+            const record = this.database.query<{ rev: number | null }, [string, string]>(
                 "SELECT rev FROM block_ids WHERE doc = ? AND id = ? AND kind = 'deleted'",
             ).get(input.id, input.blockId);
-            if (!record || record.rev < 2) throw new Error("deleted block not found");
+            if (!record || record.rev === null || record.rev < 2) throw new Error("deleted block not found");
             const historical = rebuildNoteRevision(this.database, note, record.rev - 1);
             const block = blocks(historical).find((item) => item.id === input.blockId);
             if (!block) throw new Error("deleted block not found in revision");
@@ -270,7 +273,7 @@ export class NotesStore {
 
     resolveLink(title: string, blockId: string | null = null):
         | { status: "resolved"; note: Pick<NoteDocument, "id" | "title" | "headRev">; blockId: string | null; paragraph: string; line: number | null }
-        | { status: "deleted"; note: Pick<NoteDocument, "id" | "title" | "headRev">; blockId: string; rev: number }
+        | { status: "deleted"; note: Pick<NoteDocument, "id" | "title" | "headRev">; blockId: string; rev: number | null }
         | { status: "unresolved"; reason: "missing" | "ambiguous" } {
         const target = resolveTitle(this.database, title, blockId);
         if (!target) {
@@ -292,7 +295,7 @@ export class NotesStore {
             const row = this.database.query<{ kind: string; target: string | null; rev: number | null }, [string, string]>(
                 "SELECT kind, target, rev FROM block_ids WHERE doc = ? AND id = ?",
             ).get(note.id, current);
-            if (row?.kind === "deleted" && row.rev !== null) return { status: "deleted", note, blockId: current, rev: row.rev };
+            if (row?.kind === "deleted") return { status: "deleted", note, blockId: current, rev: row.rev };
             if (row?.kind !== "alias" || row.target === null) break;
             current = row.target;
         }
@@ -317,9 +320,28 @@ export class NotesStore {
         return run.immediate();
     }
 
-    createWithImages(input: CreateNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = []): NoteDocument {
+    prepareBlockImport(id: string | undefined, text: string): PreparedBlockImport {
+        return prepareBlockImport(this.database, id, text);
+    }
+
+    checkExport(id: string): void {
+        requireNote(this.database, id);
+        checkBlockExport(this.database, id);
+    }
+
+    exportText(id: string): string {
+        const note = requireNote(this.database, id);
+        return exportBlockText(this.database, id, note.text);
+    }
+
+    createWithImages(input: CreateNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = [], metadata?: BlockMetadata): NoteDocument {
         const create = this.database.transaction(() => {
             const note = this.create(input);
+            if (metadata && (metadata.aliases.length || metadata.deleted.length)) {
+                insertBlockImport(this.database, note.id, metadata);
+                refreshTitle(this.database, note.title);
+                pruneDeletedIds(this.database);
+            }
             this.storeImageItems(note.id, items);
             if (sourcePath !== undefined) this.setSourcePath(note.id, sourcePath);
             replaceImageLinks(this.database, note.id, links, input.now ?? Date.now());
@@ -335,12 +357,18 @@ export class NotesStore {
         ).all(id);
     }
 
-    saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = []): SaveNoteResult {
+    saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = [], metadata?: BlockMetadata): SaveNoteResult {
         const save = this.database.transaction(() => {
             if (this.head(input.id) !== input.baseRev) throw new Error("This note changed. Upload again.");
+            if (metadata && (metadata.aliases.length || metadata.deleted.length)) {
+                const note = requireNote(this.database, input.id);
+                insertBlockImport(this.database, input.id, metadata);
+                refreshTitle(this.database, note.title);
+            }
             this.storeImageItems(input.id, items);
             if (sourcePath !== undefined) this.setSourcePath(input.id, sourcePath);
             const result = saveNote(this.database, input, true);
+            if (metadata && (metadata.aliases.length || metadata.deleted.length)) pruneDeletedIds(this.database);
             replaceImageLinks(this.database, input.id, links, input.now ?? Date.now());
             return result;
         });
