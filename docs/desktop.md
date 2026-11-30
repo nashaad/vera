@@ -1852,7 +1852,10 @@ closing the sheet; closing restores the last saved theme. Reloading during a
 preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
-already uses it.
+already uses it. Annex pages in the desktop, including Notes, Usage and
+Artifacts, follow the chosen or previewed theme and Appearance settings. An
+annex page opened in a browser, or in an older desktop, uses the system's
+light or dark color scheme instead.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and

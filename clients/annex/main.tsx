@@ -4,6 +4,10 @@ import { UsageApp } from "./App.tsx";
 import { setupBuiltinPaneContext } from "./builtin-pane-context.ts";
 import { ExtensionPageApp } from "./ExtensionPage.tsx";
 import { RunsApp } from "./RunsPage.tsx";
+import { setupThemeReceiver } from "./theme-receiver.ts";
+
+const disposeThemeReceiver = setupThemeReceiver();
+window.addEventListener("pagehide", (event) => { if (!event.persisted) disposeThemeReceiver(); });
 
 const root = document.getElementById("root");
 if (root === null) {
