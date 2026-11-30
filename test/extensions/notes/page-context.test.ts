@@ -96,6 +96,47 @@ describe("Notes page draft and context", () => {
         expect(desktop.listenerCount).toBe(0);
     });
 
+    test("history and restore keep draft chips attached to the open note", async () => {
+        const desktop = new FakeDesktop();
+        desktop.setDraftAvailable(true);
+        const restored: number[] = [];
+        const api = {
+            history: async () => ({
+                revisions: [{ doc: "note_1", rev: 1, baseRev: 0, author: "person", kind: "create", createdAt: 1 }],
+                next_before: null,
+            }),
+            revision: async () => ({ text: "Earlier" }),
+            restore: async (_id: string, rev: number) => { restored.push(rev); return { rev: 3 }; },
+            read: async () => ({ rev: 3, title: "Map", text: "Earlier" }),
+        } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 2, title: "Map", text: "Current" }, () => {}, desktop);
+        document.body.append(note.element);
+        try {
+            const chips = note.element.querySelector<HTMLElement>(".notes-draft-chips")!;
+            const editor = note.element.querySelector<HTMLElement>(".notes-editor-content")!;
+            expect(chips.hidden).toBe(false);
+            const history = Array.from(note.element.querySelectorAll<HTMLButtonElement>(".notes-tabs button"))
+                .find((button) => button.textContent === "History")!;
+            history.click();
+            await settle();
+            expect(editor.hidden).toBe(true);
+            expect(chips.hidden).toBe(false);
+            const restore = Array.from(note.element.querySelectorAll<HTMLButtonElement>(".notes-history button"))
+                .find((button) => button.textContent === "Restore as new revision")!;
+            expect(restore).toBeDefined();
+            restore.click();
+            await settle();
+            expect(restored).toEqual([1]);
+            expect(note.element.querySelector(".notes-history")).toBeNull();
+            expect(editor.hidden).toBe(false);
+            expect(chips.hidden).toBe(false);
+            expect(note.contextItem()).toEqual({ label: "Map", text: "Earlier" });
+        } finally {
+            note.destroy();
+        }
+        expect(desktop.listenerCount).toBe(0);
+    });
+
     test("@core uses the current selection and unsaved text with the current title", () => {
         const desktop = new FakeDesktop();
         const api = {} as NotesApi;

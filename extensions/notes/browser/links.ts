@@ -5,6 +5,8 @@ export class NoteLinks {
     readonly backlinks = document.createElement("section");
     private cursor: BacklinkCursor | null = null;
     private generation = 0;
+    private loadingBacklinks = false;
+    private reloadBacklinks = false;
     private disposed = false;
     private followGeneration = 0;
     private notice: HTMLElement | undefined;
@@ -30,6 +32,10 @@ export class NoteLinks {
         this.notice?.remove();
         for (const editor of this.editors.values()) editor.destroy();
         this.editors.clear();
+    }
+
+    refreshBacklinks(): void {
+        if (!this.disposed) void this.loadBacklinks();
     }
 
     embed(target: string): HTMLElement {
@@ -125,30 +131,43 @@ export class NoteLinks {
     }
 
     private async loadBacklinks(): Promise<void> {
-        const generation = ++this.generation;
+        if (this.loadingBacklinks) {
+            this.reloadBacklinks = true;
+            return;
+        }
+        this.loadingBacklinks = true;
         try {
-            const page = await this.api.backlinks(this.id, this.cursor);
-            if (this.disposed || generation !== this.generation) return;
-            this.backlinks.replaceChildren();
-            const heading = document.createElement("h2");
-            heading.textContent = "Backlinks";
-            this.backlinks.append(heading);
-            for (const backlink of page.backlinks) {
-                const row = document.createElement("button");
-                row.type = "button";
-                row.className = "notes-backlink";
-                const title = document.createElement("strong");
-                title.textContent = backlink.title;
-                const text = document.createElement("span");
-                text.textContent = backlink.text;
-                row.append(title, text);
-                row.addEventListener("click", () => this.open(backlink.id, backlink.paragraph));
-                this.backlinks.append(row);
-            }
-            if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));
-            if (page.next_cursor !== null) this.backlinks.append(this.button("Next page", () => { this.cursor = page.next_cursor; void this.loadBacklinks(); }));
-        } catch (error) {
-            if (!this.disposed && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
+            do {
+                this.reloadBacklinks = false;
+                const generation = ++this.generation;
+                try {
+                    const page = await this.api.backlinks(this.id, this.cursor);
+                    if (this.disposed || generation !== this.generation) return;
+                    if (this.reloadBacklinks) continue;
+                    this.backlinks.replaceChildren();
+                    const heading = document.createElement("h2");
+                    heading.textContent = "Backlinks";
+                    this.backlinks.append(heading);
+                    for (const backlink of page.backlinks) {
+                        const row = document.createElement("button");
+                        row.type = "button";
+                        row.className = "notes-backlink";
+                        const title = document.createElement("strong");
+                        title.textContent = backlink.title;
+                        const text = document.createElement("span");
+                        text.textContent = backlink.text;
+                        row.append(title, text);
+                        row.addEventListener("click", () => this.open(backlink.id, backlink.paragraph));
+                        this.backlinks.append(row);
+                    }
+                    if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));
+                    if (page.next_cursor !== null) this.backlinks.append(this.button("Next page", () => { this.cursor = page.next_cursor; void this.loadBacklinks(); }));
+                } catch (error) {
+                    if (!this.disposed && !this.reloadBacklinks && generation === this.generation) this.report(`Could not load backlinks: ${message(error)}`);
+                }
+            } while (this.reloadBacklinks && !this.disposed);
+        } finally {
+            this.loadingBacklinks = false;
         }
     }
 

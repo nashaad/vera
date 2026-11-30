@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { listConflicts, resolveConflict } from "./conflicts.ts";
 import { newNoteId } from "./ids.ts";
 import { noteChanges } from "./changes.ts";
 import { lines } from "./core/diff.ts";
@@ -10,6 +11,7 @@ import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
 import { indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle, titleKey } from "./store/refs.ts";
 import { noteBytes } from "./limits.ts";
+import { readLiveChanges } from "./live.ts";
 import {
     FIND_DEFAULT_LIMIT,
     FIND_MAX_LIMIT,
@@ -21,11 +23,16 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
 import type {
+    ConflictPage,
+    ConflictPageOptions,
+    ResolveConflictInput,
+    ResolveConflictResult,
     CreateNoteInput,
     NoteDocument,
+    NoteLiveChanges,
     NotePage,
     NotePageOptions,
     NoteSearchHit,
@@ -37,6 +44,7 @@ import type {
     SaveNoteResult,
 } from "./types.ts";
 
+export { ConflictChangedError, ConflictUnanchoredError, ConflictNotFoundError, ConflictAlreadyResolvedError } from "./conflicts.ts";
 export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -107,6 +115,18 @@ export class NotesStore {
 
     read(id: string, options: { readonly includeDeleted?: boolean } = {}): NoteDocument | undefined {
         return readNote(this.database, id, options.includeDeleted === true);
+    }
+
+    head(id: string): number {
+        const row = this.database.query<{ headRev: number }, [string]>(
+            "SELECT head_rev AS headRev FROM documents WHERE id = ? AND deleted_at IS NULL",
+        ).get(id);
+        if (row === null) throw new NoteNotFoundError();
+        return row.headRev;
+    }
+
+    changes(id: string, from: number): NoteLiveChanges {
+        return readLiveChanges(this.database, id, from);
     }
 
     save(input: SaveNoteInput): SaveNoteResult {
@@ -287,6 +307,14 @@ export class NotesStore {
 
     find(query: string, options: NotePageOptions = {}): NotePage<NoteSearchHit> {
         return searchNotes(this.database, query, options, FIND_DEFAULT_LIMIT, FIND_MAX_LIMIT);
+    }
+
+    conflicts(id: string, options: ConflictPageOptions): ConflictPage {
+        return listConflicts(this.database, id, options);
+    }
+
+    resolve(input: ResolveConflictInput): ResolveConflictResult {
+        return resolveConflict(this.database, input);
     }
 
     history(id: string, options: { readonly before?: number; readonly limit?: number } = {}): RevisionPage {

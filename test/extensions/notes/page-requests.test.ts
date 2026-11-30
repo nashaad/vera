@@ -24,10 +24,16 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload) },
         } as never);
+        expect([...handlers.keys()].sort()).toEqual([
+            "list", "read", "head", "changes", "save", "create", "rename", "delete",
+            "history", "revision", "restore", "conflicts", "resolve",
+            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+        ].sort());
+        expect([...routes.keys()].sort()).toEqual([...handlers.keys(), "bundle"].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
             const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
             const response = await routes.get(name)!(request, new URL(request.url));
-            expect(response.status).toBe(200);
+            if (!response.ok) throw new Error(`${name} ${JSON.stringify(payload)}: ${response.status} ${await response.text()}`);
             return response.json();
         }
         const created = await post("create", { title: "Chart", text: "one\n\ntwo\n" });
@@ -119,6 +125,31 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const staleResponse = await routes.get("block-id")!(stale, new URL(stale.url));
             expect(staleResponse.status).toBe(409);
             expect(await staleResponse.json()).toEqual({ error: "paragraph_changed", current_text: "changed\nstar\n" });
+            const base = "Intro\nLaunch on Friday ^plan\nEnd\n";
+            const head = "Intro\nLaunch on Monday ^plan\nEnd\n";
+            const incoming = "Intro\nLaunch on Friday with toast ^plan\nEnd\n";
+            const contested = await post("create", { title: "Conflict", text: base });
+            await api.save(contested.id, 1, head);
+            const saved = await api.save(contested.id, 1, incoming);
+            expect(saved.rev).toBe(2);
+            expect(saved.merged).toBe(true);
+            expect(saved.conflicts).toHaveLength(1);
+            const savedConflict = saved.conflicts[0]!;
+            expect(Number.isSafeInteger(savedConflict.id)).toBe(true);
+            expect(savedConflict.id).toBeGreaterThan(0);
+            expect(savedConflict).toMatchObject({
+                doc: contested.id, rev: 2, at: 1, blockId: "plan",
+                kept: "Launch on Monday ^plan", base: "Launch on Friday ^plan",
+                mine: "Launch on Friday with toast ^plan", suggested: "Launch on Monday with toast ^plan",
+                author: "person", state: "open",
+            });
+            expect(saved.patch).not.toBeNull();
+            expect(await api.read(contested.id)).toEqual({ rev: 2, title: "Conflict", text: head });
+            const open = await post("conflicts", { id: contested.id, state: "open" });
+            expect(open.conflicts).toEqual(saved.conflicts);
+            expect(await post("resolve", { conflict: savedConflict.id, choice: "mine" })).toEqual({ rev: 3 });
+            expect(await api.read(contested.id)).toEqual({ rev: 3, title: "Conflict", text: incoming });
+            expect((await post("history", { id: contested.id })).revisions[0]).toMatchObject({ rev: 3, author: "person" });
         } finally {
             globalThis.fetch = fetchBefore;
         }
@@ -144,7 +175,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const database = new Database(join(root, "notes.db"), { readonly: true });
         try {
             const authors = database.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id);
-            expect(authors.map((row) => row.author)).toEqual(["user", "user", "user"]);
+            expect(authors.map((row) => row.author)).toEqual(["person", "person", "person"]);
         } finally {
             database.close();
         }

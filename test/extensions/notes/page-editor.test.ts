@@ -44,10 +44,10 @@ describe("Notes page editor saves", () => {
     test("@core Cmd+S saves immediately and shows returned conflict text", async () => {
         const calls: Array<{ rev: number; text: string }> = [];
         const conflict: NoteConflict = {
-            id: 1, doc: "note_1", rev: 2, kept: "Monday", base: "Friday", mine: "Friday with toast",
+            id: 1, doc: "note_1", rev: 2, at: 0, blockId: "paragraph", kept: "Monday", base: "Friday", mine: "Friday with toast",
             suggested: null, author: "user", state: "open", createdAt: 1,
         };
-        const nextConflict: NoteConflict = { ...conflict, id: 2, mine: "Port\nside", kept: "" };
+        const nextConflict: NoteConflict = { ...conflict, id: 2, at: 1, blockId: null, mine: "Port\nside", kept: "" };
         const api = {
             save: async (_id: string, rev: number, text: string) => {
                 calls.push({ rev, text });
@@ -76,7 +76,7 @@ describe("Notes page editor saves", () => {
         }
     });
 
-    test("modified click follows a note link", async () => {
+    test("a link uses the platform modifier without intercepting macOS Control-click", async () => {
         const opened: Array<[string, number | null]> = [];
         const api = {
             backlinks: async () => ({ backlinks: [], next_cursor: null }),
@@ -86,14 +86,36 @@ describe("Notes page editor saves", () => {
             },
         } as unknown as NotesApi;
         const note = new NoteView(api, "note_1", { rev: 1, title: "Crow", text: "[[Chart#^abc123]]" }, () => {}, new FakeDesktop(),
-            (id, paragraph) => opened.push([id, paragraph]));
+            { open: (id, paragraph) => opened.push([id, paragraph]) });
         document.body.append(note.element);
         try {
             const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
             editor.posAtCoords = () => 5;
-            editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
-            await settle();
-            expect(opened).toEqual([["note_2", 3]]);
+            const cases = [
+                { platform: "MacIntel", metaKey: true, ctrlKey: false, follows: true },
+                { platform: "MacIntel", metaKey: false, ctrlKey: true, follows: false },
+                { platform: "MacIntel", metaKey: true, ctrlKey: true, follows: false },
+                { platform: "Linux x86_64", metaKey: false, ctrlKey: true, follows: true },
+                { platform: "Linux x86_64", metaKey: true, ctrlKey: false, follows: false },
+                { platform: "Win32", metaKey: false, ctrlKey: true, follows: true },
+                { platform: "Win32", metaKey: true, ctrlKey: false, follows: false },
+            ];
+            let followed = 0;
+            for (const item of cases) {
+                Object.defineProperty(navigator, "platform", { configurable: true, value: item.platform });
+                const click = new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: item.metaKey, ctrlKey: item.ctrlKey });
+                editor.contentDOM.dispatchEvent(click);
+                await settle();
+                if (item.follows) followed++;
+                expect(click.defaultPrevented).toBe(item.follows);
+                expect(opened).toHaveLength(followed);
+            }
+            expect(opened).toEqual([["note_2", 3], ["note_2", 3], ["note_2", 3]]);
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+            const menu = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, ctrlKey: true });
+            editor.contentDOM.dispatchEvent(menu);
+            expect(menu.defaultPrevented).toBe(true);
+            expect(note.element.querySelector('[role="menuitem"]')?.textContent).toBe("Copy link to paragraph");
         } finally { note.destroy(); }
     });
 
@@ -104,6 +126,7 @@ describe("Notes page editor saves", () => {
         const api = {
             backlinks: async () => ({ backlinks: [], next_cursor: null }),
             save: async (_id: string, rev: number) => success(rev + 1),
+            read: async () => ({ rev: 3, title: "Crow", text: "Sails ^abc123" }),
             blockId: (_id: string, rev: number, paragraph: number) => {
                 expect([rev, paragraph]).toEqual([2, 0]);
                 return new Promise(resolve => { finish = resolve; });
@@ -139,6 +162,7 @@ describe("Notes page editor saves", () => {
         Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
         const api = {
             backlinks: async () => ({ backlinks: [], next_cursor: null }),
+            read: async () => ({ rev: 4, title: "Crow", text: "Intro\nTarget ^abc123\nOther!" }),
             save: async () => {
                 saveCount++;
                 return saveCount === 1 ? new Promise(resolve => { finish = resolve; }) : success(3);
@@ -160,7 +184,7 @@ describe("Notes page editor saves", () => {
             expect(finish).toBeDefined();
             editor.dispatch({ changes: { from: 0, insert: "Intro\n" } });
             finish!(success(2));
-            for (let attempt = 0; attempt < 100 && !copied; attempt++) await settle();
+            for (let attempt = 0; attempt < 100 && note.element.querySelector(".notes-status")?.textContent !== "Link copied."; attempt++) await settle();
             expect(requested).toEqual([[3, 1]]);
             expect(note.text()).toBe("Intro\nTarget ^abc123\nOther!");
             expect(note.element.querySelector(".notes-status")?.textContent).toBe("Link copied.");
@@ -190,12 +214,12 @@ describe("Notes page editor saves", () => {
             },
         } as unknown as NotesApi;
         const note = new NoteView(api, "note_1", { rev: 3, title: "Crow", text: "[[Crow#^abc123]]\nAfter\n" },
-            () => {}, new FakeDesktop(), () => {}, (id, paragraph) => restored.push([id, paragraph]));
+            () => {}, new FakeDesktop(), { restored: (id, paragraph) => restored.push([id, paragraph]) });
         document.body.append(note.element);
         try {
             const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
             editor.posAtCoords = () => 5;
-            editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+            editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
             await settle();
             (Array.from(note.element.querySelectorAll("button")).find(button => button.textContent === "Restore") as HTMLButtonElement).click();
             await settle();

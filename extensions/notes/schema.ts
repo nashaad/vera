@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { indexTitle, reindexRefs, pruneDeletedIds } from "./store/refs.ts";
 
-export const NOTES_SCHEMA_VERSION = 2;
+export const NOTES_SCHEMA_VERSION = 3;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
@@ -77,6 +77,10 @@ export function migrateNotes(database: Database): void {
             END;
         `);
         if (version < 2) {
+            database.exec("ALTER TABLE conflicts ADD COLUMN at INTEGER");
+            database.exec("ALTER TABLE conflicts ADD COLUMN block_id TEXT");
+        }
+        if (version < 3) {
             database.exec(`
                 CREATE TABLE ref_targets (
                     id INTEGER PRIMARY KEY,

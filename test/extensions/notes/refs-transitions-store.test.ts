@@ -26,6 +26,7 @@ test("unresolved targets and duplicate titles re-resolve without editing the sou
         expect(targets()).toEqual([null, null]);
         const unicode = store.create({ title: "Étoile", text: "star ^star", author: "person" });
         expect(store.resolveLink("éTOILE")).toMatchObject({ status: "resolved", note: { id: unicode.id } });
+        expect(store.resolveLink("e\u0301TOILE")).toMatchObject({ status: "resolved", note: { id: unicode.id } });
         store.create({ title: "étoile", text: "other ^other", author: "person" });
         expect(store.resolveLink("ÉTOILE")).toEqual({ status: "unresolved", reason: "ambiguous" });
         expect(store.resolveLink("ÉTOILE", "star")).toMatchObject({ status: "resolved", note: { id: unicode.id } });

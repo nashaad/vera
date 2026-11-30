@@ -192,9 +192,10 @@ class NotesPage {
         if (this.stopped) return;
         if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
         this.active?.destroy();
-        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop,
-            (target, line) => void this.open(target, line),
-            (target, line) => void this.openRestored(target, line));
+        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
+            open: (target, line) => void this.open(target, line),
+            restored: (target, line) => void this.openRestored(target, line),
+        });
         const active = this.active;
         this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);

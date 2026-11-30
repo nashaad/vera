@@ -4,17 +4,22 @@ import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 
 export function activatePage(page: VeraAnnexPageApi): void {
-    for (const name of ["list", "read", "save", "create", "rename", "delete", "resolve-link", "backlinks", "broken-links", "block-id", "restore-block"]) {
+    for (const name of [
+        "list", "read", "head", "changes", "save", "create", "rename", "delete",
+        "history", "revision", "restore", "conflicts", "resolve",
+        "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+    ]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             try {
                 const payload = await request.json() as JsonValue;
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
                 const result = await page.host.request(name, payload, signal);
-                const changed = name === "block-id" && result !== null && typeof result === "object"
-                    && "error" in result && result.error === "paragraph_changed";
+                const refused = result !== null && typeof result === "object" && "error" in result
+                    && ((name === "block-id" && result.error === "paragraph_changed")
+                        || (name === "resolve" && (result.error === "paragraph_changed" || result.error === "conflict_unanchored")));
                 return Response.json(result, {
-                    status: changed ? 409 : 200,
+                    status: refused ? 409 : 200,
                     headers: { "cache-control": "no-store" },
                 });
             } catch (error) {

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DELETED_RETENTION_MS, NotesStore, PURGE_BATCH_SIZE } from "../../../extensions/notes/store.ts";
+import { NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
 
 function withPath(run: (path: string) => void): void {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-schema-"));
@@ -19,12 +20,48 @@ test("a newer schema is refused without downgrading it", () => {
         const database = new Database(path);
         database.exec("PRAGMA user_version = 99");
         database.close();
-        expect(() => NotesStore.open(path)).toThrow("schema 99 is newer than supported schema 2");
+        expect(() => NotesStore.open(path)).toThrow(`schema 99 is newer than supported schema ${NOTES_SCHEMA_VERSION}`);
         const reopened = new Database(path);
         try {
             expect(reopened.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(99);
         } finally {
             reopened.close();
+        }
+    });
+});
+
+test("history schema version 2 upgrades link indexes without losing revisions or conflicts", () => {
+    withPath((path) => {
+        const initial = NotesStore.open(path);
+        const target = initial.create({ title: "Lantern", text: "north ^star\n", author: "person", now: 1 });
+        const source = initial.create({ title: "Route", text: "Follow [[Lantern#^star]]\n", author: "person", now: 2 });
+        initial.save({ id: target.id, baseRev: 1, text: "south ^star\n", author: "person", now: 3 });
+        initial.close();
+
+        const history = new Database(path);
+        try {
+            history.exec("PRAGMA foreign_keys = OFF; DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; PRAGMA user_version = 2");
+            history.query(`INSERT INTO conflicts (doc, rev, kept, base, mine, author, state, created_at, at, block_id)
+                           VALUES (?, 2, 'south', 'north', 'west', 'person', 'open', 3, 0, 'star')`).run(target.id);
+        } finally {
+            history.close();
+        }
+
+        const upgraded = NotesStore.open(path);
+        try {
+            expect(upgraded.revision(target.id, 1)).toBe("north ^star\n");
+            expect(upgraded.history(target.id).revisions.map((entry) => entry.rev)).toEqual([2, 1]);
+            expect(upgraded.conflicts(target.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 0, blockId: "star" });
+            expect(upgraded.resolveLink("Lantern", "star")).toMatchObject({ status: "resolved", note: { id: target.id } });
+            expect(upgraded.backlinks(target.id).backlinks.map((entry) => entry.id)).toEqual([source.id]);
+        } finally {
+            upgraded.close();
+        }
+        const raw = new Database(path, { readonly: true });
+        try {
+            expect(raw.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
+        } finally {
+            raw.close();
         }
     });
 });

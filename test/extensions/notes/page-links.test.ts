@@ -69,6 +69,25 @@ describe("Notes links", () => {
         await settle();
     });
 
+    test("coalesces backlink refreshes while a request is pending", async () => {
+        const pending: Array<(page: { backlinks: Array<{ id: string; title: string; text: string; paragraph: number; updated_at: number }>; next_cursor: null }) => void> = [];
+        const api = {
+            backlinks: () => new Promise(resolve => pending.push(resolve)),
+        } as unknown as NotesApi;
+        links = new NoteLinks(api, "note_a", () => {}, () => {});
+        document.body.append(links.backlinks);
+        links.refreshBacklinks();
+        links.refreshBacklinks();
+        expect(pending).toHaveLength(1);
+        pending[0]!({ backlinks: [{ id: "note_old", title: "Old", text: "Old", paragraph: 0, updated_at: 1 }], next_cursor: null });
+        await settle();
+        expect(pending).toHaveLength(2);
+        expect(links.backlinks.textContent).not.toContain("Old");
+        pending[1]!({ backlinks: [{ id: "note_new", title: "New", text: "New", paragraph: 0, updated_at: 2 }], next_cursor: null });
+        await settle();
+        expect(links.backlinks.textContent).toContain("New");
+    });
+
     test("renders read-only embeds, missing placeholders and paged backlinks", async () => {
         const calls: unknown[] = [];
         const cursor = { updated_at: 4, id: "note_b", paragraph: 1 };
