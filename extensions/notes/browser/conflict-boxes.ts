@@ -7,6 +7,7 @@ export interface ConflictBox {
     readonly conflict: NoteConflict;
     readonly anchor: number;
     readonly busy?: boolean;
+    readonly editDraft?: string;
     readonly refusal?: { readonly code: "paragraph_changed" | "conflict_unanchored"; readonly currentText?: string };
 }
 
@@ -19,7 +20,7 @@ export interface ConflictBoxes {
 type Choose = (id: number, choice: ConflictChoice, text?: string) => void;
 
 class BoxWidget extends WidgetType {
-    constructor(readonly box: ConflictBox, readonly onChoose: Choose) { super(); }
+    constructor(readonly box: ConflictBox, readonly onChoose: Choose, readonly onEdit: (id: number, text: string | undefined) => void) { super(); }
 
     toDOM(): HTMLElement {
         const { conflict, busy, refusal } = this.box;
@@ -89,13 +90,14 @@ class BoxWidget extends WidgetType {
         button("Keep theirs", false, () => choose("theirs"));
         button("Use mine", unanchored, () => choose("mine"));
         button("Use suggested", unanchored || conflict.suggested === null, () => choose("suggested"));
-        button("Edit", unanchored, () => {
+        const edit = (value: string, focus: boolean): void => {
             actions.hidden = true;
             const editor = document.createElement("div");
             editor.className = "notes-conflict-editor";
             const textarea = document.createElement("textarea");
             textarea.setAttribute("aria-label", "Edit conflict resolution");
-            textarea.value = conflict.mine;
+            textarea.value = value;
+            textarea.addEventListener("input", () => this.onEdit(conflict.id, textarea.value));
             const controls = document.createElement("div");
             controls.className = "notes-conflict-actions";
             const apply = document.createElement("button");
@@ -107,24 +109,31 @@ class BoxWidget extends WidgetType {
             cancel.type = "button";
             cancel.className = "notes-button";
             cancel.textContent = "Cancel";
-            cancel.addEventListener("click", () => { if (!pending) { editor.remove(); actions.hidden = false; } });
+            cancel.addEventListener("click", () => {
+                if (!pending) { this.onEdit(conflict.id, undefined); editor.remove(); actions.hidden = false; }
+            });
             controls.append(apply, cancel);
             editor.append(textarea, controls);
             box.append(editor);
-            textarea.focus();
-        });
-        return box;
+            if (focus) textarea.focus();
+        };
+        button("Edit", unanchored, () => { this.onEdit(conflict.id, conflict.mine); edit(conflict.mine, true); });
+        if (this.box.editDraft !== undefined) edit(this.box.editDraft, false);
+        const wrapper = document.createElement("div");
+        wrapper.className = "notes-conflict-wrapper";
+        wrapper.append(box);
+        return wrapper;
     }
 
     override ignoreEvent(): boolean { return true; }
 }
 
-export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
+export function createConflictBoxes(onChoose: Choose, onEdit: (id: number, text: string | undefined) => void = () => {}): ConflictBoxes {
     const setBoxes = StateEffect.define<readonly ConflictBox[]>();
     const decorations = (boxes: readonly ConflictBox[], state: EditorState): DecorationSet => Decoration.set(
         boxes.flatMap(box => [
             Decoration.line({ class: "notes-conflict-line" }).range(state.doc.lineAt(box.anchor).from),
-            Decoration.widget({ widget: new BoxWidget(box, onChoose), block: true, side: 1 }).range(box.anchor),
+            Decoration.widget({ widget: new BoxWidget(box, onChoose, onEdit), block: true, side: 1 }).range(box.anchor),
         ]),
         true,
     );
@@ -140,7 +149,8 @@ export function createConflictBoxes(onChoose: Choose): ConflictBoxes {
     return {
         extension: [field, EditorView.baseTheme({
             ".notes-conflict-line": { borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)" },
-            ".notes-conflict-box": { border: "thin solid var(--vera-focus)", borderRadius: "var(--vera-radius)", padding: "calc(var(--vera-space) * 3)", margin: "calc(var(--vera-space) * 1.5) 0", whiteSpace: "normal" },
+            ".notes-conflict-wrapper": { padding: "calc(var(--vera-space) * 1.5) 0" },
+            ".notes-conflict-box": { border: "thin solid var(--vera-focus)", borderRadius: "var(--vera-radius)", padding: "calc(var(--vera-space) * 3)", whiteSpace: "normal" },
             ".notes-conflict-header": { fontWeight: "500", marginBottom: "calc(var(--vera-space) * 2.5)" },
             ".notes-conflict-row": { display: "grid", gridTemplateColumns: "minmax(0, calc(var(--vera-space) * 19)) minmax(0, 1fr)", gap: "calc(var(--vera-space) * 2)", margin: "calc(var(--vera-space) * 1.5) 0" },
             ".notes-conflict-label": { color: "var(--vera-text-muted)" },

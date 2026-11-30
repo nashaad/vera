@@ -41,7 +41,7 @@ test("opening a note caches interleaved revisions and leaves failed revisions un
             if (body.rev === 3) return Response.json({ error: "missing revision" }, { status: 404 });
             return Response.json({ text });
         }
-        if (action === "head") return Response.json({ rev: 4 });
+        if (action === "head") return Response.json({ rev: 4, image_version: 0, conflict_version: "0" });
         throw new Error(`Unexpected request: ${action}`);
     }) as typeof fetch;
     const stop = mount(root, { api: "/notes/", desktop: new FakeDesktop() });
@@ -64,8 +64,8 @@ test("opening a note caches interleaved revisions and leaves failed revisions un
         for (const [id, line] of [[1, "first crow"], [2, "second crow"], [3, "third crow"], [5, "fourth crow"], [7, "fourth crow"]] as const) {
             const box = boxes.find(item => item.textContent!.includes(`draft ${id}`))!;
             expect(box.textContent).not.toContain("This conflict cannot be located");
-            let previous = box.previousElementSibling;
-            while (previous?.classList.contains("notes-conflict-box")) previous = previous.previousElementSibling;
+            let previous = box.parentElement?.previousElementSibling;
+            while (previous?.classList.contains("notes-conflict-wrapper")) previous = previous.previousElementSibling;
             expect(previous?.textContent).toBe(line);
         }
     } finally {

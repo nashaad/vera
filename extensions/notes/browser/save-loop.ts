@@ -21,7 +21,7 @@ export interface SaveLoopOptions {
     readonly onConflicts: (conflicts: readonly NoteConflict[]) => void;
     readonly prepareText?: () => string;
     readonly prepareUpdates?: () => readonly NoteConflictUpdate[];
-    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => void | Promise<void>;
+    readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => boolean | void | Promise<boolean | void>;
     readonly onUpdatesSettled?: (rejected: readonly number[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
     readonly unsavedReason?: () => string | undefined;
@@ -361,7 +361,12 @@ export class SaveLoop {
                     this.retryDelay = 1_000;
                     this.clearRetry();
                 }
-                if (!await this.acceptSave(operation, result)) return false;
+                const accepted = await this.acceptSave(operation, result);
+                if (accepted === false) return false;
+                if (accepted === "retry") {
+                    this.drainRequested = true;
+                    continue;
+                }
             } catch (error) {
                 return this.saveFailed(operation, error);
             } finally {
@@ -392,7 +397,18 @@ export class SaveLoop {
                 this.retryDelay = 1_000;
                 this.clearRetry();
             }
-            saved = await this.acceptSave(operation, result);
+            const accepted = await this.acceptSave(operation, result);
+            if (accepted === "retry") {
+                this.finishOperation(operation);
+                const next: ActiveSave = {
+                    sequence: ++this.sequence, baseRev: this.rev, baseText: this.savedText,
+                    text: this.preparedText(), updates: snapshotUpdates(this.options.prepareUpdates?.() ?? []), leaving: true,
+                };
+                this.options.buffer.beginSave();
+                this.active = next;
+                return this.saveLeaving(next, this.leavingRequest(next, undefined));
+            }
+            saved = accepted;
         } catch (error) {
             return this.saveFailed(operation, error);
         } finally {
@@ -431,12 +447,13 @@ export class SaveLoop {
         }
     }
 
-    private async acceptSave(operation: ActiveSave, result: SaveNoteResult): Promise<boolean> {
+    private async acceptSave(operation: ActiveSave, result: SaveNoteResult): Promise<boolean | "retry"> {
         if (!this.isCurrent(operation)) return false;
         const savedText = applyPatch(operation.text, result.patch ?? []);
         const rejected = result.rejected_conflict_updates ?? [];
-        await this.options.onUpdatesSaved?.(operation.updates, rejected);
+        const retry = await this.options.onUpdatesSaved?.(operation.updates, rejected);
         if (!this.isCurrent(operation)) return false;
+        if (retry) return "retry";
         if (this.showBlocked()) {
             this.rev = result.rev;
             this.savedText = savedText;

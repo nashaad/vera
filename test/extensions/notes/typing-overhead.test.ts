@@ -55,7 +55,7 @@ test("@core conflict boxes update after CRLF typing without a whole snapshot", a
         view.dispatch({ changes: { from: view.state.doc.line(2).from + 2, insert: "!" } });
         await settle();
         expect(snapshots).toBe(0);
-        expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("mi!ne");
+        expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("draft");
         expect(view.dom.querySelector(".notes-conflict-line")?.textContent).toContain("mi!ne");
     } finally {
         EditorState.prototype.sliceDoc = original;

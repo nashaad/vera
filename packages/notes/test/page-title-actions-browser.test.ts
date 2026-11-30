@@ -107,7 +107,7 @@ async function checkTitleFocus(page: Page, value: string): Promise<void> {
             const responses: Record<string, unknown> = {
                 conflicts: { conflicts: [], next_before: null },
                 backlinks: { backlinks: [], next_cursor: null },
-                head: { rev: 1, image_version: 0 },
+                head: { rev: 1, image_version: 0, conflict_version: "0" },
                 editors: { pages: [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null },
             };
             return path && path in responses ? Response.json(responses[path]) : Response.json({ error: path }, { status: 404 });

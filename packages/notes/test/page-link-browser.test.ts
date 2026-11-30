@@ -40,7 +40,7 @@ const destination = "Destination text\n\n## **Café**\n\nFurther text";
                 list: { notes: [{ id: "source", title: "Voyage notes", updatedAt: 1 }], next_cursor: null },
                 read: body.id === "target" ? { rev: 1, title: "Destination", text: destination } : { rev: 1, title: "Voyage notes", text },
                 conflicts: { conflicts: [], next_before: null }, backlinks: { backlinks: [], next_cursor: null },
-                "broken-links": { links: [], next_cursor: null }, head: { rev: 1, image_version: 0 },
+                "broken-links": { links: [], next_cursor: null }, head: { rev: 1, image_version: 0, conflict_version: "0" },
                 editors: { pages: [], nextOffset: null }, "editor-default": { editor: null },
             };
             return path && path in data ? Response.json(data[path]) : Response.json({ error: path }, { status: 404 });

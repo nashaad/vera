@@ -48,6 +48,8 @@
     "test/extensions/notes/syntax-colors.test.ts",
     "test/extensions/notes/highlighting-store.test.ts",
     "test/extensions/notes/conflict-boxes.test.ts",
+    "test/extensions/notes/conflict-two-page.test.ts",
+    "test/extensions/notes/conflict-two-page-seeded.test.ts",
     "test/extensions/notes/typing-overhead.test.ts",
     "test/extensions/notes/save-mapping.test.ts",
     "test/extensions/notes/source-mapping.test.ts",

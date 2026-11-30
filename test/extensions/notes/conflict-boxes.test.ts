@@ -41,7 +41,7 @@ describe("conflict boxes", () => {
         show({ conflict: { ...conflict, mine: "<img src=x> crow" } });
         const line = view.dom.querySelector(".cm-line")!;
         const box = view.dom.querySelector(".notes-conflict-box")!;
-        expect(line.nextElementSibling).toBe(box);
+        expect(line.nextElementSibling).toBe(box.parentElement);
         expect(box.querySelector("img")).toBeNull();
         expect(box.querySelector(".notes-conflict-added")?.textContent).toContain("<img");
         expect(view.dom.querySelector(".notes-remote-label")?.textContent).toBe("person, rev 2");
@@ -126,6 +126,7 @@ describe("conflict boxes", () => {
         show();
         view.dispatch({ changes: { from: 0, insert: "first\n" } });
         const lines = view.dom.querySelectorAll(".cm-line");
-        expect(lines[1]!.nextElementSibling?.classList.contains("notes-conflict-box")).toBe(true);
+        expect(lines[1]!.nextElementSibling?.classList.contains("notes-conflict-wrapper")).toBe(true);
+        expect(lines[1]!.nextElementSibling?.querySelector(".notes-conflict-box")).not.toBeNull();
     });
 });

@@ -37,8 +37,14 @@ export function updateConflicts(database: Database, note: NoteDocument, text: st
     const rejected: number[] = [];
     for (const update of updates) {
         const members: { row: NoteConflict; location: NonNullable<ReturnType<typeof locateConflict>> }[] = [];
+        const primaryRow = read.get(update.id, note.id);
+        if (!primaryRow) {
+            rejected.push(update.id);
+            continue;
+        }
+        const fold = (update.foldIds?.length ?? 0) > 0;
         for (const id of [update.id, ...(update.foldIds ?? [])]) {
-            const row = read.get(id, note.id);
+            const row = id === update.id ? primaryRow : read.get(id, note.id);
             if (!row) break;
             const original = rebuildNoteRevision(database, note, row.rev);
             const head = locateConflict(row, original, note.text);
@@ -49,7 +55,8 @@ export function updateConflicts(database: Database, note: NoteDocument, text: st
             members.push({ row, location });
         }
         if (members.length !== 1 + (update.foldIds?.length ?? 0)) {
-            rejected.push(update.id);
+            if (!update.deferMine) database.query("UPDATE conflicts SET mine = ? WHERE id = ?").run(update.mine, update.id);
+            if (fold) rejected.push(update.id);
             continue;
         }
         const primary = members[0]!;
@@ -61,6 +68,7 @@ export function updateConflicts(database: Database, note: NoteDocument, text: st
             if (next.index < previous.index + previous.count || next.index === previous.index) overlapping = true;
         }
         if (overlapping) {
+            if (!update.deferMine) database.query("UPDATE conflicts SET mine = ? WHERE id = ?").run(update.mine, update.id);
             rejected.push(update.id);
             continue;
         }

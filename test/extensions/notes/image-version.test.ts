@@ -19,7 +19,7 @@ test("image version changes only for active mapping changes", () => {
         const text = "![map](map.png)";
         const note = store.createWithImages({ title: "Crow", text, author: "user", now: 1 }, [{ path: "map.png", item: a.id }], undefined, [a]);
         expect(store.imageVersion(note.id)).toBe(1);
-        expect(store.headState(note.id)).toEqual({ rev: 1, image_version: 1 });
+        expect(store.headState(note.id)).toEqual({ rev: 1, image_version: 1, conflict_version: "0" });
         store.saveWithImages({ id: note.id, baseRev: 1, text, author: "user", now: 2 }, [{ path: "map.png", item: a.id }]);
         expect(store.imageVersion(note.id)).toBe(1);
         store.saveWithImages({ id: note.id, baseRev: 1, text, author: "user", now: 3 }, [{ path: "map.png", item: b.id }], undefined, [b]);

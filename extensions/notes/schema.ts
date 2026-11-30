@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-export const NOTES_SCHEMA_VERSION = 5;
+export const NOTES_SCHEMA_VERSION = 6;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
@@ -160,6 +160,26 @@ export function migrateNotes(database: Database): void {
             ALTER TABLE conflicts_v5 RENAME TO conflicts;
             CREATE INDEX conflicts_doc_state ON conflicts (doc, state, id);
             CREATE INDEX conflicts_folded_into ON conflicts (folded_into);
+        `);
+        if (version < 6) database.exec(`
+            ALTER TABLE conflicts ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0;
+            CREATE INDEX conflicts_doc_generation ON conflicts (doc, membership_generation);
+            CREATE TRIGGER conflicts_membership_insert AFTER INSERT ON conflicts
+            WHEN new.state = 'open' AND new.folded_into IS NULL BEGIN
+                SELECT CASE WHEN (SELECT max(membership_generation) FROM conflicts WHERE doc = new.doc) = 9223372036854775807
+                    THEN RAISE(ABORT, 'conflict generation exhausted') END;
+                UPDATE conflicts SET membership_generation = (
+                    SELECT coalesce(max(membership_generation), 0) + 1 FROM conflicts WHERE doc = new.doc
+                ) WHERE id = new.id;
+            END;
+            CREATE TRIGGER conflicts_membership_update AFTER UPDATE OF state, folded_into ON conflicts
+            WHEN (old.state = 'open' AND old.folded_into IS NULL) != (new.state = 'open' AND new.folded_into IS NULL) BEGIN
+                SELECT CASE WHEN (SELECT max(membership_generation) FROM conflicts WHERE doc = new.doc) = 9223372036854775807
+                    THEN RAISE(ABORT, 'conflict generation exhausted') END;
+                UPDATE conflicts SET membership_generation = (
+                    SELECT coalesce(max(membership_generation), 0) + 1 FROM conflicts WHERE doc = new.doc
+                ) WHERE id = new.id;
+            END;
         `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });

@@ -222,7 +222,7 @@ test("a failed database migration closes the connection and allows retry", async
     const extension = activateAt(root);
     try {
         const list = extension.handlers.get("list")!;
-        await expect(list({}, context)).rejects.toThrow("notes database schema 99 is newer than supported schema 5");
+        await expect(list({}, context)).rejects.toThrow("notes database schema 99 is newer than supported schema 6");
         expect(close).toHaveBeenCalledTimes(1);
         const repair = new Database(path);
         repair.exec("PRAGMA user_version = 0");

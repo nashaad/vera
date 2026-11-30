@@ -113,11 +113,11 @@ test("@core conflict ownership, state, anchors and aggregate limits are enforced
         expect(() => save([{ id: x.first, mine: "é".repeat(524289) }])).toThrow();
         expect(() => save([{ id: x.first, mine: "x", deferMine: true }])).toThrow();
         const changed = "start\nchanged\nbetween\nkept two\nend";
-        expect(save([{ id: x.first, mine: "x" }], changed).rejected_conflict_updates).toEqual([x.first]);
+        expect(save([{ id: x.first, mine: "x" }], changed).rejected_conflict_updates ?? []).toEqual([]);
         expect(x.store.read(x.note.id)?.text).toBe(changed);
         x.db.query("UPDATE conflicts SET at = NULL WHERE id = ?").run(x.second);
         expect(x.store.save({ id: x.note.id, baseRev: 2, text: changed + "\nnew", author: "person", conflictUpdates: [{ id: x.first, mine: "x", foldIds: [x.second] }] }).rejected_conflict_updates).toEqual([x.first]);
-        expect(x.db.query<{ state: string; mine: string }, [number]>("SELECT state, mine FROM conflicts WHERE id = ?").get(x.first)).toEqual({ state: "open", mine: "draft" });
+        expect(x.db.query<{ state: string; mine: string }, [number]>("SELECT state, mine FROM conflicts WHERE id = ?").get(x.first)).toEqual({ state: "open", mine: "x" });
         x.store.resolve({ conflict: x.first, choice: "theirs", author: "person" });
         expect(x.store.save({ id: x.note.id, baseRev: 3, text: changed + "\nnewer", author: "person", conflictUpdates: [{ id: x.first, mine: "x" }] }).rejected_conflict_updates).toEqual([x.first]);
         expect(x.store.read(x.note.id)).toMatchObject({ headRev: 4, text: changed + "\nnewer" });

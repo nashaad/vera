@@ -8,6 +8,8 @@
         "syntax-colors.test.ts",
         "highlighting-store.test.ts",
         "conflict-boxes.test.ts",
+        "conflict-two-page.test.ts",
+        "conflict-two-page-seeded.test.ts",
         "typing-overhead.test.ts",
         "save-mapping.test.ts",
         "source-mapping.test.ts",

@@ -35,7 +35,7 @@ test("head and changes routes forward to the real store", async () => {
         };
         const note = await post("create", { title: "Map", text: "old" });
         await post("save", { id: note.id, base_rev: 1, text: "new" });
-        expect(await post("head", { id: note.id })).toEqual({ rev: 2, image_version: 0 });
+        expect(await post("head", { id: note.id })).toEqual({ rev: 2, image_version: 0, conflict_version: "0" });
         expect(await post("changes", { id: note.id, from: 1 })).toEqual({ rev: 2, text: "new", revisions: [{ rev: 2, author: "person" }], marks: [{ start: 0, end: 3, author: "person", rev: 2 }] });
     } finally {
         dispose?.();
@@ -52,7 +52,7 @@ test("@core head reads only the revision and image version, not note text", () =
         statements.push(sql);
         return query(sql);
     }) as typeof database.query;
-    expect(store.headState(note.id)).toEqual({ rev: 1, image_version: 0 });
+    expect(store.headState(note.id)).toEqual({ rev: 1, image_version: 0, conflict_version: "0" });
     expect(statements).toHaveLength(1);
     expect(statements[0]).not.toContain("text");
 }));

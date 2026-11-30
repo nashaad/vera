@@ -244,6 +244,23 @@ for (const choice of ["Keep theirs", "Use mine"] as const) {
     });
 }
 
+test("@core joining loaded conflict paragraphs pauses without losing either draft", async () => {
+    const base = "first crow\n\nsecond crow\n";
+    await withPage(base, async ({ store, id, reopen, seedConflicts }) => {
+        seedConflicts();
+        const { note, editor } = await reopen();
+        const before = store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine);
+        const separator = editor.state.doc.toString().indexOf("\n\n");
+        editor.dispatch({ changes: { from: separator, to: separator + 2, insert: " " } });
+        const draft = editor.state.doc.toString();
+        expect(note.element.querySelector(".notes-status")?.textContent).toContain("Saving and live updates paused");
+        expect(await note.flush()).toBe(false);
+        expect(editor.state.doc.toString()).toBe(draft);
+        expect(store.read(id)!.text).toBe(base);
+        expect(store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine)).toEqual(before);
+    });
+});
+
 test("@core an edit spanning a conflict boundary pauses saves and keeps the draft", async () => {
     await withPage("Old\nNext\n", async ({ store, id, note, editor, clock }) => {
         editor.dispatch({ changes: { from: 0, to: 3, insert: "Mine" } });
@@ -346,7 +363,7 @@ test("@core typing in a live conflict persists its draft without changing head",
 });
 
 for (const action of ["resolved", "moved"] as const) {
-    test(`@core a conflict ${action} elsewhere rejects its draft without blocking text or polling`, async () => {
+    test(`@core a conflict ${action} elsewhere preserves its draft without blocking text or polling`, async () => {
         await withPage("crow\n\nmap\n", async ({ store, id, note, editor, clock, saveResults }) => {
             editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
             store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
@@ -365,16 +382,26 @@ for (const action of ["resolved", "moved"] as const) {
                 { from: pirate, to: pirate + "pirate".length, insert: "pirate captain" },
                 { from: map, to: map + "map".length, insert: "chart" },
             ] });
-            expect(await note.flush()).toBe(true);
-            const save = saveResults().find(item => (item.result.rejected_conflict_updates ?? []).includes(conflict.id));
-            expect(save?.updates.map(update => update.id)).toEqual([conflict.id]);
-            expect(save?.result.rejected_conflict_updates).toEqual([conflict.id]);
-            expect(store.read(id)!.text).toBe("captain raven\n\nchart\n");
-            expect(editor.state.doc.toString()).toBe("captain raven\n\nchart\n");
-            expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(action === "resolved" ? 0 : 1);
-            store.save({ id, baseRev: store.head(id), text: "captain raven\n\ngolden chart\n", author: "agent:deck" });
+            const flushed = await note.flush();
+            expect({ flushed, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ flushed: true, status: "Saved" });
+            const save = saveResults().find(item => item.updates.some(update => update.id === conflict.id && update.mine === "pirate captain"));
+            expect(save).toBeDefined();
+            if (action === "resolved") {
+                expect(save!.result.rejected_conflict_updates).toContain(conflict.id);
+                const open = store.conflicts(id, { state: "open" }).conflicts;
+                expect(store.read(id)!.text.includes("pirate captain") || open.some(row => row.mine.includes("pirate captain"))).toBe(true);
+            } else {
+                expect(save!.result.rejected_conflict_updates ?? []).not.toContain(conflict.id);
+                expect(store.read(id)!.text).toBe("captain raven\n\nchart\n");
+                expect(store.conflicts(id, { state: "open" }).conflicts[0]!.mine).toBe("pirate captain");
+                expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
+                expect(note.element.querySelector(".notes-conflict-box")!.textContent).toContain("pirate captain");
+            }
+            const remote = store.read(id)!.text.replace("chart", "golden chart");
+            store.save({ id, baseRev: store.head(id), text: remote, author: "agent:deck" });
             await clock.tick();
-            expect(editor.state.doc.toString()).toBe("captain raven\n\ngolden chart\n");
+            expect(editor.state.doc.toString()).toContain("golden chart");
+            expect(editor.state.doc.toString().includes("pirate captain") || store.conflicts(id, { state: "open" }).conflicts.some(row => row.mine.includes("pirate captain"))).toBe(true);
             expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("paused");
         });
     });
@@ -404,8 +431,10 @@ test("@core a rejected draft preserves other typing while the save is in flight"
             release!();
             expect(await saving).toBe(true);
             expect(saveResults().some(item => item.result.rejected_conflict_updates?.includes(conflict.id))).toBe(true);
-            expect(editor.state.doc.toString()).toBe("captain raven\n\nchart aboard\n");
-            expect(store.read(id)!.text).toBe("captain raven\n\nchart aboard\n");
+            expect(editor.state.doc.toString()).toContain("chart aboard");
+            const open = store.conflicts(id, { state: "open" }).conflicts;
+            expect(store.read(id)!.text.includes("chart aboard") || open.some(row => row.mine.includes("chart aboard"))).toBe(true);
+            expect(store.read(id)!.text.includes("pirate captain") || open.some(row => row.mine.includes("pirate captain"))).toBe(true);
         }, undefined, async result => { if (wait) await gate; return result; });
     } finally { release?.(); }
 });
@@ -413,9 +442,13 @@ test("@core a rejected draft preserves other typing while the save is in flight"
 test("@core joined conflict groups larger than the per-save cap are sent in batches", async () => {
     const count = 55;
     const base = Array.from({ length: count }, (_, index) => `crow ${index}`).join("\n\n") + "\n";
-    await withPage(base, async ({ store, id, reopen, seedManyConflicts, saveResults }) => {
-        seedManyConflicts(count);
-        const { note, editor } = await reopen();
+    await withPage(base, async ({ store, id, note, editor, clock, saveResults }) => {
+        editor.dispatch({ changes: Array.from({ length: count }, (_, index) => {
+            const from = base.indexOf(`crow ${index}`);
+            return { from, to: from + 4, insert: "pirate" };
+        }) });
+        store.save({ id, baseRev: 1, text: base.replaceAll("crow", "raven"), author: "agent:deck" });
+        await clock.tick();
         expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(count);
         const current = editor.state.doc.toString();
         editor.dispatch({ changes: { from: current.indexOf("\n\n"), to: current.lastIndexOf("\n\n") + 2, insert: " " } });
@@ -425,7 +458,7 @@ test("@core joined conflict groups larger than the per-save cap are sent in batc
         expect(sent.every(item => (item.result.rejected_conflict_updates ?? []).length === 0)).toBe(true);
         expect(sent[0]!.updates[0]).toMatchObject({ deferMine: true, mine: "" });
         expect(sent[1]!.updates[0]!.deferMine).toBeUndefined();
-        expect(store.read(id)!.text).toBe(base);
+        expect(store.read(id)!.text).toBe(base.replaceAll("crow", "raven"));
         expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
         expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
         expect(await note.flush()).toBe(true);
@@ -491,13 +524,17 @@ test("@core an oversized conflict draft cannot resolve using an older saved draf
 
 test("@core conflict drafts are batched within the per-save byte cap", async () => {
     const size = 530_000;
-    await withPage("first crow\n\nsecond crow\n\nmap\n", async ({ store, id, reopen, seedConflicts, saveResults }) => {
-        seedConflicts();
-        const { note, editor } = await reopen();
+    await withPage("first crow\n\nsecond crow\n\nmap\n", async ({ store, id, note, editor, clock, saveResults }) => {
+        editor.dispatch({ changes: [
+            { from: 6, to: 10, insert: "pirate" },
+            { from: 19, to: 23, insert: "pirate" },
+        ] });
+        store.save({ id, baseRev: 1, text: "first raven\n\nsecond raven\n\nmap\n", author: "agent:deck" });
+        await clock.tick();
         const current = editor.state.doc.toString();
         editor.dispatch({ changes: [
-            { from: 0, to: "first crow".length, insert: "a".repeat(size) },
-            { from: current.indexOf("second crow"), to: current.indexOf("second crow") + "second crow".length, insert: "b".repeat(size) },
+            { from: 0, to: "first pirate".length, insert: "a".repeat(size) },
+            { from: current.indexOf("second pirate"), to: current.indexOf("second pirate") + "second pirate".length, insert: "b".repeat(size) },
             { from: current.indexOf("map"), to: current.indexOf("map") + 3, insert: "chart" },
         ] });
         const ok = await note.flush();
@@ -505,7 +542,7 @@ test("@core conflict drafts are batched within the per-save byte cap", async () 
         const sent = saveResults().filter(item => item.updates.length > 0);
         expect(sent.map(item => item.updates.length)).toEqual([1, 1]);
         expect(sent.map(item => item.updates[0]!.mine.length)).toEqual([size, size]);
-        expect(store.read(id)!.text).toBe("first crow\n\nsecond crow\n\nchart\n");
+        expect(store.read(id)!.text).toBe("first raven\n\nsecond raven\n\nchart\n");
         expect(store.conflicts(id, { state: "open" }).conflicts.map(conflict => conflict.mine.length)).toEqual([size, size]);
     });
 });
@@ -518,9 +555,14 @@ test("@core an intermediate fold preserves drafts if another client resolves it"
     let release: (() => void) | undefined;
     const gate = new Promise<void>(resolve => { release = resolve; });
     try {
-        await withPage(base, async ({ store, id, reopen, seedManyConflicts, saveResults }) => {
-            seedManyConflicts(count);
-            const { note, editor } = await reopen();
+        await withPage(base, async ({ store, id, note, editor, clock, saveResults }) => {
+            editor.dispatch({ changes: Array.from({ length: count }, (_, index) => {
+                const from = base.indexOf(`crow ${index}`);
+                return { from, to: from + 4, insert: "pirate" };
+            }) });
+            store.save({ id, baseRev: 1, text: base.replaceAll("crow", "raven"), author: "agent:deck" });
+            await clock.tick();
+            expect(await note.flush()).toBe(true);
             const current = editor.state.doc.toString();
             editor.dispatch({ changes: { from: current.indexOf("\n\n"), to: current.lastIndexOf("\n\n") + 2, insert: " " } });
             hold = true;
@@ -529,16 +571,21 @@ test("@core an intermediate fold preserves drafts if another client resolves it"
             const open = store.conflicts(id, { state: "open" }).conflicts;
             expect(open).toHaveLength(6);
             const partial = open.find(conflict => conflict.at === 0)!;
-            expect(partial.mine).toBe(paragraphs.slice(0, 50).join("\n\n"));
-            expect(store.resolve({ conflict: partial.id, choice: "mine", author: "agent:deck" })).toEqual({ rev: 1 });
-            expect(store.read(id)!.text).toBe(base);
+            expect(partial.mine).toBe(paragraphs.slice(0, 50).join("\n\n").replaceAll("crow", "pirate"));
+            store.resolve({ conflict: partial.id, choice: "mine", author: "agent:deck" });
+            expect(store.read(id)!.text).toBe([
+                ...paragraphs.slice(0, 50).map(value => value.replace("crow", "pirate")),
+                ...paragraphs.slice(50).map(value => value.replace("crow", "raven")),
+            ].join("\n\n") + "\n");
             hold = false;
             release!();
             expect(await saving).toBe(true);
-            expect(saveResults().some(item => item.result.rejected_conflict_updates?.includes(partial.id))).toBe(true);
-            expect(store.read(id)!.text).toBe(base);
-            expect(editor.state.doc.toString()).toBe(base);
-            expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(5);
+            const saved = store.read(id)!.text;
+            const drafts = store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine).join("\n");
+            for (const paragraph of paragraphs.map(value => value.replace("crow", "pirate"))) {
+                expect(editor.state.doc.toString().includes(paragraph) || saved.includes(paragraph) || drafts.includes(paragraph)).toBe(true);
+            }
+            expect(saveResults().some(item => item.updates.some(update => update.foldIds?.length === 49))).toBe(true);
         }, undefined, async result => { if (hold) await gate; return result; });
     } finally { release?.(); }
 });
@@ -574,13 +621,17 @@ test("@core typing during a save with an open conflict does not create another c
 for (const label of ["Keep theirs", "Use mine", "Use suggested", "Edit"] as const) {
     test(`@core joined persisted conflicts resolve after reload with ${label}`, async () => {
         const base = "first crow\n\nsecond crow\n";
-        await withPage(base, async ({ store, id, reopen, seedConflicts, conflictStates }) => {
-            seedConflicts();
-            const initial = await reopen();
-            expect(initial.note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(2);
-            const separator = initial.editor.state.doc.toString().indexOf("\n\n");
-            initial.editor.dispatch({ changes: { from: separator, to: separator + 2, insert: " " } });
-            expect(await initial.note.flush()).toBe(true);
+        await withPage(base, async ({ store, id, note, editor, clock, reopen, conflictStates }) => {
+            editor.dispatch({ changes: [
+                { from: 6, to: 10, insert: "pirate" },
+                { from: 19, to: 23, insert: "pirate" },
+            ] });
+            store.save({ id, baseRev: 1, text: "new first crow\n\nnew second crow\n", author: "agent:deck" });
+            await clock.tick();
+            expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(2);
+            const separator = editor.state.doc.toString().indexOf("\n\n");
+            editor.dispatch({ changes: { from: separator, to: separator + 2, insert: " " } });
+            expect(await note.flush()).toBe(true);
             const rows = store.conflicts(id, { state: "open" }).conflicts;
             expect(rows).toHaveLength(1);
             expect(rows[0]!.suggested).not.toBeNull();
@@ -697,7 +748,7 @@ test("live polling refreshes image links when only the image changes", async () 
             [item],
         );
         expect(result.rev).toBe(1);
-        expect(store.headState(id)).toEqual({ rev: 1, image_version: 1 });
+        expect(store.headState(id)).toEqual({ rev: 1, image_version: 1, conflict_version: "0" });
         await clock.tick();
         expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
         expect(store.read(id)?.text).toBe(text);

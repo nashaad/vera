@@ -28,7 +28,7 @@ test("@core source resumes a delayed leaving save without replacing later text",
         const name = String(url).split("/").pop();
         const body = JSON.parse(String(init?.body));
         if (name === "read") { reads++; return Response.json({ rev, title: "Crow", text }); }
-        if (name === "head") return Response.json({ rev });
+        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
         if (name === "changes") return Response.json({ rev, text, marks: [], revisions: [] });
         if (name === "save") {
             saves.push(body);
@@ -80,7 +80,7 @@ test("@core source retries a failed leaving save after persisted pageshow", asyn
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow" });
-        if (name === "head") return Response.json({ rev: 1 });
+        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
         if (name === "save") {
             saves.push(JSON.parse(String(init?.body)));
             if (saves.length === 1) return Response.json({ error: "disk full" }, { status: 500 });
@@ -118,6 +118,7 @@ test("source applies a save patch across typing and follows live changes", async
     const previousFetch = globalThis.fetch;
     let rev = 1;
     let text = "crow\n";
+    let conflictVersion = "0";
     let release: (() => void) | undefined;
     let calls = 0;
     const requests: Array<{ name: string; body: Record<string, unknown> }> = [];
@@ -126,7 +127,7 @@ test("source applies a save patch across typing and follows live changes", async
         const body = JSON.parse(String(init?.body));
         requests.push({ name, body });
         if (name === "read") return Response.json({ rev, text, title: "Crow" });
-        if (name === "head") return Response.json({ rev });
+        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: conflictVersion });
         if (name === "changes") return Response.json({ rev, text, marks: [], revisions: [] });
         if (name === "save") {
             calls++;
@@ -157,10 +158,11 @@ test("source applies a save patch across typing and follows live changes", async
         const saves = requests.filter(request => request.name === "save");
         expect(saves.map(request => request.body.base_rev)).toEqual([1, 2]);
         expect(text).toBe("raven!?\n");
-        rev++; text = "changed elsewhere\n";
+        rev++; text = "changed elsewhere\n"; conflictVersion = "1";
         await wait(1100);
         expect(editor.state.doc.toString()).toBe(text);
         expect(requests.some(request => request.name === "changes")).toBe(true);
+        expect(requests.some(request => request.name === "conflicts")).toBe(false);
     } finally {
         close?.(); await wait(10); globalThis.fetch = previousFetch;
         if (previousWindow) Object.defineProperty(globalThis, "Window", previousWindow); else Reflect.deleteProperty(globalThis, "Window");
@@ -178,7 +180,7 @@ test("source reconciles a dirty draft when another writer changes the same text"
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev: 1, title: "Crow", text: "crow\n" });
-        if (name === "head") return Response.json({ rev });
+        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
         if (name === "save") {
             saves.push(JSON.parse(String(init?.body)));
             return Response.json({ rev: 2, patch: [{ from: 0, to: 4, insert: "theirs" }], conflicts: [{ id: 1 }], merged: true, ids: {} });
@@ -221,7 +223,7 @@ test("source maps the cursor through live patches and full-text fallbacks", asyn
     globalThis.fetch = (async (url: string | URL | Request) => {
         const name = String(url).split("/").pop();
         if (name === "read") return Response.json({ rev, title: "Crow", text });
-        if (name === "head") return Response.json({ rev });
+        if (name === "head") return Response.json({ rev, image_version: 0, conflict_version: "0" });
         if (name === "changes" && rev === 2) {
             return Response.json({ rev, patch: [{ from: 0, to: 0, insert: "safe\n" }], marks: [], revisions: [] });
         }
