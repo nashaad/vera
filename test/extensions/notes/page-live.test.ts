@@ -789,8 +789,9 @@ test("live revisions refresh self-embeds and backlinks", async () => {
         await clock.tick();
         expect(editor.state.doc.toString()).toBe(changed);
         expect(note.element.querySelector(".notes-embed .cm-content")?.textContent).toContain("New treasure");
-        expect(note.element.querySelectorAll(".notes-backlink")).toHaveLength(2);
-        expect(note.element.querySelector(".notes-backlinks")?.textContent).toContain("[[Chart]]");
+        const backlinks = Array.from(note.element.querySelectorAll(".notes-backlink span"), item => item.textContent);
+        expect(backlinks).toHaveLength(2);
+        expect(backlinks).toContain("Chart");
     });
 });
 

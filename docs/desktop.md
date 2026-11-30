@@ -281,6 +281,9 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note in the page header to create a note, then edit its title
 and text. Notes and Markdown source follow the desktop theme and Appearance settings.
+The list and open note scroll separately. Tab to a note in the list, then use Up,
+Down, Home and End to move between notes and Enter or Space to open one. While a
+note is opening, New note and the open title are unavailable.
 
 The Vera editor previews Markdown as you edit. A wiki link shows its title or
 label; place the cursor on its line to see its source. Callouts show their title
@@ -322,6 +325,9 @@ containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
 
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
+After choosing an editor, changing the default or uploading, Notes restores the
+cursor to the title if you started there, the note remains open, Notes still has
+focus and you have not moved focus elsewhere.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 If the list cannot load because the connection is unavailable, check the connection
 and try again. If a selected note is no longer available, choose another note or
@@ -408,8 +414,10 @@ or restoring a revision.
 Markdown source shows: "This note has conflicts. The stored text was kept. Open
 it in the Vera editor to resolve them."
 
-Choose History to see the note's revisions, newest first, and select a revision
-to see its changes. Load more lists earlier revisions. The list holds up to 200
+The revision beside the Note and History tabs shows the saved revision. Choose
+History to see the note's revisions, newest first, and select a revision to see
+its changes. Each row shows the revision, author and kind, with the relative
+time underneath. Load more lists earlier revisions. The list holds up to 200
 rows; loading more then drops the newest page, and Back to latest returns to the
 first page. Restore makes the selected revision the current text as a new
 revision, so the later history stays available.
@@ -448,9 +456,11 @@ or label alone does not make a paragraph embed: `![[Crow's nest#Lookout]]` and
 `![[Crow's nest|the lookout]]` remain unresolved. Sized image embeds such as
 `![[image.png|300]]` continue to show the image.
 
-Backlinks at the bottom of a note show the linking note and paragraph, newest
-first, 50 at a time. When the open note receives a remote revision, its embeds
-and current backlinks page refresh. A resolved embed also refreshes when its
+Backlinks at the bottom of the Note tab show the linking note and paragraph,
+newest first, 50 at a time. Their excerpts show wiki link labels or titles without
+link markup. When there are none, the section says `No backlinks.` When the open
+note receives a remote revision, its embeds and current backlinks page refresh.
+A resolved embed also refreshes when its
 target receives a revision. Reopen the note to refresh backlinks after changes
 only to another note, or to recheck an unresolved embed or a target rename. A
 missing link stays unresolved, and a missing embed shows a placeholder. If a

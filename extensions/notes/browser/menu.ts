@@ -1,3 +1,23 @@
+export function sizeMenu(menu: HTMLElement): { width: number; height: number; margin: number } {
+    const doc = menu.ownerDocument;
+    const view = doc.defaultView!;
+    const space = Number.parseFloat(view.getComputedStyle(menu).getPropertyValue("--vera-space"));
+    const margin = Math.max(0, (Number.isFinite(space) ? space : 4) * 2);
+    const width = doc.documentElement.clientWidth;
+    const height = doc.documentElement.clientHeight;
+    menu.style.boxSizing = "border-box";
+    menu.style.width = "max-content";
+    menu.style.minWidth = "0";
+    menu.style.maxWidth = `${Math.max(0, width - margin * 2)}px`;
+    menu.style.maxHeight = `${Math.max(0, height - margin * 2)}px`;
+    menu.style.overflow = "auto";
+    return { width, height, margin };
+}
+
+export function boundMenuPosition(value: number, size: number, frame: number, margin: number): number {
+    return Math.max(margin, Math.min(value, frame - margin - size));
+}
+
 export interface AccessibleMenuOptions {
     icon?: "more" | "upload";
     className?: string;
@@ -143,18 +163,16 @@ export class AccessibleMenu {
     };
 
     private readonly position = (): void => {
-        const width = this.window.innerWidth;
-        const height = this.window.innerHeight;
-        this.menu.style.maxWidth = `${width}px`;
-        this.menu.style.maxHeight = `${height}px`;
-        this.menu.style.overflow = "auto";
+        const { width, height, margin } = sizeMenu(this.menu);
         const anchor = this.trigger.getBoundingClientRect();
         const rect = this.menu.getBoundingClientRect();
-        const left = Math.max(0, Math.min(anchor.left, width - rect.width));
+        const preferredLeft = (anchor.left + anchor.right) / 2 >= width / 2
+            ? anchor.right - rect.width
+            : anchor.left;
         const below = anchor.bottom;
         const above = anchor.top - rect.height;
-        const top = below + rect.height <= height ? below : above >= 0 ? above : Math.max(0, height - rect.height);
-        this.menu.style.left = `${left}px`;
-        this.menu.style.top = `${top}px`;
+        const preferredTop = below + rect.height <= height - margin ? below : above >= margin ? above : below;
+        this.menu.style.left = `${boundMenuPosition(preferredLeft, rect.width, width, margin)}px`;
+        this.menu.style.top = `${boundMenuPosition(preferredTop, rect.height, height, margin)}px`;
     };
 }

@@ -28,6 +28,7 @@ class NoteUnavailableError extends Error {
 }
 
 class NotesPage {
+    private readonly createButton: HTMLButtonElement;
     private readonly search: HTMLInputElement;
     private readonly list: HTMLElement;
     private readonly paging: HTMLElement;
@@ -40,6 +41,7 @@ class NotesPage {
     private listGeneration = 0;
     private searchTimer: ReturnType<typeof setTimeout> | undefined;
     private switching = false;
+    private focusedNote: string | undefined;
     private stopped = false;
     private picker: EditorPicker | undefined;
     private pages: readonly EditorPage[] = [];
@@ -59,8 +61,8 @@ class NotesPage {
         header.className = "notes-header";
         const heading = document.createElement("h1");
         heading.textContent = "Notes";
-        const create = button("New note", () => void this.create());
-        create.classList.add("notes-button-primary");
+        this.createButton = button("New note", () => void this.create());
+        this.createButton.classList.add("notes-button-primary");
         const actions = document.createElement("div");
         actions.className = "notes-header-actions";
         this.uploadControls = uploadPicker({
@@ -69,9 +71,13 @@ class NotesPage {
             filesLabel: "Files",
             folderLabel: "Folder",
             upload: files => this.upload(files),
-            onError: error => this.showError(error),
+            onCancel: () => this.active?.restoreTitleFocus(),
+            onError: error => {
+                this.showError(error);
+                this.active?.restoreTitleFocus();
+            },
         });
-        actions.append(this.uploadControls.element, create);
+        actions.append(this.uploadControls.element, this.createButton);
         header.append(heading, actions);
         const tools = document.createElement("div");
         tools.className = "notes-tools";
@@ -165,6 +171,11 @@ class NotesPage {
 
     private renderList(): void {
         const scrollTop = this.list.scrollTop;
+        const hadFocus = this.list.contains(document.activeElement);
+        const focusedId = this.notes.some(note => note.id === this.focusedNote)
+            ? this.focusedNote
+            : this.notes.find(note => note.id === this.active?.id)?.id ?? this.notes[0]?.id;
+        this.focusedNote = focusedId;
         this.list.replaceChildren();
         if (this.notes.length === 0) {
             const empty = document.createElement("p");
@@ -176,6 +187,23 @@ class NotesPage {
             const row = document.createElement("button");
             row.type = "button";
             row.className = "notes-row";
+            row.tabIndex = note.id === focusedId ? 0 : -1;
+            row.addEventListener("focus", () => {
+                this.focusedNote = note.id;
+                for (const item of this.list.querySelectorAll<HTMLButtonElement>(".notes-row")) item.tabIndex = item === row ? 0 : -1;
+            });
+            row.addEventListener("keydown", event => {
+                const rows = Array.from(this.list.querySelectorAll<HTMLButtonElement>(".notes-row"));
+                const index = rows.indexOf(row);
+                let next = index;
+                if (event.key === "ArrowDown") next = Math.min(index + 1, rows.length - 1);
+                else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+                else if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = rows.length - 1;
+                else return;
+                event.preventDefault();
+                rows[next]?.focus();
+            });
             if (note.id === this.active?.id) row.setAttribute("aria-current", "true");
             const title = document.createElement("span");
             title.className = "notes-row-title";
@@ -188,6 +216,7 @@ class NotesPage {
             row.addEventListener("click", () => void this.open(note.id));
             this.list.append(row);
         }
+        if (hadFocus) this.list.querySelector<HTMLButtonElement>('.notes-row[tabindex="0"]')?.focus();
         this.list.scrollTop = scrollTop;
         this.paging.replaceChildren();
         if (this.cursor !== null) {
@@ -211,21 +240,22 @@ class NotesPage {
             else if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
             return;
         }
-        this.switching = true;
+        this.setSwitching(true);
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
-            await this.showNote(id, false, paragraph, blockId, rev, heading);
+            await this.showNote(id, paragraph, blockId, rev, heading);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
         }
     }
 
     private async create(): Promise<void> {
         if (this.switching) return;
-        this.switching = true;
+        const previous = this.active;
+        this.setSwitching(true);
+        let focusTitle = false;
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
             const created = await this.api.create();
@@ -233,19 +263,22 @@ class NotesPage {
             if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
             this.search.value = "";
             this.cursor = null;
-            await this.showNote(created.id, true);
+            await this.showNote(created.id);
+            focusTitle = true;
             await this.refresh();
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
+            if (focusTitle && !this.stopped) this.active?.focusTitle();
+            else if (!this.stopped && this.active === previous) previous?.restoreTitleFocus();
         }
     }
 
     private async upload(files: ImportFiles): Promise<void> {
         if (this.switching) throw new Error("Another note operation is in progress.");
-        this.switching = true;
+        const previous = this.active;
+        this.setSwitching(true);
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
             const uploaded = await this.api.upload(files);
@@ -268,12 +301,12 @@ class NotesPage {
             }
             await this.refresh();
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
+            if (!this.stopped && this.active === previous) previous?.restoreTitleFocus();
         }
     }
 
-    private async showNote(id: string, focusTitle = false, paragraph: number | null = null, blockId?: string | null, rev?: number, heading?: string | null): Promise<void> {
+    private async showNote(id: string, paragraph: number | null = null, blockId?: string | null, rev?: number, heading?: string | null): Promise<void> {
         const previous = this.active;
         const previousText = previous?.text();
         const note = await this.api.read(id).catch((error: unknown) => {
@@ -307,6 +340,7 @@ class NotesPage {
             restored: (target, line, targetBlock, targetRev) => void this.openRestored(target, line, targetBlock, targetRev),
         });
         const active = this.active;
+        active.setSwitching(this.switching);
         this.selected = null;
         this.pages = [];
         this.picker = new EditorPicker(editor => void this.selectEditor(editor), () => void this.makeDefault());
@@ -317,7 +351,6 @@ class NotesPage {
         this.editor = this.active.element;
         this.showError();
         this.renderList();
-        if (focusTitle) this.active.focusTitle();
         if (heading != null) this.active.scrollToHeading(heading);
         else if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
         await this.loadEditors(active);
@@ -325,19 +358,18 @@ class NotesPage {
 
     private async openRestored(id: string, paragraph: number | null, blockId?: string | null, rev?: number): Promise<void> {
         if (this.switching) return;
-        this.switching = true;
+        this.setSwitching(true);
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
             if (this.active?.id === id) {
                 if (paragraph !== null) await this.active.scrollToParagraph(paragraph, blockId, rev);
                 return;
             }
-            await this.showNote(id, false, paragraph, blockId, rev);
+            await this.showNote(id, paragraph, blockId, rev);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
         }
     }
 
@@ -365,17 +397,18 @@ class NotesPage {
 
     private async selectEditor(editor: EditorIdentity | null): Promise<void> {
         if (this.switching || this.stopped || this.active === undefined) return;
-        this.switching = true;
+        const active = this.active;
+        this.setSwitching(true);
         this.updatePicker();
         try {
             this.showEditorError();
             if (editor === null) this.selected = null;
-            else await this.openEditor(editor, this.active);
+            else await this.openEditor(editor, active);
         } catch (error) {
             if (!this.stopped) this.showEditorError(error);
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
+            if (!this.stopped && this.active === active) active.restoreTitleFocus();
         }
     }
 
@@ -390,7 +423,8 @@ class NotesPage {
 
     private async makeDefault(): Promise<void> {
         if (this.switching || this.stopped || this.active === undefined) return;
-        this.switching = true;
+        const active = this.active;
+        this.setSwitching(true);
         this.updatePicker();
         try {
             this.showEditorError();
@@ -398,9 +432,16 @@ class NotesPage {
         } catch (error) {
             if (!this.stopped) this.showEditorError(error);
         } finally {
-            this.switching = false;
-            this.updatePicker();
+            this.setSwitching(false);
+            if (!this.stopped && this.active === active) active.restoreTitleFocus();
         }
+    }
+
+    private setSwitching(disabled: boolean): void {
+        this.switching = disabled;
+        this.createButton.disabled = disabled;
+        this.active?.setSwitching(disabled);
+        this.updatePicker();
     }
 
     private updatePicker(): void {

@@ -1,3 +1,5 @@
+import { boundMenuPosition, sizeMenu } from "./menu.ts";
+
 export interface ContextMenuItem {
     readonly label: string;
     readonly run: () => void;
@@ -30,9 +32,10 @@ export function showContextMenu(
         close();
     };
     const place = (): void => {
+        const { width, height, margin } = sizeMenu(menu);
         const bounds = menu.getBoundingClientRect();
-        menu.style.left = `${Math.max(0, Math.min(x, view.innerWidth - bounds.width))}px`;
-        menu.style.top = `${Math.max(0, Math.min(y, view.innerHeight - bounds.height))}px`;
+        menu.style.left = `${boundMenuPosition(x, bounds.width, width, margin)}px`;
+        menu.style.top = `${boundMenuPosition(y, bounds.height, height, margin)}px`;
     };
     const buttons = items.map(item => {
         const button = doc.createElement("button");

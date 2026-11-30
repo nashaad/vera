@@ -1,4 +1,5 @@
 import { diffLines, diffWordsWithSpace } from "diff";
+import { relativeTime } from "../../../clients/ui/src/protocol/sessions.ts";
 import type { NoteRevision } from "../types.ts";
 import { NotesApi } from "./api.ts";
 
@@ -22,6 +23,7 @@ export class HistoryView {
     constructor(private readonly api: NotesApi, private readonly id: string, private readonly restore: (rev: number) => Promise<void>) {
         this.element.className = "notes-history";
         const sidebar = document.createElement("div");
+        sidebar.className = "notes-history-sidebar";
         this.list.setAttribute("aria-label", "Revisions");
         this.paging.className = "notes-history-paging";
         this.detail.className = "notes-history-detail";
@@ -81,7 +83,18 @@ export class HistoryView {
             row.type = "button";
             row.className = "notes-history-row";
             if (revision.rev === this.selectedRev) row.setAttribute("aria-current", "true");
-            row.textContent = `rev ${revision.rev} · ${revision.author} · ${revision.kind} · ${new Date(revision.createdAt).toLocaleString()}`;
+            const number = document.createElement("strong");
+            number.textContent = `rev ${revision.rev}`;
+            const author = document.createElement("span");
+            author.className = "notes-history-author";
+            author.textContent = `${revision.author} · ${revision.kind}`;
+            author.title = author.textContent;
+            const time = document.createElement("span");
+            time.className = "notes-row-date";
+            time.textContent = relativeTime(revision.createdAt, Date.now());
+            time.title = new Date(revision.createdAt).toLocaleString();
+            row.setAttribute("aria-label", `rev ${revision.rev}, ${revision.author}, ${revision.kind}, ${time.textContent}`);
+            row.append(number, author, time);
             row.addEventListener("click", () => void this.select(revision.rev));
             this.list.append(row);
         }

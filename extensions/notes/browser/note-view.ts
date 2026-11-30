@@ -27,6 +27,7 @@ import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 import { sourceChangeSet } from "./source-change-set.ts";
+import { TitleFocus } from "./title-focus.ts";
 import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
@@ -44,6 +45,7 @@ interface PendingLinkClick {
 export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
+    private readonly titleFocus: TitleFocus;
     private readonly status: HTMLElement;
     private readonly contextNotice: HTMLElement;
     private readonly uploadWarnings: HTMLElement;
@@ -77,6 +79,8 @@ export class NoteView {
     private readonly editor: HTMLElement;
     private readonly noteTab: HTMLButtonElement;
     private readonly historyTab: HTMLButtonElement;
+    private readonly revision: HTMLElement;
+    private readonly noteBody: HTMLElement;
     private history: HistoryView | undefined;
     private transition: Promise<void> | undefined;
     private destroyed = false;
@@ -99,6 +103,7 @@ export class NoteView {
         this.title.className = "notes-title";
         this.title.setAttribute("aria-label", "Note title");
         this.title.value = note.title;
+        this.titleFocus = new TitleFocus(this.title);
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
             if (event.key === "Enter") this.title.blur();
@@ -140,7 +145,11 @@ export class NoteView {
             folderLabel: "Upload folder into this note",
             extraItems: [exportButton],
             upload: files => this.upload(files),
-            onError: error => this.showOperationError("Upload failed", error),
+            onCancel: () => this.restoreTitleFocus(),
+            onError: error => {
+                this.showOperationError("Upload failed", error);
+                this.restoreTitleFocus();
+            },
         });
         actions.append(this.uploadControls.element);
         head.append(actions);
@@ -155,14 +164,20 @@ export class NoteView {
         this.historyTab.textContent = "History";
         this.noteTab.addEventListener("click", () => this.showNote());
         this.historyTab.addEventListener("click", () => void this.showHistory());
-        tabs.append(this.noteTab, this.historyTab);
+        this.revision = document.createElement("span");
+        this.revision.className = "notes-revision";
+        this.revision.textContent = `rev ${note.rev}`;
+        tabs.append(this.noteTab, this.historyTab, this.revision);
+        this.noteBody = document.createElement("div");
+        this.noteBody.className = "notes-note-body";
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.editor);
+        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody);
+        this.noteBody.append(this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
-        this.element.append(this.links.backlinks);
+        this.noteBody.append(this.links.backlinks);
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
         const resolveImageEmbed = imageEmbed(resolve);
         this.buffer = new EditorBuffer(
@@ -267,6 +282,7 @@ export class NoteView {
             blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
             unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
             applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
+            onSaved: (_base, rev) => this.updateRevision(rev),
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
         });
@@ -413,6 +429,7 @@ export class NoteView {
             if (!this.destroyed) {
                 this.title.readOnly = false;
                 this.buffer.setReadOnly(false);
+                this.restoreTitleFocus();
             }
             this.busy = false;
         }
@@ -459,6 +476,19 @@ export class NoteView {
         actions?.prepend(element);
     }
 
+    setSwitching(disabled: boolean): void {
+        if (disabled) this.titleFocus.capture();
+        this.title.disabled = disabled;
+    }
+
+    restoreTitleFocus(): void {
+        this.titleFocus.restore();
+    }
+
+    private updateRevision(rev: number): void {
+        this.revision.textContent = `rev ${rev}`;
+    }
+
     focusTitle(): void {
         this.title.focus();
         this.title.select();
@@ -484,6 +514,7 @@ export class NoteView {
     destroy(): void {
         this.stopped = true;
         this.destroyed = true;
+        this.titleFocus.destroy();
         this.closeContextMenu?.(false);
         this.uploadControls.destroy();
         this.links.destroy();
@@ -501,6 +532,7 @@ export class NoteView {
         }
         if (!await this.saver.saveNow()) throw new Error("Save the open note before restoring.");
         await this.saver.restore(rev => this.api.restoreBlock(id, blockId, rev));
+        this.updateRevision(this.saver.snapshot().rev);
     }
 
     private async copyParagraph(paragraph: number, originalDocument: string): Promise<void> {
@@ -512,6 +544,7 @@ export class NoteView {
             const target = mapBlock(originalDocument, this.buffer.getText(), originalBlock);
             if (!target) throw new Error("The paragraph changed. Try copying the link again.");
             const id = await this.saver.blockId(() => target.start, (rev, index) => this.api.blockId(this.id, rev, index));
+            this.updateRevision(this.saver.snapshot().rev);
             if (this.destroyed) return;
             const current = await this.api.read(this.id);
             if (this.destroyed) return;
@@ -568,10 +601,14 @@ export class NoteView {
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
         this.editor.hidden = true;
+        this.noteBody.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
                 || this.conflicts.isPaused() || this.rows.size > 0) {
-                if (!this.destroyed) this.editor.hidden = false;
+                if (!this.destroyed) {
+                    this.editor.hidden = false;
+                    this.noteBody.hidden = false;
+                }
                 return;
             }
             this.noteTab.removeAttribute("aria-current");
@@ -590,6 +627,7 @@ export class NoteView {
         this.history?.element.remove();
         this.history = undefined;
         this.editor.hidden = false;
+        this.noteBody.hidden = false;
         this.historyTab.removeAttribute("aria-current");
         this.noteTab.setAttribute("aria-current", "true");
     }
@@ -642,6 +680,7 @@ export class NoteView {
     }
 
     private showStatus(status: SaveStatus, message?: string): void {
+        if (status === "saved" && this.saver !== undefined) this.updateRevision(this.saver.snapshot().rev);
         this.status.classList.toggle("notes-error", status === "error");
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
@@ -688,6 +727,7 @@ export class NoteView {
             this.showMarks(text, changes.marks);
         });
         if (applied) {
+            this.updateRevision(this.saver.snapshot().rev);
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
             this.imageVersion++;
