@@ -27,6 +27,7 @@ import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 import { sourceChangeSet } from "./source-change-set.ts";
+import { TitleFocus } from "./title-focus.ts";
 import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
@@ -44,6 +45,7 @@ interface PendingLinkClick {
 export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
+    private readonly titleFocus: TitleFocus;
     private readonly status: HTMLElement;
     private readonly contextNotice: HTMLElement;
     private readonly uploadWarnings: HTMLElement;
@@ -101,6 +103,7 @@ export class NoteView {
         this.title.className = "notes-title";
         this.title.setAttribute("aria-label", "Note title");
         this.title.value = note.title;
+        this.titleFocus = new TitleFocus(this.title);
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
             if (event.key === "Enter") this.title.blur();
@@ -142,7 +145,11 @@ export class NoteView {
             folderLabel: "Upload folder into this note",
             extraItems: [exportButton],
             upload: files => this.upload(files),
-            onError: error => this.showOperationError("Upload failed", error),
+            onCancel: () => this.restoreTitleFocus(),
+            onError: error => {
+                this.showOperationError("Upload failed", error);
+                this.restoreTitleFocus();
+            },
         });
         actions.append(this.uploadControls.element);
         head.append(actions);
@@ -422,6 +429,7 @@ export class NoteView {
             if (!this.destroyed) {
                 this.title.readOnly = false;
                 this.buffer.setReadOnly(false);
+                this.restoreTitleFocus();
             }
             this.busy = false;
         }
@@ -469,7 +477,12 @@ export class NoteView {
     }
 
     setSwitching(disabled: boolean): void {
+        if (disabled) this.titleFocus.capture();
         this.title.disabled = disabled;
+    }
+
+    restoreTitleFocus(): void {
+        this.titleFocus.restore();
     }
 
     private updateRevision(rev: number): void {
@@ -501,6 +514,7 @@ export class NoteView {
     destroy(): void {
         this.stopped = true;
         this.destroyed = true;
+        this.titleFocus.destroy();
         this.closeContextMenu?.(false);
         this.uploadControls.destroy();
         this.links.destroy();

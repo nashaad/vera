@@ -8,6 +8,7 @@ export interface UploadPickerOptions {
     readonly folderLabel: string;
     readonly extraItems?: readonly HTMLButtonElement[];
     readonly upload: (files: ImportFiles) => Promise<void>;
+    readonly onCancel?: () => void;
     readonly onError: (error: unknown) => void;
 }
 
@@ -58,7 +59,10 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
     };
     const picked = (input: HTMLInputElement, fromFolder: boolean): void => {
         const selected = Array.from(input.files ?? []);
-        if (selected.length === 0) return;
+        if (selected.length === 0) {
+            options.onCancel?.();
+            return;
+        }
         const markdown = markdownFiles(selected);
         if (markdown.length === 0) {
             options.onError(new Error("Choose a .md file to upload."));
@@ -88,12 +92,15 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
             choose.hidden = true;
             choose.replaceChildren();
             input.value = "";
+            options.onCancel?.();
         });
         choose.replaceChildren(label, confirm, cancel);
         choose.hidden = false;
     };
     files.addEventListener("change", () => picked(files, false));
     folder.addEventListener("change", () => picked(folder, true));
+    files.addEventListener("cancel", () => options.onCancel?.());
+    folder.addEventListener("cancel", () => options.onCancel?.());
     return { element, destroy: () => menu.destroy() };
 }
 

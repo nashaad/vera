@@ -325,6 +325,9 @@ containing a pipe. In Markdown source, these are saved as `[[Crow\|label]]` and
 
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
+After choosing an editor, changing the default or uploading, Notes restores the
+cursor to the title if you started there, the note remains open, Notes still has
+focus and you have not moved focus elsewhere.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
 If the list cannot load because the connection is unavailable, check the connection
 and try again. If a selected note is no longer available, choose another note or

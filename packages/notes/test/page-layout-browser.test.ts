@@ -89,6 +89,39 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
         await page.locator(".cm-line").first().waitFor();
         await page.locator(".notes-backlinks").getByText("Harbor backlink").waitFor({ state: "attached" });
 
+        const search = page.getByRole("searchbox", { name: "Search notes" });
+        await search.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        const themes = Array.from(new Bun.Glob("*.json").scanSync("clients/ui/src/theme/themes"));
+        expect(themes.length).toBeGreaterThan(0);
+        for (const name of themes) {
+            const theme = await Bun.file(`clients/ui/src/theme/themes/${name}`).json() as { palette: Record<string, string>; colors: Record<string, string> };
+            const focus = theme.palette[theme.colors.focus!];
+            expect(focus).toBeDefined();
+            await page.evaluate(color => document.documentElement.style.setProperty("--vera-focus", color!), focus);
+            const searchFocus = await search.evaluate(input => {
+                const field = input.closest<HTMLElement>(".notes-search-field")!;
+                const probe = document.createElement("span");
+                probe.style.color = "var(--vera-focus)";
+                field.append(probe);
+                const focusColor = getComputedStyle(probe).color;
+                probe.remove();
+                return {
+                    focused: input === document.activeElement,
+                    focusVisible: input.matches(":focus-visible"),
+                    outline: getComputedStyle(input).outlineStyle,
+                    fieldBorder: getComputedStyle(field).borderColor,
+                    focusColor,
+                };
+            });
+            expect(searchFocus.focused).toBe(true);
+            expect(searchFocus.focusVisible).toBe(true);
+            expect(searchFocus.outline).toBe("none");
+            expect(searchFocus.fieldBorder).toBe(searchFocus.focusColor);
+        }
+        await page.evaluate(() => document.documentElement.style.removeProperty("--vera-focus"));
+
         for (const width of [360, 720, 1200]) {
             await page.setViewportSize({ width, height: 900 });
             const dimensions = await page.evaluate(() => ({
