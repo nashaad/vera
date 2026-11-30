@@ -138,6 +138,44 @@ test("table links index and export labels and escaped title pipes", async () => 
     }
 });
 
+test("file-backed CRLF refs preserve tables and fenced regions", () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-table-regions-"));
+    const path = join(root, "notes.db");
+    const store = NotesStore.open(path);
+    const raw = new Database(path);
+    try {
+        raw.exec("PRAGMA foreign_keys = ON");
+        while (indexNotesBatch(raw)) {}
+        const target = store.create({ title: "Crow", text: "# Crow", author: "person" });
+        const literal = store.create({ title: "Crow|Map", text: "# Map", author: "person" });
+        const text = [
+            "# Source",
+            "",
+            "| First | Second |",
+            "| --- | --- |",
+            `| ${encodeTablePipes("[[Crow|label]]")} | ${encodeTablePipes("[[Crow\\|Map]]")} |`,
+            "",
+            "```text",
+            "ignore [[Crow|label]]",
+            "```",
+            "",
+            "Outside [[Crow|label]]",
+        ].join("\r\n");
+        const source = store.create({ title: "Source", text, author: "person" });
+        expect(raw.query("SELECT from_line, to_doc, to_id FROM refs WHERE from_doc = ? ORDER BY ordinal").all(source.id)).toEqual([
+            { from_line: 4, to_doc: target.id, to_id: null },
+            { from_line: 4, to_doc: literal.id, to_id: null },
+            { from_line: 10, to_doc: target.id, to_id: null },
+        ]);
+        expect(store.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([4, 10]);
+        expect(store.backlinks(literal.id).backlinks.map(row => row.paragraph)).toEqual([4]);
+    } finally {
+        raw.close();
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("completed old indexes gain link forms when the source is next saved", () => {
     const root = mkdtempSync(join(tmpdir(), "notes-link-lazy-"));
     const path = join(root, "notes.db");
