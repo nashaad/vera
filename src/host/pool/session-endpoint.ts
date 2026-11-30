@@ -77,6 +77,7 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     resume(path: string, options?: SessionResumeOptions): Promise<RoutedSession>;
     release(id: string): Promise<readonly string[] | undefined>;
     list(): Promise<readonly RegisteredAgentSummary[]>;
+    workRows(ids: readonly string[]): Promise<Readonly<Record<string, import("../protocol.ts").WorkRowFacts>>>;
     rememberStored(summary: RegisteredAgentSummary): Promise<void>;
     forgetStored(id: string): Promise<void>;
     rename(id: string, name: string | null, reserved?: boolean): Promise<RenameSessionOutcome>;

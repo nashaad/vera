@@ -178,6 +178,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "create_agent":
         case "resume_agent":
         case "list_agents":
+        case "get_work_rows":
         case "locate_agent":
         case "shutdown_if_idle":
         case "shutdown_for_replacement":
@@ -268,6 +269,7 @@ export interface StartHostServerOptions {
     readonly listAgents?: () =>
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>;
+    readonly readWorkRows?: (ids: readonly string[]) => Promise<Readonly<Record<string, import("./protocol.ts").WorkRowFacts>>>;
     readonly listAgentsWithAvailability?: () => Promise<{
         readonly agents: readonly RegisteredAgentSummary[];
         readonly unavailableWorkers: readonly string[];
@@ -618,6 +620,7 @@ async function startListener(
             options.routeRequest,
             options.listAgents ?? (() => []),
             options.listAgentsWithAvailability,
+            options.readWorkRows,
             options.readSessionFacts ?? ((sessions) => Promise.resolve(sessions)),
             options.listBackgroundAgents ?? (() => {
                 const agents = options.listAgents?.();
@@ -920,6 +923,7 @@ function receiveConnection(
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>,
     listAgentsWithAvailability: StartHostServerOptions["listAgentsWithAvailability"],
+    readWorkRows: StartHostServerOptions["readWorkRows"],
     readSessionFacts: (
         sessions: readonly RegisteredAgentSummary[],
         include: readonly SessionFactName[],
@@ -2047,6 +2051,19 @@ function receiveConnection(
                     ...reasonOf(error),
                 }),
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "get_work_rows") {
+            clearDeadline();
+            finished = true;
+            if (readWorkRows === undefined) {
+                void send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                    .then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            void readWorkRows(request.session_ids.slice(0, 100))
+                .then((sessions) => send({ type: "work_rows", sessions }))
+                .then(() => socket.end(), () => socket.destroy());
             return;
         }
         if (request?.type === "list_agents") {

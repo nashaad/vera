@@ -1533,6 +1533,79 @@ test("a latest page that reaches the first live entry points older when the file
     }
 });
 
+test("work row facts track live turn, waiting, and tool events", () => {
+    const agent = new ResidentAgent("agent-1", "/work/one");
+    const originalNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+        expect(agent.workRowFacts).toEqual({});
+        agent.engine.send({ type: "history", entries: [{ kind: "tool_result", tool: "old", output: "", isError: false }], status: "working", seq: 0 });
+        expect(agent.workRowFacts).toEqual({});
+        agent.engine.send({ type: "user_prompt", content: "hello", seq: 1 });
+        now = 2000;
+        agent.engine.send({ type: "status", state: "working", seq: 2 });
+        agent.engine.send({ type: "ui_request", requestId: "oob", request: { type: "user_question", question: "Outside?", choices: [], outOfBand: true }, seq: 3 });
+        expect(agent.workRowFacts).toEqual({ turn_started_at: 1000 });
+        agent.engine.send({ type: "ui_request", requestId: "q", request: { type: "user_question", question: "Continue?", choices: [] }, seq: 4 });
+        now = 3000;
+        agent.engine.send({ type: "ui_request_closed", requestId: "oob", seq: 5 });
+        expect(agent.workRowFacts).toEqual({ turn_started_at: 1000, waiting_started_at: 2000 });
+        agent.engine.send({ type: "ui_request_closed", requestId: "q", seq: 6 });
+        agent.engine.send({ type: "tool_started", tool: "read", args: {}, seq: 7 });
+        expect(agent.workRowFacts).toEqual({ turn_started_at: 1000, last_tool: { name: "read", at: 3000 } });
+        now = 4000;
+        agent.engine.send({ type: "tool_finished", tool: "read", output: "", seq: 8 });
+        agent.engine.send({ type: "turn_finished", seq: 9 });
+        expect(agent.workRowFacts).toEqual({ last_tool: { name: "read", at: 3000 } });
+        agent.engine.send({ type: "status", state: "working", seq: 10 });
+        agent.engine.send({ type: "ui_request", requestId: "q2", request: { type: "user_question", question: "Again?", choices: [] }, seq: 11 });
+        expect(agent.workRowFacts).toEqual({ turn_started_at: 4000, waiting_started_at: 4000, last_tool: { name: "read", at: 3000 } });
+        agent.fail("failure", "failed");
+        expect(agent.workRowFacts).toEqual({ last_tool: { name: "read", at: 3000 } });
+    } finally {
+        Date.now = originalNow;
+        agent.close();
+    }
+});
+
+test("work row turn start is absent while idle and resets for the next turn", () => {
+    const agent = new ResidentAgent("agent-1", "/work/one");
+    const originalNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+        agent.engine.send({ type: "status", state: "working", seq: 1 });
+        expect(agent.workRowFacts.turn_started_at).toBe(1000);
+        now = 2000;
+        agent.engine.send({ type: "status", state: "idle", seq: 2 });
+        expect(agent.workRowFacts.turn_started_at).toBeUndefined();
+        now = 3000;
+        agent.engine.send({ type: "status", state: "working", seq: 3 });
+        expect(agent.workRowFacts.turn_started_at).toBe(3000);
+    } finally {
+        Date.now = originalNow;
+        agent.close();
+    }
+});
+
+test("work row facts use context measurements from live events and restored histories", () => {
+    const agent = new ResidentAgent("agent-1", "/work/one");
+    try {
+        agent.engine.send({ type: "history", entries: [], context: { tokens: 17, estimated: true }, seq: 0 });
+        expect(agent.workRowFacts).toEqual({ context: { used: 17 } });
+        agent.engine.send({ type: "context", measurement: { tokens: 31, capacity: 100, estimated: true, projection: { estimatedTokens: 30, components: [
+            { kind: "message", id: "a", owner: "session", source: "user", displayName: "User", count: 1, estimatedTokens: 12 },
+            { kind: "tool_schema", id: "b", owner: "engine", source: "tool", displayName: "Read", count: 1, estimatedTokens: 18 },
+        ] } }, seq: 1 });
+        expect(agent.workRowFacts).toEqual({ context: { used: 31, window: 100 } });
+        agent.engine.send({ type: "history", entries: [], context: { tokens: 50, capacity: 200, estimated: false }, seq: 1 });
+        expect(agent.workRowFacts).toEqual({ context: { used: 50, window: 200 } });
+    } finally {
+        agent.close();
+    }
+});
+
 test("held turns refuse a new prompt and leave the delivery wake for the next host", async () => {
     let held = false;
     const agent = new ResidentAgent("agent-1", "/work/one", {

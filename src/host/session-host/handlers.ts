@@ -1,4 +1,5 @@
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
+import { WorkRowBranchCache } from "../work-row-branch.ts";
 import type { HostLog } from "../host-log.ts";
 import type { SessionEndReason } from "../../sdk/hooks.ts";
 import { basename } from "node:path";
@@ -64,6 +65,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "readNewSessionAgents"
     | "readFolderCustomizations"
     | "listAgents"
+    | "readWorkRows"
     | "readSessionFacts"
     | "listBackgroundAgents"
     | "readWorkIndex"
@@ -140,6 +142,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         modelFailureLedgerPath, storedSessionIndex, storedSessions, eventLogPathForId,
         forgetRestartRecords, recentScheduleRuns, onWorkChanged, hostLog } = options;
     const restoringSessions = options.restoringSessions ?? new Map();
+    const branchCache = new WorkRowBranchCache();
     const resumeSession = (sessionPath: string, ownershipTransfer = false) =>
         resumeOrFind(registry, sessionPath, restoringSessions, ownershipTransfer);
     const resumeSessionReserved = (sessionPath: string, ownershipTransfer = false) =>
@@ -312,6 +315,19 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             await storedSessions,
             registry.list(),
         ),
+        async readWorkRows(ids) {
+            await storedSessions;
+            const rows: Record<string, import("../protocol.ts").WorkRowFacts> = Object.create(null);
+            await Promise.all(ids.slice(0, 100).map(async (id) => {
+                const entry = registry.agents.get(id);
+                const stored = storedSessionIndex.get(id);
+                if (entry === undefined && stored === undefined) return;
+                const workspace = entry?.agent.workspace ?? stored?.workspace;
+                const branch = workspace === undefined ? undefined : await branchCache.read(workspace);
+                rows[id] = { ...entry?.agent.workRowFacts, ...(branch === undefined ? {} : { branch }) };
+            }));
+            return rows;
+        },
         readSessionFacts: (sessions, include) =>
             enrichSessionsWithFacts(
                 sessions,

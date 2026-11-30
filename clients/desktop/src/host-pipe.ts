@@ -5,6 +5,15 @@ import type { DesktopEvent } from "../../ui/src/protocol/bridge.ts";
 const MAX_FRAME_BYTES = 1_048_576;
 const EXCHANGE_TIMEOUT_MS = 10_000;
 
+function isOptionalWorkRequest(text: string): boolean {
+    try {
+        const request = JSON.parse(text) as { readonly type?: unknown } | null;
+        return request?.type === "get_work_rows";
+    } catch {
+        return false;
+    }
+}
+
 // The host answers one request per connection and closes it. Each frame the UI
 // sends gets its own connection; the socket path is kept for reconnects.
 // Replies are framed per connection and forwarded as whole lines, so two
@@ -28,6 +37,7 @@ export class HostPipe {
         const socketPath = this.socketPath;
         if (socketPath === undefined) return;
         const generation = this.generation;
+        const optionalWork = isOptionalWorkRequest(text);
         const socket = createConnection(socketPath);
         socket.setEncoding("utf8");
         this.sockets.add(socket);
@@ -44,7 +54,7 @@ export class HostPipe {
             if (lost) return;
             lost = true;
             socket.destroy();
-            if (current()) this.emit({ type: "disconnected", reason });
+            if (current() && !optionalWork) this.emit({ type: "disconnected", reason });
         };
         socket.once("connect", () => socket.write(text));
         socket.on("data", (chunk: string) => {

@@ -26,6 +26,15 @@ test("@core Group by survives a save and a fresh store", () => {
     expect(DEFAULT_SIDEBAR_SETTINGS).toEqual({ groupBy: "none" });
 });
 
+test("Work grouping and sidebar grouping survive a save and a fresh store independently", () => {
+    const { path, value } = store();
+    expect(value.save({ groupBy: "folder", workGroupBy: "state" })).toBe(true);
+    expect(new SidebarSettingsStore(path).load()).toEqual({ groupBy: "folder", workGroupBy: "state" });
+    expect(value.save({ groupBy: "folder", workGroupBy: "folder" })).toBe(true);
+    expect(new SidebarSettingsStore(path).load()).toEqual({ groupBy: "folder", workGroupBy: "folder" });
+    expect(parseSidebarSettings({ groupBy: "none", workGroupBy: "unknown" })).toEqual({ groupBy: "none" });
+});
+
 test("@core a damaged or unknown settings file reads as the default, not a guess", () => {
     const { path, value } = store();
     writeFileSync(path, "{ not json", "utf8");

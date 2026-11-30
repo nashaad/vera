@@ -1037,6 +1037,49 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         });
     }
 
+    async workRows(ids: readonly string[]): Promise<Readonly<Record<string, import("../protocol.ts").WorkRowFacts>>> {
+        const assigned = await this.serial(async () => {
+            const requested = [...new Set(ids.slice(0, 100))];
+            const needsScan = this.options.keepResidentOwner !== true || requested.some((id) => !this.owners.has(id));
+            const residents = needsScan ? await this.allResidents() : [];
+            const residentOwners = new Map<string, SessionOwner>();
+            for (const entry of residents) {
+                if (residentOwners.has(entry.session.id)) throw new Error("Session is resident on multiple hosts");
+                residentOwners.set(entry.session.id, entry.owner);
+            }
+            let stored: Map<string, RegisteredAgentSummary> | undefined;
+            const groups = new Map<SessionOwner, string[]>();
+            for (const id of requested) {
+                if (this.options.ownershipUncertain?.() === true && !this.isResident(id)) {
+                    throw new UserFacingError("The session process is unavailable.");
+                }
+                const recorded = this.owners.get(id);
+                let owner = this.options.keepResidentOwner === true && recorded !== undefined
+                    ? recorded : residentOwners.get(id) ?? (recorded === "host" ? undefined : recorded);
+                if (owner === undefined) {
+                    stored ??= new Map((await this.options.host.list()).filter((row) => !row.live).map((row) => [row.id, row]));
+                    const row = stored.get(id);
+                    owner = this.hashOwner(id);
+                    if (row !== undefined) {
+                        await this.endpoint(owner).rememberStored(row);
+                        this.owners.set(id, owner);
+                    }
+                }
+                const group = groups.get(owner) ?? [];
+                group.push(id);
+                groups.set(owner, group);
+            }
+            for (const group of groups.values()) for (const id of group) this.startOperation(id);
+            return groups;
+        });
+        try {
+            const results = await Promise.all([...assigned].map(([owner, group]) => this.endpoint(owner).workRows(group)));
+            return Object.assign(Object.create(null), ...results);
+        } finally {
+            for (const group of assigned.values()) for (const id of group) this.finishOperation(id);
+        }
+    }
+
     async facts(sessions: readonly RegisteredAgentSummary[], include: readonly SessionFactName[]): Promise<readonly RegisteredAgentSummary[]> {
         const assigned = await this.serial(async () => {
             const assigned = new Map<SessionOwner, RegisteredAgentSummary[]>();

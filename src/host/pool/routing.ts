@@ -190,6 +190,12 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         listAgents: () => options.keepResidentOwner === true
             ? snapshots.refreshAndList()
             : router.list(),
+        readWorkRows: (ids: readonly string[]) => {
+            if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+                throw new Error("Invalid work rows request");
+            }
+            return router.workRows(ids.slice(0, 100));
+        },
         listAgentsWithAvailability: () => options.keepResidentOwner === true
             ? snapshots.refreshAndListWithAvailability()
             : router.listWithAvailability(),

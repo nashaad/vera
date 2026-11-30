@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { DesktopEvent } from "../protocol/bridge.ts";
 import { sessionPageOptions } from "../protocol/sessions.ts";
 import { parseSessionCache, sessionCachePath } from "../protocol/sessionCache.ts";
-import { HostProtocolClient, type AgentListFacts, type ListAgentsOptions } from "../protocol/client.ts";
+import { HostProtocolClient, type AgentListFacts, type ListAgentsOptions, type WorkRowFacts } from "../protocol/client.ts";
 import { INITIAL_STATE, reduceConnection, type UiState } from "./connection.ts";
 import { HOST_POLL_MS } from "./frameBudget.ts";
 import { SessionPager } from "./sessionPager.ts";
@@ -18,6 +18,7 @@ export interface HostConnection {
     refreshSessions(): void;
     showMoreSessions(): void;
     listAgents(options?: ListAgentsOptions): Promise<AgentListFacts>;
+    getWorkRows(ids: readonly string[], signal?: AbortSignal): Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>;
 }
 
 export function useHostConnection(log: OutputLog): HostConnection {
@@ -131,6 +132,12 @@ export function useHostConnection(log: OutputLog): HostConnection {
         });
     }, [log]);
 
+    const getWorkRows = useCallback((ids: readonly string[], signal?: AbortSignal) => {
+        const client = clientRef.current;
+        if (client === undefined) return Promise.reject(new Error("The host is not connected."));
+        return client.getWorkRows(ids, signal);
+    }, []);
+
     useEffect(() => {
         const bridge = window.veraDesktop;
         if (bridge === undefined) {
@@ -209,6 +216,7 @@ export function useHostConnection(log: OutputLog): HostConnection {
         state,
         refreshSessions,
         showMoreSessions,
+        getWorkRows,
         reconnect: () => {
             restartRef.current.clear();
             reconnect("Reconnect requested.");

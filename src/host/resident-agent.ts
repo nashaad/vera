@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
+import type { WorkRowFacts } from "./protocol.ts";
 
 import { AsyncQueue } from "../engine/async-queue.ts";
 import {
@@ -151,6 +152,9 @@ export class ResidentAgent {
     private openRequests = new Map<string, UiRequest>();
     private readonly outOfBandRequests = new Set<string>();
     private currentTool: string | undefined;
+    private turnStartedAt: number | undefined;
+    private waitingStartedAt: number | undefined;
+    private lastTool: WorkRowFacts["last_tool"];
     private lastSequence = 0;
     private terminalFailure: AgentUpdate | undefined;
     private isClosed = false;
@@ -710,6 +714,7 @@ export class ResidentAgent {
             this.openRequests.delete(snapshot.requestId);
         } else if (snapshot.type === "tool_started") {
             this.currentTool = snapshot.tool;
+            this.lastTool = { name: snapshot.tool, at: Date.now() };
         } else if (snapshot.type === "tool_finished") {
             this.currentTool = undefined;
         } else if (snapshot.type === "turn_finished") {
@@ -738,11 +743,24 @@ export class ResidentAgent {
             this.outstandingDeliveryWakes = 0;
             this.startedTurnActive = false;
         }
+        if (snapshot.type === "status" && snapshot.state === "working" || snapshot.type === "user_prompt") {
+            this.turnStartedAt ??= Date.now();
+        }
+        if (snapshot.type === "turn_finished" || snapshot.type === "agent_failed"
+            || (snapshot.type === "status" && snapshot.state === "idle")) {
+            this.turnStartedAt = undefined;
+        }
+        if (this.currentStatus === "waiting" && previousStatus !== "waiting") {
+            this.waitingStartedAt = Date.now();
+        } else if (this.currentStatus !== "waiting") {
+            this.waitingStartedAt = undefined;
+        }
         if (snapshot.type === "history") {
             if (snapshot.context?.projection !== undefined) {
                 this.lastContext = snapshot.context;
             }
             this.checkpoint = withLastContextRecipe(snapshot, this.lastContext);
+            if (this.checkpoint.context !== undefined) this.lastContext = this.checkpoint.context;
             this.updatesAfterCheckpoint = [];
         } else {
             this.updatesAfterCheckpoint.push(snapshot);
@@ -857,6 +875,21 @@ export class ResidentAgent {
 
     get context(): ContextMeasurement | undefined {
         return this.lastContext;
+    }
+
+    get workRowFacts(): WorkRowFacts {
+        const context = this.lastContext;
+        return {
+            ...(this.turnStartedAt === undefined || this.currentStatus === "idle" ? {} : { turn_started_at: this.turnStartedAt }),
+            ...(this.waitingStartedAt === undefined ? {} : { waiting_started_at: this.waitingStartedAt }),
+            ...(this.lastTool === undefined ? {} : { last_tool: { ...this.lastTool } }),
+            ...(context === undefined ? {} : {
+                context: {
+                    used: context.tokens,
+                    ...(context.capacity === undefined ? {} : { window: context.capacity }),
+                },
+            }),
+        };
     }
 
     get activeTool(): string | undefined {
