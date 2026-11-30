@@ -3,6 +3,8 @@ import type { DiffHunk } from "./diff.ts";
 import type { LiftedIds } from "./ids.ts";
 import { identityLine } from "./provenance.ts";
 import type { MergeLine } from "./provenance.ts";
+import { unmarkedConflictSteps } from "./unmarked-conflicts.ts";
+import type { ConflictStep } from "./unmarked-conflicts.ts";
 
 interface Source {
     lifted: LiftedIds;
@@ -35,6 +37,7 @@ interface HunkIndex {
 export interface ConflictHunks {
     head: DiffHunk<MergeLine>[];
     incoming: DiffHunk<MergeLine>[];
+    ambiguous: Array<{ start: number; end: number; trimBoundary: boolean }>;
 }
 
 function uniquePositions(source: Source): Map<string, number> {
@@ -114,7 +117,7 @@ function misalignedInsertion(base: number, side: number, index: HunkIndex, nonbl
 }
 
 function anchoredHunks(
-    base: MergeLine[], side: MergeLine[], anchors: readonly Anchor[], source: "head" | "incoming",
+    base: MergeLine[], side: MergeLine[], steps: readonly ConflictStep[], source: "head" | "incoming",
     equal: (left: MergeLine, right: MergeLine) => boolean,
 ): DiffHunk<MergeLine>[] {
     const result: DiffHunk<MergeLine>[] = [];
@@ -126,17 +129,41 @@ function anchoredHunks(
             result.push({ ...hunk, start: hunk.start + baseStart, end: hunk.end + baseStart });
         }
     };
-    for (const anchor of anchors) {
-        const sideLine = anchor[source];
-        append(anchor.base, sideLine);
-        if (!equal(base[anchor.base]!, side[sideLine]!)) {
-            result.push({ start: anchor.base, end: anchor.base + 1, replacement: [side[sideLine]!] });
+    for (const step of steps) {
+        const sideSpan = step[source];
+        append(step.base.start, sideSpan.start);
+        const unchanged = step.base.end - step.base.start === sideSpan.end - sideSpan.start
+            && base.slice(step.base.start, step.base.end).every((line, index) => equal(line, side[sideSpan.start + index]!));
+        if (step.ambiguous || !unchanged) {
+            result.push({ start: step.base.start, end: step.base.end, replacement: side.slice(sideSpan.start, sideSpan.end) });
         }
-        baseStart = anchor.base + 1;
-        sideStart = sideLine + 1;
+        baseStart = step.base.end;
+        sideStart = sideSpan.end;
     }
     append(base.length, side.length);
     return result;
+}
+
+function identityStep(anchor: Anchor): ConflictStep {
+    return {
+        base: { start: anchor.base, end: anchor.base + 1 },
+        head: { start: anchor.head, end: anchor.head + 1 },
+        incoming: { start: anchor.incoming, end: anchor.incoming + 1 },
+        ambiguous: false,
+    };
+}
+
+function ordered(steps: readonly ConflictStep[]): boolean {
+    let base = 0;
+    let head = 0;
+    let incoming = 0;
+    for (const step of steps) {
+        if (step.base.start < base || step.head.start < head || step.incoming.start < incoming) return false;
+        base = step.base.end;
+        head = step.head.end;
+        incoming = step.incoming.end;
+    }
+    return true;
 }
 
 export function anchorConflictHunks(
@@ -144,11 +171,12 @@ export function anchorConflictHunks(
     hunks: { head: readonly DiffHunk<MergeLine>[]; incoming: readonly DiffHunk<MergeLine>[] },
     equal: (left: MergeLine, right: MergeLine) => boolean,
 ): ConflictHunks | null {
+    const unmarked = unmarkedConflictSteps({
+        base: sources.base.tokens, head: sources.head.tokens, incoming: sources.incoming.tokens,
+    }, equal);
     const basePositions = uniquePositions(sources.base);
-    if (basePositions.size === 0) return null;
     const headPositions = uniquePositions(sources.head);
     const incomingPositions = uniquePositions(sources.incoming);
-    if (headPositions.size === 0 || incomingPositions.size === 0) return null;
     const headIndex = indexHunks(hunks.head);
     const incomingIndex = indexHunks(hunks.incoming);
     const originalTexts = new Set([...basePositions.values()].map((line) => sources.base.tokens[line]!.text));
@@ -174,7 +202,11 @@ export function anchorConflictHunks(
         const head = headPositions.get(id);
         const incoming = incomingPositions.get(id);
         if (head === undefined || incoming === undefined) continue;
-        if (base <= lastBase || head <= lastHead || incoming <= lastIncoming) return null;
+        if (base <= lastBase || head <= lastHead || incoming <= lastIncoming) {
+            anchors.length = 0;
+            needsAnchors = false;
+            break;
+        }
         lastBase = base;
         lastHead = head;
         lastIncoming = incoming;
@@ -189,9 +221,18 @@ export function anchorConflictHunks(
         if (headAdjacent || incomingAdjacent || misalignedInsertion(base, head, headIndex, nonblank)
             || misalignedInsertion(base, incoming, incomingIndex, nonblank)) needsAnchors = true;
     }
-    if (!needsAnchors) return null;
+    if (!needsAnchors && unmarked.length === 0) return null;
+    const unmarkedStarts = new Set(unmarked.map((step) => step.base.start));
+    const identity = anchors.map(identityStep).filter((step) => !unmarkedStarts.has(step.base.start));
+    let steps = [...identity, ...unmarked].sort((left, right) => left.base.start - right.base.start);
+    if (!ordered(steps)) {
+        if (!needsAnchors) return null;
+        steps = anchors.map(identityStep);
+    }
     return {
-        head: anchoredHunks(sources.base.tokens, sources.head.tokens, anchors, "head", equal),
-        incoming: anchoredHunks(sources.base.tokens, sources.incoming.tokens, anchors, "incoming", equal),
+        head: anchoredHunks(sources.base.tokens, sources.head.tokens, steps, "head", equal),
+        incoming: anchoredHunks(sources.base.tokens, sources.incoming.tokens, steps, "incoming", equal),
+        ambiguous: steps.filter((step) => step.ambiguous)
+            .map((step) => ({ ...step.base, trimBoundary: step.trimBoundary ?? false })),
     };
 }
