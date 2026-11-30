@@ -18,8 +18,8 @@ export function PageView({ path, visible }: PageViewProps) {
 
 export function GenericPageView({ visible }: ViewProps) {
     const shown = usePageTabPath(usePaneTab());
-    const { annex } = usePageLinks();
-    const page = shown === undefined ? undefined : pageAt(shown, annex?.pages ?? []);
+    const { annex, retainedAnnex } = usePageLinks();
+    const page = shown === undefined ? undefined : pageAt(shown, (annex ?? retainedAnnex)?.pages ?? []);
     usePublishTabTitle(shown === undefined ? undefined : page?.label ?? shown);
     if (shown === undefined) return null;
     return <PageFrame path={page?.path ?? shown.replace(/[?#].*$/, "")} shown={shown} visible={visible} allowUnlisted />;

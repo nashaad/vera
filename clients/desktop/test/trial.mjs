@@ -94,6 +94,11 @@ export function startTrial() {
         throw new Error("The trial host never appeared in the lock.");
     }
 
+    async function stopHost() {
+        if (hostPid() === undefined) throw new Error("No live trial host in the lock.");
+        await stopTrialHost(home);
+    }
+
     // Writes the desktop's flags file into the trial home, as a person's choices in Settings do.
     function writeFlags(flags) {
         const folder = join(home, "machine", "desktop");
@@ -113,7 +118,7 @@ export function startTrial() {
         rmSync(trialRoot, { recursive: true, force: true });
     }
 
-    return { root, trialRoot, home, userHome, launch, hostPid, waitForHost, writeFlags, cleanup };
+    return { root, trialRoot, home, userHome, launch, hostPid, waitForHost, stopHost, writeFlags, cleanup };
 }
 
 // Goes through the same path as a key typed on the keyboard: the main process's

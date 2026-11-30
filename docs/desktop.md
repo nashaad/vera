@@ -482,13 +482,20 @@ retry. If Notes cannot safely
 merge concurrent edits or track a conflict, saving and live updates pause. Copy
 your draft before reopening the note.
 
-The Notes host requests need a host restart when upgrading from a host that does
-not have them. During a restart the Notes page disconnects and can reload, losing
-unsaved drafts and margin marks. Save drafts before restarting. Once the host is
-running, select Reconnect. Notes returns to its list, where you can reopen the
-saved note and its open conflicts. After a desktop restart, reopen the note and
-its external editor. Generic page tabs are not restored, and an editor page with
-its own pane returns to its list. The saved default remains.
+When the desktop detects a host disconnect, it keeps the open extension page
+mounted but hidden and inactive, and blocks its requests. After the normal
+connection handshake, it restores the page only for the same Vera home, annex
+origin and extension page and address. Otherwise it drops the old page. Requests
+already in flight and the short time before detection are not covered. The
+browser is unchanged.
+
+When the same Notes page returns, its existing body save and live-update retries
+continue and merge concurrent changes. The title remains in the page, but its
+rename behavior is unchanged and automatic retry is not promised. This keeps
+an open draft in memory, not durable storage: quitting or reloading the app can
+still lose it. After a desktop restart, reopen the note and its external editor.
+Generic page tabs are not restored, and an editor page with its own pane returns
+to its list. The saved default remains.
 
 In the Vera editor, type `[[Crow's nest]]` to link to a note, or
 `[[Crow's nest|the lookout]]` to show a label. `[[Crow's nest#Lookout]]` opens

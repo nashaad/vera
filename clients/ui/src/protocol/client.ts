@@ -29,7 +29,7 @@ interface Pending {
     readonly promise: Promise<unknown>;
     readonly resolve: (value: unknown) => void;
     readonly reject: (error: Error) => void;
-    readonly timer: ReturnType<typeof setTimeout>;
+    readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 interface Deferred {
@@ -62,6 +62,7 @@ export class HostProtocolClient {
             { type: "host_identity" },
             "host_identity",
             isHostIdentity,
+            null,
         );
     }
 
@@ -121,15 +122,16 @@ export class HostProtocolClient {
         payload: { readonly type: string; readonly [key: string]: unknown },
         expected: string,
         validate: (value: unknown) => value is T,
+        timeout: number | null = RESPONSE_TIMEOUT_MS,
     ): Promise<T> {
         if (this.failed !== undefined) return Promise.reject(this.failed);
         const existing = this.pending.get(expected);
         if (existing !== undefined) return existing.promise as Promise<T>;
         const slot = deferred();
-        const timer = setTimeout(() => {
+        const timer = timeout === null ? undefined : setTimeout(() => {
             this.pending.delete(expected);
             slot.reject(new Error(`The host did not answer ${expected} in time.`));
-        }, RESPONSE_TIMEOUT_MS);
+        }, timeout);
         const promise = slot.promise.then((value) => {
             if (!validate(value)) {
                 throw new Error(`The host returned an invalid ${expected} response.`);
