@@ -214,6 +214,7 @@ export type ContextComponentKind = "prompt_contribution" | "tool_schema" | "mess
 export interface ContextComponent {
     readonly kind: ContextComponentKind;
     readonly id: string;
+    readonly owner?: string;
     readonly source: string;
     readonly displayName: string;
     readonly estimatedTokens: number;

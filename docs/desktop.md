@@ -519,7 +519,7 @@ collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
 The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
-Changes, Plan, Files, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
+Changes, Plan, Files, Context, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
@@ -580,7 +580,7 @@ dots are not saved. Only notices that arrive while the window watches the sessio
 count, not the history it opens with. When the pane already holds 16 tabs, or the
 page its limit, a notice opens nothing and shows no dot.
 
-Eight views ship with the app:
+Nine views ship with the app:
 
 - Sessions, in the sidebar, lists the latest 50 sessions of the home, most recent
   first. When more sessions exist, `Show more` at the end of the list adds 50 older
@@ -689,6 +689,8 @@ Eight views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
+- Context, in its own right pane tab, shows the open session's environment and
+  context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
 - Chat, in its own container that opens as right pane tabs, shows one session's
@@ -1487,15 +1489,27 @@ measurement it shows a dash, except while a session is opening, when the label
 is blank. Under Auto the pill is not drawn until the session has reported its
 context use, or while the session is stopped; Context use On draws it always
 and Off never. It opens a popover with the total, whether it was
-measured or estimated, a bar split into the system prompt parts, tool
-definitions, the conversation, anything else the total holds (`Other`) and free
-space, a mark where automatic compaction starts, and the token count it starts
-at. `List every message` lists each message with its size. `Compact` compacts
+measured or estimated, a bar split by context category, anything else the total
+holds (`Other`) and free space, a mark for the automatic compaction check, and
+the token count at that mark. `List every message` lists messages with their
+estimated sizes; `List prompt contributions` lists the available prompt parts.
+`Open context view` opens the detailed Context tab. `Compact` compacts
 the conversation. When the session is not running, the popover says
 `This session is not running.` and offers `Start session` in place of
 `Compact`. With the pill hidden, `Compact` stays in the session menu and as
 `/compact`, and a stopped session keeps the `Start session` strip under its
 conversation.
+
+The Context tab shows the machine, session folder or Chat, and git branch as
+read-only environment information. It shows context usage by category, free
+space until the automatic-compaction check, and the unused reserve beyond that
+point. Category percentages are shares of the model window. Collapse or expand
+the Context section, or open a category, Instruction files or Large messages
+and reads to see available details. Use
+Next page to read more. Category and item counts are estimates even when the
+used total is measured. If the host cannot provide the full report, the tab and
+popover say the available breakdown is partial. A changed snapshot reloads the
+report rather than combining pages from different measurements.
 
 The session menu (the `…` button) has:
 

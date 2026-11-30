@@ -2,6 +2,7 @@ import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
 import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
+import { contextReport } from "./context-report.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
@@ -200,7 +201,7 @@ export interface RestartRecordsPort {
     dismiss(sessionId: string | null): number | Promise<number>;
 }
 
-type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" }>;
+type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" | "get_context_report" }>;
 
 function isHostOnlyRequest(request: HostRequest): boolean {
     if (isArcRequest(request)) return true;
@@ -304,6 +305,7 @@ export interface StartHostServerOptions {
     readonly findAgent?: (
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>;
+    readonly findResidentAgent?: (agentId: string) => ResidentAgent | undefined;
     readonly readAgentTree?: (rootAgentId: string) => readonly string[];
     /** The attached agent's own live background command count, undefined when the host has no entry for it. */
     readonly readBackgroundCommandCount?: (agentId: string) => number | undefined;
@@ -654,6 +656,7 @@ async function startListener(
             socketPath,
             capabilities,
             options.findAgent ?? (() => undefined),
+            options.findResidentAgent ?? (() => undefined),
             options.locateAgent,
             options.readyLocation,
             options.readWorkersReady,
@@ -963,6 +966,7 @@ function receiveConnection(
     findAgent: (
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>,
+    findResidentAgent: NonNullable<StartHostServerOptions["findResidentAgent"]>,
     locateAgent: StartHostServerOptions["locateAgent"],
     readyLocation: StartHostServerOptions["readyLocation"],
     readWorkersReady: StartHostServerOptions["readWorkersReady"],
@@ -2718,6 +2722,26 @@ function receiveConnection(
                     reason: "failed",
                 }),
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "get_context_report") {
+            clearDeadline();
+            try {
+                if (routeRequest !== undefined && !isShutdownFenced()) {
+                    const destination = await routeRequest(request);
+                    if (destination !== undefined) {
+                        forwarded = await forwardSessionConnection(socket, destination, line, identity.role !== "worker");
+                        return;
+                    }
+                }
+                const agent = findResidentAgent(request.agent_id);
+                finished = true;
+                await send(contextReport(request, agent?.closed ? undefined : agent?.contextReportSource));
+                socket.end();
+            } catch {
+                finished = true;
+                await send({ type: "context_report_failed", reason: "unavailable" }).then(() => socket.end(), () => socket.destroy());
+            }
             return;
         }
         if (request?.type !== "attach") {

@@ -1,5 +1,6 @@
 import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./client-tool-wire.ts";
 import type { RegisteredToolDefinition } from "../tools/types.ts";
+import { parseContextReportRequest, type ContextReportRequest, type ContextReportResponse } from "./context-report.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
@@ -1192,6 +1193,7 @@ export interface ProviderSetEnabledRequest { readonly type: "provider_set_enable
 
 export type HostRequest =
     | ArcRequest
+    | ContextReportRequest
     | MessageSessionsRequest
     | ProviderListRequest
     | ProviderSaveRequest
@@ -1255,6 +1257,7 @@ export type AttachedClientMessage =
 export type HostResponse =
     | ArcResult
     | ArcFailed
+    | ContextReportResponse
     | MessageSessionsResultResponse
     | ProviderListResult
     | ProviderSaveResult
@@ -1425,6 +1428,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     if (value && typeof value.type === "string" && value.type.startsWith("arc_")) {
         return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
     }
+    if (value?.type === "get_context_report") return parseContextReportRequest(value);
     if (value?.type === "message_sessions") {
         if (Object.keys(value).some((key) => !["type", "request_id", "session_ids", "text", "origin"].includes(key))
             || !validProviderRequestId(value.request_id)

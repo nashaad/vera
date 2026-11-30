@@ -918,6 +918,10 @@ export class ResidentAgent {
         return this.lastContext;
     }
 
+    get contextReportSource(): { readonly measurement: ContextMeasurement; readonly sequence: number } | undefined {
+        return this.lastContext === undefined ? undefined : { measurement: this.lastContext, sequence: this.lastSequence };
+    }
+
     get workRowFacts(): WorkRowFacts {
         const context = this.lastContext;
         return {

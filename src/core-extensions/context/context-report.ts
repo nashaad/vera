@@ -4,6 +4,7 @@ import type {
     VeraClientContextSnapshot,
 } from "../../sdk/context.ts";
 import { inspectReportSection } from "vera/sdk/inspect-report";
+import { groupContext } from "./context-data.ts";
 import {
     DEFAULT_INSTRUCTION_BUDGET_TOKENS,
     instructionBudget,
@@ -53,25 +54,6 @@ export interface ContextReport {
     readonly breakdownMissing?: string;
 }
 
-const CATEGORY_ORDER = [
-    "Instructions",
-    "System tools",
-    "Messages",
-    "System prompt",
-    "Extension tools",
-    "Custom agents",
-] as const;
-
-const INSTRUCTION_IDS = new Set([
-    "core.user-instructions",
-    "core.user-rules",
-    "core.project-rules",
-    "core.project-instructions",
-    "core.memory",
-    "core.agent-instructions",
-    "host.skills",
-]);
-
 const RIDES_EVERY_TURN_BYTES = 16 * 1024;
 
 export function contextResponsiveMode(width: number): ContextResponsiveMode {
@@ -81,24 +63,8 @@ export function contextResponsiveMode(width: number): ContextResponsiveMode {
 export function contextCategories(
     snapshot: VeraClientContextSnapshot,
 ): readonly { label: string; tokens: number; components: VeraClientContextComponent[] }[] {
-    const grouped = new Map<string, {
-        tokens: number;
-        components: VeraClientContextComponent[];
-    }>();
-    for (const component of snapshot.projection?.components ?? []) {
-        const label = categoryLabel(component);
-        const prior = grouped.get(label) ?? { tokens: 0, components: [] };
-        prior.tokens += component.estimatedTokens;
-        prior.components.push(component);
-        grouped.set(label, prior);
-    }
-    return [...grouped.entries()]
-        .map(([label, value]) => ({ label, ...value }))
-        .sort((left, right) => {
-            const order = CATEGORY_ORDER.indexOf(left.label as typeof CATEGORY_ORDER[number])
-                - CATEGORY_ORDER.indexOf(right.label as typeof CATEGORY_ORDER[number]);
-            return order !== 0 ? order : right.tokens - left.tokens;
-        });
+    return groupContext(snapshot.projection?.components ?? [], true)
+        .map(({ label, tokens, components }) => ({ label, tokens, components }));
 }
 
 export function contextCompactionTrigger(
@@ -599,19 +565,6 @@ export function contextReportMarkdown(
 ): string {
     const report = buildContextReport(snapshot, detail, width, budgetTokens);
     return contextReportLines(report, width, detail).join("\n");
-}
-
-function categoryLabel(component: VeraClientContextComponent): string {
-    if (component.kind === "message") return "Messages";
-    if (INSTRUCTION_IDS.has(component.id)) return "Instructions";
-    if (component.kind === "tool_schema") {
-        return component.owner === "core" || component.owner === "engine"
-            ? "System tools"
-            : "Extension tools";
-    }
-    if (component.id === "core.subagents") return "System prompt";
-    if (component.id.includes("skill")) return "Instructions";
-    return "System prompt";
 }
 
 function scopeFromComponent(component: VeraClientContextComponent): string {
