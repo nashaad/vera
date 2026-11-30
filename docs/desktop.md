@@ -281,7 +281,7 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
-and six different words; repeated words count once. If it exceeds either limit,
+and 16 different words; repeated words count once. If it exceeds either limit,
 the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results.
 Choose New note in the page header to create a note, then edit its title and text.

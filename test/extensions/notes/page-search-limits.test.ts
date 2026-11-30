@@ -3,10 +3,11 @@ import { mount } from "../../../extensions/notes/browser/main.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
-const LIMIT = "Search is limited to 1,000 characters and 6 words.";
+const LIMIT = "Search is limited to 1,000 characters and 16 words.";
+const SIXTEEN_WORDS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
 
-async function waitFor(check: () => boolean): Promise<void> {
-    for (let attempt = 0; attempt < 150; attempt++) {
+async function waitFor(check: () => boolean, attempts = 150): Promise<void> {
+    for (let attempt = 0; attempt < attempts; attempt++) {
         if (check()) return;
         await new Promise(resolve => setTimeout(resolve, 5));
     }
@@ -18,6 +19,7 @@ test("search refuses in the list without forwarding and recovers on valid input"
     const originalFetch = globalThis.fetch;
     const queries: string[] = [];
     let renames = 0;
+    let heads = 0;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
         if (name === "list") {
@@ -32,7 +34,7 @@ test("search refuses in the list without forwarding and recovers on valid input"
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });
         if (name === "backlinks") return Response.json({ backlinks: [], next_cursor: null });
-        if (name === "head") return Response.json({ rev: 1, image_version: 0, conflict_version: "0" });
+        if (name === "head") { heads++; return Response.json({ rev: 1, image_version: 0, conflict_version: "0" }); }
         throw new Error(`Unexpected route ${name}`);
     }) as typeof fetch;
     const root = document.createElement("div");
@@ -58,7 +60,7 @@ test("search refuses in the list without forwarding and recovers on valid input"
         expect(queries).toEqual([""]);
         expect(list.textContent).toBe(LIMIT);
 
-        search.value = "one two three four five six seven";
+        search.value = `${SIXTEEN_WORDS} seventeen`;
         search.dispatchEvent(new window.Event("input", { bubbles: true }));
         await waitFor(() => list.textContent === LIMIT);
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -79,6 +81,17 @@ test("search refuses in the list without forwarding and recovers on valid input"
         await waitFor(() => queries.includes("harbor") && list.querySelector(".notes-row") !== null);
         expect(search.value).toBe("harbor");
         expect(list.textContent).not.toBe(LIMIT);
+
+        search.value = SIXTEEN_WORDS;
+        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        await waitFor(() => queries.includes(SIXTEEN_WORDS));
+        const headsBefore = heads;
+        await waitFor(() => heads >= headsBefore + 2, 700);
+        expect(queries.filter(query => query === SIXTEEN_WORDS)).toHaveLength(1);
+
+        title.value = "One more title";
+        title.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitFor(() => queries.filter(query => query === SIXTEEN_WORDS).length === 2);
     } finally {
         stop();
         await new Promise(resolve => setTimeout(resolve, 10));

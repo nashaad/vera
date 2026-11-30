@@ -12,7 +12,9 @@ import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
-const LIMIT = "Search is limited to 1,000 characters and 6 words.";
+const LIMIT = "Search is limited to 1,000 characters and 16 words.";
+const SIXTEEN_WORDS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+const SEVENTEEN_WORDS = `${SIXTEEN_WORDS} seventeen`;
 
 function refusal(action: () => unknown): void {
     try {
@@ -36,17 +38,19 @@ test("@core search limits apply before SQLite and to both store callers", () => 
             expect(search("harbor ".repeat(100)).notes.map(item => item.id)).toEqual([note.id]);
             expect(search("Harbor harbor HARBOR charts").notes.map(item => item.id)).toEqual([note.id]);
             expect(search("CROW charts harbor sails map tide").notes.map(item => item.id)).toEqual([note.id]);
+            expect(search(SIXTEEN_WORDS).notes).toEqual([]);
+            expect(search(`${SIXTEEN_WORDS} ONE two`).notes).toEqual([]);
             expect(search("x".repeat(1000)).notes).toEqual([]);
             expect(search("🐦".repeat(1000)).notes).toEqual([]);
             refusal(() => search("🐦".repeat(1001)));
             refusal(() => search("x".repeat(1001)));
             refusal(() => search(" ".repeat(1001)));
-            refusal(() => search("one two three four five six seven"));
+            refusal(() => search(SEVENTEEN_WORDS));
         }
         const closed = new Database(":memory:");
         closed.close();
         refusal(() => searchNotes(closed, "x".repeat(1001), {}, 50, 50));
-        refusal(() => searchNotes(closed, "one two three four five six seven", {}, 50, 50));
+        refusal(() => searchNotes(closed, SEVENTEEN_WORDS, {}, 50, 50));
     } finally {
         store.close();
         rmSync(root, { recursive: true, force: true });
@@ -94,7 +98,7 @@ test("list request bodies are bounded before forwarding and host refusals use 40
         return routes.get("list")!(request, new URL(request.url));
     };
     try {
-        for (const query of ["x".repeat(1001), " ".repeat(1001), "one two three four five six seven"]) {
+        for (const query of ["x".repeat(1001), " ".repeat(1001), SEVENTEEN_WORDS]) {
             const response = await post({ query });
             expect(response.status).toBe(400);
             expect(await response.json()).toEqual({ error: LIMIT });
