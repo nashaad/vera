@@ -24,13 +24,6 @@ export function placeConflict(conflict: NoteConflict, original: string, current:
     return { from, to, touched: location.touched };
 }
 
-export function conflictAnchor(text: string, from: number, to: number): number {
-    let end = to;
-    if (end > from && text[end - 1] === "\n") end--;
-    if (end > from && text[end - 1] === "\r") end--;
-    return text.slice(0, end).replace(/\r\n/g, "\n").length;
-}
-
 export function draftText(text: string): string {
     return text.replace(/\r?\n$/, "");
 }
