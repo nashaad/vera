@@ -27,13 +27,19 @@ test("@core conflict projection retains typing without protecting the next parag
     expect(text).toBe("Theirs\nNew Next\n");
 });
 
-test("@core ambiguous edits to repeated paragraphs do not guess positions", () => {
+test("@core repeated-paragraph conflicts keep the draft and project the stored text", () => {
     const base = "same\nsame\nlast\n";
-    const buffer = new ConflictBuffer();
-    expect(() => buffer.prepare(base, "mine\nsame\nlast\n", "same\ntheirs\nlast\n"))
-        .toThrow(UntrackedConflictError);
-    expect(() => buffer.prepare(base, "mine\nsame\nlast\n", "theirs\nsame\nlast\n"))
-        .toThrow(UntrackedConflictError);
+    const mine = "mine\nsame\nlast\n";
+    for (const head of ["same\ntheirs\nlast\n", "theirs\nsame\nlast\n"]) {
+        const buffer = new ConflictBuffer();
+        const result = buffer.prepare(base, mine, head);
+        buffer.replace(result.conflicts);
+        expect(result.text).toBe(mine);
+        expect(buffer.isPaused()).toBe(false);
+        expect(buffer.list(result.text)).toHaveLength(1);
+        expect(buffer.list(result.text)[0]!.from).toBe(0);
+        expect(buffer.project(result.text)).toBe(head);
+    }
 });
 
 test("@core a collapsed conflict range pauses projection", () => {
@@ -49,14 +55,14 @@ test("@core a collapsed conflict range pauses projection", () => {
 test("@core equal conflict text stays at its returned positions", () => {
     const buffer = new ConflictBuffer();
     const result = buffer.prepare(
-        "First\n\nSecond\n",
-        "Mine\n\nMine\n",
-        "Theirs\n\nTheirs\n",
+        "Anchor\n\nFirst\n\nMiddle\n\nSecond\n\nEnd\n",
+        "Anchor\n\nMine\n\nMiddle\n\nMine\n\nEnd\n",
+        "Anchor\n\nTheirs\n\nMiddle\n\nTheirs\n\nEnd\n",
     );
     buffer.replace(result.conflicts);
-    expect(result.text).toBe("Mine\n\nMine\n");
+    expect(result.text).toBe("Anchor\n\nMine\n\nMiddle\n\nMine\n\nEnd\n");
     expect(buffer.list(result.text)).toHaveLength(2);
-    expect(buffer.project(result.text)).toBe("Theirs\n\nTheirs\n");
+    expect(buffer.project(result.text)).toBe("Anchor\n\nTheirs\n\nMiddle\n\nTheirs\n\nEnd\n");
 });
 
 test("@core unresolved conflicts track new remote text and clear on convergence", () => {

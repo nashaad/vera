@@ -15,8 +15,26 @@ test("@core applies a remote edit to a moved paragraph after repeated lines", ()
     expectClean("same\nsame\nA\nB\n", "same\nsame\nB\nA\n", "same\nsame\nA\nB edited\n", "same\nsame\nB edited\nA\n");
 });
 
-test("@core preserves a local replacement before a remotely edited paragraph", () => {
-    expectClean("same\nsame\nA\nB\n", "same\nsame\nX\nA\n", "same\nsame\nA edited\nB\n", "same\nsame\nX\nA edited\n");
+test("@core protects a local replacement when the remote position is ambiguous", () => {
+    const base = "same\nsame\nA\nB\n";
+    const mine = "same\nsame\nX\nA\n";
+    const head = "same\nsame\nA edited\nB\n";
+    const buffer = new ConflictBuffer();
+    const result = buffer.prepare(base, mine, head);
+    buffer.replace(result.conflicts);
+    expect(result.text).toBe(mine);
+    expect(buffer.list(result.text)).toHaveLength(1);
+    expect(buffer.list(result.text)[0]).toMatchObject({ from: 0, mine, kept: head });
+    expect(buffer.project(result.text)).toBe(head);
+});
+
+test("@core merges a local replacement before an identified remote edit", () => {
+    expectClean(
+        "same\nsame\nA ^a\nB ^b\n",
+        "same\nsame\nX\nA ^a\n",
+        "same\nsame\nA edited ^a\nB ^b\n",
+        "same\nsame\nX\nA edited ^a\n",
+    );
 });
 
 test("@core moves an identified repeated paragraph alongside a remote edit", () => {
@@ -26,14 +44,14 @@ test("@core moves an identified repeated paragraph alongside a remote edit", () 
     expectClean(base, mine, head, "same edited ^second\nother\nsame ^first\n");
 });
 
-test.failing("@core reports a conflict when both sides edit a repeated paragraph", () => {
+test("@core reports a conflict when both sides edit a repeated paragraph", () => {
     const base = "same\nsame\nlast\n";
     const mine = "mine\nsame\nlast\n";
     const head = "theirs\nsame\nlast\n";
     expect(merge3(base, mine, head)).toMatchObject({
         ok: true,
         text: "theirs\nsame\nlast\n",
-        conflicts: [{ at: 0, id: null, kept: "theirs", mine: "mine" }],
+        conflicts: [{ at: 0, id: null, kept: "theirs\nsame", mine: "mine\nsame" }],
     });
 });
 

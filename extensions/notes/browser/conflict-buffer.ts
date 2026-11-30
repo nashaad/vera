@@ -1,6 +1,6 @@
 import { ChangeSet } from "@codemirror/state";
 import { noteChanges } from "../changes.ts";
-import { diffHunks, lines, type DiffHunk } from "../core/diff.ts";
+import { lines } from "../core/diff.ts";
 import { merge3, type MergeConflict, type MergeSuccess } from "../core/merge3.ts";
 import type { NoteTextChange } from "../types.ts";
 
@@ -65,7 +65,7 @@ export class ConflictBuffer {
     }
 
     prepare(base: string, mine: string, head: string): { text: string; conflicts: readonly LiveConflict[] } {
-        if (this.paused || ambiguousRepeatedEdits(base, mine, head)) throw new UntrackedConflictError();
+        if (this.paused) throw new UntrackedConflictError();
         const merged = merge(base, mine, head);
         const restored = restoreConflicts(merged, mine);
         let nextId = this.conflicts.reduce((highest, conflict) => Math.max(highest, conflict.id), 0) + 1;
@@ -194,32 +194,6 @@ function merge(base: string, mine: string, head: string): MergeSuccess {
     const result = merge3(base, mine, head);
     if (!result.ok) throw new UntrackedConflictError();
     return result;
-}
-
-function ambiguousRepeatedEdits(base: string, mine: string, head: string): boolean {
-    if (mine === base || head === base || mine === head) return false;
-    const source = lines(base);
-    const occurrences = new Map<string, number[]>();
-    for (let index = 0; index < source.length; index++) {
-        const line = source[index]!;
-        if (line.trim().length === 0) continue;
-        const positions = occurrences.get(line) ?? [];
-        positions.push(index);
-        occurrences.set(line, positions);
-    }
-    const local = diffHunks(source, lines(mine));
-    const incoming = diffHunks(source, lines(head));
-    for (const positions of occurrences.values()) {
-        if (positions.length < 2) continue;
-        if (positions.some((index) => local.some((hunk) => touchesLine(hunk, index)))
-            && positions.some((index) => incoming.some((hunk) => touchesLine(hunk, index)))) return true;
-    }
-    return false;
-}
-
-function touchesLine(hunk: DiffHunk<string>, index: number): boolean {
-    if (hunk.start === hunk.end) return hunk.start === index || hunk.start === index + 1;
-    return hunk.start <= index && index < hunk.end;
 }
 
 function restoreConflicts(merged: MergeSuccess, mine: string): { text: string; regions: readonly ConflictRegion[] } {

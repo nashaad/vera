@@ -125,12 +125,12 @@ test("@core an edit spanning a conflict boundary pauses saves and keeps the draf
 });
 
 test("@core an edit beyond joined conflict boundaries pauses without saving the draft", async () => {
-    const base = "Before\n\nA\n\nB\n\nAfter\n";
-    const theirs = "Before\n\nheadA\n\nheadB\n\nAfter\n";
+    const base = "Before\n\nA ^a\n\nB ^b\n\nAfter\n";
+    const theirs = "Before\n\nheadA ^a\n\nheadB ^b\n\nAfter\n";
     await withPage(base, async ({ store, id, note, editor, clock }) => {
         editor.dispatch({ changes: [
-            { from: base.indexOf("A\n"), to: base.indexOf("A\n") + 1, insert: "mineA" },
-            { from: base.indexOf("B\n"), to: base.indexOf("B\n") + 1, insert: "mineB" },
+            { from: base.indexOf("A ^a"), to: base.indexOf("A ^a") + 1, insert: "mineA" },
+            { from: base.indexOf("B ^b"), to: base.indexOf("B ^b") + 1, insert: "mineB" },
         ] });
         store.save({ id, baseRev: 1, text: theirs, author: "agent:deck" });
         await clock.tick();
@@ -146,18 +146,26 @@ test("@core an edit beyond joined conflict boundaries pauses without saving the 
     });
 });
 
-test("@core an ambiguous repeated-paragraph edit pauses without saving the draft", async () => {
-    await withPage("same\nsame\nlast\n", async ({ store, id, note, editor, clock }) => {
-        editor.dispatch({ changes: { from: 0, to: 4, insert: "mine" } });
-        store.save({ id, baseRev: 1, text: "theirs\nsame\nlast\n", author: "agent:deck" });
-        await clock.tick();
-        expect(editor.state.doc.toString()).toBe("mine\nsame\nlast\n");
-        expect(note.element.querySelector(".notes-status")?.textContent).toContain("Saving and live updates paused");
-        expect(await note.flush()).toBe(false);
-        expect(store.read(id)!.text).toBe("theirs\nsame\nlast\n");
-        expect(store.head(id)).toBe(2);
+for (const choice of ["Keep theirs", "Use mine"] as const) {
+    test(`@core repeated-paragraph conflicts resolve with ${choice}`, async () => {
+        await withPage("same\nsame\nlast\n", async ({ store, id, note, editor, clock }) => {
+            editor.dispatch({ changes: { from: 0, to: 4, insert: "mine" } });
+            store.save({ id, baseRev: 1, text: "theirs\nsame\nlast\n", author: "agent:deck" });
+            await clock.tick();
+            expect(editor.state.doc.toString()).toBe("mine\nsame\nlast\n");
+            expect(note.element.querySelector(".notes-status")?.textContent).not.toContain("Saving and live updates paused");
+            expect(note.element.querySelectorAll(".notes-conflict")).toHaveLength(1);
+            expect(await note.flush()).toBe(false);
+            expect(store.read(id)!.text).toBe("theirs\nsame\nlast\n");
+            const buttons = Array.from(note.element.querySelectorAll(".notes-conflict button"));
+            (buttons.find(button => button.textContent === choice) as HTMLButtonElement).click();
+            expect(await note.flush()).toBe(true);
+            const expected = choice === "Keep theirs" ? "theirs\nsame\nlast\n" : "mine\nsame\nlast\n";
+            expect(editor.state.doc.toString()).toBe(expected);
+            expect(store.read(id)!.text).toBe(expected);
+        });
     });
-});
+}
 
 test("@core a hidden Notes pane stops polling until it is shown", async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
