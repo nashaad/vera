@@ -1,0 +1,57 @@
+.message-all {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(100%, calc(var(--vera-space) * 70));
+}
+
+.message-all-form {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 2);
+    width: calc(var(--vera-space) * 70);
+    max-width: 100%;
+    margin-top: calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size);
+}
+
+.message-all-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: calc(var(--vera-space) * 2);
+    color: var(--vera-text);
+    font: inherit;
+    background: var(--vera-surface-input);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+    resize: vertical;
+}
+
+.message-all-form textarea:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.message-all-form button {
+    align-self: flex-start;
+}
+
+.message-all-notice,
+.message-all-summary {
+    margin: calc(var(--vera-space) * 2) 0;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size);
+}
+
+.message-all-summary details {
+    margin-top: var(--vera-space);
+}
+
+.message-all-summary summary {
+    cursor: pointer;
+}
+
+.message-all-summary ul {
+    margin: var(--vera-space) 0 0;
+    padding-left: calc(var(--vera-space) * 4);
+    overflow-wrap: anywhere;
+}

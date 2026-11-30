@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import type { LayoutState } from "../../ui/src/layout/model.ts";
+import type { MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
@@ -125,6 +126,8 @@ const bridge: DesktopBridge = {
         const result: unknown = await ipcRenderer.invoke(CHANNELS.sessionCreate, workspace, approvalMode, notesOffer);
         return result as CreateSessionResult;
     },
+    messageSessions: async (sessionIds: readonly string[], text: string) =>
+        (await ipcRenderer.invoke(CHANNELS.messageSessions, sessionIds, text)) as MessageSessionsResult,
     branchSession: async (agentId: string, boundaryId: string) =>
         (await ipcRenderer.invoke(CHANNELS.sessionBranch, agentId, boundaryId)) as BranchSessionResult,
     cloneSession: async (agentId: string) =>

@@ -4,7 +4,7 @@ import { chatFolderPath, isChatFolder } from "../../store/chat-folder.ts";
 import { rewriteSessionCwd } from "../../store/session-cwd.ts";
 import { SessionStore, sessionIsSubagent } from "../../store/session-store.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
-import { closeTree, reportClosedMembers, restartClosedAgents, restartPlan } from "./lifecycle.ts";
+import { closeTree, hasActiveAdmission, reportClosedMembers, restartClosedAgents, restartPlan } from "./lifecycle.ts";
 import {
     firstCollision,
     moveEventLog,
@@ -58,7 +58,7 @@ export async function moveSession(
     request: MoveSessionInput,
     sessionsDirectory: string,
 ): Promise<MoveSessionOutcome> {
-    if (reg.trashingIds.has(id) || reg.startingIds.has(id)) return { status: "busy" };
+    if (reg.trashingIds.has(id) || reg.startingIds.has(id) || hasActiveAdmission(reg, id)) return { status: "busy" };
     const entry = reg.agents.get(id);
     if (entry === undefined || entry.agent.closed || entry.agent.failed) return { status: "not_found" };
     if (entry.ephemeral || entry.parentId !== undefined || sessionIsSubagent(entry.store.header)) {
@@ -73,7 +73,7 @@ export async function moveSession(
     if ("status" in planned) return planned;
 
     // The checks and the reservation share one synchronous step, so nothing registers in between.
-    if (reg.agents.get(id) !== entry || reg.trashingIds.has(id) || reg.startingIds.has(id) || !idleToMove(reg, entry)) {
+    if (reg.agents.get(id) !== entry || reg.trashingIds.has(id) || reg.startingIds.has(id) || hasActiveAdmission(reg, id) || !idleToMove(reg, entry)) {
         return { status: "busy" };
     }
     const restartable = [restartPlan(reg, entry)];
@@ -123,6 +123,7 @@ export async function moveStoredSession(
     if (
         reg.trashingIds.has(id)
         || reg.startingIds.has(id)
+        || hasActiveAdmission(reg, id)
         || (entry !== undefined && !entry.agent.closed && !entry.agent.failed)
     ) {
         return { status: "busy" };

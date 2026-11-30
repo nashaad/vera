@@ -1,4 +1,5 @@
 import type { LayoutState } from "../layout/model.ts";
+import type { MessageSessionsResult } from "./message-sessions.ts";
 import type { PluginInstallPreview, PluginInstallResult as InstalledPluginResult } from "./plugin-install.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "./assignments.ts";
 import type { IncludedExtensionsResult } from "./included-extensions.ts";
@@ -387,6 +388,7 @@ export interface DesktopBridge {
     // With no folder the host creates a chat, a session that works in a folder of its own.
     // With notesOffer true the session may offer to keep notes; the host fixes that when it creates the session.
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
+    messageSessions(sessionIds: readonly string[], text: string): Promise<MessageSessionsResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
     readModelSettings(workspace?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;

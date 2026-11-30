@@ -66,6 +66,7 @@ export interface InProcessWorker {
     recoverCrashedTurns?(options: PoolCrashScanOptions): Promise<PoolCrashScanResult>;
     cutSession(id: string, reason: string, stopCause?: StopCause): Promise<boolean>;
     offerWrapUp(id: string, text: string, transcript: string): Promise<boolean>;
+    queueWhileActive?(id: string, text: string): Promise<import("../message-sessions.ts").ActiveQueueResult>;
     clearProviderSelection(provider: string): Promise<void>;
     notifyModelCatalogChanged(): void;
     notifyToolDescriptionChanged(extensionId: string, name: string, description: string): void;
@@ -201,6 +202,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
             || worker.registry.startingIds.has(id) || worker.registry.trashingIds.has(id),
         cutSession: (id, reason, stopCause) => router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => router.offerWrapUp(id, text, transcript),
+        queueWhileActive: (id, text) => router.queueWhileActive(id, text),
         clearProviderSelection: (provider) => worker.clearProviderSelection(provider),
         notifyModelCatalogChanged: () => worker.registry.notifyModelCatalogChanged(),
         notifyToolDescriptionChanged: (extensionId, name, description) => {

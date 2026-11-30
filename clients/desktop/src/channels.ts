@@ -40,6 +40,7 @@ export const CHANNELS = {
     flagsSave: "vera:flags-save",
     flagsHidden: "vera:flags-hidden",
     sessionCreate: "vera:session-create",
+    messageSessions: "vera:message-sessions",
     sessionBranch: "vera:session-branch",
     sessionClone: "vera:session-clone",
     sessionClose: "vera:session-close",

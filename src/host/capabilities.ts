@@ -25,6 +25,7 @@ export const HOST_CAPABILITY_HOME_SNAPSHOT = "home.snapshot.v1";
 export const HOST_CAPABILITY_SESSION_IMPORT = "session.import.v1";
 export const HOST_CAPABILITY_SESSION_TITLE = "session.title.v1";
 export const HOST_CAPABILITY_SESSION_ROUTING = "host.session-routing.v1";
+export const HOST_CAPABILITY_MESSAGE_SESSIONS = "host.message-sessions.v1";
 export const HOST_CAPABILITY_STOP_WAIT = "host.stop-wait.v1";
 export const HOST_CAPABILITY_RESTART_RECORDS = "host.restart-records.v1";
 export const HOST_CAPABILITY_SESSION_MOVE = "session.move.v1";
@@ -52,6 +53,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_SESSION_IMPORT,
     HOST_CAPABILITY_SESSION_TITLE,
     HOST_CAPABILITY_SESSION_ROUTING,
+    HOST_CAPABILITY_MESSAGE_SESSIONS,
     HOST_CAPABILITY_STOP_WAIT,
     HOST_CAPABILITY_RESTART_RECORDS,
     HOST_CAPABILITY_SESSION_MOVE,
