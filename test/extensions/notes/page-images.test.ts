@@ -188,7 +188,7 @@ test("Notes upload and ZIP expose imported deleted IDs without restore", async (
         try {
             database.exec("UPDATE note_index_state SET phase = 'incomplete', failed = 1");
             const pending = await fetch(api.exportUrl(id));
-            expect(pending.status).toBe(400);
+            expect(pending.status).toBe(409);
             expect(await pending.json()).toEqual({ error: LINK_INDEX_EXPORT_MESSAGE });
             await expect(api.checkExport(id)).rejects.toThrow(LINK_INDEX_EXPORT_MESSAGE);
             const unaffected = await fetch(api.exportUrl(source.id));

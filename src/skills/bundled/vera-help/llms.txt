@@ -33,12 +33,15 @@ Escape stops a running turn from the desktop composer or transcript, after any o
 In the desktop, open Notes from the sidebar or right pane to create, search, rename and edit notes stored locally; edits save automatically or with Cmd+S (Ctrl+S on Windows and Linux). Manual: `docs/desktop.md`.
 In the Vera Notes editor, edit Markdown with a live preview. Manual: `docs/desktop.md`.
 In the Vera Notes editor, resize images in the preview or in Markdown. Manual: `docs/desktop.md`.
+In the Vera editor, edit Markdown tables in place or as source. Manual: docs/desktop.md.
 In Notes, link or embed a note paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
+If copying a paragraph link fails, Notes shows the link for manual copying. Manual: `docs/desktop.md`.
 An embedded paragraph refreshes when its target note is edited. Manual: `docs/desktop.md`.
 In Notes, upload a Markdown file with its local images from selected files or a folder, either as a new note or into an open note, and export a note with its linked images as a ZIP. Resolve open conflicts before uploading into an existing note. Manual: `docs/desktop.md`.
 Notes carries paragraph link metadata through export and upload, and reports metadata it cannot import. Manual: `docs/desktop.md`.
 Imported deleted paragraphs cannot be restored from their links. Manual: `docs/desktop.md`.
 Open with lets you choose Markdown source or another Notes editor and make it the default. Manual: `docs/desktop.md`.
+Notes colors fenced code for supported languages in the Vera and Markdown source editors. Manual: `docs/desktop.md`.
 An open Notes page shows changes made elsewhere while visible and lets you resolve conflicts with your draft. Saved conflicts return when you reopen the note. If saving and live updates pause, copy your draft before reopening the note. Save drafts before a host restart, since the page can reload. Manual: `docs/desktop.md`.
 In the right pane, add an open note or selection to context and offer note-specific drafts to an open composer. Manual: `docs/desktop.md`.
 When a Notes save meets changes made elsewhere, Vera merges them; the Vera editor offers choices for each conflict, while Markdown source shows a conflict notice. A stale conflict draft does not block other text from saving, and an oversized draft stays visible while other text can save. Manual: `docs/desktop.md`.

@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ export class UploadStaging {
     }
 
     start(value: unknown): string {
-        if (this.disposed || this.uploads.size >= 64) throw new Error("too many uploads in progress");
+        if (this.disposed || this.uploads.size >= 64) throw new NotesRefusal("too many uploads in progress", this.disposed ? 409 : 413);
         const manifest = parseUploadManifest(value);
         this.prepareRoot();
         const profileStat = this.checkOwnedDirectory(this.profile);
@@ -68,7 +69,7 @@ export class UploadStaging {
 
     async image(id: string, path: unknown, data: unknown): Promise<void> {
         const upload = this.require(id);
-        if (upload.busy) throw new Error("upload is busy");
+        if (upload.busy) throw new NotesRefusal("upload is busy", 409);
         upload.busy = true;
         clearTimeout(upload.timer);
         let fd: number | undefined;
@@ -76,9 +77,9 @@ export class UploadStaging {
         let preserveDirectory = false;
         try {
             const image = upload.manifest.images.find((entry) => entry.path === path);
-            if (typeof path !== "string" || !image || upload.files.has(path) || typeof data !== "string" || data.length > 13981016) throw new Error("invalid image upload");
+            if (typeof path !== "string" || !image || upload.files.has(path) || typeof data !== "string" || data.length > 13981016) throw new NotesRefusal("invalid image upload", typeof data === "string" && data.length > 13981016 ? 413 : 400);
             const bytes = Buffer.from(data, "base64");
-            if (bytes.length !== image.size || bytes.length > MAX_IMAGE_BYTES || bytes.toString("base64") !== data) throw new Error("invalid image size or encoding");
+            if (bytes.length !== image.size || bytes.length > MAX_IMAGE_BYTES || bytes.toString("base64") !== data) throw new NotesRefusal("invalid image size or encoding", bytes.length > MAX_IMAGE_BYTES ? 413 : 400);
             const mime = await validateImage(bytes, image.name);
             this.checkCancelled(upload);
             upload.checkDirectory();
@@ -130,11 +131,11 @@ export class UploadStaging {
 
     async finish<T>(id: string, action: (upload: { manifest: UploadManifest; files: ReadonlyMap<string, StagedImage>; checkCancelled: () => void; commit: () => void }) => Promise<T>): Promise<T> {
         const upload = this.require(id);
-        if (upload.busy) throw new Error("upload is busy");
+        if (upload.busy) throw new NotesRefusal("upload is busy", 409);
         upload.busy = true;
         clearTimeout(upload.timer);
         try {
-            if (upload.files.size !== upload.manifest.images.length) throw new Error("upload is incomplete");
+            if (upload.files.size !== upload.manifest.images.length) throw new NotesRefusal("upload is incomplete", 409);
             const result = await action({ ...upload, checkCancelled: () => this.checkCancelled(upload), commit: () => { this.checkCancelled(upload); upload.committed = true; } });
             this.checkCancelled(upload);
             return result;
@@ -180,7 +181,7 @@ export class UploadStaging {
         if ((stat.mode & 0o777) !== 0o700) throw new Error("image staging directory is not private");
     }
     private checkCancelled(upload: StagedUpload): void {
-        if (upload.cancelled) throw new Error("upload cancelled");
+        if (upload.cancelled) throw new NotesRefusal("upload cancelled", 409);
     }
     private refresh(id: string, upload: StagedUpload): void {
         clearTimeout(upload.timer);
@@ -189,7 +190,7 @@ export class UploadStaging {
     }
     private require(id: string): StagedUpload {
         const upload = this.uploads.get(id);
-        if (!upload) throw new Error("unknown upload");
+        if (!upload) throw new NotesRefusal("unknown upload", 404);
         return upload;
     }
 }

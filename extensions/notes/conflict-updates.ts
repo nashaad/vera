@@ -1,27 +1,28 @@
 import type { Database } from "bun:sqlite";
+import { NotesRefusal } from "./store/refusal.ts";
 import { conflictLines, locateConflict } from "./conflict-anchor.ts";
 import { merge3 } from "./core/merge3.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import type { NoteConflict, NoteConflictUpdate, NoteDocument } from "./types.ts";
 
 export function validateConflictUpdates(value: unknown): readonly NoteConflictUpdate[] {
-    if (!Array.isArray(value)) throw new Error("invalid conflict_updates");
+    if (!Array.isArray(value)) throw new NotesRefusal("invalid conflict_updates", 400);
     const ids = new Set<number>();
     let bytes = 0;
     const result: NoteConflictUpdate[] = [];
     for (const item of value) {
-        if (item === null || typeof item !== "object" || Array.isArray(item)) throw new Error("invalid conflict_updates");
+        if (item === null || typeof item !== "object" || Array.isArray(item)) throw new NotesRefusal("invalid conflict_updates", 400);
         const { id, mine, foldIds, deferMine } = item as Record<string, unknown>;
         if (typeof mine !== "string" || (foldIds !== undefined && !Array.isArray(foldIds)) ||
             (deferMine !== undefined && typeof deferMine !== "boolean") ||
-            (deferMine === true && (!Array.isArray(foldIds) || foldIds.length === 0))) throw new Error("invalid conflict_updates");
+            (deferMine === true && (!Array.isArray(foldIds) || foldIds.length === 0))) throw new NotesRefusal("invalid conflict_updates", 400);
         for (const candidate of [id, ...(foldIds ?? [])]) {
-            if (typeof candidate !== "number" || !Number.isSafeInteger(candidate) || candidate <= 0 || ids.has(candidate)) throw new Error("invalid conflict_updates");
+            if (typeof candidate !== "number" || !Number.isSafeInteger(candidate) || candidate <= 0 || ids.has(candidate)) throw new NotesRefusal("invalid conflict_updates", 400);
             ids.add(candidate);
-            if (ids.size > 50) throw new Error("too many conflict rows");
+            if (ids.size > 50) throw new NotesRefusal("too many conflict rows", 413);
         }
         bytes += Buffer.byteLength(mine, "utf8");
-        if (bytes > 1024 * 1024) throw new Error("conflict_updates too large");
+        if (bytes > 1024 * 1024) throw new NotesRefusal("conflict_updates too large", 413);
         result.push({ id: id as number, mine, foldIds: foldIds as number[] | undefined, deferMine: deferMine as boolean | undefined });
     }
     return result;

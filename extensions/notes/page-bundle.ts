@@ -1,10 +1,31 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 interface BundleFile {
     readonly path: string;
     readonly etag: string;
+}
+
+function removeAbandonedBundles(root: string, name: string): void {
+    const prefix = `annex-${name}-`;
+    try {
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+            const match = /^([1-9]\d*)-/.exec(entry.name.slice(prefix.length));
+            if (match === null) continue;
+            const pid = Number(match[1]);
+            if (!Number.isSafeInteger(pid)) continue;
+            try {
+                process.kill(pid, 0);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException | null)?.code !== "ESRCH") continue;
+                try {
+                    rmSync(join(root, entry.name), { recursive: true, force: true });
+                } catch {}
+            }
+        }
+    } catch {}
 }
 
 export function createPageBundle(name: string, entrypoint: string, storage: () => string): {
@@ -25,6 +46,7 @@ export function createPageBundle(name: string, entrypoint: string, storage: () =
     async function build(): Promise<BundleFile> {
         const root = join(storage(), "bundle-cache");
         mkdirSync(root, { recursive: true, mode: 0o700 });
+        removeAbandonedBundles(root, name);
         directory = mkdtempSync(join(root, `annex-${name}-${process.pid}-`));
         process.once("exit", removeDirectory);
         try {

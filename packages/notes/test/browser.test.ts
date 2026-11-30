@@ -10,6 +10,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
     const result = await Bun.build({
         entrypoints: [join(import.meta.dir, "browser-entry.ts")],
         target: "browser",
+        format: "esm",
     });
     if (!result.success || !result.outputs[0]) throw new Error(`Browser bundle failed: ${result.logs.join("\n")}`);
     const bundle = await result.outputs[0].text();
@@ -206,6 +207,17 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         await afterBlock.click({ position: { x: 1, y: blockBox.height / 2 } });
         await page.keyboard.type("I");
         expect(await page.evaluate(() => window.notesTest.text())).toBe(wikiImage.replace("|300", "|350").replace("after block", "Iafter block"));
+
+        const code = "# Crow\n\n```sql\nSELECT 'sail'\n```\n\n```rust\nfn sail() {}\n```\n";
+        for (const [readOnly, source] of [[false, false], [false, true], [true, false]] as const) {
+            await page.evaluate(([text, readOnly, showSource]) => window.notesTest.mount(text, readOnly, false, showSource), [code, readOnly, source] as const);
+            await page.locator(".cm-notes-syntax-keyword").first().waitFor();
+            expect(await page.locator(".cm-notes-syntax-keyword").allTextContents()).toContain("SELECT");
+            expect(await page.locator(".cm-notes-syntax-keyword").allTextContents()).toContain("fn");
+            expect(await page.locator(".cm-notes-syntax-string").allTextContents()).toContain("'sail'");
+            expect(await page.evaluate(() => window.notesTest.text())).toBe(code);
+        }
+
     } finally {
         try {
             await context?.close();

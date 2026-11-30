@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activate } from "../../../extensions/notes/extension.ts";
 import { ImageHost } from "../../../extensions/notes/image-host.ts";
-import { DELETED_RETENTION_MS, NotesStore } from "../../../extensions/notes/store.ts";
+import { DELETED_RETENTION_MS, NoteNotFoundError, NotesStore } from "../../../extensions/notes/store.ts";
 import { UploadStaging } from "../../../extensions/notes/upload-staging.ts";
 import { includedExtensions } from "../../../src/extensions/included.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
@@ -271,13 +271,15 @@ test("cleanup waits for an asynchronous first request to finish", async () => {
     }
 });
 
-test("a failed first request preserves its error and schedules cleanup", async () => {
+test("@core a failed first request preserves its error and schedules cleanup", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-first-error-"));
     jest.useFakeTimers();
     const purge = spyOn(ImageHost.prototype, "purgeBatch");
     const extension = activateAt(root);
     try {
-        await expect(extension.handlers.get("read")!({ id: "missing" }, context)).rejects.toThrow("note not found");
+        expect(await extension.handlers.get("read")!({ id: "missing" }, context)).toEqual({
+            notes_refusal: { status: 404, message: "note not found" },
+        });
         expect(purge).not.toHaveBeenCalled();
         jest.advanceTimersByTime(0);
         expect(purge).toHaveBeenCalledTimes(1);
@@ -286,6 +288,38 @@ test("a failed first request preserves its error and schedules cleanup", async (
         await extension.dispose();
         purge.mockRestore();
         jest.useRealTimers();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("@core a missing note still rejects for other or absent origins", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-external-error-"));
+    const extension = activateAt(root);
+    const external: VeraExtensionRequestContext = {
+        signal: context.signal,
+        origin: { kind: "host-extension" },
+        caller: "acme.editor",
+    };
+    try {
+        const read = extension.handlers.get("read")!;
+        const failure = await Promise.resolve(read({ id: "missing" }, external)).then(
+            () => undefined,
+            (error: unknown) => error,
+        );
+        expect(failure).toBeInstanceOf(NoteNotFoundError);
+        expect(failure).toMatchObject({ message: "note not found" });
+        expect(() => read({ id: "missing" }, undefined as never)).toThrow(NoteNotFoundError);
+        const unexpected = new Error("private failure");
+        const failingRead = spyOn(NotesStore.prototype, "read").mockImplementationOnce(() => { throw unexpected; });
+        try {
+            let thrown: unknown;
+            try { read({ id: "missing" }, undefined as never); } catch (error) { thrown = error; }
+            expect(thrown).toBe(unexpected);
+        } finally {
+            failingRead.mockRestore();
+        }
+    } finally {
+        await extension.dispose();
         rmSync(root, { recursive: true, force: true });
     }
 });

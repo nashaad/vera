@@ -4,6 +4,10 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { previewTheme } from "./theme";
 import { calloutHeader, wikiDisplays } from "./inline-markup";
 import { imageSize, SizedImage } from "./image-size";
+import { tableBlocks, tableNavigation } from "./table-block";
+import { tableSource } from "./table-state";
+import { tableTheme } from "./table-theme";
+import { tableUpdates } from "./table-widget";
 
 export interface FenceWidgetContext {
     language: string;
@@ -22,6 +26,7 @@ export interface PreviewOptions {
     resolveEmbed?: EmbedResolver;
     imageResolver?: ImageResolver;
     resolveImageEmbed?: ImageEmbedResolver;
+    keepSource?: (from: number, to: number) => boolean;
 }
 
 const refreshImages = StateEffect.define<void>();
@@ -152,8 +157,7 @@ class Block extends WidgetType {
 }
 
 function blockDecorations(state: EditorState, options: PreviewOptions): DecorationSet {
-    if (!options.widgets && !options.resolveEmbed && !options.resolveImageEmbed) return Decoration.none;
-    const ranges: Range<Decoration>[] = [];
+    const ranges: Range<Decoration>[] = tableBlocks(state, options.keepSource);
     const doc = state.doc;
     if (options.widgets) syntaxTree(state).iterate({
         enter(node) {
@@ -422,5 +426,5 @@ export function livePreview(options: PreviewOptions = {}): Extension {
             }
         }
     }, { decorations: value => value.decorations });
-    return [blocks, inline, previewTheme];
+    return [tableSource, tableUpdates, blocks, inline, tableNavigation, tableTheme, previewTheme];
 }

@@ -9,6 +9,8 @@ import { markdown } from "@codemirror/lang-markdown";
 import { Annotation, Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { GFM } from "@lezer/markdown";
+import { codeHighlighting } from "./code-highlighting";
+import { codeLanguage } from "./code-languages";
 import { livePreview, type PreviewOptions } from "./preview";
 
 export interface EditorOptions extends PreviewOptions {
@@ -53,7 +55,8 @@ export function notesExtensions(options: EditorOptions): Extension {
         EditorView.editable.of(!options.readOnly),
         EditorState.allowMultipleSelections.of(true),
         history(),
-        markdown({ extensions: [GFM], addKeymap: false }),
+        markdown({ extensions: [GFM], codeLanguages: codeLanguage, addKeymap: false }),
+        codeHighlighting,
         Prec.highest(keymap.of([
             { key: "Enter", run: insertNewline },
             { key: "Backspace", run: deleteCharBackwardStrict },

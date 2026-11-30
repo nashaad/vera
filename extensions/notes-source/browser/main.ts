@@ -1,4 +1,5 @@
 import { noteChanges } from "../../notes/changes.ts";
+import { installSyntaxStyles } from "../../notes/browser/syntax-styles.ts";
 import { EditorBuffer } from "../../notes/browser/editor-buffer.ts";
 import { NotesApi, type NoteContent } from "../../notes/browser/api.ts";
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
@@ -10,6 +11,7 @@ export const CONFLICT_NOTICE = "This note has conflicts. The stored text was kep
 interface Context { readonly api: string }
 
 export function mount(root: HTMLElement, context: Context): () => void {
+    installSyntaxStyles(root.ownerDocument);
     const id = new URL(root.ownerDocument.defaultView!.location.href).searchParams.get("note");
     if (id === null || !/^note_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
         root.textContent = "No valid note was selected.";

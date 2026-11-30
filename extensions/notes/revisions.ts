@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { rebuildRevision } from "./core/revs.ts";
+import { NotesRefusal } from "./store/refusal.ts";
 import type { ReverseRevision, RevisionSource } from "./core/revs.ts";
 import type { NoteDocument } from "./types.ts";
 
@@ -7,7 +8,7 @@ export const SNAPSHOT_INTERVAL = 50;
 
 export function rebuildNoteRevision(database: Database, note: NoteDocument, targetRev: number): string {
     if (!Number.isSafeInteger(targetRev) || targetRev < 1 || targetRev > note.headRev) {
-        throw new Error("invalid note revision");
+        throw new NotesRefusal("invalid note revision", Number.isSafeInteger(targetRev) && targetRev > 0 ? 404 : 400);
     }
     if (targetRev === note.headRev) return note.text;
 

@@ -6,7 +6,7 @@ interface ClipboardTestGlobal {
 }
 
 const browserPath = process.env.NOTES_TEST_BROWSER;
-const text = "Opening line\n\nFirst [[Harbor]] and [[Shoal#^water]] side by side.\n\nMissing [[Unknown]] here.\n\nLast paragraph.";
+const text = "Opening line\n\nFirst [[Harbor]] and [[Shoal#^water]] side by side.\n\nMissing [[Unknown]] here.\n\nLast paragraph.\n\n| Ship | Link |\n| --- | --- |\n| Crow | [[Harbor]] |";
 
 (browserPath ? test : test.skip)("@core Notes page maps decorated links and paragraph menu coordinates", async () => {
     const result = await Bun.build({ entrypoints: ["extensions/notes/browser/main.ts"], target: "browser" });
@@ -81,7 +81,17 @@ const text = "Opening line\n\nFirst [[Harbor]] and [[Shoal#^water]] side by side
                 await openSource();
             }
         }
-        expect(resolutions).toEqual(["Harbor", "Shoal#^water", "Unknown"]);
+        const tableLink = page.locator(".cm-note-table-grid td .cm-note-link");
+        expect(await tableLink.textContent()).toBe("[[Harbor]]");
+        const tableBox = await tableLink.boundingBox();
+        if (!tableBox) throw new Error("No layout for table link");
+        await page.keyboard.down(modifier);
+        await page.mouse.click(tableBox.x + tableBox.width / 2, tableBox.y + tableBox.height / 2);
+        await page.keyboard.up(modifier);
+        await waitFor(() => resolutions.length === 4);
+        expect(resolutions).toEqual(["Harbor", "Shoal#^water", "Unknown", "Harbor"]);
+        await page.getByText("Destination text").first().waitFor();
+        await openSource();
         const paragraph = page.locator(".cm-line").filter({ hasText: "Missing " });
         const box = await paragraph.boundingBox();
         if (!box) throw new Error("No layout for missing-link paragraph");
