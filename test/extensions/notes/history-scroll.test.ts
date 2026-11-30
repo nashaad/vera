@@ -68,7 +68,7 @@ test("history scrolls only changes outside the detail viewport", async () => {
     changeTop = 100;
 });
 
-test("history E keeps revision row elements when selecting and loading older pages", async () => {
+test("history keeps revision row elements when selecting and loading older pages", async () => {
     globals.document = { createElement: (tag: string) => new Element(tag) };
     const { HistoryView } = await import("../../../extensions/notes/browser/history-view.ts");
     const api = {
