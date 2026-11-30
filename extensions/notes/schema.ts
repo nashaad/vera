@@ -1,13 +1,14 @@
 import type { Database } from "bun:sqlite";
 
-export const NOTES_SCHEMA_VERSION = 1;
+export const NOTES_SCHEMA_VERSION = 2;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
     const migrate = database.transaction(() => {
-        if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
+        const version = schemaVersion(database);
+        if (version === NOTES_SCHEMA_VERSION) return;
 
-        database.exec(`
+        if (version === 0) database.exec(`
             CREATE TABLE documents (
                 seq INTEGER PRIMARY KEY,
                 id TEXT NOT NULL UNIQUE,
@@ -73,6 +74,26 @@ export function migrateNotes(database: Database): void {
                 VALUES ('delete', old.seq, old.title, old.text);
                 INSERT INTO notes_fts(rowid, title, text) VALUES (new.seq, new.title, new.text);
             END;
+        `);
+        if (version < 2) database.exec(`
+            ALTER TABLE documents ADD COLUMN source_path TEXT;
+            CREATE TABLE image_items (
+                id TEXT PRIMARY KEY,
+                doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                hash TEXT NOT NULL,
+                mime TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                UNIQUE (doc, hash),
+                UNIQUE (doc, id)
+            );
+            CREATE TABLE links (
+                doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                item TEXT NOT NULL,
+                PRIMARY KEY (doc, path),
+                FOREIGN KEY (doc, item) REFERENCES image_items(doc, id) ON DELETE CASCADE
+            );
+            CREATE INDEX links_item ON links (item);
         `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });

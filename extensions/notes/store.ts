@@ -15,7 +15,7 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { requireNote, restoreNote, saveNote } from "./writes.ts";
+import { requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import type {
     CreateNoteInput,
     NoteDocument,
@@ -34,6 +34,13 @@ export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PURGE_BATCH_SIZE = 50;
+
+export interface ImageItem {
+    readonly id: string;
+    readonly hash: string;
+    readonly mime: string;
+    readonly size: number;
+}
 
 export class NotesStore {
     private constructor(private readonly database: Database) {}
@@ -55,6 +62,10 @@ export class NotesStore {
 
     close(): void {
         this.database.close();
+    }
+
+    transaction<T>(action: () => T): T {
+        return this.database.transaction(action).immediate();
     }
 
     create(input: CreateNoteInput): NoteDocument {
@@ -84,6 +95,131 @@ export class NotesStore {
 
     save(input: SaveNoteInput): SaveNoteResult {
         return saveNote(this.database, input);
+    }
+
+    createWithImages(input: CreateNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = []): NoteDocument {
+        const create = this.database.transaction(() => {
+            const note = this.create(input);
+            this.storeImageItems(note.id, items);
+            if (sourcePath !== undefined) this.setSourcePath(note.id, sourcePath);
+            const insert = this.database.query<null, [string, string, string]>(
+                "INSERT INTO links (doc, path, item) VALUES (?, ?, ?)",
+            );
+            for (const link of links) insert.run(note.id, link.path, link.item);
+            return note;
+        });
+        return create.immediate();
+    }
+
+    imageLinks(id: string): readonly { path: string; item: string }[] {
+        requireNote(this.database, id);
+        return this.database.query<{ path: string; item: string }, [string]>(
+            "SELECT path, item FROM links WHERE doc = ? ORDER BY path",
+        ).all(id);
+    }
+
+    saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = []): SaveNoteResult {
+        const save = this.database.transaction(() => {
+            const previous = this.imageLinks(input.id);
+            this.storeImageItems(input.id, items);
+            if (sourcePath !== undefined) this.setSourcePath(input.id, sourcePath);
+            const nextByPath = new Map(links.map((link) => [link.path, link.item]));
+            const changed = previous.length !== links.length || nextByPath.size !== links.length
+                || previous.some((link) => nextByPath.get(link.path) !== link.item);
+            const before = requireNote(this.database, input.id);
+            const result = saveNote(this.database, input);
+            let rev = result.rev;
+            if (changed && rev === before.headRev) {
+                const current = requireNote(this.database, input.id);
+                rev = writeRevision(this.database, current, current.text, current.bytes, input.baseRev,
+                    input.author, input.baseRev === current.headRev ? "save" : "merge", input.now ?? Date.now());
+            }
+            if (rev !== result.rev) {
+                const update = this.database.query<null, [number, number]>("UPDATE conflicts SET rev = ? WHERE id = ?");
+                for (const conflict of result.conflicts) update.run(rev, conflict.id);
+            }
+            if (changed) {
+                this.database.query<null, [string]>("DELETE FROM links WHERE doc = ?").run(input.id);
+                const insert = this.database.query<null, [string, string, string]>(
+                    "INSERT INTO links (doc, path, item) VALUES (?, ?, ?)",
+                );
+                for (const link of links) insert.run(input.id, link.path, link.item);
+            }
+            return { ...result, rev, conflicts: result.conflicts.map((conflict) => ({ ...conflict, rev })) };
+        });
+        return save.immediate();
+    }
+
+    sourcePath(id: string): string | null {
+        requireNote(this.database, id);
+        return this.database.query<{ source_path: string | null }, [string]>("SELECT source_path FROM documents WHERE id = ?").get(id)!.source_path;
+    }
+
+    imageItemByHash(id: string, hash: string): ImageItem | undefined {
+        requireNote(this.database, id);
+        return this.database.query<ImageItem, [string, string]>("SELECT id, hash, mime, size FROM image_items WHERE doc = ? AND hash = ?").get(id, hash) ?? undefined;
+    }
+
+    imageItem(id: string, item: string): ImageItem | undefined {
+        requireNote(this.database, id);
+        return this.database.query<ImageItem, [string, string]>("SELECT id, hash, mime, size FROM image_items WHERE doc = ? AND id = ?").get(id, item) ?? undefined;
+    }
+
+    private setSourcePath(id: string, path: string): void {
+        this.database.query<null, [string, string, string]>("UPDATE documents SET source_path = ? WHERE id = ? AND source_path IS NOT ?").run(path, id, path);
+    }
+
+    private storeImageItems(id: string, items: readonly ImageItem[]): void {
+        const insert = this.database.query<null, [string, string, string, string, number]>("INSERT INTO image_items (id, doc, hash, mime, size) VALUES (?, ?, ?, ?, ?)");
+        for (const item of items) insert.run(item.id, id, item.hash, item.mime, item.size);
+    }
+
+    linkedImage(id: string, path: string): ImageItem | undefined {
+        requireNote(this.database, id);
+        return this.database.query<ImageItem, [string, string]>(
+            `SELECT i.id, i.hash, i.mime, i.size FROM links l
+             JOIN image_items i ON i.doc = l.doc AND i.id = l.item
+             WHERE l.doc = ? AND l.path = ?`,
+        ).get(id, path) ?? undefined;
+    }
+
+    exportLinks(id: string, rev: number, after: string): readonly { path: string; id: string; mime: string; size: number }[] {
+        const note = requireNote(this.database, id);
+        if (note.headRev !== rev) throw new Error("note revision changed");
+        return this.database.query<{ path: string; id: string; mime: string; size: number }, [string, string]>(
+            `SELECT l.path, i.id, i.mime, i.size FROM links l
+             JOIN image_items i ON i.doc = l.doc AND i.id = l.item
+             WHERE l.doc = ? AND l.path > ? ORDER BY l.path LIMIT 101`,
+        ).all(id, after);
+    }
+
+    hasImageItem(item: string): boolean {
+        return this.database.query<{ found: number }, [string]>("SELECT 1 AS found FROM image_items WHERE id = ?").get(item) !== null;
+    }
+
+    purgeDeletedImages(now = Date.now()): { count: number; items: string[]; more: boolean } {
+        const purge = this.database.transaction(() => {
+            const cutoff = now - DELETED_RETENTION_MS;
+            const docs = this.database.query<{ id: string }, [number, number]>(
+                "SELECT id FROM documents WHERE deleted_at IS NOT NULL AND deleted_at <= ? ORDER BY deleted_at, id LIMIT ?",
+            ).all(cutoff, PURGE_BATCH_SIZE);
+            const items: string[] = [];
+            const query = this.database.query<{ id: string }, [string, number]>("SELECT id FROM image_items WHERE doc = ? LIMIT ?");
+            const removeItem = this.database.query<null, [string]>("DELETE FROM image_items WHERE id = ?");
+            const removeDoc = this.database.query<null, [string]>("DELETE FROM documents WHERE id = ? AND NOT EXISTS (SELECT 1 FROM image_items WHERE doc = documents.id)");
+            let count = 0;
+            for (const doc of docs) {
+                for (const item of query.all(doc.id, PURGE_BATCH_SIZE - items.length)) {
+                    removeItem.run(item.id);
+                    items.push(item.id);
+                }
+                count += removeDoc.run(doc.id).changes;
+                if (items.length === PURGE_BATCH_SIZE) break;
+            }
+            const more = this.database.query<{ found: number }, [number]>("SELECT 1 AS found FROM documents WHERE deleted_at IS NOT NULL AND deleted_at <= ? LIMIT 1").get(cutoff) !== null;
+            return { count, items, more };
+        });
+        return purge.immediate();
     }
 
     revision(id: string, rev: number): string {

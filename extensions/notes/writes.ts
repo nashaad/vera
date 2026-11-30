@@ -92,7 +92,7 @@ export function requireNote(database: Database, id: string): NoteDocument {
     return note;
 }
 
-function writeRevision(
+export function writeRevision(
     database: Database,
     note: NoteDocument,
     text: string,
