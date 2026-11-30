@@ -1,4 +1,5 @@
 import { mountEditor } from "../../../packages/notes/src/index.ts";
+import { wikiDisplays } from "../../../packages/notes/src/inline-markup.ts";
 import { escapeWikiTitle, parseWikiTarget } from "../link-target.ts";
 import type { BacklinkCursor, LinkResolution, NotesApi } from "./api.ts";
 
@@ -244,10 +245,16 @@ export class NoteLinks {
                         const title = document.createElement("strong");
                         title.textContent = backlink.title;
                         const text = document.createElement("span");
-                        text.textContent = backlink.text;
+                        text.textContent = backlinkExcerpt(backlink.text);
                         row.append(title, text);
                         row.addEventListener("click", () => this.open(backlink.id, backlink.paragraph, backlink.block_id, backlink.rev));
                         this.backlinks.append(row);
+                    }
+                    if (page.backlinks.length === 0) {
+                        const empty = document.createElement("p");
+                        empty.className = "notes-muted";
+                        empty.textContent = this.cursor === null && page.next_cursor === null ? "No backlinks." : "No backlinks on this page.";
+                        this.backlinks.append(empty);
                     }
                     if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));
                     if (page.next_cursor !== null) this.backlinks.append(this.button("Next page", () => { this.cursor = page.next_cursor; void this.loadBacklinks(); }));
@@ -268,6 +275,18 @@ export class NoteLinks {
         button.addEventListener("click", run);
         return button;
     }
+}
+
+function backlinkExcerpt(text: string): string {
+    let result = "";
+    let offset = 0;
+    for (const display of wikiDisplays(text)) {
+        const target = parseWikiTarget(text.slice(display.from + 2, display.to - 2));
+        if (!target) continue;
+        result += text.slice(offset, display.from) + (target.label ?? target.title);
+        offset = display.to;
+    }
+    return result + text.slice(offset);
 }
 
 function message(error: unknown): string {

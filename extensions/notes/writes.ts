@@ -48,7 +48,7 @@ export class InvalidNoteMergeError extends Error {
     }
 }
 
-export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false): SaveNoteResult {
+export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false, mergeBase?: string): SaveNoteResult {
     noteBytes(input.text);
     const conflictUpdates = input.conflictUpdates === undefined ? undefined : validateConflictUpdates(input.conflictUpdates);
     const save = database.transaction(() => {
@@ -58,7 +58,7 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
         }
         const now = input.now ?? Date.now();
         const merged = input.baseRev !== note.headRev;
-        const base = merged ? rebuildNoteRevision(database, note, input.baseRev) : note.text;
+        const base = mergeBase ?? (merged ? rebuildNoteRevision(database, note, input.baseRev) : note.text);
         const result = merge3(base, input.text, note.text);
         if (!result.ok) throw new InvalidNoteMergeError(result.failures);
         const bytes = noteBytes(result.text);

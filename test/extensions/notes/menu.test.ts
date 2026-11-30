@@ -122,20 +122,20 @@ describe("accessible menu", () => {
     test("geometry flips and tracks viewport", () => {
         const menu = setup();
         item(menu, "First");
-        Object.defineProperty(window, "innerWidth", { value: 300, configurable: true });
-        Object.defineProperty(window, "innerHeight", { value: 200, configurable: true });
-        menu.trigger.getBoundingClientRect = () => ({ left: 260, top: 170, bottom: 190 } as DOMRect);
+        Object.defineProperty(document.documentElement, "clientWidth", { value: 300, configurable: true });
+        Object.defineProperty(document.documentElement, "clientHeight", { value: 200, configurable: true });
+        menu.trigger.getBoundingClientRect = () => ({ left: 250, right: 280, top: 170, bottom: 190 } as DOMRect);
         menu.menu.getBoundingClientRect = () => ({ width: 100, height: 80 } as DOMRect);
         menu.open();
-        expect(menu.menu.style.left).toBe("200px");
+        expect(menu.menu.style.left).toBe("180px");
         expect(menu.menu.style.top).toBe("90px");
-        expect(menu.menu.style.maxWidth).toBe("300px");
-        expect(menu.menu.style.maxHeight).toBe("200px");
-        Object.defineProperty(window, "innerHeight", { value: 400, configurable: true });
+        expect(menu.menu.style.maxWidth).toBe("284px");
+        expect(menu.menu.style.maxHeight).toBe("184px");
+        Object.defineProperty(document.documentElement, "clientHeight", { value: 400, configurable: true });
         window.dispatchEvent(new window.Event("resize"));
         expect(menu.menu.style.top).toBe("190px");
         menu.close(false);
-        Object.defineProperty(window, "innerHeight", { value: 200, configurable: true });
+        Object.defineProperty(document.documentElement, "clientHeight", { value: 200, configurable: true });
         window.dispatchEvent(new window.Event("resize"));
         expect(menu.menu.style.top).toBe("190px");
     });

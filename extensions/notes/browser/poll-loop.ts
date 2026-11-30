@@ -1,3 +1,5 @@
+import { NotesOfflineError } from "./api.ts";
+
 export interface PollLoopOptions {
     readonly poll: () => Promise<void>;
     readonly isSaving: () => boolean;
@@ -20,6 +22,7 @@ export class PollLoop {
     private active = false;
     private polling = false;
     private nextPoll = 0;
+    private retryDelay = POLL_INTERVAL_MS;
 
     constructor(private readonly options: PollLoopOptions) {
         this.now = options.now ?? (() => Date.now());
@@ -38,12 +41,14 @@ export class PollLoop {
     stop(): void {
         if (!this.active) return;
         this.active = false;
+        this.retryDelay = POLL_INTERVAL_MS;
+        this.nextPoll = 0;
         this.cancelTimer();
         this.unsubscribe?.();
         this.unsubscribe = undefined;
     }
 
-    private visibilityChanged(): void {
+    visibilityChanged(): void {
         this.cancelTimer();
         this.schedule();
     }
@@ -74,7 +79,14 @@ export class PollLoop {
         this.nextPoll = this.now() + POLL_INTERVAL_MS;
         try {
             await this.options.poll();
+            this.retryDelay = POLL_INTERVAL_MS;
         } catch (error) {
+            if (error instanceof NotesOfflineError) {
+                this.nextPoll = this.now() + this.retryDelay;
+                this.retryDelay = Math.min(this.retryDelay * 2, 30_000);
+            } else {
+                this.retryDelay = POLL_INTERVAL_MS;
+            }
             if (this.active) {
                 try {
                     this.options.onError?.(error);

@@ -44,6 +44,28 @@ describe("Notes page editor saves", () => {
         restoreDOM();
     });
 
+    test("@core the page keeps the draft and shows the save refusal for the platform", async () => {
+        let message = "note text exceeds the 1 MiB limit (1048576 bytes)";
+        const api = { save: async () => { throw new Error(message); } } as unknown as NotesApi;
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Crow" }, () => {}, new FakeDesktop());
+        document.body.append(note.element);
+        try {
+            const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+            editor.dispatch({ changes: { from: 4, insert: " sails" } });
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+            expect(await note.flush()).toBe(false);
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("Save failed: this note is over the 1 MiB limit. Shorten it to save.");
+            expect(note.text()).toBe("Crow sails");
+            message = "permission denied.";
+            Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+            expect(await note.flush()).toBe(false);
+            expect(note.element.querySelector(".notes-status")?.textContent).toBe("Save failed: permission denied. Press Ctrl+S to retry.");
+            expect(note.text()).toBe("Crow sails");
+        } finally {
+            note.destroy();
+        }
+    });
+
     test("export failures show only the existing save error", async () => {
         const api = {} as NotesApi;
         const desktop = new FakeDesktop();
@@ -99,7 +121,7 @@ describe("Notes page editor saves", () => {
             editor!.contentDOM.dispatchEvent(event);
             expect(event.defaultPrevented).toBe(true);
             expect(calls).toEqual([{ rev: 1, text: "Friday with toast" }]);
-            await settle();
+            for (let attempt = 0; attempt < 100 && note.element.querySelector(".notes-conflict-box") === null; attempt++) await settle();
             const boxes = Array.from(note.element.querySelectorAll(".notes-conflict-box"));
             expect(boxes).toHaveLength(1);
             expect(boxes[0]!.textContent).toContain("Friday with toast");
@@ -296,7 +318,7 @@ describe("Notes page editor saves", () => {
         buffer.view.dispatch({ changes: { from: buffer.view.state.doc.line(2).to, insert: "!" } });
         const selection = buffer.view.state.selection.main.head;
         calls[0]!.resolve(success(2, [{ from: 4, to: 9, insert: "NORTH" }]));
-        await settle();
+        for (let attempt = 0; attempt < 100 && calls.length < 2; attempt++) await settle();
         expect(buffer.getText()).toBe("The NORTH\r\nsouth!\r\n");
         expect(buffer.view.state.selection.main.head).toBe(selection);
         expect(calls).toHaveLength(2);

@@ -1,0 +1,144 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NotesOfflineError, OFFLINE_MESSAGE } from "../../../extensions/notes/browser/api.ts";
+import { PollLoop } from "../../../extensions/notes/browser/poll-loop.ts";
+import { SaveLoop, type SaveBuffer } from "../../../extensions/notes/browser/save-loop.ts";
+import { NotesStore } from "../../../extensions/notes/store.ts";
+import type { NoteTextChange } from "../../../extensions/notes/types.ts";
+
+class Clock {
+    now = 0;
+    next = 0;
+    tasks = new Map<number, { at: number; run: () => void }>();
+    set = (run: () => void, delay: number): ReturnType<typeof setTimeout> => {
+        const id = ++this.next;
+        this.tasks.set(id, { at: this.now + delay, run });
+        return id as unknown as ReturnType<typeof setTimeout>;
+    };
+    clear = (id: ReturnType<typeof setTimeout>) => { this.tasks.delete(id as unknown as number); };
+    async tick(ms: number): Promise<void> {
+        const end = this.now + ms;
+        while (true) {
+            const next = [...this.tasks.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+            if (!next || next[1].at > end) break;
+            this.now = next[1].at;
+            this.tasks.delete(next[0]);
+            next[1].run();
+            for (let i = 0; i < 30; i++) await Promise.resolve();
+        }
+        this.now = end;
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+    }
+}
+
+class Buffer implements SaveBuffer {
+    constructor(public text: string) {}
+    getText(): string { return this.text; }
+    beginSave(): void {}
+    endSave(): void {}
+    applyPatch(patch: readonly NoteTextChange[]): void {
+        for (const change of [...patch].reverse()) this.text = this.text.slice(0, change.from) + change.insert + this.text.slice(change.to);
+    }
+}
+
+test("@core offline polls back off to a cap and reset on success", async () => {
+    const clock = new Clock();
+    const calls: number[] = [];
+    let offline = true;
+    const poll = new PollLoop({
+        poll: async () => { calls.push(clock.now); if (offline) throw new NotesOfflineError(); },
+        isSaving: () => false, isVisible: () => true, subscribeVisibility: () => () => {},
+        now: () => clock.now, setTimer: clock.set, clearTimer: clock.clear,
+    });
+    poll.start();
+    await clock.tick(92_000);
+    expect(calls).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 62000, 92000]);
+    offline = false;
+    await clock.tick(30_000);
+    await clock.tick(1_000);
+    expect(calls.slice(-2)).toEqual([122000, 123000]);
+    poll.stop();
+    expect(clock.tasks.size).toBe(0);
+});
+
+for (const landed of [false, true]) for (const reverted of [false, true]) {
+    test(`@core offline retry retains ${reverted ? "reverted" : "new"} text when predecessor ${landed ? "landed" : "did not land"}`, async () => {
+        const root = mkdtempSync(join(tmpdir(), "notes-offline-"));
+        const store = NotesStore.open(join(root, "notes.db"));
+        try {
+            const note = store.create({ title: "Note", text: "crow", author: "person" });
+            const clock = new Clock();
+            const buffer = new Buffer(note.text);
+            const statuses: string[] = [];
+            let offline = true;
+            let first = true;
+            let calls = 0;
+            const loop = new SaveLoop({
+                rev: note.headRev, text: note.text, buffer, setTimer: clock.set, clearTimer: clock.clear,
+                save: async (baseRev, text, _updates, editor) => {
+                    calls++;
+                    if (first) {
+                        first = false;
+                        if (landed) store.save({ id: note.id, baseRev, text, editor, author: "person" });
+                        throw new NotesOfflineError();
+                    }
+                    if (offline) throw new NotesOfflineError();
+                    return store.save({ id: note.id, baseRev, text, editor, author: "person" });
+                },
+                saveLeaving: async (baseRev, request, _updates, editor) => {
+                    calls++;
+                    if (offline) throw new NotesOfflineError();
+                    return store.save({ id: note.id, baseRev, base: request.base, change: request.change, inFlight: request.inFlight, editor, author: "person" });
+                },
+                onStatus: (status, message) => statuses.push(message ?? status), onConflicts: () => {},
+            });
+            buffer.text = "crow sails";
+            loop.changed();
+            await clock.tick(800);
+            expect(statuses.at(-1)).toBe(OFFLINE_MESSAGE);
+            buffer.text = reverted ? "crow" : "crow sails north";
+            loop.changed();
+            await clock.tick(3_000);
+            expect(calls).toBe(3);
+            offline = false;
+            await clock.tick(4_000);
+            expect(store.read(note.id)!.text).toBe(buffer.text);
+            expect(buffer.text).toBe(reverted ? "crow" : "crow sails north");
+            expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(0);
+            expect(statuses.at(-1)).toBe("saved");
+            loop.stop();
+            expect(clock.tasks.size).toBe(0);
+        } finally {
+            store.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+}
+
+test("@core an HTTP error after offline recovery permits a later edit to save", async () => {
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    const statuses: string[] = [];
+    let calls = 0;
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: async () => { calls++; throw new NotesOfflineError(); },
+        saveLeaving: async () => { calls++; throw new Error("disk is full"); },
+        onStatus: (status, message) => statuses.push(message ?? status), onConflicts: () => {},
+    });
+    buffer.text = "crow sails";
+    loop.changed();
+    await clock.tick(800);
+    expect(statuses.at(-1)).toBe(OFFLINE_MESSAGE);
+    await clock.tick(1_000);
+    expect(statuses.at(-1)).toBe("disk is full");
+    expect(loop.isOffline()).toBe(false);
+    buffer.text += " north";
+    loop.changed();
+    await clock.tick(800);
+    expect(calls).toBe(3);
+    loop.stop();
+    expect(clock.tasks.size).toBe(0);
+});

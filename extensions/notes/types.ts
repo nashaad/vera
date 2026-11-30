@@ -67,6 +67,24 @@ export interface SaveNoteInput {
     readonly baseRev: number;
     readonly text: string;
     readonly author: string;
+    readonly editor?: NoteSaveEditor;
+    readonly conflictUpdates?: readonly NoteConflictUpdate[];
+    readonly now?: number;
+}
+
+export interface NoteSaveEditor {
+    readonly id: string;
+    readonly seq: number;
+}
+
+export interface NoteSaveChangeInput {
+    readonly id: string;
+    readonly baseRev: number;
+    readonly change: NoteTextChange;
+    readonly base: { readonly length: number; readonly hash: string };
+    readonly inFlight?: { readonly seq: number; readonly change: NoteTextChange };
+    readonly editor?: NoteSaveEditor;
+    readonly author: string;
     readonly conflictUpdates?: readonly NoteConflictUpdate[];
     readonly now?: number;
 }

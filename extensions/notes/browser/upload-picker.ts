@@ -1,6 +1,8 @@
 import { markdownFiles, prepareImport, relativePath, type ImportFiles } from "./import-files.ts";
 import { AccessibleMenu } from "./menu.ts";
 
+export const NO_MARKDOWN_MESSAGE = "Choose a .md file to upload.";
+
 export interface UploadPickerOptions {
     readonly menuLabel: string;
     readonly icon?: "more" | "upload";
@@ -8,7 +10,9 @@ export interface UploadPickerOptions {
     readonly folderLabel: string;
     readonly extraItems?: readonly HTMLButtonElement[];
     readonly upload: (files: ImportFiles) => Promise<void>;
+    readonly onCancel?: () => void;
     readonly onError: (error: unknown) => void;
+    readonly onPickStart?: () => void;
 }
 
 export interface UploadPicker {
@@ -29,8 +33,9 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
     folder.multiple = true;
     folder.setAttribute("webkitdirectory", "");
     folder.hidden = true;
-    const pickFiles = button(options.filesLabel, () => files.click());
-    const pickFolder = button(options.folderLabel, () => folder.click());
+    const pick = (input: HTMLInputElement) => { options.onPickStart?.(); input.click(); };
+    const pickFiles = button(options.filesLabel, () => pick(files));
+    const pickFolder = button(options.folderLabel, () => pick(folder));
     pickFiles.setAttribute("role", "menuitem");
     pickFolder.setAttribute("role", "menuitem");
     const menu = new AccessibleMenu(options.menuLabel, { icon: options.icon });
@@ -58,10 +63,13 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
     };
     const picked = (input: HTMLInputElement, fromFolder: boolean): void => {
         const selected = Array.from(input.files ?? []);
-        if (selected.length === 0) return;
+        if (selected.length === 0) {
+            options.onCancel?.();
+            return;
+        }
         const markdown = markdownFiles(selected);
         if (markdown.length === 0) {
-            options.onError(new Error("Choose a .md file to upload."));
+            options.onError(new Error(NO_MARKDOWN_MESSAGE));
             input.value = "";
             return;
         }
@@ -88,12 +96,15 @@ export function uploadPicker(options: UploadPickerOptions): UploadPicker {
             choose.hidden = true;
             choose.replaceChildren();
             input.value = "";
+            options.onCancel?.();
         });
         choose.replaceChildren(label, confirm, cancel);
         choose.hidden = false;
     };
     files.addEventListener("change", () => picked(files, false));
     folder.addEventListener("change", () => picked(folder, true));
+    files.addEventListener("cancel", () => options.onCancel?.());
+    folder.addEventListener("cancel", () => options.onCancel?.());
     return { element, destroy: () => menu.destroy() };
 }
 

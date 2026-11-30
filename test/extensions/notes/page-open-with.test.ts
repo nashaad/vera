@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { mount } from "../../../extensions/notes/browser/main.ts";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
+import { applyTextChange } from "../../../extensions/notes/save-change.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -53,7 +54,7 @@ test("Notes opens an editor after flushing and applies its saved default", async
         }
         if (name === "save") {
             if (failSave) return Response.json({ error: "disk full" }, { status: 500 });
-            text = body.text;
+            text = typeof body.text === "string" ? body.text : applyTextChange(text, body.change);
             return Response.json({ rev: 2, patch: null, conflicts: [] });
         }
         throw new Error(`Unexpected route ${name}`);
@@ -214,7 +215,9 @@ test("@core closing the page drains edits behind a poll save", async () => {
         if (route === "editor-default") return Response.json({ editor: null });
         if (route === "save") {
             saves++;
-            const result = store.save({ id: body.id, baseRev: body.base_rev, text: body.text, author: "person" });
+            const result = body.text === undefined
+                ? store.save({ id: body.id, baseRev: body.base_rev, change: body.change, base: body.base, inFlight: body.in_flight, editor: body.editor, author: "person" })
+                : store.save({ id: body.id, baseRev: body.base_rev, text: body.text, editor: body.editor, author: "person" });
             if (saves === 1) await gate;
             return Response.json(result);
         }

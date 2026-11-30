@@ -7,6 +7,45 @@ async function settle(): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 20));
 }
 
+test("@core a new file or folder pick clears a stale missing Markdown error", async () => {
+    const restoreDOM = installDOM();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+        const name = new URL(String(input)).pathname.slice(1);
+        if (name === "list") return Response.json({ notes: [], next_cursor: null });
+        throw new Error(`Unexpected request: ${name}`);
+    }) as typeof fetch;
+    const root = document.createElement("div");
+    document.body.append(root);
+    const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
+    try {
+        await settle();
+        const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const error = root.querySelector<HTMLElement>('[role="alert"]')!;
+        const invalidPick = () => {
+            Object.defineProperty(input, "files", { configurable: true, value: [new File(["image"], "chart.png")] });
+            input.dispatchEvent(new window.Event("change"));
+            expect(error.hidden).toBe(false);
+            expect(error.textContent).toBe("Notes: Choose a .md file to upload.");
+        };
+        const startPick = (label: string) => {
+            root.querySelector<HTMLButtonElement>('button[aria-label="Upload"]')!.click();
+            ([...root.querySelectorAll("button")].find(button => button.textContent === label) as HTMLButtonElement).click();
+        };
+        invalidPick();
+        startPick("Files");
+        expect(error.hidden).toBe(true);
+        invalidPick();
+        startPick("Folder");
+        expect(error.hidden).toBe(true);
+    } finally {
+        stop();
+        await settle();
+        globalThis.fetch = originalFetch;
+        restoreDOM();
+    }
+});
+
 test("upload warnings remain visible for new and open notes and clear on navigation", async () => {
     const restoreDOM = installDOM();
     const originalFetch = globalThis.fetch;
@@ -47,7 +86,14 @@ test("upload warnings remain visible for new and open notes and clear on navigat
     };
     try {
         await settle();
+        const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, "files", { configurable: true, value: [new File(["image"], "chart.png")] });
+        input.dispatchEvent(new window.Event("change"));
+        expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+        root.querySelector<HTMLButtonElement>('button[aria-label="Upload"]')!.click();
+        ([...root.querySelectorAll("button")].find(button => button.textContent === "Files") as HTMLButtonElement).click();
         await pick(0);
+        expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(true);
         expect(root.textContent).toContain("Warning 1");
         expect(root.textContent).not.toContain("Upload failed");
         await pick(2);

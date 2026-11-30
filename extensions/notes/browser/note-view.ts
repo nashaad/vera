@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { ChangeSet, Compartment, EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { decodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
@@ -9,7 +9,8 @@ import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
 import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from "../types.ts";
-import { type NoteContent, NotesApi, NotesApiError, NotesRequestError } from "./api.ts";
+import { type NoteContent, NotesApi, NotesApiError, NotesOfflineError, NotesRequestError, OFFLINE_MESSAGE } from "./api.ts";
+import { saveErrorMessage } from "./save-error.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
 import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
 import { draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
@@ -26,6 +27,8 @@ import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
+import { TitleFocus } from "./title-focus.ts";
 import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
@@ -43,6 +46,7 @@ interface PendingLinkClick {
 export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
+    private readonly titleFocus: TitleFocus;
     private readonly status: HTMLElement;
     private readonly contextNotice: HTMLElement;
     private readonly uploadWarnings: HTMLElement;
@@ -64,11 +68,13 @@ export class NoteView {
     private closeContextMenu: ((focus?: boolean) => void) | undefined;
     private readonly poller: PollLoop;
     private stopped = false;
+    private suspended = false;
     private paneVisible = typeof IntersectionObserver === "undefined";
     private liveError = false;
     private applyingRemote = false;
     private oversizedDraft = false;
     private savedTitle: string;
+    private leavingTitle: string | undefined;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
     private observedImageVersion = 0;
@@ -76,6 +82,8 @@ export class NoteView {
     private readonly editor: HTMLElement;
     private readonly noteTab: HTMLButtonElement;
     private readonly historyTab: HTMLButtonElement;
+    private readonly revision: HTMLElement;
+    private readonly noteBody: HTMLElement;
     private history: HistoryView | undefined;
     private transition: Promise<void> | undefined;
     private destroyed = false;
@@ -98,6 +106,7 @@ export class NoteView {
         this.title.className = "notes-title";
         this.title.setAttribute("aria-label", "Note title");
         this.title.value = note.title;
+        this.titleFocus = new TitleFocus(this.title);
         this.title.addEventListener("change", () => void this.saveTitle());
         this.title.addEventListener("keydown", (event) => {
             if (event.key === "Enter") this.title.blur();
@@ -139,7 +148,11 @@ export class NoteView {
             folderLabel: "Upload folder into this note",
             extraItems: [exportButton],
             upload: files => this.upload(files),
-            onError: error => this.showOperationError("Upload failed", error),
+            onCancel: () => this.restoreTitleFocus(),
+            onError: error => {
+                this.showOperationError("Upload failed", error);
+                this.restoreTitleFocus();
+            },
         });
         actions.append(this.uploadControls.element);
         head.append(actions);
@@ -154,14 +167,20 @@ export class NoteView {
         this.historyTab.textContent = "History";
         this.noteTab.addEventListener("click", () => this.showNote());
         this.historyTab.addEventListener("click", () => void this.showHistory());
-        tabs.append(this.noteTab, this.historyTab);
+        this.revision = document.createElement("span");
+        this.revision.className = "notes-revision";
+        this.revision.textContent = `rev ${note.rev}`;
+        tabs.append(this.noteTab, this.historyTab, this.revision);
+        this.noteBody = document.createElement("div");
+        this.noteBody.className = "notes-note-body";
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor-content";
-        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.editor);
+        this.element.append(tabs, head, chips.element, this.contextNotice, this.uploadWarnings, this.notice, this.copyNotice, this.noteBody);
+        this.noteBody.append(this.editor);
         const open = options.open ?? (() => {});
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
-        this.element.append(this.links.backlinks);
+        this.noteBody.append(this.links.backlinks);
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
         const resolveImageEmbed = imageEmbed(resolve);
         this.buffer = new EditorBuffer(
@@ -258,7 +277,8 @@ export class NoteView {
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
-            save: (rev, text, updates) => this.api.save(this.id, rev, text, updates),
+            save: (rev, text, updates, editor, signal) => this.api.save(this.id, rev, text, updates, editor, signal),
+            saveLeaving: (rev, leaving, updates, editor, signal) => this.api.saveLeaving(this.id, rev, leaving, updates, editor, signal),
             prepareText: () => this.conflicts.project(this.buffer.getText()),
             prepareUpdates: () => this.pendingConflictUpdates(),
             onUpdatesSaved: (updates, rejected) => this.acknowledgeUpdates(updates, rejected),
@@ -266,6 +286,7 @@ export class NoteView {
             blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
             unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
             applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
+            onSaved: (_base, rev) => this.updateRevision(rev),
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
         });
@@ -301,14 +322,14 @@ export class NoteView {
                 };
             },
             onError: (error) => {
-                if (this.stopped) return;
+                if (this.stopped || this.saver.isOffline()) return;
                 if (error instanceof UntrackedConflictError) {
                     this.pauseLiveUpdates();
                     return;
                 }
                 this.liveError = true;
                 const message = error instanceof Error && error.message ? error.message : "Please try again.";
-                this.status.textContent = `Live update failed: ${message}`;
+                this.status.textContent = error instanceof NotesOfflineError ? OFFLINE_MESSAGE : `Live update failed: ${message}`;
                 this.status.classList.add("notes-error");
             },
         });
@@ -335,6 +356,70 @@ export class NoteView {
             }
         }
         return this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
+    }
+
+    hidden(): void {
+        if (!this.destroyed) void this.flush();
+    }
+
+    leave(): void {
+        if (this.destroyed) return;
+        this.suspended = true;
+        this.saver.leave();
+        const title = this.currentTitle();
+        if ((title !== this.savedTitle || this.renaming !== undefined) && title !== this.leavingTitle) {
+            this.leavingTitle = title;
+            void this.api.rename(this.id, title, true).then(() => {
+                if (this.leavingTitle === title) this.leavingTitle = undefined;
+                if (!this.destroyed) {
+                    this.savedTitle = title;
+                    this.onRename();
+                }
+            }).catch(() => {
+                if (this.leavingTitle === title) this.leavingTitle = undefined;
+            });
+        }
+    }
+
+    resume(): void {
+        if (this.stopped) return;
+        this.suspended = false;
+        this.saver.resume();
+        const base = this.saver.snapshot();
+        if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) this.saver.changed();
+        this.poller.visibilityChanged();
+        void (async () => {
+            let held = base;
+            while (!this.stopped && !this.suspended) {
+                const wasSaving = this.saver.isSaving();
+                const head = await this.api.read(this.id, true);
+                if (this.stopped || this.suspended) return;
+                const saving = this.saver.isSaving();
+                if (saving) await this.saver.waitForPending();
+                if (this.stopped || this.suspended) return;
+                if (wasSaving || saving || this.saver.isSaving() || this.saver.snapshot().rev !== held.rev) {
+                    held = this.saver.snapshot();
+                    continue;
+                }
+                if (!this.canApply(held.rev) || head.rev <= held.rev) return;
+                if (this.conflicts.project(this.buffer.getText()) !== held.text || this.pendingConflictUpdates().length > 0) {
+                    await this.saver.saveNow();
+                    return;
+                }
+                if (this.saver.receive(held.rev, head.rev, head.text, () => this.reconcile(held.text, head.text))) {
+                    this.links.refreshEmbeds();
+                    this.links.refreshBacklinks();
+                    this.imageVersion++;
+                    refreshImageSources(this.buffer.view);
+                }
+                return;
+            }
+        })().catch(error => {
+            if (!this.stopped && !this.saver.isOffline()) {
+                this.liveError = true;
+                this.showOperationError("Live update failed", error);
+            }
+        });
     }
 
     async flush(): Promise<boolean> {
@@ -379,7 +464,7 @@ export class NoteView {
                 return;
             }
             const offset = lines(base).slice(0, paragraph).join("").length;
-            const changes = ChangeSet.of(noteChanges(base, text), base.length);
+            const changes = sourceChangeSet(noteChanges(base, text), base.length);
             const position = changes.mapPos(Math.min(offset, base.length), 1);
             const line = (text.slice(0, position).match(/\n/g) ?? []).length;
             this.buffer.scrollToParagraph(line);
@@ -412,6 +497,7 @@ export class NoteView {
             if (!this.destroyed) {
                 this.title.readOnly = false;
                 this.buffer.setReadOnly(false);
+                this.restoreTitleFocus();
             }
             this.busy = false;
         }
@@ -458,6 +544,19 @@ export class NoteView {
         actions?.prepend(element);
     }
 
+    setSwitching(disabled: boolean): void {
+        if (disabled) this.titleFocus.capture();
+        this.title.disabled = disabled;
+    }
+
+    restoreTitleFocus(): void {
+        this.titleFocus.restore();
+    }
+
+    private updateRevision(rev: number): void {
+        this.revision.textContent = `rev ${rev}`;
+    }
+
     focusTitle(): void {
         this.title.focus();
         this.title.select();
@@ -483,6 +582,7 @@ export class NoteView {
     destroy(): void {
         this.stopped = true;
         this.destroyed = true;
+        this.titleFocus.destroy();
         this.closeContextMenu?.(false);
         this.uploadControls.destroy();
         this.links.destroy();
@@ -500,6 +600,7 @@ export class NoteView {
         }
         if (!await this.saver.saveNow()) throw new Error("Save the open note before restoring.");
         await this.saver.restore(rev => this.api.restoreBlock(id, blockId, rev));
+        this.updateRevision(this.saver.snapshot().rev);
     }
 
     private async copyParagraph(paragraph: number, originalDocument: string): Promise<void> {
@@ -511,6 +612,7 @@ export class NoteView {
             const target = mapBlock(originalDocument, this.buffer.getText(), originalBlock);
             if (!target) throw new Error("The paragraph changed. Try copying the link again.");
             const id = await this.saver.blockId(() => target.start, (rev, index) => this.api.blockId(this.id, rev, index));
+            this.updateRevision(this.saver.snapshot().rev);
             if (this.destroyed) return;
             const current = await this.api.read(this.id);
             if (this.destroyed) return;
@@ -567,10 +669,14 @@ export class NoteView {
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
         this.editor.hidden = true;
+        this.noteBody.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
                 || this.conflicts.isPaused() || this.rows.size > 0) {
-                if (!this.destroyed) this.editor.hidden = false;
+                if (!this.destroyed) {
+                    this.editor.hidden = false;
+                    this.noteBody.hidden = false;
+                }
                 return;
             }
             this.noteTab.removeAttribute("aria-current");
@@ -589,6 +695,7 @@ export class NoteView {
         this.history?.element.remove();
         this.history = undefined;
         this.editor.hidden = false;
+        this.noteBody.hidden = false;
         this.historyTab.removeAttribute("aria-current");
         this.noteTab.setAttribute("aria-current", "true");
     }
@@ -641,13 +748,15 @@ export class NoteView {
     }
 
     private showStatus(status: SaveStatus, message?: string): void {
+        if (status === "saved" && this.saver !== undefined) this.updateRevision(this.saver.snapshot().rev);
         this.status.classList.toggle("notes-error", status === "error");
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
         else if (status === "saved") this.status.textContent = "Saved";
+        else if (message === OFFLINE_MESSAGE) this.status.textContent = OFFLINE_MESSAGE;
         else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
         else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
-        else this.status.textContent = `Save failed: ${message ?? "Please try again."} Press Cmd+S to retry.`;
+        else this.status.textContent = saveErrorMessage(message, navigator.platform);
     }
 
     private showExportError(): void {
@@ -657,7 +766,7 @@ export class NoteView {
 
     private showOperationError(label: string, error: unknown): void {
         const message = error instanceof Error && error.message ? error.message : "Please try again.";
-        this.status.textContent = `${label}: ${message}`;
+        this.status.textContent = label === "Live update failed" && error instanceof NotesOfflineError ? OFFLINE_MESSAGE : `${label}: ${message}`;
         this.status.classList.add("notes-error");
     }
 
@@ -687,6 +796,7 @@ export class NoteView {
             this.showMarks(text, changes.marks);
         });
         if (applied) {
+            this.updateRevision(this.saver.snapshot().rev);
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
             this.imageVersion++;
@@ -704,6 +814,7 @@ export class NoteView {
 
     private canApply(rev: number): boolean {
         return !this.stopped
+            && !this.suspended
             && !this.busy
             && this.transition === undefined
             && !this.choosing
@@ -741,7 +852,7 @@ export class NoteView {
 
     private showMarks(head: string, marks: readonly NoteMark[]): void {
         const text = this.buffer.getText();
-        const map = ChangeSet.of(noteChanges(head, text), head.length);
+        const map = sourceChangeSet(noteChanges(head, text), head.length);
         const visible = marks
             .filter((mark) => isKnownAuthor(mark.author) && mark.start >= 0 && mark.end >= mark.start && mark.end <= head.length)
             .map((mark) => ({
@@ -753,7 +864,7 @@ export class NoteView {
     }
 
     private clearLiveError(): void {
-        if (!this.liveError) return;
+        if (!this.liveError || this.saver.isOffline()) return;
         this.liveError = false;
         const status = this.buffer.getText() === this.saver.snapshot().text ? "saved" : "waiting";
         this.showStatus(status);
@@ -778,7 +889,7 @@ export class NoteView {
     }
 
     private mapUntracked(changes: readonly import("../types.ts").NoteTextChange[], length: number): void {
-        const mapped = ChangeSet.of(changes, length);
+        const mapped = sourceChangeSet(changes, length);
         for (const [id, row] of this.rows) {
             const place = row.placement;
             if (place === undefined) continue;

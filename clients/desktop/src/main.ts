@@ -1,5 +1,5 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell, webContents, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
@@ -54,6 +54,9 @@ import { CHANNELS } from "./channels.ts";
 import { DEFAULT_DESKTOP_FLAGS, FlagsStore, flagsPath } from "./desktop-flags.ts";
 import { watchSettled } from "./package-watch.ts";
 import { DESKTOP_RELAUNCH_KEY, DesktopRelaunch } from "./relaunch.ts";
+import { QuitBarrier } from "./quit-barrier.ts";
+import { quitFrames, requestFrameOwner, restoreQuitFrames } from "./quit-frames.ts";
+import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
@@ -140,6 +143,7 @@ let window: BrowserWindow | undefined;
 let boot: BootSession | undefined;
 let stopping = false;
 let windowClosing = false;
+let closeGeneration = 0;
 // The Files editor reports its focus over IPC so Cmd+F can stay local to it.
 let filesEditorFocused = false;
 let activeTheme: ThemeChoice = DEFAULT_THEME;
@@ -148,6 +152,11 @@ let hostSocketPath: string | undefined;
 // The annex base URL from the last page list the window read; app frames may only load from it.
 let annexUrl: string | undefined;
 let annexReadVersion = 0;
+const quitRequests = new QuitRequestTracker();
+const quitBarrier = new QuitBarrier({
+    frames: () => window === undefined ? [] : quitFrames(window.webContents, annexUrl),
+    waitForIdle: (owners, signal) => quitRequests.waitForIdle(owners, signal),
+});
 const navigationGenerations = new WeakMap<WebContents, FrameGenerations>();
 const annexSaveWorker = new AnnexSaveWorker(() => startTaskProcess<{ url: string; temporaryPath: string }>(ANNEX_FILE_SAVE_TASK_FILE, ANNEX_FILE_SAVE_TASK_SERVICE));
 const annexSaveTasks = new TaskRunner(() => annexSaveWorker.start(), parseAnnexFileSaveTaskReply);
@@ -178,11 +187,16 @@ const relaunch = new DesktopRelaunch({
     findPackage: findDesktopPackage,
     writeRecord: (record) => writeRelaunchRecord(DESKTOP_RELAUNCH_KEY, record, selectedVeraHome()),
     takeRecord: () => takeRelaunchRecord(DESKTOP_RELAUNCH_KEY, Date.now(), selectedVeraHome()),
-    stop: () => shutdown(),
-    release: () => runningDesktopShell()?.release(),
+    stop: () => {},
+    release: () => {},
     restart: () => {
-        app.relaunch();
-        app.exit(0);
+        const finish = (): void => {
+            shutdown();
+            runningDesktopShell()?.release();
+            app.relaunch();
+            app.exit(0);
+        };
+        if (!quitBarrier.begin(async () => true, finish)) finish();
     },
 });
 // The session the window before this one had open, and its composer text; the page is told once the host is attached.
@@ -502,7 +516,26 @@ function createWindow(): BrowserWindow {
         event.preventDefault();
         sendCommand(command, created.webContents);
     });
-    created.on("close", () => { windowClosing = true; });
+    created.on("close", (event) => {
+        windowClosing = true;
+        const generation = ++closeGeneration;
+        const preflight = async (): Promise<boolean> => {
+            try {
+                return await created.webContents.executeJavaScript(`(() => {
+                    const event = new Event("beforeunload", { cancelable: true });
+                    return window.dispatchEvent(event);
+                })()`) === true;
+            } finally {
+                if (closeGeneration === generation) windowClosing = false;
+            }
+        };
+        if (quitBarrier.begin(preflight, () => {
+            if (!created.isDestroyed()) created.close();
+        })) event.preventDefault();
+    });
+    created.webContents.on("will-prevent-unload", () => {
+        restoreQuitFrames(created.webContents, annexUrl);
+    });
     created.on("closed", () => {
         shutdown();
         if (window === created) {
@@ -1152,6 +1185,19 @@ ipcMain.on(CHANNELS.windowBackground, (event, value: unknown) => {
 app.on("will-quit", shutdown);
 app.on("window-all-closed", () => app.quit());
 app.whenReady().then(() => {
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        try {
+            const current = window;
+            if (current === undefined || current.isDestroyed()) return;
+            if (details.webContentsId !== undefined && details.webContentsId !== current.webContents.id) return;
+            const owner = requestFrameOwner(details.frame, annexUrl);
+            if (owner !== null) quitRequests.start(details.id, owner);
+        } finally {
+            callback({});
+        }
+    });
+    session.defaultSession.webRequest.onCompleted(details => { quitRequests.finish(details.id); });
+    session.defaultSession.webRequest.onErrorOccurred(details => { quitRequests.finish(details.id); });
     protocol.handle(LOCAL_PREVIEW_SCHEME, (request) => localPreviews.serve(request));
     startExtensions();
     themeService.load();
