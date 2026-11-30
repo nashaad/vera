@@ -1,13 +1,15 @@
 import type { Database } from "bun:sqlite";
+import { indexTitle, reindexRefs, pruneDeletedIds } from "./store/refs.ts";
 
-export const NOTES_SCHEMA_VERSION = 1;
+export const NOTES_SCHEMA_VERSION = 2;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
     const migrate = database.transaction(() => {
-        if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
+        const version = schemaVersion(database);
+        if (version === NOTES_SCHEMA_VERSION) return;
 
-        database.exec(`
+        if (version < 1) database.exec(`
             CREATE TABLE documents (
                 seq INTEGER PRIMARY KEY,
                 id TEXT NOT NULL UNIQUE,
@@ -74,6 +76,42 @@ export function migrateNotes(database: Database): void {
                 INSERT INTO notes_fts(rowid, title, text) VALUES (new.seq, new.title, new.text);
             END;
         `);
+        if (version < 2) {
+            database.exec(`
+                CREATE TABLE ref_targets (
+                    id INTEGER PRIMARY KEY,
+                    from_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    from_id TEXT,
+                    from_line INTEGER NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    to_id TEXT,
+                    target_title TEXT NOT NULL,
+                    UNIQUE (from_doc, from_line, ordinal)
+                );
+                CREATE TABLE refs (
+                    source_ref INTEGER PRIMARY KEY REFERENCES ref_targets(id) ON DELETE CASCADE,
+                    from_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    from_id TEXT,
+                    from_line INTEGER NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    to_doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    to_id TEXT
+                );
+                CREATE TABLE note_titles (
+                    doc TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+                    title_key TEXT NOT NULL
+                );
+                CREATE INDEX note_titles_key ON note_titles (title_key);
+                CREATE INDEX refs_target ON refs (to_doc, to_id);
+                CREATE INDEX refs_target_order ON refs (to_doc, from_doc, from_line, ordinal);
+                CREATE INDEX refs_source ON refs (from_doc);
+                CREATE INDEX ref_targets_title ON ref_targets (target_title);
+            `);
+            const titles = database.query<{ id: string; title: string }, []>("SELECT id, title FROM documents WHERE deleted_at IS NULL");
+            for (const note of titles.iterate()) indexTitle(database, note.id, note.title);
+            reindexRefs(database);
+            pruneDeletedIds(database);
+        }
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });
     migrate.immediate();

@@ -3,6 +3,12 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { newNoteId } from "./ids.ts";
+import { noteChanges } from "./changes.ts";
+import { lines } from "./core/diff.ts";
+import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./blocks.ts";
+import { liftIds } from "./core/ids.ts";
+import { newBlockId } from "./store/block-id.ts";
+import { indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle, titleKey } from "./store/refs.ts";
 import { noteBytes } from "./limits.ts";
 import {
     FIND_DEFAULT_LIMIT,
@@ -15,7 +21,8 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { requireNote, restoreNote, saveNote } from "./writes.ts";
+import { requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { recordRestoredNoteIds } from "./id-records.ts";
 import type {
     CreateNoteInput,
     NoteDocument,
@@ -34,6 +41,22 @@ export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PURGE_BATCH_SIZE = 50;
+
+export class ParagraphChangedError extends Error {
+    readonly code = "paragraph_changed";
+
+    constructor(readonly currentText: string) {
+        super("paragraph changed");
+    }
+}
+
+export interface BlockIdInput {
+    readonly id: string;
+    readonly baseRev: number;
+    readonly paragraph: number;
+    readonly author: string;
+    readonly now?: number;
+}
 
 export class NotesStore {
     private constructor(private readonly database: Database) {}
@@ -73,6 +96,10 @@ export class NotesStore {
                 `INSERT INTO revisions (doc, rev, base_rev, author, kind, snapshot, created_at)
                  VALUES (?, 1, 0, ?, 'create', ?, ?)`,
             ).run(id, input.author, input.text, now);
+            indexTitle(this.database, id, input.title);
+            indexSource(this.database, id, input.text);
+            refreshTitle(this.database, input.title);
+            pruneDeletedIds(this.database);
             return this.read(id)!;
         });
         return create.immediate();
@@ -86,6 +113,115 @@ export class NotesStore {
         return saveNote(this.database, input);
     }
 
+    backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {
+        backlinks: { id: string; title: string; paragraph: number; text: string; updatedAt: number }[];
+        nextCursor: { updatedAt: number; id: string; line: number } | null;
+    } {
+        requireNote(this.database, id);
+        const limit = Math.max(1, Math.min(50, Math.trunc(options.limit ?? 50) || 50));
+        const cursor = options.cursor;
+        const rows = this.database.query<
+            { id: string; title: string; paragraph: number; updatedAt: number },
+            [string, number | null, string | null, number | null, number]
+        >(`SELECT DISTINCT documents.id, documents.title, refs.from_line AS paragraph,
+                  documents.updated_at AS updatedAt
+           FROM refs JOIN documents ON documents.id = refs.from_doc
+           WHERE refs.to_doc = ?1 AND documents.deleted_at IS NULL AND (
+               ?2 IS NULL OR documents.updated_at < ?2 OR
+               (documents.updated_at = ?2 AND documents.id < ?3) OR
+               (documents.updated_at = ?2 AND documents.id = ?3 AND refs.from_line > ?4)
+           )
+           ORDER BY documents.updated_at DESC, documents.id DESC, refs.from_line ASC LIMIT ?5`).all(
+            id, cursor?.updatedAt ?? null, cursor?.id ?? null, cursor?.line ?? null, limit + 1,
+        );
+        const hasMore = rows.length > limit;
+        const selected = rows.slice(0, limit).map((row) => ({
+            ...row, text: lines(requireNote(this.database, row.id).text)[row.paragraph]?.replace(/\r?\n$/, "") ?? "",
+        }));
+        const last = selected.at(-1);
+        return { backlinks: selected, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id, line: last.paragraph } : null };
+    }
+
+    brokenLinks(id: string, options: { after?: { fromDoc: string; fromLine: number; ordinal: number }; limit?: number } = {}): ReturnType<typeof listBrokenLinks> {
+        requireNote(this.database, id);
+        return listBrokenLinks(this.database, id, options);
+    }
+
+    restoreBlock(input: { id: string; blockId: string; baseRev?: number; author: string; now?: number }): {
+        rev: number; patch: ReturnType<typeof noteChanges> | null;
+    } {
+        const restore = this.database.transaction(() => {
+            const note = requireNote(this.database, input.id);
+            const base = input.baseRev === undefined ? note.text : rebuildNoteRevision(this.database, note, input.baseRev);
+            if (liftIds(note.text).ids.some((item) => item.id === input.blockId)) throw new Error("block ID already exists");
+            const record = this.database.query<{ rev: number }, [string, string]>(
+                "SELECT rev FROM block_ids WHERE doc = ? AND id = ? AND kind = 'deleted'",
+            ).get(input.id, input.blockId);
+            if (!record || record.rev < 2) throw new Error("deleted block not found");
+            const historical = rebuildNoteRevision(this.database, note, record.rev - 1);
+            const block = blocks(historical).find((item) => item.id === input.blockId);
+            if (!block) throw new Error("deleted block not found in revision");
+            const text = restoreText(historical, note.text, block);
+            const rev = writeRevision(this.database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now());
+            recordRestoredNoteIds(this.database, note.id, rev, note.text, text);
+            indexSource(this.database, note.id, text);
+            refreshTitle(this.database, note.title);
+            pruneDeletedIds(this.database);
+            return { rev, patch: base === text ? null : noteChanges(base, text) };
+        });
+        return restore.immediate();
+    }
+
+    resolveLink(title: string, blockId: string | null = null):
+        | { status: "resolved"; note: NoteDocument; blockId: string | null; paragraph: string | null; line: number | null }
+        | { status: "deleted"; note: NoteDocument; blockId: string; rev: number }
+        | { status: "unresolved"; reason: "missing" | "ambiguous" } {
+        const target = resolveTitle(this.database, title, blockId);
+        if (!target) {
+            const count = this.database.query<{ count: number }, [string]>(
+                "SELECT count(*) AS count FROM note_titles WHERE title_key = ?",
+            ).get(titleKey(title))!.count;
+            return { status: "unresolved", reason: count > 1 ? "ambiguous" : "missing" };
+        }
+        const note = requireNote(this.database, target.id);
+        if (blockId === null) return { status: "resolved", note, blockId: null, paragraph: null, line: null };
+        const seen = new Set<string>();
+        let current = blockId;
+        while (!seen.has(current)) {
+            seen.add(current);
+            const found = liftIds(note.text).ids.find((item) => item.id === current && !item.leftover);
+            if (found) {
+                const block = blockAt(blocks(note.text), found.line);
+                if (block) return { status: "resolved", note, blockId: current, paragraph: blockText(note.text, block), line: block.start };
+            }
+            const row = this.database.query<{ kind: string; target: string | null; rev: number | null }, [string, string]>(
+                "SELECT kind, target, rev FROM block_ids WHERE doc = ? AND id = ?",
+            ).get(note.id, current);
+            if (row?.kind === "deleted" && row.rev !== null) return { status: "deleted", note, blockId: current, rev: row.rev };
+            if (row?.kind !== "alias" || row.target === null) break;
+            current = row.target;
+        }
+        return { status: "unresolved", reason: "missing" };
+    }
+
+    blockId(input: BlockIdInput): { blockId: string; rev: number; patch: ReturnType<typeof noteChanges> | null } {
+        const run = this.database.transaction(() => {
+            const note = requireNote(this.database, input.id);
+            const base = rebuildNoteRevision(this.database, note, input.baseRev);
+            const source = Number.isSafeInteger(input.paragraph) && input.paragraph >= 0
+                ? blockAt(blocks(base), input.paragraph) : undefined;
+            const target = source && mapBlock(base, note.text, source);
+            if (!target) throw new ParagraphChangedError(note.text);
+            if (target.id) return { blockId: target.id, rev: note.headRev, patch: base === note.text ? null : noteChanges(base, note.text) };
+            const blockId = newBlockId(this.database, input.id, note.text);
+            const text = addMarker(note.text, target, blockId);
+            const result = saveNote(this.database, { id: input.id, baseRev: note.headRev, text, author: input.author, now: input.now });
+            const saved = requireNote(this.database, input.id);
+            return { blockId, rev: result.rev, patch: base === saved.text ? null : noteChanges(base, saved.text) };
+        });
+        return run.immediate();
+    }
+
     revision(id: string, rev: number): string {
         const readRevision = this.database.transaction(() =>
             rebuildNoteRevision(this.database, requireNote(this.database, id), rev));
@@ -97,17 +233,39 @@ export class NotesStore {
     }
 
     rename(id: string, title: string, now = Date.now()): NoteDocument | undefined {
-        return this.database.query<NoteDocument, [string, number, string]>(
-            `UPDATE documents SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
-             RETURNING id, title, kind, head_rev AS headRev, text, bytes,
-                       created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt`,
-        ).get(title, now, id) ?? undefined;
+        const rename = this.database.transaction(() => {
+            const previous = this.read(id);
+            const result = this.database.query<NoteDocument, [string, number, string]>(
+                `UPDATE documents SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
+                 RETURNING id, title, kind, head_rev AS headRev, text, bytes,
+                           created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt`,
+            ).get(title, now, id) ?? undefined;
+            if (result) {
+                indexTitle(this.database, id, title);
+                if (previous) refreshTitle(this.database, previous.title);
+                refreshTitle(this.database, title);
+                pruneDeletedIds(this.database);
+            }
+            return result;
+        });
+        return rename.immediate();
     }
 
     delete(id: string, now = Date.now()): boolean {
-        return this.database.query<null, [number, number, string]>(
-            "UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
-        ).run(now, now, id).changes === 1;
+        const remove = this.database.transaction(() => {
+            const previous = this.read(id);
+            const deleted = this.database.query<null, [number, number, string]>(
+                "UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+            ).run(now, now, id).changes === 1;
+            if (deleted) {
+                this.database.query("DELETE FROM note_titles WHERE doc = ?").run(id);
+                indexSource(this.database, id, "");
+                if (previous) refreshTitle(this.database, previous.title);
+                pruneDeletedIds(this.database);
+            }
+            return deleted;
+        });
+        return remove.immediate();
     }
 
     purgeDeleted(now = Date.now()): number {

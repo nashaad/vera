@@ -7,6 +7,7 @@ import { recordNoteIds, recordRestoredNoteIds } from "./id-records.ts";
 import { noteBytes } from "./limits.ts";
 import { readNote } from "./queries.ts";
 import { rebuildNoteRevision, SNAPSHOT_INTERVAL } from "./revisions.ts";
+import { blockIdsChanged, brokenLinks, indexSource, pruneDeletedIds, refreshTitle } from "./store/refs.ts";
 import type {
     NoteConflict,
     NoteDocument,
@@ -61,6 +62,10 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
             ? note.headRev
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
+        indexSource(database, input.id, result.text);
+        if (blockIdsChanged(note.text, result.text) || result.ids.aliases.length) refreshTitle(database, note.title);
+        const broken = brokenLinks(database, input.id, result.ids.deletedIds);
+        pruneDeletedIds(database);
         const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
         return {
             rev,
@@ -68,6 +73,8 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
             patch: result.text === input.text ? null : noteChanges(input.text, result.text),
             conflicts: savedConflicts,
             ids: result.ids,
+            broken_links: broken.links,
+            broken_links_total: broken.total,
         };
     });
     return save.immediate();
@@ -81,6 +88,9 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
             database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now(),
         );
         recordRestoredNoteIds(database, input.id, rev, note.text, text);
+        indexSource(database, input.id, text);
+        if (blockIdsChanged(note.text, text)) refreshTitle(database, note.title);
+        pruneDeletedIds(database);
         return { rev };
     });
     return restore.immediate();
@@ -92,7 +102,7 @@ export function requireNote(database: Database, id: string): NoteDocument {
     return note;
 }
 
-function writeRevision(
+export function writeRevision(
     database: Database,
     note: NoteDocument,
     text: string,

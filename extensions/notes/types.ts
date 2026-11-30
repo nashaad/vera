@@ -89,12 +89,32 @@ export interface NoteConflict {
     readonly createdAt: number;
 }
 
+export interface BrokenNoteLink {
+    readonly fromDoc: string;
+    readonly fromId: string | null;
+    readonly toDoc: string;
+    readonly toId: string;
+}
+
+export interface BrokenLinkCursor {
+    readonly fromDoc: string;
+    readonly fromLine: number;
+    readonly ordinal: number;
+}
+
+export interface BrokenLinkPage {
+    readonly broken_links: readonly BrokenNoteLink[];
+    readonly next_cursor: BrokenLinkCursor | null;
+}
+
 export interface SaveNoteResult {
     readonly rev: number;
     readonly merged: boolean;
     readonly patch: readonly NoteTextChange[] | null;
     readonly conflicts: readonly NoteConflict[];
     readonly ids: MergeIdChanges;
+    readonly broken_links: readonly BrokenNoteLink[];
+    readonly broken_links_total: number;
 }
 
 export interface RestoreNoteResult {

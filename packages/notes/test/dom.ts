@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom";
 
 const globals = [
-    "window", "document", "navigator", "MutationObserver", "Node", "Element",
+    "window", "Window", "document", "navigator", "MutationObserver", "Node", "Element",
     "HTMLElement", "Document", "DocumentFragment", "Range", "DOMRect", "Event",
     "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame",
     "cancelAnimationFrame",

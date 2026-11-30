@@ -299,6 +299,23 @@ Changes made elsewhere do not appear live; reopen the note to read them.
 If saving fails, the page shows an error and keeps the typed text; press Cmd+S
 (or Ctrl+S) to retry.
 
+To link to a note, type `[[Crow's nest]]`. To link to a paragraph, right-click
+the paragraph and choose Copy link to paragraph, then paste the copied link into
+another note. Cmd-click a link (Ctrl-click on Windows and Linux) to open its
+target; a paragraph link opens at that paragraph. Prefix a paragraph link with
+`!` to embed its text read-only.
+
+Backlinks at the bottom of a note show the linking note and paragraph, newest
+first, 50 at a time. A missing link stays unresolved, and a missing embed shows a
+placeholder. If a linked paragraph was deleted, the link shows the revision where
+it was deleted and offers Restore. Renaming a note does not change links in other
+notes. If several live notes share a title, a plain title link is unresolved; a
+paragraph link resolves only when its ID identifies one of those notes.
+
+If the host stops, the desktop disconnects and closes the open Notes page. Once
+the host is running, select Reconnect, then reopen Notes and the note. Wait for
+Saved before restarting the host.
+
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.
 

@@ -36,7 +36,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         expect(await post("read", { id })).toEqual({ rev: 1, title: "Chart", text: "one\n\ntwo\n" });
         const first = await post("save", { id, base_rev: 1, text: "ONE\n\ntwo\n" });
         expect(first).toEqual({
-            rev: 2, merged: false, patch: null, conflicts: [],
+            rev: 2, merged: false, patch: null, conflicts: [], broken_links: [], broken_links_total: 0,
             ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] },
         });
         const merged = await post("save", { id, base_rev: 1, text: "one\n\nTWO\n" });
@@ -78,6 +78,47 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const imported = await post("create", { title: "Import", text: "One ^x\nTwo ^x\nThree\n" });
             const duplicates = await api.save(imported.id, 1, "One ^x\nTwo ^x\nChanged\n");
             expect(duplicates.ids).toEqual({ aliases: [], deletedIds: [], strippedIds: [], duplicates: ["x"] });
+
+            const target = await post("create", { title: "Lantern", text: "north\nstar\n" });
+            const assigned = await api.blockId(target.id, 1, 0);
+            expect(assigned.block_id).toMatch(/^[a-z0-9]{6}$/);
+            expect(assigned.rev).toBe(2);
+            expect(assigned.patch).not.toBeNull();
+            const link = `Lantern#^${assigned.block_id}`;
+            const source = await post("create", { title: "Route", text: `Follow [[${link}]]\n` });
+            expect(await api.resolveLink(link)).toEqual({
+                status: "resolved", id: target.id, title: "Lantern", paragraph: 0,
+                text: `north ^${assigned.block_id}`,
+            });
+            expect(await api.backlinks(target.id, null)).toEqual({
+                backlinks: [{ id: source.id, title: "Route", paragraph: 0, text: `Follow [[${link}]]`, updated_at: source.updatedAt }],
+                next_cursor: null,
+            });
+            await post("create", { title: "Lantern", text: "another\n" });
+            expect(await api.resolveLink("Lantern")).toEqual({ status: "ambiguous" });
+            expect((await api.resolveLink(link)).status).toBe("resolved");
+
+            const broken = await api.save(target.id, 2, "star\n");
+            expect(broken.broken_links).toEqual([{
+                fromDoc: source.id, fromId: null, toDoc: target.id, toId: assigned.block_id,
+            }]);
+            expect(broken.broken_links_total).toBe(1);
+            expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: broken.broken_links, next_cursor: null });
+            expect(await api.resolveLink(link)).toEqual({
+                status: "deleted", id: target.id, title: "Lantern", block_id: assigned.block_id, rev: 3,
+            });
+            const recovered = await api.restoreBlock(target.id, assigned.block_id, 3);
+            expect(recovered.rev).toBe(4);
+            expect(recovered.patch).toEqual([{ from: 0, to: 0, insert: `north ^${assigned.block_id}\n` }]);
+            expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: [], next_cursor: null });
+            expect((await api.resolveLink(link)).status).toBe("resolved");
+            await api.save(target.id, 4, "changed\nstar\n");
+            const stale = new Request("http://localhost/block-id", {
+                method: "POST", body: JSON.stringify({ id: target.id, base_rev: 4, paragraph: 0 }),
+            });
+            const staleResponse = await routes.get("block-id")!(stale, new URL(stale.url));
+            expect(staleResponse.status).toBe(409);
+            expect(await staleResponse.json()).toEqual({ error: "paragraph_changed", current_text: "changed\nstar\n" });
         } finally {
             globalThis.fetch = fetchBefore;
         }

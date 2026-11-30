@@ -149,12 +149,16 @@ class NotesPage {
         }
     }
 
-    private async open(id: string): Promise<void> {
-        if (this.switching || id === this.active?.id) return;
+    private async open(id: string, paragraph: number | null = null): Promise<void> {
+        if (this.switching) return;
+        if (id === this.active?.id) {
+            if (paragraph !== null) this.active.scrollToParagraph(paragraph);
+            return;
+        }
         this.switching = true;
         try {
             if (this.active !== undefined && !await this.active.flush()) return;
-            await this.showNote(id);
+            await this.showNote(id, false, paragraph);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
@@ -181,11 +185,16 @@ class NotesPage {
         }
     }
 
-    private async showNote(id: string, focusTitle = false): Promise<void> {
+    private async showNote(id: string, focusTitle = false, paragraph: number | null = null): Promise<void> {
+        const previous = this.active;
+        const previousText = previous?.text();
         const note = await this.api.read(id);
         if (this.stopped) return;
+        if (previous !== undefined && previous.text() !== previousText) throw new Error("The open note changed. Try opening the target again.");
         this.active?.destroy();
-        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop);
+        this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop,
+            (target, line) => void this.open(target, line),
+            (target, line) => void this.openRestored(target, line));
         const active = this.active;
         this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);
@@ -193,6 +202,24 @@ class NotesPage {
         this.showError();
         this.renderList();
         if (focusTitle) this.active.focusTitle();
+        if (paragraph !== null) this.active.scrollToParagraph(paragraph);
+    }
+
+    private async openRestored(id: string, paragraph: number | null): Promise<void> {
+        if (this.switching) return;
+        this.switching = true;
+        try {
+            if (this.active !== undefined && !await this.active.flush()) return;
+            if (this.active?.id === id) {
+                if (paragraph !== null) this.active.scrollToParagraph(paragraph);
+                return;
+            }
+            await this.showNote(id, false, paragraph);
+        } catch (error) {
+            if (!this.stopped) this.showError(error);
+        } finally {
+            this.switching = false;
+        }
     }
 
     private showError(error?: unknown): void {

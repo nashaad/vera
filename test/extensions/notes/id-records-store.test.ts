@@ -39,6 +39,7 @@ test("@core block ID changes persist across file saves, retries and restores", (
         expect(store.read(note.id)?.text).toBe(merged);
         expect(blockRows(raw, note.id)).toEqual([{ id: "mine", kind: "alias", target: "head", rev: 3 }]);
 
+        store.create({ title: "Map", text: "[[Launch#^mine]]", author: "person", now: 3 });
         const deletion = store.save({ id: note.id, baseRev: 3, text: "Other changed\n", author: "person", now: 4 });
         expect(deletion).toMatchObject({ rev: 4, merged: false, ids: { deletedIds: ["head"] } });
         expect(blockRows(raw, note.id)).toEqual([
@@ -82,6 +83,7 @@ test("@core a stale unchanged save preserves the deleted ID and writes no revisi
     try {
         const base = "Launch ^head\nOther changed\n";
         const note = store.create({ title: "Launch", text: base, author: "person", now: 1 });
+        store.create({ title: "Map", text: "[[Launch#^head]]", author: "person", now: 1 });
         const deletion = store.save({ id: note.id, baseRev: 1, text: "Other changed\n", author: "editor:a", now: 2 });
         expect(deletion).toMatchObject({ rev: 2, ids: { deletedIds: ["head"] } });
         expect(blockRows(raw, note.id)).toEqual([{ id: "head", kind: "deleted", target: null, rev: 2 }]);

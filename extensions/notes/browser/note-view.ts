@@ -1,10 +1,13 @@
+import { syntaxTree } from "@codemirror/language";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import type { NoteConflict } from "../types.ts";
-import { type NoteContent, NotesApi } from "./api.ts";
+import { type NoteContent, NotesApi, NotesRequestError } from "./api.ts";
 import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { NoteLinks } from "./links.ts";
 
 export class NoteView {
     readonly element: HTMLElement;
@@ -15,8 +18,11 @@ export class NoteView {
     private readonly stopDraftChips: () => void;
     private readonly buffer: EditorBuffer;
     private readonly saver: SaveLoop;
+    private readonly links: NoteLinks;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
+    private menu: HTMLElement | undefined;
+    private destroyed = false;
 
     constructor(
         private readonly api: NotesApi,
@@ -24,6 +30,8 @@ export class NoteView {
         note: NoteContent,
         private readonly onRename: () => void,
         desktop: VeraAnnexDesktopContext,
+        open: (id: string, paragraph: number | null) => void = () => {},
+        restored: (id: string, paragraph: number | null) => void = open,
     ) {
         this.savedTitle = note.title;
         this.element = document.createElement("section");
@@ -57,7 +65,30 @@ export class NoteView {
         const editor = document.createElement("div");
         editor.className = "notes-editor-content";
         this.element.append(head, chips.element, this.contextNotice, this.notice, editor);
-        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed());
+        this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), restored,
+            (target, blockId) => this.restoreParagraph(target, blockId));
+        this.element.append(this.links.backlinks);
+        this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed(), target => this.links.embed(target));
+        this.buffer.view.contentDOM.addEventListener("click", (event) => {
+            if (!(event.metaKey || event.ctrlKey) || event.button !== 0) return;
+            const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (position === null) return;
+            const line = this.buffer.view.state.doc.lineAt(position);
+            for (const match of line.text.matchAll(/(?<!!)\[\[([^\]\r\n]+)\]\]/g)) {
+                const start = line.from + match.index!;
+                if (position >= start && position <= start + match[0].length && match[1]) {
+                    let node = syntaxTree(this.buffer.view.state).resolveInner(start, 1);
+                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode"].includes(node.name)) node = node.parent;
+                    if (["FencedCode", "CodeBlock", "InlineCode"].includes(node.name)) return;
+                    let slashes = 0;
+                    for (let index = match.index! - 1; index >= 0 && line.text[index] === "\\"; index--) slashes++;
+                    if (slashes % 2 !== 0) return;
+                    event.preventDefault();
+                    this.links.follow(match[1]);
+                    break;
+                }
+            }
+        });
         this.saver = new SaveLoop({
             rev: note.rev,
             text: note.text,
@@ -65,6 +96,33 @@ export class NoteView {
             save: (rev, text) => this.api.save(this.id, rev, text),
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: conflicts => this.showConflicts(conflicts),
+        });
+        this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
+            event.preventDefault();
+            this.menu?.remove();
+            const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? this.buffer.view.state.selection.main.head;
+            const line = this.buffer.view.state.doc.lineAt(position);
+            const originalDocument = this.buffer.getText();
+            const menu = document.createElement("div");
+            menu.className = "notes-context-menu";
+            menu.style.left = `${event.clientX}px`;
+            menu.style.top = `${event.clientY}px`;
+            menu.setAttribute("role", "menu");
+            menu.addEventListener("keydown", event => {
+                if (event.key === "Escape") { event.preventDefault(); menu.remove(); this.buffer.view.focus(); }
+            });
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.setAttribute("role", "menuitem");
+            copy.textContent = "Copy link to paragraph";
+            copy.addEventListener("click", () => {
+                menu.remove();
+                void this.copyParagraph(line.number - 1, originalDocument);
+            });
+            menu.append(copy);
+            this.element.append(menu);
+            this.menu = menu;
+            copy.focus();
         });
         this.element.addEventListener("keydown", (event) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -79,6 +137,14 @@ export class NoteView {
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
         return saved && named;
+    }
+
+    text(): string {
+        return this.buffer.getText();
+    }
+
+    scrollToParagraph(paragraph: number): void {
+        this.buffer.scrollToParagraph(paragraph);
     }
 
     focusTitle(): void {
@@ -104,8 +170,53 @@ export class NoteView {
     }
 
     destroy(): void {
+        this.destroyed = true;
+        this.menu?.remove();
+        this.links.destroy();
         this.stopDraftChips();
         this.buffer.destroy();
+    }
+
+    private async restoreParagraph(id: string, blockId: string): Promise<void> {
+        if (id !== this.id) {
+            await this.api.restoreBlock(id, blockId);
+            return;
+        }
+        if (!await this.saver.saveNow()) throw new Error("Save the open note before restoring.");
+        await this.saver.restore(rev => this.api.restoreBlock(id, blockId, rev));
+    }
+
+    private async copyParagraph(paragraph: number, originalDocument: string): Promise<void> {
+        try {
+            const originalBlock = blockAt(blocks(originalDocument), paragraph);
+            if (!originalBlock) throw new Error("No paragraph at that position.");
+            if (!await this.flush() || !await this.saver.saveNow()) return;
+            if (this.destroyed) return;
+            const target = mapBlock(originalDocument, this.buffer.getText(), originalBlock);
+            if (!target) throw new Error("The paragraph changed. Try copying the link again.");
+            const id = await this.saver.blockId(() => target.start, (rev, index) => this.api.blockId(this.id, rev, index));
+            if (this.destroyed) return;
+            await navigator.clipboard.writeText(`[[${this.savedTitle}#^${id}]]`);
+            if (!this.destroyed) this.showMessage("Link copied.");
+        } catch (error) {
+            if (!this.destroyed) {
+                this.showMessage(error instanceof Error ? error.message : "Could not copy the link.", true);
+                if (error instanceof NotesRequestError && error.code === "paragraph_changed" && error.currentText !== undefined) {
+                    this.notice.replaceChildren();
+                    const label = document.createElement("p");
+                    label.textContent = "Current stored text:";
+                    const text = document.createElement("pre");
+                    text.textContent = error.currentText;
+                    this.notice.append(label, text);
+                    this.notice.hidden = false;
+                }
+            }
+        }
+    }
+
+    private showMessage(message: string, error = false): void {
+        this.status.textContent = message;
+        this.status.classList.toggle("notes-error", error);
     }
 
     private currentTitle(): string {
