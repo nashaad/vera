@@ -1,3 +1,4 @@
+import { anchorConflictHunks } from "./conflict-hunks.ts";
 import { diffHunks, lines, words } from "./diff.ts";
 import type { DiffHunk } from "./diff.ts";
 import { checkMergeReparse } from "./parse.ts";
@@ -387,10 +388,16 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
             return result;
         }
     }
+    const anchored = base !== head && base !== mine ? anchorConflictHunks({
+        base: { lifted: liftedBase, tokens: tokens.base },
+        head: { lifted: liftedHead, tokens: tokens.head },
+        incoming: { lifted: liftedMine, tokens: tokens.incoming },
+    }, { head: prepared.head, incoming: prepared.mine }, equal) : null;
+    const aligned = anchored ? { head: anchored.head, mine: anchored.incoming } : prepared;
     const correspondence = resolveIncomingIdCorrespondence(
-        { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, prepared.head, prepared.mine, equal,
+        { base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, aligned.head, aligned.mine, equal,
     );
-    const withoutStandalone = stripDeletedStandaloneMarkers(normalized.text, liftedMine, prepared.mine, correspondence);
+    const withoutStandalone = stripDeletedStandaloneMarkers(normalized.text, liftedMine, aligned.mine, correspondence);
     if (withoutStandalone.strippedIds.length) {
         const result = merge3Internal(base, withoutStandalone.text, head, resolveMoves);
         if (!result.ok) return result;
@@ -398,13 +405,13 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         result.ids = reconcileMergeIds(base, mine, result.text, result.conflicts, result.ids);
         return result;
     }
-    const mineHunks = addIdConflictHunks(tokens.incoming, prepared.mine, correspondence.conflicts);
+    const mineHunks = addIdConflictHunks(tokens.incoming, aligned.mine, correspondence.conflicts);
     const merged: TokenMerge<MergeLine> = base === head
         ? { values: tokens.incoming, conflicts: [], origins: tokens.incoming.map((_, incoming) => ({ incoming })) }
         : base === mine
             ? { values: tokens.head, conflicts: [], origins: tokens.head.map((_, head) => ({ head })) }
             : mergeTokens(tokens.base, tokens.incoming, tokens.head, true, equal, equalInsert, {
-                head: prepared.head, mine: mineHunks,
+                head: aligned.head, mine: mineHunks,
             });
     const textOf = (values: readonly MergeLine[]) => values.map((value) => value.text).join("");
     const ambiguous = [...correspondence.conflicts, ...correspondence.noSuggestions].sort((left, right) => left.start - right.start);
@@ -447,7 +454,7 @@ function merge3Internal(base: string, mine: string, head: string, resolveMoves: 
         && !liftedMine.ids.some((marker) => marker.leftover || marker.standalone);
     const provenance = directIncoming
         ? oneSidedProvenance(liftedMine, tokens.incoming)
-        : mergeProvenance({ base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal);
+        : mergeProvenance({ base: liftedBase, head: liftedHead, incoming: liftedMine }, tokens, merged.origins, equal, anchored ?? undefined);
     const incomingProvenance = provenance.incoming as Map<number, readonly { start: number; end: number }[]>;
     for (const line of correspondence.excluded) incomingProvenance.delete(line);
     if (correspondence.targets.size) {

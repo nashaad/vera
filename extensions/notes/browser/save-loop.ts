@@ -42,6 +42,12 @@ export class SaveLoop {
         this.clearTimer = options.clearTimer ?? (timer => globalThis.clearTimeout(timer));
     }
 
+    reset(rev: number, text: string): void {
+        this.rev = rev;
+        this.savedText = text;
+        this.options.onStatus("saved");
+    }
+
     changed(): void {
         if (this.stopped) return;
         if (this.timer !== undefined) this.clearTimer(this.timer);

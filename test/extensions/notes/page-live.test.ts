@@ -8,6 +8,7 @@ import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { FakeDesktop } from "./page-desktop-fake.ts";
 
 class Clock {
     time = 0;
@@ -51,9 +52,19 @@ async function withPage(text: string, run: (page: {
             },
             save: async (id: string, baseRev: number, value: string) => db.save({ id, baseRev, text: value, author: "person" }),
             rename: async (id: string, title: string) => db.rename(id, title),
+            history: async (id: string, before?: number) => {
+                const page = db.history(id, { before });
+                return { revisions: page.revisions, next_before: page.nextBefore };
+            },
+            revision: async (id: string, rev: number) => ({ text: db.revision(id, rev) }),
+            restore: async (id: string, rev: number) => db.restore({ id, rev, author: "person" }),
+            read: async (id: string) => {
+                const current = db.read(id)!;
+                return { rev: current.headRev, title: current.title, text: current.text };
+            },
         } as unknown as NotesApi;
         const clock = new Clock();
-        note = new NoteView(api, created.id, { title: created.title, text, rev: created.headRev }, () => {}, { pollTiming: clock });
+        note = new NoteView(api, created.id, { title: created.title, text, rev: created.headRev }, () => {}, new FakeDesktop(), { pollTiming: clock });
         document.body.append(note.element);
         const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!);
         if (!editor) throw new Error("Editor not found");

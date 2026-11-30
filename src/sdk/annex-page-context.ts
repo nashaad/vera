@@ -7,5 +7,6 @@ export type VeraAnnexContextProvider = () => VeraAnnexContextItem | undefined | 
 
 export interface VeraAnnexDesktopContext {
     setContextProvider(provider: VeraAnnexContextProvider | undefined): void;
+    subscribeDraftAvailability(listener: (available: boolean) => void): () => void;
     offerDraft(text: string): void;
 }

@@ -1,9 +1,13 @@
 import { ChangeSet } from "@codemirror/state";
+import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
+import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { noteChanges } from "../changes.ts";
 import type { NoteConflict, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError } from "./conflict-buffer.ts";
+import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
+import { HistoryView } from "./history-view.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
@@ -17,6 +21,8 @@ export class NoteView {
     private readonly title: HTMLInputElement;
     private readonly status: HTMLElement;
     private readonly notice: HTMLElement;
+    private readonly contextNotice: HTMLElement;
+    private readonly stopDraftChips: () => void;
     private readonly buffer: EditorBuffer;
     private readonly conflicts = new ConflictBuffer();
     private readonly saver: SaveLoop;
@@ -28,12 +34,19 @@ export class NoteView {
     private applyingRemote = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
+    private readonly editor: HTMLElement;
+    private readonly noteTab: HTMLButtonElement;
+    private readonly historyTab: HTMLButtonElement;
+    private history: HistoryView | undefined;
+    private transition: Promise<void> | undefined;
+    private destroyed = false;
 
     constructor(
         private readonly api: NotesApi,
         readonly id: string,
         note: NoteContent,
         private readonly onRename: () => void,
+        desktop: VeraAnnexDesktopContext,
         options: NoteViewOptions = {},
     ) {
         this.savedTitle = note.title;
@@ -55,15 +68,33 @@ export class NoteView {
         this.status.setAttribute("aria-live", "polite");
         this.status.textContent = "Saved";
         head.append(this.title, this.status);
+        const chips = createDraftChips(desktop, () => this.currentTitle());
+        this.stopDraftChips = chips.destroy;
+        this.contextNotice = document.createElement("p");
+        this.contextNotice.className = "notes-context-notice";
+        this.contextNotice.setAttribute("role", "status");
+        this.contextNotice.hidden = true;
         this.notice = document.createElement("div");
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
-        const editor = document.createElement("div");
-        editor.className = "notes-editor-content";
-        this.element.append(head, this.notice, editor);
+        const tabs = document.createElement("div");
+        tabs.className = "notes-tabs";
+        this.noteTab = document.createElement("button");
+        this.noteTab.type = "button";
+        this.noteTab.textContent = "Note";
+        this.noteTab.setAttribute("aria-current", "true");
+        this.historyTab = document.createElement("button");
+        this.historyTab.type = "button";
+        this.historyTab.textContent = "History";
+        this.noteTab.addEventListener("click", () => this.showNote());
+        this.historyTab.addEventListener("click", () => void this.showHistory());
+        tabs.append(this.noteTab, this.historyTab);
+        this.editor = document.createElement("div");
+        this.editor.className = "notes-editor-content";
+        this.element.append(head, chips.element, this.contextNotice, tabs, this.notice, this.editor);
         this.buffer = new EditorBuffer(
-            editor,
+            this.editor,
             note.text,
             () => {
                 this.saver.changed();
@@ -143,6 +174,7 @@ export class NoteView {
     }
 
     async flush(): Promise<boolean> {
+        if (this.transition !== undefined) await this.transition;
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
         return saved && named && this.conflicts.list(this.buffer.getText()).length === 0;
@@ -153,11 +185,83 @@ export class NoteView {
         this.title.select();
     }
 
+    contextItem(): VeraAnnexContextItem | undefined {
+        const label = this.currentTitle();
+        const selection = this.buffer.getSelection();
+        const text = selection ?? this.buffer.getText();
+        const encoder = new TextEncoder();
+        if (label.length + text.length > CONTEXT_ITEM_SIZE_LIMIT
+            || encoder.encode(label).length + encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) {
+            this.contextNotice.textContent = selection === undefined
+                ? "Note is too large. Select text to add to context."
+                : "Selection is too large. Select less text.";
+            this.contextNotice.hidden = false;
+            return undefined;
+        }
+        this.contextNotice.hidden = true;
+        return { label, text };
+    }
+
     destroy(): void {
         this.stopped = true;
+        this.destroyed = true;
         this.poller.stop();
         this.saver.stop();
+        this.stopDraftChips();
+        this.history?.destroy();
         this.buffer.destroy();
+    }
+
+    private currentTitle(): string {
+        return this.title.value.trim() || "Untitled note";
+    }
+
+    private async showHistory(): Promise<void> {
+        if (this.history !== undefined || this.transition !== undefined) return;
+        this.editor.hidden = true;
+        const pending = (async () => {
+            if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
+                || this.conflicts.isPaused() || this.conflicts.list(this.buffer.getText()).length > 0) {
+                if (!this.destroyed) this.editor.hidden = false;
+                return;
+            }
+            this.noteTab.removeAttribute("aria-current");
+            this.historyTab.setAttribute("aria-current", "true");
+            this.history = new HistoryView(this.api, this.id, rev => this.restoreRevision(rev));
+            this.element.append(this.history.element);
+            this.history.open();
+        })();
+        this.transition = pending;
+        try { await pending; } finally { if (this.transition === pending) this.transition = undefined; }
+    }
+
+    private showNote(): void {
+        if (this.transition !== undefined) return;
+        this.history?.destroy();
+        this.history?.element.remove();
+        this.history = undefined;
+        this.editor.hidden = false;
+        this.historyTab.removeAttribute("aria-current");
+        this.noteTab.setAttribute("aria-current", "true");
+    }
+
+    private async restoreRevision(rev: number): Promise<void> {
+        if (this.transition !== undefined) return;
+        const pending = (async () => {
+            await this.api.restore(this.id, rev);
+            const note = await this.api.read(this.id);
+            if (this.destroyed) return;
+            this.buffer.applyReplacement(note.text);
+            this.saver.reset(note.rev, note.text);
+            this.onRename();
+        })();
+        this.transition = pending;
+        try {
+            await pending;
+        } finally {
+            if (this.transition === pending) this.transition = undefined;
+        }
+        if (!this.destroyed) this.showNote();
     }
 
     private saveTitle(): Promise<boolean> {
@@ -224,6 +328,8 @@ export class NoteView {
 
     private canApply(rev: number): boolean {
         return !this.stopped
+            && this.transition === undefined
+            && this.history === undefined
             && this.isVisible()
             && !this.conflicts.isPaused()
             && !this.saver.isSaving()

@@ -1,4 +1,9 @@
-import type { NoteCursor, NoteDocument, NoteLiveChanges, NoteSummary, SaveNoteResult } from "../types.ts";
+import type { NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, SaveNoteResult } from "../types.ts";
+
+export interface HistoryPage {
+    readonly revisions: readonly NoteRevision[];
+    readonly next_before: number | null;
+}
 
 export interface NoteListing {
     readonly notes: readonly NoteSummary[];
@@ -40,6 +45,18 @@ export class NotesApi {
 
     changes(id: string, from: number): Promise<NoteLiveChanges> {
         return this.request("changes", { id, from });
+    }
+
+    history(id: string, before?: number): Promise<HistoryPage> {
+        return this.request("history", before === undefined ? { id, limit: 50 } : { id, before, limit: 50 });
+    }
+
+    revision(id: string, rev: number): Promise<{ readonly text: string }> {
+        return this.request("revision", { id, rev });
+    }
+
+    restore(id: string, rev: number): Promise<{ readonly rev: number }> {
+        return this.request("restore", { id, rev });
     }
 
     private async request<T>(name: string, body: object): Promise<T> {

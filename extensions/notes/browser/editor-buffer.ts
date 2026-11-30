@@ -39,6 +39,12 @@ export class EditorBuffer implements SaveBuffer {
         return getText(this.view);
     }
 
+    getSelection(): string | undefined {
+        const selection = this.view.state.selection.main;
+        if (selection.empty) return undefined;
+        return this.view.state.doc.sliceString(selection.from, selection.to, this.view.state.lineBreak);
+    }
+
     beginSave(): void {
         this.localChanges = ChangeSet.empty(this.getText().length);
     }
@@ -62,6 +68,10 @@ export class EditorBuffer implements SaveBuffer {
 
     applyRemote(changes: readonly NoteTextChange[]): void {
         applyRemoteChange(this.view, changes);
+    }
+
+    applyReplacement(text: string): void {
+        applyRemoteChange(this.view, [{ from: 0, to: this.getText().length, insert: text }]);
     }
 
     destroy(): void {

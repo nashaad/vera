@@ -91,7 +91,7 @@ test("an overlapping save persists a conflict even when no text changes", () => 
         expect(result.merged).toBe(true);
         expect(applyChanges("Launch on Friday with toast", result.patch!)).toBe("Launch on Monday");
         expect(result.conflicts).toEqual([{
-            id: expect.any(Number), doc: note.id, rev: 2, kept: "Launch on Monday", base,
+            id: expect.any(Number), doc: note.id, rev: 2, at: 0, blockId: null, kept: "Launch on Monday", base,
             mine: "Launch on Friday with toast", suggested: "Launch on Monday with toast",
             author: "editor:b", state: "open", createdAt: 3,
         }]);
@@ -147,13 +147,13 @@ test("existing duplicate IDs remain in the document and are reported", () => {
 
 test("an ambiguous merged ID is rejected with its message and no changes", () => {
     withMemory((store) => {
-        const base = "same ^a\nsame ^b\nother\n";
-        const head = "same edited ^a\nsame ^b\nother\n";
+        const base = "same ^a\nsame ^b\ntail\n";
+        const head = "same edited ^a\nsame ^b\ntail\n";
         const note = store.create({ title: "Chart", text: base, author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         let failure: unknown;
         try {
-            store.save({ id: note.id, baseRev: 1, text: "same\nsame\nother\n", author: "editor:b", now: 3 });
+            store.save({ id: note.id, baseRev: 1, text: "same\nsame\ntail\n", author: "editor:b", now: 3 });
         } catch (error) {
             failure = error;
         }

@@ -37,7 +37,7 @@ test.failing("@core reports a conflict when both sides edit a repeated paragraph
     });
 });
 
-test.failing("@core keeps an insertion immediately before an edited paragraph outside the conflict", () => {
+test("@core keeps an insertion immediately before an edited paragraph outside the conflict", () => {
     const base = "Start\nTarget ^id\nEnd\n";
     const mine = "Start\nAdded\nTarget mine ^id\nEnd\n";
     const head = "Start\nTarget head ^id\nEnd\n";
@@ -52,6 +52,6 @@ test.failing("@core keeps an insertion immediately before an edited paragraph ou
     buffer.replace(result.conflicts);
     expect(result.text).toBe(mine);
     expect(buffer.list(result.text)).toHaveLength(1);
-    expect(buffer.list(result.text)[0]!.mine).toBe("Target mine ^id");
+    expect(buffer.list(result.text)[0]!.mine).toBe("Target mine ^id\n");
     expect(buffer.project(result.text)).toBe("Start\nAdded\nTarget head ^id\nEnd\n");
 });

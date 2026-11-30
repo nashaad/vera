@@ -1,0 +1,35 @@
+import type { VeraAnnexContextProvider, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+
+export class FakeDesktop implements VeraAnnexDesktopContext {
+    provider: VeraAnnexContextProvider | undefined;
+    providerCalls = 0;
+    readonly drafts: string[] = [];
+    private available = false;
+    private readonly listeners = new Set<(available: boolean) => void>();
+
+    setContextProvider(provider: VeraAnnexContextProvider | undefined): void {
+        this.provider = provider === undefined ? undefined : () => {
+            this.providerCalls++;
+            return provider();
+        };
+    }
+
+    subscribeDraftAvailability(listener: (available: boolean) => void): () => void {
+        this.listeners.add(listener);
+        listener(this.available);
+        return () => { this.listeners.delete(listener); };
+    }
+
+    offerDraft(text: string): void {
+        this.drafts.push(text);
+    }
+
+    setDraftAvailable(available: boolean): void {
+        this.available = available;
+        for (const listener of this.listeners) listener(available);
+    }
+
+    get listenerCount(): number {
+        return this.listeners.size;
+    }
+}
