@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ConflictBuffer, UntrackedConflictError } from "../../../extensions/notes/browser/conflict-buffer.ts";
+import { prepareConflictSave } from "../../../extensions/notes/browser/conflict-save.ts";
 import type { NoteTextChange } from "../../../extensions/notes/types.ts";
 
 function edit(buffer: ConflictBuffer, text: string, changes: readonly NoteTextChange[]): string {
@@ -88,6 +89,79 @@ test("@core repeated-paragraph conflicts keep the draft and project the stored t
         expect(buffer.list(result.text)[0]!.from).toBe(0);
         expect(buffer.project(result.text)).toBe(head);
     }
+});
+
+test("@core boundary paragraphs matching the draft retain their counts", () => {
+    for (const ending of ["\n", "\r\n"]) {
+        for (const boundary of ["start", "end"]) {
+            for (const kept of ["Kept K", "Draft M"]) {
+                const before = `Before${ending}${ending}`;
+                const after = `${ending}${ending}After`;
+                const draft = "Draft M";
+                const base = before + kept + after;
+                const mine = before + draft + after;
+                const head = boundary === "start"
+                    ? before + draft + ending + ending + kept + after
+                    : before + kept + ending + ending + draft + after;
+                const buffer = new ConflictBuffer();
+                buffer.replace([{ id: 1, from: before.length, to: before.length + draft.length + ending.length, mine: draft + ending, kept: kept + ending, blockId: null }]);
+                for (const result of [buffer.prepare(base, mine, head), prepareConflictSave(base, head, mine, { text: mine, conflicts: buffer.list(mine) }, [])]) {
+                    buffer.replace(result.conflicts);
+                    expect(result.text.split(draft)).toHaveLength(3);
+                    expect(buffer.list(result.text)).toHaveLength(1);
+                    expect(buffer.project(result.text)).toBe(head);
+                    buffer.replace([{ id: 1, from: before.length, to: before.length + draft.length + ending.length, mine: draft + ending, kept: kept + ending, blockId: null }]);
+                }
+            }
+        }
+    }
+});
+
+test("@core a boundary paragraph survives an adjacent new conflict", () => {
+    for (const ending of ["\n", "\r\n"]) {
+        for (const boundary of ["start", "end"]) {
+            for (const inserted of ["Kept K", "Remote D"]) {
+                const before = `Before${ending}${ending}`;
+                const after = `${ending}${ending}Other`;
+                const kept = "Kept K";
+                const draft = "Draft M";
+                const base = before + kept + after;
+                const mine = before + draft + after + " local";
+                const head = boundary === "start"
+                    ? before + inserted + ending + ending + kept + after + " remote"
+                    : before + kept + ending + ending + inserted + after + " remote";
+                const left = before + inserted + ending + ending + draft + after + " local";
+                const right = before + draft + ending + ending + inserted + after + " local";
+                const buffer = new ConflictBuffer();
+                buffer.replace([{ id: 1, from: before.length, to: before.length + draft.length + ending.length, mine: draft + ending, kept: kept + ending, blockId: null }]);
+                const result = buffer.prepare(base, mine, head);
+                buffer.replace(result.conflicts);
+                if (inserted === kept) expect([left, right]).toContain(result.text);
+                else expect(result.text).toBe(boundary === "start" ? left : right);
+                expect(result.conflicts).toHaveLength(2);
+                expect(buffer.project(result.text)).toBe(head);
+                expect(buffer.isPaused()).toBe(false);
+            }
+        }
+    }
+});
+
+test("@core conflict reconciliation preserves private-use characters in the note", () => {
+    const marker = "\uE0000_0\uE001";
+    const before = `Before ${marker}\n\n`;
+    const kept = "Kept K";
+    const after = "\n\nOther";
+    const draft = "Draft M";
+    const base = before + kept + after;
+    const mine = before + draft + after + " local";
+    const head = before + kept + "\n\n" + kept + after + " remote";
+    const buffer = new ConflictBuffer();
+    buffer.replace([{ id: 1, from: before.length, to: before.length + draft.length + 1, mine: draft + "\n", kept: kept + "\n", blockId: null }]);
+    const result = buffer.prepare(base, mine, head);
+    buffer.replace(result.conflicts);
+    expect([before + kept + "\n\n" + draft + after + " local", before + draft + "\n\n" + kept + after + " local"]).toContain(result.text);
+    expect(result.conflicts).toHaveLength(2);
+    expect(buffer.project(result.text)).toBe(head);
 });
 
 test("@core a collapsed conflict range pauses projection", () => {

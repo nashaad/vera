@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
-import { sourceChangeSet } from "../../../extensions/notes/browser/source-change-set.ts";
+import { mapConflictRange, sourceChangeSet } from "../../../extensions/notes/browser/source-change-set.ts";
 import type { NoteMark } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
@@ -27,6 +27,17 @@ test("@core source change sets retain raw inserted text and source lengths", () 
         expect(changes.newLength).toBe(2 + insert.length);
         expect(actual).toBe(insert);
     }
+});
+
+test("@core remote insertions at either conflict boundary stay outside the range", () => {
+    const range = { from: 2, to: 5 };
+    const start = sourceChangeSet([{ from: 2, to: 2, insert: "X" }], 8);
+    const end = sourceChangeSet([{ from: 5, to: 5, insert: "Y" }], 8);
+    const both = sourceChangeSet([{ from: 2, to: 2, insert: "X" }, { from: 5, to: 5, insert: "Y" }], 8);
+    expect(mapConflictRange(start, range)).toEqual({ from: 3, to: 6 });
+    expect(mapConflictRange(end, range)).toEqual(range);
+    expect(mapConflictRange(both, range)).toEqual({ from: 3, to: 6 });
+    expect(mapConflictRange(start, { from: 2, to: 2 })).toEqual({ from: 3, to: 3 });
 });
 
 for (const separator of ["\n", "\r\n"] as const) {
