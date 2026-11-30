@@ -25,6 +25,12 @@ export class EditorBuffer implements SaveBuffer {
         return getText(this.view);
     }
 
+    getSelection(): string | undefined {
+        const selection = this.view.state.selection.main;
+        if (selection.empty) return undefined;
+        return this.view.state.doc.sliceString(selection.from, selection.to, this.view.state.lineBreak);
+    }
+
     beginSave(): void {
         this.localChanges = ChangeSet.empty(this.getText().length);
     }

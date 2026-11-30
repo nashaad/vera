@@ -1,5 +1,8 @@
+import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
+import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import type { NoteConflict } from "../types.ts";
 import { type NoteContent, NotesApi } from "./api.ts";
+import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { SaveLoop, type SaveStatus } from "./save-loop.ts";
 
@@ -8,6 +11,8 @@ export class NoteView {
     private readonly title: HTMLInputElement;
     private readonly status: HTMLElement;
     private readonly notice: HTMLElement;
+    private readonly contextNotice: HTMLElement;
+    private readonly stopDraftChips: () => void;
     private readonly buffer: EditorBuffer;
     private readonly saver: SaveLoop;
     private savedTitle: string;
@@ -18,6 +23,7 @@ export class NoteView {
         readonly id: string,
         note: NoteContent,
         private readonly onRename: () => void,
+        desktop: VeraAnnexDesktopContext,
     ) {
         this.savedTitle = note.title;
         this.element = document.createElement("section");
@@ -38,13 +44,19 @@ export class NoteView {
         this.status.setAttribute("aria-live", "polite");
         this.status.textContent = "Saved";
         head.append(this.title, this.status);
+        const chips = createDraftChips(desktop, () => this.currentTitle());
+        this.stopDraftChips = chips.destroy;
+        this.contextNotice = document.createElement("p");
+        this.contextNotice.className = "notes-context-notice";
+        this.contextNotice.setAttribute("role", "status");
+        this.contextNotice.hidden = true;
         this.notice = document.createElement("div");
         this.notice.hidden = true;
         this.notice.className = "notes-notice";
         this.notice.setAttribute("role", "status");
         const editor = document.createElement("div");
         editor.className = "notes-editor-content";
-        this.element.append(head, this.notice, editor);
+        this.element.append(head, chips.element, this.contextNotice, this.notice, editor);
         this.buffer = new EditorBuffer(editor, note.text, () => this.saver.changed());
         this.saver = new SaveLoop({
             rev: note.rev,
@@ -74,8 +86,30 @@ export class NoteView {
         this.title.select();
     }
 
+    contextItem(): VeraAnnexContextItem | undefined {
+        const label = this.currentTitle();
+        const selection = this.buffer.getSelection();
+        const text = selection ?? this.buffer.getText();
+        const encoder = new TextEncoder();
+        if (label.length + text.length > CONTEXT_ITEM_SIZE_LIMIT
+            || encoder.encode(label).length + encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) {
+            this.contextNotice.textContent = selection === undefined
+                ? "Note is too large. Select text to add to context."
+                : "Selection is too large. Select less text.";
+            this.contextNotice.hidden = false;
+            return undefined;
+        }
+        this.contextNotice.hidden = true;
+        return { label, text };
+    }
+
     destroy(): void {
+        this.stopDraftChips();
         this.buffer.destroy();
+    }
+
+    private currentTitle(): string {
+        return this.title.value.trim() || "Untitled note";
     }
 
     private saveTitle(): Promise<boolean> {

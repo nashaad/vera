@@ -7,6 +7,7 @@ import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
 import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { FakeDesktop } from "./page-desktop-fake.ts";
 
 interface PendingSave {
     readonly rev: number;
@@ -53,7 +54,7 @@ describe("Notes page editor saves", () => {
                 return success(2, [{ from: 0, to: text.length, insert: "Monday" }], [conflict, nextConflict]);
             },
         } as unknown as NotesApi;
-        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {});
+        const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "Friday" }, () => {}, new FakeDesktop());
         document.body.append(note.element);
         try {
             const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!);

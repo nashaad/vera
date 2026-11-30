@@ -32,6 +32,8 @@ import { renderView } from "../../clients/ui/src/views/registry.tsx";
 import { PageFrame } from "../../clients/ui/src/views/PageFrame.tsx";
 import { canDropInLocation } from "../../clients/ui/src/workbench/drag.tsx";
 import { switcherMenu, tabMenu, viewMenu } from "../../clients/ui/src/commands/menus.ts";
+import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
+import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { LayoutStore } from "../../clients/desktop/src/layout-store.ts";
 
 const NEST: AnnexPage = { label: "Nests", path: "/x/vera.nests/nests", extensionId: "vera.nests", pane: true };
@@ -317,7 +319,9 @@ const workbench: WorkbenchApi = {
 
 function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>): string {
     return renderToStaticMarkup(
-        createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
+        createElement(RouterProvider, { commands: new CommandRegistry(), layoutDispatch: () => {}, children:
+            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
+        }),
     );
 }
 
