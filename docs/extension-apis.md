@@ -715,6 +715,18 @@ them, and it must not generate IDs itself. When a paragraph is copied while
 the original remains in the note, strip the ID from the pasted copy. A cut
 and move keeps the ID.
 
+To run the editor conformance suite against another editor, call
+`runEditorConformanceSuite(name, open)` from
+`test/extensions/notes/editor-conformance-suite.ts` with a factory implementing
+`EditorConformanceAdapter`. The factory opens the supplied source text. Its
+`edit` and `paste` methods use UTF-16 offsets in the current source, `text`
+returns what a save would submit, and `cleanup` closes the editor. The built-in
+adapter runs with `bun test test/extensions/notes/editor-conformance.test.ts`.
+The store request
+suite runs with `bun test test/extensions/notes/editor-contract.test.ts`.
+Example Q exceeds the note save limit and runs against core in
+`test/extensions/notes/conformance.test.ts`.
+
 ### Use Notes core
 
 The `@nashaad/vera/notes-core` package subpath exposes the Notes merge and ID

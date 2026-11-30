@@ -86,6 +86,22 @@ export function runEditorConformance(name: string, open: OpenConformanceEditor):
         }
     });
 
+    test(`@core ${name} preserves every other byte when changing one word`, async () => {
+        const raw = "\uFEFF🪶  \r\n\r\nThe crow watches the tide.  ^sails\r\nlast\t";
+        const start = raw.indexOf("crow");
+        const end = start + "crow".length;
+        const editor = await open(raw);
+        try {
+            await editor.edit(start, end, "raven");
+            const saved = Buffer.from(await editor.text());
+            const before = Buffer.from(raw.slice(0, start));
+            const after = Buffer.from(raw.slice(end));
+            expect(saved.subarray(0, before.length)).toEqual(before);
+            expect(saved.subarray(before.length, before.length + Buffer.byteLength("raven"))).toEqual(Buffer.from("raven"));
+            expect(saved.subarray(before.length + Buffer.byteLength("raven"))).toEqual(after);
+        } finally { await editor.cleanup(); }
+    });
+
     test(`@core ${name} preserves untouched IDs and does not generate IDs`, async () => {
         const editor = await open("one ^original\ntwo\n");
         try {
