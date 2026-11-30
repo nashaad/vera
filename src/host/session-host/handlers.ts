@@ -60,6 +60,7 @@ import {
 export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     "findAgent"
     | "readAgentTree"
+    | "readBackgroundCommandCount"
     | "handleExtensionRequest"
     | "readModelSettings"
     | "refreshCatalog"
@@ -302,6 +303,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         storedSessionPath: async (agentId) =>
             storedSessionPath(agentId, sessionDirectory, await storedSessions),
         readAgentTree: (agentId) => registry.ownedTreeIds(agentId),
+        readBackgroundCommandCount: (agentId) => registry.backgroundCommandCount(agentId),
         handleExtensionRequest: (extensionId, name, payload, signal) =>
             extensions.handleRequest(extensionId, name, payload, signal),
         readModelSettings: (workspace) =>

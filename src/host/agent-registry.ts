@@ -202,6 +202,12 @@ export class AgentRegistry {
         return registryLifecycle.ownedTreeIds(this, id);
     }
 
+    /** The entry's own live count, the one its list row shows; undefined for an unknown id. */
+    backgroundCommandCount(id: string): number | undefined {
+        const entry = this.agents.get(id);
+        return entry === undefined ? undefined : entry.backgroundCommands ?? 0;
+    }
+
     async closeAgentTree(
         id: string,
         reason?: SessionEndReason,

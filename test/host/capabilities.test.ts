@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
     CLIENT_CAPABILITIES,
     HOST_CAPABILITIES,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_SESSION_MOVE,
@@ -28,6 +29,16 @@ test("host capabilities are bounded versioned names", () => {
     expect(parseHostCapabilities(["agent.branch-options.v1", "agent.branch-options.v1"]))
         .toBeUndefined();
     expect(parseHostCapabilities(["branch-options"])).toBeUndefined();
+});
+
+test("every client requests the background command count", () => {
+    expect(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT).toBe("agent.background-command-count.v1");
+    expect(HOST_CAPABILITIES).toContain(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT);
+    expect(CLIENT_CAPABILITIES).toContain(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT);
+    expect(negotiateHostCapabilities(
+        [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+        HOST_CAPABILITIES,
+    )).toEqual([HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT]);
 });
 
 test("negotiation preserves request order and returns only shared capabilities", () => {

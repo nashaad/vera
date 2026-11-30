@@ -10,6 +10,7 @@ import {
     HOST_PROTOCOL_VERSION,
     parseAgentLocationReply,
     parseAttachedClientMessage,
+    parseBackgroundCommandCountResponse,
     parseHostRequest,
     parseHostStopWaitEvent,
     stopWaitWireMessage,
@@ -505,6 +506,53 @@ test("host protocol parses extension command listing with or without an attachme
         request_id: "page-2",
         before: "",
     }))).toBeUndefined();
+});
+
+test("the background command count request and reply carry a request id and a nonnegative integer", () => {
+    expect(parseAttachedClientMessage(JSON.stringify({
+        type: "read_background_command_count",
+        request_id: "count-1",
+    }))).toEqual({ type: "read_background_command_count", request_id: "count-1" });
+    for (const request_id of ["", 4, undefined]) {
+        expect(parseAttachedClientMessage(JSON.stringify({
+            type: "read_background_command_count",
+            request_id,
+        }))).toBeUndefined();
+    }
+
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 0,
+    })).toEqual({ type: "background_command_count", request_id: "count-1", count: 0 });
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 7,
+    })).toEqual({ type: "background_command_count", request_id: "count-1", count: 7 });
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+    })).toEqual({ type: "background_command_count", request_id: "count-1" });
+    for (const count of [-1, 1.5, "3", null, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(parseBackgroundCommandCountResponse({
+            type: "background_command_count",
+            request_id: "count-1",
+            count,
+        })).toBeUndefined();
+    }
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "",
+        count: 1,
+    })).toBeUndefined();
+    expect(parseBackgroundCommandCountResponse({ type: "history_page", request_id: "count-1" }))
+        .toBeUndefined();
+    expect(JSON.parse(encodeHostResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 2,
+    }))).toEqual({ type: "background_command_count", request_id: "count-1", count: 2 });
 });
 
 socketTest(

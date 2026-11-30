@@ -92,6 +92,16 @@ signatures and encrypted reasoning are not included.
 Clients should skip unrecognized history entry kinds and reject malformed
 entries whose kind they know.
 
+Ask how many background commands the attached conversation is running with a
+`read_background_command_count` request:
+
+```text
+{"type":"read_background_command_count","request_id":"count-1"}
+```
+
+The reply is a `background_command_count` message with the same `request_id` and
+a `count`. When the count cannot be read, the reply has no `count`.
+
 The exchange includes prompts and responses to UI requests. This is the
 message shape, with omitted fields shown as ellipses:
 

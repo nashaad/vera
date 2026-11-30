@@ -257,6 +257,12 @@ export function createReconnectingAgentClient(
             }
             return current.requestHistoryPage(before, signal);
         },
+        readBackgroundCommandCount(signal) {
+            if (closed) {
+                return Promise.reject(new Error("Agent attachment is closed"));
+            }
+            return current.readBackgroundCommandCount(signal);
+        },
         async receive(signal): Promise<AgentUpdate> {
             if (receiving) {
                 throw new Error("Agent attachment already has a pending receive");

@@ -83,8 +83,10 @@ conversations. Choose `1. Stop them and quit` to ask Vera to stop those
 conversations and exit, or `2. Keep running` to leave them running and exit.
 Escape cancels and returns to the conversation. Ctrl+C on the same prompt does
 what `1. Stop them and quit` does. With no affected background commands, Ctrl+C
-exits as before. The warning covers attached conversations,
-not every conversation visible in another client.
+exits as before. When Vera cannot check for background commands and knows of
+none, quitting keeps the conversation running, the same as `2. Keep running`.
+The warning covers attached conversations, including a side pane such as `/btw`'s
+sidekick, not every conversation visible in another client.
 
 When a side pane such as `/btw`'s sidekick is focused, `/close` or Ctrl+W
 closes that pane instead and leaves the live conversation running.

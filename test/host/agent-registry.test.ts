@@ -453,6 +453,35 @@ test("an ephemeral agent stays attachable but out of the session roster", async 
     }
 });
 
+test("the registry reads one entry's own background command count, listed or not", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-command-count-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => new FauxAdapter([]),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    try {
+        const listed = await registry.create({
+            id: "conversation",
+            workspace: root,
+            sessionPath: join(root, "conversation.jsonl"),
+        });
+        const ephemeral = await registry.create({ id: "aside", workspace: root, ephemeral: true });
+        expect(registry.backgroundCommandCount(listed.id)).toBe(0);
+        expect(registry.backgroundCommandCount("missing")).toBeUndefined();
+
+        // The live count callback writes this field; the list row reads the same one.
+        registry.agents.get(listed.id)!.backgroundCommands = 3;
+        registry.agents.get(ephemeral.id)!.backgroundCommands = 2;
+        expect(registry.backgroundCommandCount(listed.id)).toBe(3);
+        expect(registry.list().map((agent) => agent.id)).toEqual(["conversation"]);
+        expect(registry.backgroundCommandCount(ephemeral.id)).toBe(2);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("resident agents resolve relative file paths from their fixed workspaces", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-registry-"));
     const firstWorkspace = join(root, "first");

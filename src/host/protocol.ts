@@ -656,6 +656,11 @@ export interface ListExtensionCommandsRequest {
     readonly request_id: string;
 }
 
+export interface ReadBackgroundCommandCountRequest {
+    readonly type: "read_background_command_count";
+    readonly request_id: string;
+}
+
 export interface RunExtensionCommandRequest {
     readonly type: "run_extension_command";
     readonly request_id: string;
@@ -686,6 +691,13 @@ export interface HistoryPageFailedResponse {
         | "page_too_large"
         | "busy"
         | "unavailable";
+}
+
+export interface BackgroundCommandCountResponse {
+    readonly type: "background_command_count";
+    readonly request_id: string;
+    /** Absent when the host has no entry for the attached agent. */
+    readonly count?: number;
 }
 
 export interface ExtensionCommandListResponse {
@@ -1210,6 +1222,7 @@ export type AttachedClientMessage =
     | ReleaseAttachmentRequest
     | ListExtensionCommandsRequest
     | RunExtensionCommandRequest
+    | ReadBackgroundCommandCountRequest
     | HistoryPageRequest;
 export type HostResponse =
     | ArcResult
@@ -1284,6 +1297,7 @@ export type HostResponse =
     | AttachmentReleaseRejectedResponse
     | HistoryPageResponse
     | HistoryPageFailedResponse
+    | BackgroundCommandCountResponse
     | ExtensionCommandHostResponse
     | AnnexUrlResponse
     | AnnexUnavailableResponse
@@ -2034,6 +2048,15 @@ export function parseAttachedClientMessage(
         };
     }
     if (
+        value?.type === "read_background_command_count"
+        && isRequestId(value.request_id)
+    ) {
+        return {
+            type: "read_background_command_count",
+            request_id: value.request_id,
+        };
+    }
+    if (
         value?.type === "run_extension_command"
         && isRequestId(value.request_id)
         && typeof value.command === "string"
@@ -2064,6 +2087,23 @@ export function parseAttachedClientMessage(
 
 export function encodeHostResponse(response: HostResponse): string {
     return `${JSON.stringify(response)}\n`;
+}
+
+/** A `count` that is present but not a nonnegative safe integer is refused. */
+export function parseBackgroundCommandCountResponse(
+    value: unknown,
+): BackgroundCommandCountResponse | undefined {
+    if (!isRecord(value) || value.type !== "background_command_count") return undefined;
+    if (!isRequestId(value.request_id)) return undefined;
+    if (!("count" in value)) {
+        return { type: "background_command_count", request_id: value.request_id };
+    }
+    if (!isNonNegativeSafeInteger(value.count)) return undefined;
+    return {
+        type: "background_command_count",
+        request_id: value.request_id,
+        count: value.count,
+    };
 }
 
 export function parseAgentLocationReply(

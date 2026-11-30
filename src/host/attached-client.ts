@@ -29,6 +29,7 @@ import {
 import {
     HOST_CAPABILITY_AGENT_ATTACHMENT_RELEASE,
     HOST_CAPABILITY_AGENT_ATTACH_RESUME,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
     parseHostCapabilities,
 } from "./capabilities.ts";
@@ -39,11 +40,13 @@ import {
     type HistoryPageResponse,
     type HostStopWaitEvent,
     type HostStopWaitResponse,
+    parseBackgroundCommandCountResponse,
     parseHostStopWaitEvent,
 } from "./protocol.ts";
 
 const DEFAULT_MAX_PENDING_UPDATES = 1_024;
 const MAX_PENDING_EXTENSION_REQUESTS = 16;
+const MAX_PENDING_BACKGROUND_COMMAND_COUNTS = 4;
 export interface AttachAgentOptions {
     readonly socketPath: string;
     readonly agentId: string;
@@ -93,6 +96,8 @@ export interface AttachedAgentClient {
         before: string,
         signal?: AbortSignal,
     ): Promise<HistoryPageResponse>;
+    /** The attached agent's own live background command count, read from the process that serves it. */
+    readBackgroundCommandCount(signal?: AbortSignal): Promise<number>;
     listExtensionCommands(): Promise<readonly ExtensionCommandDescriptor[]>;
     runExtensionCommand(
         command: string,
@@ -126,6 +131,13 @@ interface PendingHistoryPage {
     readonly requestId: string;
     readonly before: string;
     readonly resolve: (response: HistoryPageResponse) => void;
+    readonly reject: (error: Error) => void;
+    readonly signal?: AbortSignal;
+    onAbort(): void;
+}
+
+interface PendingBackgroundCommandCount {
+    readonly resolve: (count: number) => void;
     readonly reject: (error: Error) => void;
     readonly signal?: AbortSignal;
     onAbort(): void;
@@ -331,6 +343,8 @@ function createAttachedClient(
     let nextExtensionRequestId = 1;
     let nextHistoryPageRequestId = 1;
     let pendingHistoryPage: PendingHistoryPage | undefined;
+    let nextBackgroundCommandCountRequestId = 1;
+    const backgroundCommandCounts = new Map<string, PendingBackgroundCommandCount>();
     const promptAdmissions = new Map<string, {
         readonly resolve: () => void;
         readonly reject: (error: Error) => void;
@@ -355,6 +369,7 @@ function createAttachedClient(
         failPromptAdmissions(error);
         failExtensionRequests(error);
         failHistoryPage(error);
+        failBackgroundCommandCounts(error);
         rejectDetached?.(error);
         rejectReleased?.(error);
     });
@@ -500,6 +515,55 @@ function createAttachedClient(
                 });
             });
         },
+        readBackgroundCommandCount(signal): Promise<number> {
+            if (!negotiatedCapabilities.includes(
+                HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
+            )) {
+                return Promise.reject(new Error(
+                    "Host connection does not support background command counts",
+                ));
+            }
+            if (isClosed || connection.closed || isDetaching) {
+                return Promise.reject(new Error("Agent attachment is closed"));
+            }
+            if (backgroundCommandCounts.size >= MAX_PENDING_BACKGROUND_COMMAND_COUNTS) {
+                return Promise.reject(
+                    new Error("Too many pending background command count requests"),
+                );
+            }
+            if (signal?.aborted === true) {
+                return Promise.reject(
+                    new Error("Background command count request was aborted"),
+                );
+            }
+            const requestId = `background-command-count-${nextBackgroundCommandCountRequestId}`;
+            nextBackgroundCommandCountRequestId += 1;
+            return new Promise<number>((resolve, reject) => {
+                const pending: PendingBackgroundCommandCount = {
+                    resolve,
+                    reject,
+                    ...(signal === undefined ? {} : { signal }),
+                    onAbort: () => undefined,
+                };
+                pending.onAbort = (): void => {
+                    if (backgroundCommandCounts.get(requestId) !== pending) return;
+                    settleBackgroundCommandCount(requestId);
+                    reject(new Error("Background command count request was aborted"));
+                };
+                backgroundCommandCounts.set(requestId, pending);
+                signal?.addEventListener("abort", pending.onAbort, { once: true });
+                resumeReading?.();
+                resumeReading = undefined;
+                void connection.send({
+                    type: "read_background_command_count",
+                    request_id: requestId,
+                }).catch((error: unknown) => {
+                    if (backgroundCommandCounts.get(requestId) !== pending) return;
+                    settleBackgroundCommandCount(requestId);
+                    reject(asError(error));
+                });
+            });
+        },
         listExtensionCommands(): Promise<
             readonly ExtensionCommandDescriptor[]
         > {
@@ -538,6 +602,7 @@ function createAttachedClient(
             }
             isDetaching = true;
             failHistoryPage(new DOMException("Agent attachment is released", "AbortError"));
+            failBackgroundCommandCounts(new DOMException("Agent attachment is released", "AbortError"));
             resumeReading?.();
             resumeReading = undefined;
             releasePromise = connection.send({
@@ -555,6 +620,7 @@ function createAttachedClient(
             }
             isDetaching = true;
             failHistoryPage(new DOMException("Agent attachment is detached", "AbortError"));
+            failBackgroundCommandCounts(new DOMException("Agent attachment is detached", "AbortError"));
             resumeReading?.();
             resumeReading = undefined;
             detachPromise = connection.send({ type: "detach" }).then(
@@ -577,6 +643,7 @@ function createAttachedClient(
                     !isDetaching
                     && extensionRequests.size === 0
                     && promptAdmissions.size === 0
+                    && backgroundCommandCounts.size === 0
                     && pendingUpdateCount >= maxPendingUpdates
                 ) {
                     await new Promise<void>((resolve) => resumeReading = resolve);
@@ -589,6 +656,9 @@ function createAttachedClient(
                         isClosed = true;
                         pendingUpdateCount = 0;
                         failExtensionRequests(
+                            new Error("Agent attachment is released"),
+                        );
+                        failBackgroundCommandCounts(
                             new Error("Agent attachment is released"),
                         );
                         updates.fail(new Error("Agent attachment is released"), {
@@ -607,6 +677,7 @@ function createAttachedClient(
                         pendingUpdateCount = 0;
                         failExtensionRequests(releaseError);
                         failHistoryPage(releaseError);
+                        failBackgroundCommandCounts(releaseError);
                         updates.fail(releaseError, { discardBuffered: true });
                         connection.close();
                         rejectReleased?.(releaseError);
@@ -617,6 +688,9 @@ function createAttachedClient(
                     isClosed = true;
                     pendingUpdateCount = 0;
                     failExtensionRequests(
+                        new Error("Agent attachment is detached"),
+                    );
+                    failBackgroundCommandCounts(
                         new Error("Agent attachment is detached"),
                     );
                     updates.fail(new Error("Agent attachment is detached"), {
@@ -650,6 +724,9 @@ function createAttachedClient(
                     continue;
                 }
                 if (receiveHistoryPage(value)) {
+                    continue;
+                }
+                if (receiveBackgroundCommandCount(value)) {
                     continue;
                 }
                 const frame = parseAgentUpdateFrame(value);
@@ -753,9 +830,41 @@ function createAttachedClient(
         failPromptAdmissions(error);
         failExtensionRequests(error);
         failHistoryPage(error);
+        failBackgroundCommandCounts(error);
         rejectDetached?.(error);
         rejectReleased?.(error);
         connection.close();
+    }
+
+    function settleBackgroundCommandCount(requestId: string): PendingBackgroundCommandCount | undefined {
+        const pending = backgroundCommandCounts.get(requestId);
+        if (pending === undefined) return undefined;
+        backgroundCommandCounts.delete(requestId);
+        pending.signal?.removeEventListener("abort", pending.onAbort);
+        return pending;
+    }
+
+    function failBackgroundCommandCounts(error: Error): void {
+        for (const requestId of [...backgroundCommandCounts.keys()]) {
+            settleBackgroundCommandCount(requestId)?.reject(error);
+        }
+    }
+
+    // A late reply to an aborted request is dropped; a reply that does not parse closes the attachment.
+    function receiveBackgroundCommandCount(value: unknown): boolean {
+        if (asRecord(value)?.type !== "background_command_count") return false;
+        const response = parseBackgroundCommandCountResponse(value);
+        if (response === undefined) {
+            throw new Error("Host sent an invalid background command count");
+        }
+        const pending = settleBackgroundCommandCount(response.request_id);
+        if (pending === undefined) return true;
+        if (response.count === undefined) {
+            pending.reject(new Error("Host has no background command count for this agent"));
+        } else {
+            pending.resolve(response.count);
+        }
+        return true;
     }
 
     function settleHistoryPage(): void {
