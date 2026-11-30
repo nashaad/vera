@@ -380,7 +380,10 @@ image data, including retained unlinked items. A note can have up to 1,000
 linked paths, each at most 1,024 UTF-8 bytes. Linked output is limited to 120 MiB,
 summed over linked paths, including aliases. An image linked at two paths counts
 twice, even if the paths normalize to the same export filename. References without
-an uploaded image stay in the text and show a missing-image placeholder.
+an uploaded image stay in the text and show a missing-image placeholder. A remote
+image that fails to load shows the same placeholder. Notes retries a failed image
+when its source changes, when the note is reopened, or when an upload changes the
+note's images.
 
 When an image path leaves the Markdown, its link is retained for 30 days.
 Restoring or adding that path again within retention can show the image. A later
