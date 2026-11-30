@@ -60,7 +60,7 @@ export function otherMacCommands(out: string, older: string, newer: string, newe
     return `${lines.join("\n")}\n`;
 }
 
-async function build(out: string, older: string, newer: string, options: BuildOptions): Promise<void> {
+export async function build(out: string, older: string, newer: string, options: BuildOptions): Promise<void> {
     if (compareVersions(older, newer) >= 0) throw new Error("Older version must precede newer version");
     const { linux } = options;
     const desktop = !linux && process.platform === "darwin" && !options.noDesktop;
@@ -142,7 +142,7 @@ function droppedResponse(file: Bun.BunFile): Response {
     }), { headers: { "content-length": String(file.size) } });
 }
 
-function serve(out: string, args: string[]): void {
+export function serve(out: string, args: string[]) {
     let port = 8789;
     let hostname = "127.0.0.1";
     let only: string | undefined;
@@ -235,8 +235,11 @@ function serve(out: string, args: string[]): void {
     });
     console.log(`Rehearsal feed: http://${hostname}:${server.port}`);
     const stop = (): void => { void server.stop(true); };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
+    if (import.meta.main) {
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+    }
+    return server;
 }
 
 if (import.meta.main) {
