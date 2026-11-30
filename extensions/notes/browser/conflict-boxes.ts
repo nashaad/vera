@@ -24,6 +24,18 @@ type Choose = (id: number, choice: ConflictChoice, text?: string) => void;
 class ConflictSpan extends RangeValue {}
 
 const conflictSpan = new ConflictSpan();
+const conflictTheme = EditorView.baseTheme({
+    ".notes-conflict-line": { borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)" },
+    ".notes-conflict-wrapper": { padding: "calc(var(--vera-space) * 1.5) 0" },
+    ".notes-conflict-box": { border: "thin solid var(--vera-focus)", borderRadius: "var(--vera-radius)", padding: "calc(var(--vera-space) * 3)", whiteSpace: "normal" },
+    ".notes-conflict-header": { fontWeight: "500", marginBottom: "calc(var(--vera-space) * 2.5)" },
+    ".notes-conflict-row": { display: "grid", gridTemplateColumns: "minmax(0, calc(var(--vera-space) * 19)) minmax(0, 1fr)", gap: "calc(var(--vera-space) * 2)", margin: "calc(var(--vera-space) * 1.5) 0" },
+    ".notes-conflict-label": { color: "var(--vera-text-muted)" },
+    ".notes-conflict-text": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+    ".notes-conflict-added": { color: "var(--vera-diff-added)", fontWeight: "500" },
+    ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "calc(var(--vera-space) * 2)", marginTop: "calc(var(--vera-space) * 2.5)" },
+    ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "calc(var(--vera-row-height) * 3)", color: "var(--vera-text)", backgroundColor: "var(--vera-surface-input)", border: "thin solid var(--vera-border-input)", borderRadius: "var(--vera-radius)", font: "inherit" },
+});
 
 interface ConflictDecorations {
     decorations: DecorationSet;
@@ -166,18 +178,7 @@ export function createConflictBoxes(onChoose: Choose, onEdit: (id: number, text:
         provide: state => EditorView.decorations.from(state, value => value.decorations),
     });
     return {
-        extension: [field, EditorView.baseTheme({
-            ".notes-conflict-line": { borderLeft: "calc(var(--vera-space) * 0.75) solid var(--vera-focus)" },
-            ".notes-conflict-wrapper": { padding: "calc(var(--vera-space) * 1.5) 0" },
-            ".notes-conflict-box": { border: "thin solid var(--vera-focus)", borderRadius: "var(--vera-radius)", padding: "calc(var(--vera-space) * 3)", whiteSpace: "normal" },
-            ".notes-conflict-header": { fontWeight: "500", marginBottom: "calc(var(--vera-space) * 2.5)" },
-            ".notes-conflict-row": { display: "grid", gridTemplateColumns: "minmax(0, calc(var(--vera-space) * 19)) minmax(0, 1fr)", gap: "calc(var(--vera-space) * 2)", margin: "calc(var(--vera-space) * 1.5) 0" },
-            ".notes-conflict-label": { color: "var(--vera-text-muted)" },
-            ".notes-conflict-text": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
-            ".notes-conflict-added": { color: "var(--vera-diff-added)", fontWeight: "500" },
-            ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "calc(var(--vera-space) * 2)", marginTop: "calc(var(--vera-space) * 2.5)" },
-            ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "calc(var(--vera-row-height) * 3)", color: "var(--vera-text)", backgroundColor: "var(--vera-surface-input)", border: "thin solid var(--vera-border-input)", borderRadius: "var(--vera-radius)", font: "inherit" },
-        })],
+        extension: [field, conflictTheme],
         update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
         intersects(view, from, to) {
             let found = false;
