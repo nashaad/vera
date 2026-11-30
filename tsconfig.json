@@ -49,6 +49,8 @@
     "test/extensions/notes/highlighting-store.test.ts",
     "test/extensions/notes/conflict-boxes.test.ts",
     "test/extensions/notes/typing-overhead.test.ts",
+    "test/extensions/notes/save-mapping.test.ts",
+    "test/extensions/notes/source-mapping.test.ts",
     "test/extensions/notes/page-editor.test.ts",
     "test/extensions/notes/page-copy.test.ts",
     "test/extensions/notes/page-live.test.ts",

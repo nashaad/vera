@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { ChangeSet, Compartment, EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { decodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
@@ -26,6 +26,7 @@ import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged, remoteMarksIntersect } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
 import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
@@ -379,7 +380,7 @@ export class NoteView {
                 return;
             }
             const offset = lines(base).slice(0, paragraph).join("").length;
-            const changes = ChangeSet.of(noteChanges(base, text), base.length);
+            const changes = sourceChangeSet(noteChanges(base, text), base.length);
             const position = changes.mapPos(Math.min(offset, base.length), 1);
             const line = (text.slice(0, position).match(/\n/g) ?? []).length;
             this.buffer.scrollToParagraph(line);
@@ -741,7 +742,7 @@ export class NoteView {
 
     private showMarks(head: string, marks: readonly NoteMark[]): void {
         const text = this.buffer.getText();
-        const map = ChangeSet.of(noteChanges(head, text), head.length);
+        const map = sourceChangeSet(noteChanges(head, text), head.length);
         const visible = marks
             .filter((mark) => isKnownAuthor(mark.author) && mark.start >= 0 && mark.end >= mark.start && mark.end <= head.length)
             .map((mark) => ({
@@ -778,7 +779,7 @@ export class NoteView {
     }
 
     private mapUntracked(changes: readonly import("../types.ts").NoteTextChange[], length: number): void {
-        const mapped = ChangeSet.of(changes, length);
+        const mapped = sourceChangeSet(changes, length);
         for (const [id, row] of this.rows) {
             const place = row.placement;
             if (place === undefined) continue;

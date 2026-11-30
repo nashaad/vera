@@ -1,8 +1,8 @@
-import { ChangeSet } from "@codemirror/state";
 import { noteChanges } from "../changes.ts";
 import { lines } from "../core/diff.ts";
 import { merge3, type MergeConflict, type MergeSuccess } from "../core/merge3.ts";
 import type { NoteTextChange } from "../types.ts";
+import { sourceChangeSet } from "./source-change-set.ts";
 
 export interface LiveConflict {
     readonly id: number;
@@ -155,7 +155,7 @@ export class ConflictBuffer {
             }
         }
         groups.sort((left, right) => left.from - right.from);
-        const mapped = ChangeSet.of(changes, oldText.length);
+        const mapped = sourceChangeSet(changes, oldText.length);
         for (let index = 1; index < groups.length;) {
             const previous = groups[index - 1]!;
             const current = groups[index]!;
@@ -278,7 +278,7 @@ function documentEnding(text: string): string {
 }
 
 function mapRanges(ranges: readonly MappedRange[], changes: readonly NoteTextChange[], text: string): MappedRange[] {
-    const mapped = ChangeSet.of(changes, text.length);
+    const mapped = sourceChangeSet(changes, text.length);
     return ranges.map((range) => {
         for (const change of changes) {
             if ((change.from < range.from && change.to > range.from)
