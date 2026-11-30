@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
+import { parseWikiTarget } from "../../../extensions/notes/link-target.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
@@ -60,15 +61,15 @@ async function withPage(text: string, run: (page: {
             save: async (id: string, baseRev: number, value: string) => db.save({ id, baseRev, text: value, author: "person" }),
             backlinks: async (id: string) => {
                 const page = db.backlinks(id);
-                return { backlinks: page.backlinks.map(link => ({ ...link, updated_at: link.updatedAt })), next_cursor: null };
+                return { backlinks: page.backlinks.map(link => ({ ...link, block_id: link.blockId, updated_at: link.updatedAt })), next_cursor: null };
             },
             resolveLink: async (target: string) => {
-                const match = /^([^#\]\n]+?)(?:#\^([A-Za-z0-9-]+))?$/.exec(target);
+                const match = parseWikiTarget(target);
                 if (!match) return { status: "missing" };
-                const result = db.resolveLink(match[1]!, match[2] ?? null);
+                const result = db.resolveLink(match.title, match.blockId);
                 if (result.status === "unresolved") return { status: result.reason };
                 if (result.status === "deleted") return { status: result.status, id: result.note.id, title: result.note.title, block_id: result.blockId, rev: result.rev };
-                return { status: result.status, id: result.note.id, title: result.note.title, paragraph: result.line, text: result.paragraph ?? result.note.text };
+                return { status: result.status, id: result.note.id, title: result.note.title, rev: result.note.headRev, block_id: result.blockId, paragraph: result.line, text: result.paragraph };
             },
             blockId: async (id: string, baseRev: number, paragraph: number) => {
                 await options.beforeBlockId?.();
@@ -440,4 +441,61 @@ test("@core remote edit merges with typing, preserves cursor and undo, and marks
         expect(await note.flush()).toBe(true);
         expect(note.element.querySelectorAll(".notes-remote-label")).toHaveLength(0);
     });
+});
+
+test("shared embeds survive unrelated typing and refresh on target revision", async () => {
+    let target = "";
+    await withPage("Start\n\n![[Crow#^anchor]]\n\n![[Crow#^anchor]]", async ({ store, note, editor, clock }) => {
+        let requests = 0;
+        const resolve = store.resolveLink.bind(store);
+        store.resolveLink = (...args) => { requests++; return resolve(...args); };
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        const embeds = Array.from(note.element.querySelectorAll(".notes-embed .cm-editor"));
+        expect(embeds).toHaveLength(2);
+        expect(requests).toBe(1);
+        editor.dispatch({ changes: { from: 0, insert: "Local " } });
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(requests).toBe(1);
+        expect(Array.from(note.element.querySelectorAll(".notes-embed .cm-editor"))).toEqual(embeds);
+        expect(await note.flush()).toBe(true);
+        store.save({ id: target, baseRev: 1, text: "New ^anchor", author: "person" });
+        await clock.tick();
+        expect(requests).toBe(2);
+        expect(Array.from(note.element.querySelectorAll(".notes-embed .cm-content"), el => el.textContent)).toEqual(["New ^anchor", "New ^anchor"]);
+    }, undefined, { beforeOpen: store => { target = store.create({ title: "Crow", text: "Old ^anchor", author: "person" }).id; } });
+});
+
+test("scroll maps block IDs and server revisions through local edits", async () => {
+    await withPage("First\nTarget ^anchor\nLast", async ({ store, id, note, editor, clock }) => {
+        editor.dispatch({ changes: { from: 0, insert: "Local\n" } });
+        await note.scrollToParagraph(1, "anchor", 1);
+        expect(editor.state.selection.main.head).toBe(editor.state.doc.toString().indexOf("Target"));
+        store.save({ id, baseRev: 1, text: "Remote\nFirst\nTarget ^anchor\nLast", author: "person" });
+        await clock.tick();
+        editor.dispatch({ changes: { from: 0, insert: "Draft\n" } });
+        await note.scrollToParagraph(1, null, 1);
+        expect(editor.state.selection.main.head).toBe(editor.state.doc.toString().indexOf("Target"));
+    });
+});
+
+test("Copy link escapes titles and the copied link follows", async () => {
+    const opened: Array<[string, number | null]> = [];
+    await withPage("Treasure", async ({ store, id, note, editor, clock }) => {
+        store.rename(id, "C#] chart");
+        store.save({ id, baseRev: 1, text: "Treasure!", author: "person" });
+        await clock.tick();
+        const copied: string[] = [];
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+        Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+        editor.posAtCoords = () => 0;
+        editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+        for (let i = 0; i < 60; i++) await Promise.resolve();
+        expect(copied[0]).toMatch(/^\[\[C\\#\\\] chart#\^[a-z0-9]{6}\]\]$/);
+        editor.dispatch({ changes: { from: editor.state.doc.length, insert: `\n${copied[0]}` } });
+        editor.posAtCoords = () => editor.state.doc.toString().indexOf("[[") + 2;
+        editor.contentDOM.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(opened).toEqual([[id, 0]]);
+    }, undefined, { open: (id, paragraph) => opened.push([id, paragraph]) });
 });

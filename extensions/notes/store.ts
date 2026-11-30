@@ -9,7 +9,8 @@ import { lines } from "./core/diff.ts";
 import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./blocks.ts";
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
-import { indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle, titleKey } from "./store/refs.ts";
+import { indexNotesBatch } from "./store/indexing.ts";
+import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { noteBytes } from "./limits.ts";
 import { readLiveChanges } from "./live.ts";
 import {
@@ -23,7 +24,7 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
 import type {
     ConflictPage,
@@ -67,7 +68,33 @@ export interface BlockIdInput {
 }
 
 export class NotesStore {
-    private constructor(private readonly database: Database) {}
+    private indexTimer: ReturnType<typeof setTimeout> | undefined;
+
+    private constructor(private readonly database: Database) {
+        let firstBatch = true;
+        const index = (): void => {
+            this.indexTimer = undefined;
+            try {
+                if (firstBatch) {
+                    const state = this.database.query<{ phase: string }, []>("SELECT phase FROM note_index_state LIMIT 1").get();
+                    if (state?.phase === "incomplete") {
+                        this.database.query("UPDATE note_index_state SET phase = 'titles', cursor = 0, failed = 0 WHERE phase = 'incomplete'").run();
+                    }
+                    firstBatch = false;
+                }
+                if (indexNotesBatch(this.database)) {
+                    this.indexTimer = setTimeout(index, 0);
+                    this.indexTimer.unref();
+                }
+            } catch (error) {
+                console.error("Notes indexing failed:", error);
+                this.indexTimer = setTimeout(index, 1000);
+                this.indexTimer.unref();
+            }
+        };
+        this.indexTimer = setTimeout(index, 0);
+        this.indexTimer.unref();
+    }
 
     static open(path: string): NotesStore {
         if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -85,6 +112,7 @@ export class NotesStore {
     }
 
     close(): void {
+        if (this.indexTimer !== undefined) clearTimeout(this.indexTimer);
         this.database.close();
     }
 
@@ -134,17 +162,17 @@ export class NotesStore {
     }
 
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {
-        backlinks: { id: string; title: string; paragraph: number; text: string; updatedAt: number }[];
+        backlinks: { id: string; title: string; paragraph: number; blockId: string | null; rev: number; text: string; updatedAt: number }[];
         nextCursor: { updatedAt: number; id: string; line: number } | null;
     } {
         requireNote(this.database, id);
         const limit = Math.max(1, Math.min(50, Math.trunc(options.limit ?? 50) || 50));
         const cursor = options.cursor;
         const rows = this.database.query<
-            { id: string; title: string; paragraph: number; updatedAt: number },
+            { id: string; title: string; paragraph: number; blockId: string | null; rev: number; updatedAt: number },
             [string, number | null, string | null, number | null, number]
         >(`SELECT DISTINCT documents.id, documents.title, refs.from_line AS paragraph,
-                  documents.updated_at AS updatedAt
+                  refs.from_id AS blockId, documents.head_rev AS rev, documents.updated_at AS updatedAt
            FROM refs JOIN documents ON documents.id = refs.from_doc
            WHERE refs.to_doc = ?1 AND documents.deleted_at IS NULL AND (
                ?2 IS NULL OR documents.updated_at < ?2 OR
@@ -155,9 +183,15 @@ export class NotesStore {
             id, cursor?.updatedAt ?? null, cursor?.id ?? null, cursor?.line ?? null, limit + 1,
         );
         const hasMore = rows.length > limit;
-        const selected = rows.slice(0, limit).map((row) => ({
-            ...row, text: lines(requireNote(this.database, row.id).text)[row.paragraph]?.replace(/\r?\n$/, "") ?? "",
-        }));
+        let sourceId: string | undefined;
+        let sourceLines: string[] = [];
+        const selected = rows.slice(0, limit).map((row) => {
+            if (sourceId !== row.id) {
+                sourceId = row.id;
+                sourceLines = lines(requireNote(this.database, row.id).text);
+            }
+            return { ...row, text: (sourceLines[row.paragraph]?.replace(/\r?\n$/, "") ?? "").slice(0, 200) };
+        });
         const last = selected.at(-1);
         return { backlinks: selected, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id, line: last.paragraph } : null };
     }
@@ -185,7 +219,7 @@ export class NotesStore {
             const rev = writeRevision(this.database, note, text, noteBytes(text), note.headRev, input.author, "restore", input.now ?? Date.now());
             recordRestoredNoteIds(this.database, note.id, rev, note.text, text);
             indexSource(this.database, note.id, text);
-            refreshTitle(this.database, note.title);
+            if (duplicatedTitle(this.database, note.title)) refreshTitle(this.database, note.title);
             pruneDeletedIds(this.database);
             return { rev, patch: base === text ? null : noteChanges(base, text) };
         });
@@ -193,26 +227,25 @@ export class NotesStore {
     }
 
     resolveLink(title: string, blockId: string | null = null):
-        | { status: "resolved"; note: NoteDocument; blockId: string | null; paragraph: string | null; line: number | null }
-        | { status: "deleted"; note: NoteDocument; blockId: string; rev: number }
+        | { status: "resolved"; note: Pick<NoteDocument, "id" | "title" | "headRev">; blockId: string | null; paragraph: string; line: number | null }
+        | { status: "deleted"; note: Pick<NoteDocument, "id" | "title" | "headRev">; blockId: string; rev: number }
         | { status: "unresolved"; reason: "missing" | "ambiguous" } {
         const target = resolveTitle(this.database, title, blockId);
         if (!target) {
-            const count = this.database.query<{ count: number }, [string]>(
-                "SELECT count(*) AS count FROM note_titles WHERE title_key = ?",
-            ).get(titleKey(title))!.count;
-            return { status: "unresolved", reason: count > 1 ? "ambiguous" : "missing" };
+            return { status: "unresolved", reason: countTitles(this.database, title) > 1 ? "ambiguous" : "missing" };
         }
-        const note = requireNote(this.database, target.id);
-        if (blockId === null) return { status: "resolved", note, blockId: null, paragraph: null, line: null };
+        const document = requireNote(this.database, target.id);
+        const note = { id: document.id, title: document.title, headRev: document.headRev };
+        if (blockId === null) return { status: "resolved", note, blockId: null, paragraph: document.text.slice(0, 200), line: null };
+        const ids = liftIds(document.text).ids;
         const seen = new Set<string>();
         let current = blockId;
         while (!seen.has(current)) {
             seen.add(current);
-            const found = liftIds(note.text).ids.find((item) => item.id === current && !item.leftover);
+            const found = ids.find((item) => item.id === current && !item.leftover);
             if (found) {
-                const block = blockAt(blocks(note.text), found.line);
-                if (block) return { status: "resolved", note, blockId: current, paragraph: blockText(note.text, block), line: block.start };
+                const block = blockAt(blocks(document.text), found.line);
+                if (block) return { status: "resolved", note, blockId: current, paragraph: blockText(document.text, block), line: block.start };
             }
             const row = this.database.query<{ kind: string; target: string | null; rev: number | null }, [string, string]>(
                 "SELECT kind, target, rev FROM block_ids WHERE doc = ? AND id = ?",
@@ -260,7 +293,7 @@ export class NotesStore {
                  RETURNING id, title, kind, head_rev AS headRev, text, bytes,
                            created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt`,
             ).get(title, now, id) ?? undefined;
-            if (result) {
+            if (result && previous && previous.title !== title) {
                 indexTitle(this.database, id, title);
                 if (previous) refreshTitle(this.database, previous.title);
                 refreshTitle(this.database, title);

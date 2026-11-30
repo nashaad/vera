@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DELETED_RETENTION_MS, NotesStore, PURGE_BATCH_SIZE } from "../../../extensions/notes/store.ts";
-import { NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
+import { migrateNotes, NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
+import { indexNotesBatch } from "../../../extensions/notes/store/indexing.ts";
 
 function withPath(run: (path: string) => void): void {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-schema-"));
@@ -40,15 +41,27 @@ test("history schema version 2 upgrades link indexes without losing revisions or
 
         const history = new Database(path);
         try {
-            history.exec("PRAGMA foreign_keys = OFF; DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; PRAGMA user_version = 2");
+            history.exec("PRAGMA foreign_keys = OFF; DROP TABLE refs; DROP TABLE ref_targets; DROP TABLE note_titles; DROP TABLE note_index_state; PRAGMA user_version = 2");
             history.query(`INSERT INTO conflicts (doc, rev, kept, base, mine, author, state, created_at, at, block_id)
                            VALUES (?, 2, 'south', 'north', 'west', 'person', 'open', 3, 0, 'star')`).run(target.id);
         } finally {
             history.close();
         }
 
+        const migration = new Database(path);
+        try {
+            migrateNotes(migration);
+            expect(migration.query<{ count: number }, []>("SELECT count(*) AS count FROM note_titles").get()?.count).toBe(0);
+            expect(migration.query<{ count: number }, []>("SELECT count(*) AS count FROM ref_targets").get()?.count).toBe(0);
+            expect(migration.query("SELECT phase, cursor, failed FROM note_index_state").get()).toEqual({ phase: "titles", cursor: 0, failed: 0 });
+        } finally {
+            migration.close();
+        }
         const upgraded = NotesStore.open(path);
         try {
+            const index = new Database(path);
+            index.exec("PRAGMA foreign_keys = ON");
+            try { while (indexNotesBatch(index)) {} } finally { index.close(); }
             expect(upgraded.revision(target.id, 1)).toBe("north ^star\n");
             expect(upgraded.history(target.id).revisions.map((entry) => entry.rev)).toEqual([2, 1]);
             expect(upgraded.conflicts(target.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 0, blockId: "star" });
@@ -62,6 +75,48 @@ test("history schema version 2 upgrades link indexes without losing revisions or
             expect(raw.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(3);
         } finally {
             raw.close();
+        }
+    });
+});
+
+test("version 3 without index state preserves existing references", () => {
+    withPath((path) => {
+        const store = NotesStore.open(path);
+        const target = store.create({ title: "Lantern", text: "light", author: "person" });
+        const source = store.create({ title: "Map", text: "[[Lantern]]", author: "person" });
+        store.close();
+        const raw = new Database(path);
+        raw.exec("DROP TABLE note_index_state");
+        const before = raw.query("SELECT * FROM refs").all();
+        expect(before).toHaveLength(1);
+        raw.close();
+
+        const reopened = NotesStore.open(path);
+        const checked = new Database(path);
+        try {
+            expect(checked.query("SELECT phase, cursor, failed FROM note_index_state").get()).toEqual({ phase: "done", cursor: 0, failed: 0 });
+            expect(checked.query("SELECT * FROM refs").all()).toEqual(before);
+            expect(reopened.backlinks(target.id).backlinks.map((entry) => entry.id)).toEqual([source.id]);
+        } finally {
+            checked.close();
+            reopened.close();
+        }
+    });
+});
+
+test("version 3 missing link tables is rejected without creating index state", () => {
+    withPath((path) => {
+        const store = NotesStore.open(path);
+        store.close();
+        const raw = new Database(path);
+        raw.exec("DROP TABLE note_index_state; DROP TABLE refs");
+        raw.close();
+        expect(() => NotesStore.open(path)).toThrow("schema 3 is missing link tables");
+        const checked = new Database(path);
+        try {
+            expect(checked.query("SELECT name FROM sqlite_master WHERE name = 'note_index_state'").get()).toBeNull();
+        } finally {
+            checked.close();
         }
     });
 });

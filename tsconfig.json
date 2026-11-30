@@ -54,6 +54,7 @@
     "test/extensions/notes/editor-page-url.test.ts",
     "test/fixtures/notes/editor/page.ts",
     "test/extensions/notes/editor-conformance.test.ts",
-    "test/extensions/notes/editor-conformance-adapter.ts"
+    "test/extensions/notes/editor-conformance-adapter.ts",
+    "test/extensions/notes/page-restore-scroll.test.ts"
   ]
 }

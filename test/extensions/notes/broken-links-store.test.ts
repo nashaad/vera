@@ -44,8 +44,8 @@ test("broken links include aliases and disappear when their source is deleted", 
     const store = NotesStore.open(join(root, "notes.db"));
     try {
         const target = store.create({ title: "Crow", text: "One ^old\nTwo ^new\n", author: "user" });
-        store.save({ id: target.id, baseRev: 1, text: "One ^old Two ^new\n", author: "user" });
         const source = store.create({ title: "Map", text: "[[Crow#^old]]", author: "user" });
+        store.save({ id: target.id, baseRev: 1, text: "One ^old Two ^new\n", author: "user" });
         const removed = store.save({ id: target.id, baseRev: 2, text: "", author: "user" });
         expect(removed.broken_links_total).toBe(1);
         expect(removed.broken_links).toEqual([{ fromDoc: source.id, fromId: null, toDoc: target.id, toId: "old" }]);

@@ -24,7 +24,7 @@ test("restoring a deleted block uses the nearest unique earlier historic neighbo
         }
         applied += base.slice(position);
         expect(applied).toBe(store.read(note.id)!.text);
-        expect(store.read(note.id)?.text).toBe("gamma\nalpha\ntreasure ^gold\nchanged\ndelta\n");
+        expect(store.read(note.id)?.text).toBe("gamma\nalpha\nchanged\ndelta\n\ntreasure ^gold\n");
     } finally {
         store.close();
         rmSync(dir, { recursive: true, force: true });

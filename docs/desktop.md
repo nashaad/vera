@@ -334,20 +334,25 @@ own pane returns to its list. The saved default remains.
 
 To link to a note, type `[[Crow's nest]]`. To link to a paragraph, right-click
 the paragraph and choose Copy link to paragraph, then paste the copied link into
-another note. Cmd-click a link (Ctrl-click on Windows and Linux) to open its
-target; a paragraph link opens at that paragraph. On macOS, Control-click opens
-the context menu instead. Prefix a paragraph link with
-`!` to embed its text read-only.
+another note. The copied title escapes `\`, `#`, `]` and `|`; when typing a link
+by hand, add a backslash before those characters in the title. Cmd-click a link
+(Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
+that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
+paragraph link with `!` to embed its text read-only.
 
 Backlinks at the bottom of a note show the linking note and paragraph, newest
-first, 50 at a time. When the open note receives a remote revision, its embeds and
-current backlinks page refresh. To refresh them after changes only to another
-note, reopen the open note. A missing link stays unresolved, and a missing embed
-shows a placeholder. If a linked paragraph was deleted, the link shows the
-revision where it was deleted and offers Restore. Renaming a note does not change
-links in other notes. If several live notes share a title, a plain title link is
-unresolved; a paragraph link resolves only when its ID identifies one of those
-notes.
+first, 50 at a time. When the open note receives a remote revision, its embeds
+and current backlinks page refresh. A resolved embed also refreshes when its
+target receives a revision. Reopen the note to refresh backlinks after changes
+only to another note, or to recheck an unresolved embed or a target rename. A
+missing link stays unresolved, and a missing embed shows a placeholder. If a
+linked paragraph was deleted, the link shows the revision where it was deleted
+and offers Restore. Renaming a note does not change links in other notes. If
+several live notes share a title, a plain title link is unresolved; a paragraph
+link resolves only when its ID identifies one of those notes.
+
+After upgrading an existing Notes store, the link index builds in the background.
+Backlinks and reports of broken links can be incomplete until indexing finishes.
 
 The Suggest keeping notes setting is separate from this page and does not direct
 sessions to the Notes store.

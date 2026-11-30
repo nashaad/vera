@@ -147,23 +147,40 @@ export function restoreText(historical: string, head: string, target: Block): st
     const oldLines = lines(historical);
     const currentLines = lines(head);
     const key = (text: string, block: Block) => blockText(text, block).replace(/\r\n/g, "\n");
-    const targetIndex = oldBlocks.findIndex((item) => item.start === target.start);
+    const targetIndex = oldBlocks.findIndex((item) => item.start === target.start && item.item === target.item && item.list === target.list);
+    const matchesBlock = (item: Block, old: Block) => item.list === old.list && item.item === old.item
+        && key(head, item) === key(historical, old);
     let position: number | undefined;
+    let afterNeighbour = false;
     for (let i = targetIndex - 1; i >= 0; i--) {
-        const matches = currentBlocks.filter((item) => key(head, item) === key(historical, oldBlocks[i]!));
-        if (matches.length === 1) { position = matches[0]!.markerLine !== undefined && matches[0]!.standalone ? matches[0]!.markerLine! + 1 : matches[0]!.end; break; }
+        const matches = currentBlocks.filter((item) => matchesBlock(item, oldBlocks[i]!));
+        if (matches.length === 1) { position = matches[0]!.markerLine !== undefined && matches[0]!.standalone ? matches[0]!.markerLine! + 1 : matches[0]!.end; afterNeighbour = true; break; }
     }
     if (position === undefined) for (let i = targetIndex + 1; i < oldBlocks.length; i++) {
-        const matches = currentBlocks.filter((item) => key(head, item) === key(historical, oldBlocks[i]!));
+        const matches = currentBlocks.filter((item) => matchesBlock(item, oldBlocks[i]!));
         if (matches.length === 1) { position = matches[0]!.start; break; }
     }
-    position ??= 0;
+    if (position !== undefined) {
+        let line = 0;
+        for (const token of Lexer.lex(head.replace(/\r\n/g, "\n"))) {
+            const start = line;
+            line += (token.raw.match(/\n/g) ?? []).length;
+            const end = start + lines(token.raw).length;
+            if (token.type === "space" || position <= start || position >= end) continue;
+            if (afterNeighbour) {
+                position = end;
+                while (position > start && !currentLines[position - 1]?.trim()) position--;
+            } else position = start;
+            break;
+        }
+    }
+    position ??= currentLines.length;
     const newline = head.includes("\r\n") || !head && historical.includes("\r\n") ? "\r\n" : "\n";
     const content = oldLines.slice(target.start, target.standalone && target.markerLine !== undefined ? target.markerLine + 1 : target.end).join("").replace(/\r?\n$/, "");
     const prefix = currentLines.slice(0, position).join("");
     const suffix = currentLines.slice(position).join("");
-    const separator = target.standalone ? newline + newline : newline;
-    const before = !prefix ? "" : prefix.endsWith(newline + newline) ? "" : prefix.endsWith(newline) ? (target.standalone ? newline : "") : separator;
+    const separator = newline + newline;
+    const before = !prefix ? "" : prefix.endsWith(newline + newline) ? "" : prefix.endsWith(newline) ? newline : separator;
     const after = !suffix ? (historical.endsWith("\n") ? newline : "") : suffix.startsWith(newline) ? newline : separator;
     return prefix + before + content + after + suffix;
 }

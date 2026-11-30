@@ -1,5 +1,22 @@
 import { mountEditor } from "../../../packages/notes/src/index.ts";
+import { escapeWikiTitle } from "../link-target.ts";
 import type { BacklinkCursor, LinkResolution, NotesApi } from "./api.ts";
+
+export type OpenLink = (id: string, paragraph: number | null, blockId?: string | null, rev?: number) => void;
+
+interface EmbedSlot {
+    readonly target: string;
+    version: number;
+    editor?: ReturnType<typeof mountEditor>;
+}
+
+interface CachedTarget {
+    readonly promise: Promise<LinkResolution>;
+    result?: LinkResolution;
+    observedRev?: number;
+}
+
+const MAX_EMBEDS = 50;
 
 export class NoteLinks {
     readonly backlinks = document.createElement("section");
@@ -11,15 +28,17 @@ export class NoteLinks {
     private followGeneration = 0;
     private notice: HTMLElement | undefined;
     private pendingEmbeds = 0;
-    private readonly editors = new Map<HTMLElement, ReturnType<typeof mountEditor>>();
+    private readonly embeds = new Map<HTMLElement, EmbedSlot>();
+    private readonly cache = new Map<string, CachedTarget>();
+    private pollIndex = 0;
 
     constructor(
         private readonly api: NotesApi,
         private readonly id: string,
-        private readonly open: (id: string, paragraph: number | null) => void,
+        private readonly open: OpenLink,
         private readonly report: (message: string) => void,
         private readonly beforeRestore: (id: string) => Promise<boolean> = async () => true,
-        private readonly afterRestore: (id: string, paragraph: number | null) => void = open,
+        private readonly afterRestore: OpenLink = open,
         private readonly restoreBlock: (id: string, blockId: string) => Promise<unknown> = (target, blockId) => api.restoreBlock(target, blockId),
     ) {
         this.backlinks.className = "notes-backlinks";
@@ -30,8 +49,9 @@ export class NoteLinks {
         this.disposed = true;
         this.generation++;
         this.notice?.remove();
-        for (const editor of this.editors.values()) editor.destroy();
-        this.editors.clear();
+        for (const slot of this.embeds.values()) slot.editor?.destroy();
+        this.embeds.clear();
+        this.cache.clear();
     }
 
     refreshBacklinks(): void {
@@ -39,35 +59,72 @@ export class NoteLinks {
     }
 
     embed(target: string): HTMLElement {
-        for (const [element, editor] of this.editors) {
-            if (!element.isConnected) {
-                editor.destroy();
-                this.editors.delete(element);
-            }
-        }
+        this.pruneEmbeds();
         const element = document.createElement("span");
         element.className = "notes-embed";
-        if (this.editors.size + this.pendingEmbeds >= 50) {
+        if (this.pendingEmbeds >= MAX_EMBEDS) {
             element.textContent = "Too many open embeds.";
             return element;
         }
         element.textContent = "Loading link...";
         this.pendingEmbeds++;
         queueMicrotask(() => {
-            if (this.disposed || !element.isConnected) {
-                this.pendingEmbeds--;
+            this.pendingEmbeds--;
+            if (this.disposed || !element.isConnected) return;
+            this.pruneEmbeds();
+            if (this.embeds.size >= MAX_EMBEDS) {
+                element.textContent = "Too many open embeds.";
                 return;
             }
-            void this.resolve(target, element, true).finally(() => { this.pendingEmbeds--; });
+            const slot: EmbedSlot = { target, version: 0 };
+            this.embeds.set(element, slot);
+            void this.renderEmbed(element, slot);
         });
         return element;
+    }
+
+    refreshEmbeds(targetId?: string, observedRev?: number): void {
+        this.pruneEmbeds();
+        const targets = new Set<string>();
+        for (const [target, entry] of this.cache) {
+            if (targetId === undefined || !entry.result || ("id" in entry.result && entry.result.id === targetId)) {
+                targets.add(target);
+                this.cache.delete(target);
+            }
+        }
+        for (const [element, slot] of this.embeds) {
+            if (targetId !== undefined && !targets.has(slot.target)) continue;
+            void this.renderEmbed(element, slot);
+            const entry = this.cache.get(slot.target);
+            if (entry && observedRev !== undefined) entry.observedRev = observedRev;
+        }
+    }
+
+    async pollTarget(): Promise<void> {
+        this.pruneEmbeds();
+        const active = new Set([...this.embeds.values()].map(slot => slot.target));
+        const targets = [...this.cache].filter(([target, entry]) => active.has(target) && entry.result && "id" in entry.result && entry.result.id !== this.id).map(([, entry]) => entry);
+        if (targets.length === 0) return;
+        const entry = targets[this.pollIndex++ % targets.length]!;
+        const result = entry.result;
+        if (!result || !("id" in result)) return;
+        try {
+            const head = await this.api.head(result.id);
+            if (this.disposed || ![...this.cache.values()].includes(entry)) return;
+            const known = entry.observedRev ?? result.rev;
+            if (head.rev > known) {
+                this.refreshEmbeds(result.id, head.rev);
+            }
+        } catch {
+            if (!this.disposed && [...this.cache.values()].includes(entry)) this.refreshEmbeds(result.id);
+        }
     }
 
     follow(target: string): void {
         const generation = ++this.followGeneration;
         void this.api.resolveLink(target).then(result => {
             if (this.disposed || generation !== this.followGeneration) return;
-            if (result.status === "resolved") this.open(result.id, result.paragraph);
+            if (result.status === "resolved") this.open(result.id, result.paragraph, result.block_id, result.rev);
             else {
                 const notice = document.createElement("div");
                 this.describe(notice, result);
@@ -78,21 +135,46 @@ export class NoteLinks {
         });
     }
 
-    private async resolve(target: string, element: HTMLElement, embed: boolean): Promise<void> {
+    private pruneEmbeds(): void {
+        for (const [element, slot] of this.embeds) {
+            if (element.isConnected) continue;
+            slot.version++;
+            slot.editor?.destroy();
+            this.embeds.delete(element);
+        }
+    }
+
+    private cached(target: string): CachedTarget {
+        const existing = this.cache.get(target);
+        if (existing) return existing;
+        while (this.cache.size >= MAX_EMBEDS) {
+            const active = new Set([...this.embeds.values()].map(slot => slot.target));
+            const unused = [...this.cache.keys()].find(key => !active.has(key));
+            this.cache.delete(unused ?? this.cache.keys().next().value!);
+        }
+        const entry: CachedTarget = { promise: this.api.resolveLink(target) };
+        this.cache.set(target, entry);
+        void entry.promise.then(result => {
+            if (this.cache.get(target) === entry) entry.result = result;
+        }, () => {
+            if (this.cache.get(target) === entry) this.cache.delete(target);
+        });
+        return entry;
+    }
+
+    private async renderEmbed(element: HTMLElement, slot: EmbedSlot): Promise<void> {
+        const version = ++slot.version;
         try {
-            const result = await this.api.resolveLink(target);
-            if (this.disposed || !element.isConnected) return;
-            if (result.status === "resolved" && embed) {
-                if (this.editors.size >= 50) {
-                    element.textContent = "Too many open embeds.";
-                    return;
-                }
+            const result = await this.cached(slot.target).promise;
+            if (this.disposed || !element.isConnected || slot.version !== version) return;
+            slot.editor?.destroy();
+            slot.editor = undefined;
+            if (result.status === "resolved") {
                 element.replaceChildren();
-                const editor = mountEditor(element, { text: result.text, readOnly: true });
-                this.editors.set(element, editor);
+                slot.editor = mountEditor(element, { text: result.text, readOnly: true });
             } else this.describe(element, result);
         } catch (error) {
-            if (!this.disposed && element.isConnected) element.textContent = `Could not resolve link: ${message(error)}`;
+            if (!this.disposed && element.isConnected && slot.version === version) element.textContent = `Could not resolve link: ${message(error)}`;
         }
     }
 
@@ -110,8 +192,9 @@ export class NoteLinks {
                 void (async () => {
                     if (!await this.beforeRestore(result.id)) throw new Error("Save the open note before restoring.");
                     await this.restoreBlock(result.id, result.block_id);
-                    const refreshed = await this.api.resolveLink(`${result.title}#^${result.block_id}`);
-                    if (!this.disposed && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph);
+                    this.refreshEmbeds(result.id);
+                    const refreshed = await this.api.resolveLink(`${escapeWikiTitle(result.title)}#^${result.block_id}`);
+                    if (!this.disposed && refreshed.status === "resolved") this.afterRestore(refreshed.id, refreshed.paragraph, refreshed.block_id, refreshed.rev);
                     else if (!this.disposed) this.describe(element, refreshed);
                 })().catch(error => {
                     if (!this.disposed) {
@@ -157,7 +240,7 @@ export class NoteLinks {
                         const text = document.createElement("span");
                         text.textContent = backlink.text;
                         row.append(title, text);
-                        row.addEventListener("click", () => this.open(backlink.id, backlink.paragraph));
+                        row.addEventListener("click", () => this.open(backlink.id, backlink.paragraph, backlink.block_id, backlink.rev));
                         this.backlinks.append(row);
                     }
                     if (this.cursor !== null) this.backlinks.append(this.button("First page", () => { this.cursor = null; void this.loadBacklinks(); }));

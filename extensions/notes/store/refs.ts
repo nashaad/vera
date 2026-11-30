@@ -12,26 +12,64 @@ export function indexTitle(database: Database, doc: string, title: string): void
         .run(doc, titleKey(title));
 }
 
-export function resolveTitle(database: Database, title: string, blockId: string | null): { id: string } | undefined {
+function titleIndexComplete(database: Database): boolean {
+    const state = database.query<{ phase: string; failed: number }, []>(
+        "SELECT phase, failed FROM note_index_state LIMIT 1",
+    ).get();
+    return !!state && state.phase !== "titles" && state.phase !== "incomplete" && !state.failed;
+}
+
+function* titleCandidates(database: Database, title: string): Generator<{ id: string }> {
     const key = titleKey(title);
-    const count = database.query<{ count: number }, [string]>(
-        "SELECT count(*) AS count FROM note_titles WHERE title_key = ?",
-    ).get(key)!.count;
-    if (count === 0 || (count > 1 && blockId === null)) return undefined;
-    if (count === 1) return database.query<{ id: string }, [string]>(
-        "SELECT doc AS id FROM note_titles WHERE title_key = ? LIMIT 1",
-    ).get(key) ?? undefined;
-    const record = database.query<{ found: number }, [string, string]>("SELECT 1 AS found FROM block_ids WHERE doc = ? AND id = ?");
-    const candidates = database.query<{ id: string; text: string }, [string]>(
-        "SELECT documents.id, documents.text FROM note_titles JOIN documents ON documents.id = note_titles.doc WHERE note_titles.title_key = ? ORDER BY documents.id",
-    );
-    let match: { id: string } | undefined;
-    for (const candidate of candidates.iterate(key)) {
-        if (!liftIds(candidate.text).ids.some((item) => item.id === blockId) && !record.get(candidate.id, blockId!)) continue;
-        if (match) return undefined;
-        match = { id: candidate.id };
+    if (titleIndexComplete(database)) {
+        const rows = database.query<{ id: string }, [string]>(
+            "SELECT documents.id FROM note_titles JOIN documents ON documents.id = note_titles.doc WHERE note_titles.title_key = ? AND documents.deleted_at IS NULL ORDER BY documents.id",
+        );
+        yield* rows.iterate(key);
+    } else {
+        const rows = database.query<{ id: string; title: string }, []>(
+            "SELECT id, title FROM documents WHERE deleted_at IS NULL ORDER BY id",
+        );
+        for (const row of rows.iterate()) if (titleKey(row.title) === key) yield { id: row.id };
     }
-    return match;
+}
+
+export function countTitles(database: Database, title: string): number {
+    if (titleIndexComplete(database)) {
+        return database.query<{ count: number }, [string]>(
+            "SELECT count(*) AS count FROM note_titles WHERE title_key = ?",
+        ).get(titleKey(title))!.count;
+    }
+    let count = 0;
+    for (const _candidate of titleCandidates(database, title)) count++;
+    return count;
+}
+
+export function resolveTitle(database: Database, title: string, blockId: string | null): { id: string } | undefined {
+    const candidates = titleCandidates(database, title);
+    try {
+        const first = candidates.next();
+        if (first.done) return undefined;
+        const second = candidates.next();
+        if (second.done) return first.value;
+        if (blockId === null) return undefined;
+        const record = database.query<{ found: number }, [string, string]>("SELECT 1 AS found FROM block_ids WHERE doc = ? AND id = ?");
+        const text = database.query<{ text: string }, [string]>("SELECT text FROM documents WHERE id = ?");
+        let match: { id: string } | undefined;
+        for (const candidate of [first.value, second.value]) {
+            if (!record.get(candidate.id, blockId) && !liftIds(text.get(candidate.id)!.text).ids.some((item) => item.id === blockId)) continue;
+            if (match) return undefined;
+            match = candidate;
+        }
+        for (const candidate of candidates) {
+            if (!record.get(candidate.id, blockId) && !liftIds(text.get(candidate.id)!.text).ids.some((item) => item.id === blockId)) continue;
+            if (match) return undefined;
+            match = candidate;
+        }
+        return match;
+    } finally {
+        candidates.return(undefined);
+    }
 }
 
 export function blockIdsChanged(before: string, after: string): boolean {
@@ -43,14 +81,17 @@ function preparePruning(database: Database): void {
     database.exec("CREATE TEMP TABLE IF NOT EXISTS notes_ref_prune (doc TEXT PRIMARY KEY)");
 }
 
-export function indexSource(database: Database, doc: string, text: string): void {
+export function indexSource(database: Database, doc: string, text: string, reconcile = false): void {
     preparePruning(database);
     database.query("INSERT OR IGNORE INTO notes_ref_prune SELECT to_doc FROM refs WHERE from_doc = ?").run(doc);
     database.query(`INSERT OR IGNORE INTO notes_ref_prune
         SELECT title.doc FROM ref_targets target JOIN note_titles title ON title.title_key = target.target_title
         WHERE target.from_doc = ? AND target.to_id IS NOT NULL`).run(doc);
     database.query("INSERT OR IGNORE INTO notes_ref_prune (doc) VALUES (?)").run(doc);
-    database.query("DELETE FROM ref_targets WHERE from_doc = ?").run(doc);
+    const existing = database.query<{ id: number; from_id: string | null; from_line: number; ordinal: number; to_id: string | null; target_title: string }, [string]>(
+        "SELECT id, from_id, from_line, ordinal, to_id, target_title FROM ref_targets WHERE from_doc = ? ORDER BY ordinal",
+    ).all(doc);
+    const remove = database.query<null, [number]>("DELETE FROM ref_targets WHERE id = ?");
     const insertTarget = database.query<null, [string, string | null, number, number, string | null, string]>(
         "INSERT INTO ref_targets (from_doc, from_id, from_line, ordinal, to_id, target_title) VALUES (?, ?, ?, ?, ?, ?)",
     );
@@ -59,11 +100,27 @@ export function indexSource(database: Database, doc: string, text: string): void
     );
     let ordinal = 0;
     for (const link of parseWikiLinks(text)) {
-        const sourceRef = Number(insertTarget.run(doc, link.fromId, link.line, ordinal, link.blockId, titleKey(link.title)).lastInsertRowid);
-        const target = resolveTitle(database, link.title, link.blockId);
-        if (target) insertRef.run(sourceRef, doc, link.fromId, link.line, ordinal, target.id, link.blockId);
+        const old = existing[ordinal];
+        const key = titleKey(link.title);
+        if (!old || old.ordinal !== ordinal || old.from_id !== link.fromId || old.from_line !== link.line
+            || old.to_id !== link.blockId || old.target_title !== key) {
+            if (old) remove.run(old.id);
+            const sourceRef = Number(insertTarget.run(doc, link.fromId, link.line, ordinal, link.blockId, key).lastInsertRowid);
+            const target = resolveTitle(database, link.title, link.blockId);
+            if (target) insertRef.run(sourceRef, doc, link.fromId, link.line, ordinal, target.id, link.blockId);
+        } else if (reconcile) {
+            const target = resolveTitle(database, link.title, link.blockId);
+            if (target) {
+                database.query(`INSERT INTO refs (source_ref, from_doc, from_id, from_line, ordinal, to_doc, to_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_ref) DO UPDATE SET to_doc = excluded.to_doc
+                    WHERE refs.to_doc IS NOT excluded.to_doc`).run(old.id, doc, link.fromId, link.line, ordinal, target.id, link.blockId);
+            } else {
+                database.query("DELETE FROM refs WHERE source_ref = ?").run(old.id);
+            }
+        }
         ordinal++;
     }
+    for (const old of existing.slice(ordinal)) remove.run(old.id);
 }
 
 export function refreshTitle(database: Database, title: string): void {
@@ -78,26 +135,13 @@ export function refreshTitle(database: Database, title: string): void {
     }, [string]>("SELECT id, from_doc, from_id, from_line, ordinal, to_id FROM ref_targets WHERE target_title = ?");
     const upsert = database.query<null, [number, string, string | null, number, number, string, string | null]>(
         `INSERT INTO refs (source_ref, from_doc, from_id, from_line, ordinal, to_doc, to_id) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(source_ref) DO UPDATE SET to_doc = excluded.to_doc`,
+         ON CONFLICT(source_ref) DO UPDATE SET to_doc = excluded.to_doc WHERE refs.to_doc IS NOT excluded.to_doc`,
     );
     const remove = database.query<null, [number]>("DELETE FROM refs WHERE source_ref = ?");
     for (const row of rows.iterate(key)) {
         const target = resolveTitle(database, title, row.to_id);
         if (target) upsert.run(row.id, row.from_doc, row.from_id, row.from_line, row.ordinal, target.id, row.to_id);
         else remove.run(row.id);
-    }
-}
-
-export function reindexRefs(database: Database): void {
-    const notes = database.query<{ seq: number; id: string; text: string }, [number]>(
-        "SELECT seq, id, text FROM documents WHERE deleted_at IS NULL AND seq > ? ORDER BY seq LIMIT 1",
-    );
-    let seq = 0;
-    for (;;) {
-        const note = notes.get(seq);
-        if (!note) break;
-        indexSource(database, note.id, note.text);
-        seq = note.seq;
     }
 }
 
@@ -157,8 +201,13 @@ export function listBrokenLinks(database: Database, doc: string, options: { afte
     };
 }
 
-export function pruneDeletedIds(database: Database): void {
+export function pruneDeletedIds(database: Database, _force = false): void {
     preparePruning(database);
+    const state = database.query<{ phase: string; failed: number }, []>("SELECT phase, failed FROM note_index_state LIMIT 1").get();
+    if (!state || state.failed || (state.phase !== "prune" && state.phase !== "done")) {
+        database.exec("DELETE FROM notes_ref_prune");
+        return;
+    }
     database.exec(`WITH RECURSIVE referenced(doc, id) AS (
         SELECT to_doc, to_id FROM refs WHERE to_id IS NOT NULL AND to_doc IN (SELECT doc FROM notes_ref_prune)
         UNION
@@ -170,7 +219,7 @@ export function pruneDeletedIds(database: Database): void {
         JOIN block_ids ON block_ids.doc = referenced.doc AND block_ids.id = referenced.id
         WHERE block_ids.kind = 'alias' AND block_ids.target IS NOT NULL
     )
-    DELETE FROM block_ids WHERE kind = 'deleted' AND doc IN (SELECT doc FROM notes_ref_prune) AND NOT EXISTS (
+    DELETE FROM block_ids WHERE doc IN (SELECT doc FROM notes_ref_prune) AND NOT EXISTS (
         SELECT 1 FROM referenced WHERE referenced.doc = block_ids.doc AND referenced.id = block_ids.id
     )`);
     database.exec("DELETE FROM notes_ref_prune");

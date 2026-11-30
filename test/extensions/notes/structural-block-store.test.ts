@@ -69,7 +69,7 @@ test("a multiline list item receives and restores one inline ID", () => {
         store.create({ title: "Map", text: `[[Crow#^${assigned.blockId}]]`, author: "person" });
         store.save({ id: note.id, baseRev: assigned.rev, text: "- second\n", author: "person" });
         store.restoreBlock({ id: note.id, blockId: assigned.blockId, author: "person" });
-        expect(store.read(note.id)?.text).toBe(`- first ^${assigned.blockId}\n  continuation\n- second\n`);
+        expect(store.read(note.id)?.text).toBe(`- first ^${assigned.blockId}\n  continuation\n\n- second\n`);
     } finally {
         store.close();
         rmSync(dir, { recursive: true, force: true });

@@ -29,6 +29,7 @@ test("@core block ID changes persist across file saves, retries and restores", (
         const incoming = "Launch ^mine\nOther changed\n";
         const merged = "Launch ^head\nOther changed\n";
         const note = store.create({ title: "Launch", text: base, author: "person", now: 1 });
+        store.create({ title: "Map", text: "[[Launch#^mine]]", author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         const result = store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 3 });
         expect(result).toMatchObject({
@@ -39,7 +40,6 @@ test("@core block ID changes persist across file saves, retries and restores", (
         expect(store.read(note.id)?.text).toBe(merged);
         expect(blockRows(raw, note.id)).toEqual([{ id: "mine", kind: "alias", target: "head", rev: 3 }]);
 
-        store.create({ title: "Map", text: "[[Launch#^mine]]", author: "person", now: 3 });
         const deletion = store.save({ id: note.id, baseRev: 3, text: "Other changed\n", author: "person", now: 4 });
         expect(deletion).toMatchObject({ rev: 4, merged: false, ids: { deletedIds: ["head"] } });
         expect(blockRows(raw, note.id)).toEqual([
@@ -113,6 +113,7 @@ test("a clean join records an alias and restore makes its old ID live again", ()
     try {
         const base = "One ^a\nTwo ^b\n";
         const note = store.create({ title: "Join", text: base, author: "person", now: 1 });
+        store.create({ title: "Map", text: "[[Join#^a]]", author: "person", now: 1 });
         const result = store.save({ id: note.id, baseRev: 1, text: "One ^a Two ^b\n", author: "person", now: 2 });
         expect(result).toMatchObject({ rev: 2, merged: false, ids: { aliases: [{ id: "a", target: "b" }] } });
         expect(store.read(note.id)?.text).toBe("One Two ^b\n");
@@ -137,6 +138,7 @@ test("an alias is recorded even when a merge keeps the existing text", () => {
     const raw = new Database(path);
     try {
         const note = store.create({ title: "Launch", text: "Launch\n", author: "person", now: 1 });
+        store.create({ title: "Map", text: "[[Launch#^mine]]", author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: "Launch ^head\n", author: "editor:a", now: 2 });
         const result = store.save({ id: note.id, baseRev: 1, text: "Launch ^mine\n", author: "editor:b", now: 3 });
         expect(result).toMatchObject({ rev: 2, merged: true, ids: { aliases: [{ id: "mine", target: "head" }] } });
@@ -159,6 +161,7 @@ test("a failed conflict insert rolls back ID records, revision, text and search"
         const head = "Launch ^head\nConflict head\nOther\n";
         const incoming = "Launch ^mine\nConflict mine\nOther updated\n";
         const note = store.create({ title: "Launch", text: base, author: "person", now: 1 });
+        store.create({ title: "Map", text: "[[Launch#^mine]]", author: "person", now: 1 });
         store.save({ id: note.id, baseRev: 1, text: head, author: "editor:a", now: 2 });
         raw.exec("CREATE TRIGGER reject_conflict BEFORE INSERT ON conflicts BEGIN SELECT RAISE(ABORT, 'no conflict'); END");
         expect(() => store.save({ id: note.id, baseRev: 1, text: incoming, author: "editor:b", now: 3 }))

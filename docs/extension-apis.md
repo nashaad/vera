@@ -702,7 +702,8 @@ relative to `from`, or `text` with the full current note when a patch is not
 available. `head` and `changes` fail if the note does not exist.
 
 `save` takes `{ id, base_rev, text }`, with the revision from the last read or
-save and the complete editor text. It returns `{ rev, merged, patch, conflicts, ids }`.
+save and the complete editor text. It returns
+`{ rev, merged, patch, conflicts, ids, broken_links, broken_links_total }`.
 The store merges an older base with the current text. `patch` is `null` when
 no change to the submitted text is needed; otherwise its ordered
 `{ from, to, insert }` changes use UTF-16 offsets in that submitted text.
@@ -714,16 +715,65 @@ applying it.
 with an optional suggested resolution. The stored side is kept for the
 conflicting part. `ids` lists aliases, deleted IDs, stripped pasted IDs and
 existing duplicates. A save that changes no stored text keeps the current
-revision. A different extension's save and conflicts are attributed to
-`editor:<extension id>`, using the host-verified caller, not a payload field.
-The Notes page's saves are attributed to the person. The store refuses note
-text over 1 MiB; calls also have the extension request and transport limits.
+revision. `broken_links` lists up to 50 links broken by IDs deleted in this
+save, and `broken_links_total` is the total number of those links. Each entry is
+`{ fromDoc, fromId, toDoc, toId }`: source note ID, source block ID or `null`,
+target note ID, and target block ID. The built-in Notes page can use
+`broken-links` to page through links to deleted blocks.
+
+The host attributes a save from the Notes page to `person`. A host extension or
+annex page server call is attributed to `editor:<extension id>`, using the
+host-verified caller, not a payload field. Other origins and calls without a
+valid identified caller are rejected. Conflicts carry the same attribution.
+The store refuses note text over 1 MiB; calls also have the extension request
+and transport limits.
 
 An editor must preserve bytes the person did not edit, including whitespace
 and Markdown syntax. It must keep existing `^id` markers, though it can hide
 them, and it must not generate IDs itself. When a paragraph is copied while
 the original remains in the note, strip the ID from the pasted copy. A cut
 and move keeps the ID.
+
+### Notes page link requests
+
+The built-in Notes page uses these handlers through its own page server. They
+are not in `vera.notes`'s `open_requests` and cannot be called by other
+extensions. Paragraph numbers are zero-based source line numbers.
+
+- `resolve-link` takes `{ target }`, the wiki-link target text. A resolved result
+  is `{ status: "resolved", id, title, rev, block_id, paragraph, text }`.
+  For a note link, `block_id` and `paragraph` are `null`, and `text` is the
+  first 200 UTF-16 code units of the note. For a block link, `block_id` is the
+  resolved ID, `paragraph` is its starting line, and `text` is the block text.
+  A deleted block returns `{ status: "deleted", id, title, block_id, rev }`,
+  where `rev` is the deletion revision. An unresolved target returns
+  `{ status: "missing" }` or `{ status: "ambiguous" }`.
+- `backlinks` takes `{ id, cursor?, limit? }` and returns
+  `{ backlinks, next_cursor }`. Each backlink is
+  `{ id, title, paragraph, block_id, rev, text, updated_at }` for the source
+  note. `block_id` can be `null`; `text` is the source line, without its line
+  ending, truncated to 200 UTF-16 code units. `rev` is the source revision.
+  Pass `next_cursor`, shaped `{ updated_at, id, paragraph }`, as `cursor` for
+  the next page; it is `null` at the end. The limit defaults to 50 and is
+  capped at 50.
+- `broken-links` takes `{ id, after?, limit? }` for a target note and returns
+  `{ broken_links, next_cursor }`. Entries have the same shape as on `save`.
+  Pass `next_cursor`, shaped `{ fromDoc, fromLine, ordinal }`, as `after` for
+  the next page; it is `null` at the end. The positive integer limit defaults
+  to 50 and is capped at 50.
+- `block-id` takes `{ id, base_rev, paragraph }` and returns
+  `{ block_id, rev, patch }`. It reuses an existing ID or adds one. The patch
+  is `null` or an array of `{ from, to, insert }` changes with UTF-16 offsets
+  relative to `base_rev`. If the block changed, the result is
+  `{ error: "paragraph_changed", current_text }` instead.
+- `restore-block` takes `{ id, block_id, base_rev? }` and returns
+  `{ rev, patch }`. The patch has the same shape and is relative to `base_rev`,
+  or to the current text before restoration when `base_rev` is omitted. It
+  rejects if the block already exists or the deleted block cannot be found.
+
+The link index builds in the background after an existing store is upgraded.
+Backlinks and broken-link results can be incomplete until indexing finishes.
+Revision-writing handlers use the host-verified origin for attribution.
 
 To run the editor conformance suite against another editor, call
 `runEditorConformanceSuite(name, open)` from

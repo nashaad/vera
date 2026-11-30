@@ -17,7 +17,7 @@ export interface NoteContent {
 }
 
 export type LinkResolution =
-    | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly paragraph: number | null; readonly text: string }
+    | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly rev: number; readonly block_id: string | null; readonly paragraph: number | null; readonly text: string }
     | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number }
     | { readonly status: "missing" }
     | { readonly status: "ambiguous" };
@@ -32,6 +32,8 @@ export interface Backlink {
     readonly id: string;
     readonly title: string;
     readonly paragraph: number;
+    readonly block_id: string | null;
+    readonly rev: number;
     readonly text: string;
     readonly updated_at: number;
 }

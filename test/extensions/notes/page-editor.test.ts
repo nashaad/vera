@@ -5,6 +5,8 @@ import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { SaveLoop } from "../../../extensions/notes/browser/save-loop.ts";
+import { NotesStore } from "../../../extensions/notes/store.ts";
+import { parseWikiLinks } from "../../../extensions/notes/store/link-parse.ts";
 import type { NoteConflict, NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
@@ -82,7 +84,7 @@ describe("Notes page editor saves", () => {
             backlinks: async () => ({ backlinks: [], next_cursor: null }),
             resolveLink: async (target: string) => {
                 expect(target).toBe("Chart#^abc123");
-                return { status: "resolved", id: "note_2", title: "Chart", paragraph: 3, text: "North" };
+                return { status: "resolved", id: "note_2", title: "Chart", rev: 1, block_id: "abc123", paragraph: 3, text: "North" };
             },
         } as unknown as NotesApi;
         const note = new NoteView(api, "note_1", { rev: 1, title: "Crow", text: "[[Chart#^abc123]]" }, () => {}, new FakeDesktop(),
@@ -202,7 +204,7 @@ describe("Notes page editor saves", () => {
         const api = {
             backlinks: async () => ({ backlinks: [], next_cursor: null }),
             resolveLink: async () => exists
-                ? { status: "resolved", id: "note_1", title: "Crow", paragraph: 0, text: "Recovered ^abc123" }
+                ? { status: "resolved", id: "note_1", title: "Crow", rev: 4, block_id: "abc123", paragraph: 0, text: "Recovered ^abc123" }
                 : { status: "deleted", id: "note_1", title: "Crow", block_id: "abc123", rev: 2 },
             restoreBlock: (id: string, block: string, rev?: number) => {
                 expect([id, block, rev]).toEqual(["note_1", "abc123", 3]);
@@ -274,4 +276,66 @@ describe("Notes page editor saves", () => {
         expect(undo(buffer.view)).toBe(true);
         expect(buffer.getText()).toBe("The NORTH\r\nsouth\r\n");
     });
+});
+
+test("copied paragraph links escape titles and resolve against the store", async () => {
+    const restoreDOM = installDOM();
+    const store = NotesStore.open(":memory:");
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value); } } });
+    try {
+        for (const [title, escaped] of [["C# notes", "C\\# notes"], ["Harbor] chart", "Harbor\\] chart"]] as const) {
+            const created = store.create({ title, text: "Sails north", author: "person" });
+            const api = {
+                backlinks: async () => ({ backlinks: [], next_cursor: null }),
+                read: async (id: string) => {
+                    const current = store.read(id)!;
+                    return { rev: current.headRev, title: current.title, text: current.text };
+                },
+                blockId: async (id: string, baseRev: number, paragraph: number) => {
+                    const result = store.blockId({ id, baseRev, paragraph, author: "person" });
+                    return { block_id: result.blockId, rev: result.rev, patch: result.patch };
+                },
+            } as unknown as NotesApi;
+            const note = new NoteView(api, created.id, { rev: 1, title, text: created.text }, () => {}, new FakeDesktop());
+            document.body.append(note.element);
+            try {
+                const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+                editor.posAtCoords = () => 0;
+                editor.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+                (note.element.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+                for (let attempt = 0; attempt < 100 && copied.length === 0; attempt++) await settle();
+                const link = copied.shift();
+                expect(link?.startsWith(`[[${escaped}#^`)).toBe(true);
+                expect(link).toMatch(/#\^[a-z0-9]{6}\]\]$/);
+                const parsed = parseWikiLinks(link!);
+                expect(parsed).toHaveLength(1);
+                expect(parsed[0]!.title).toBe(title);
+                expect(store.resolveLink(parsed[0]!.title, parsed[0]!.blockId)).toMatchObject({ status: "resolved", note: { id: created.id } });
+            } finally {
+                note.destroy();
+            }
+        }
+    } finally {
+        store.close();
+        restoreDOM();
+    }
+});
+
+test("Markdown links are not followed as wiki links", async () => {
+    const restoreDOM = installDOM();
+    let requests = 0;
+    const api = { backlinks: async () => ({ backlinks: [], next_cursor: null }), resolveLink: async () => { requests++; return { status: "missing" }; } } as unknown as NotesApi;
+    const note = new NoteView(api, "note_1", { rev: 1, title: "Chart", text: "[[1]](http://x)" }, () => {}, new FakeDesktop());
+    document.body.append(note.element);
+    try {
+        Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+        const editor = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
+        editor.posAtCoords = () => 2;
+        const click = new window.MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+        editor.contentDOM.dispatchEvent(click);
+        await settle();
+        expect(click.defaultPrevented).toBe(false);
+        expect(requests).toBe(0);
+    } finally { note.destroy(); restoreDOM(); }
 });

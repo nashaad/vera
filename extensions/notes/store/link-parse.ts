@@ -1,6 +1,8 @@
+import { Lexer } from "marked";
 import { blocks, type Block } from "../blocks.ts";
 import { liftIds } from "../core/ids.ts";
 import { parseLinks } from "../core/parse.ts";
+import { parseWikiTarget } from "../link-target.ts";
 
 export interface ParsedWikiLink {
     readonly title: string;
@@ -18,22 +20,26 @@ export function parseWikiLinks(text: string): ParsedWikiLink[] {
     let nextBlock = 0;
     let active: Block | undefined;
     let list: Block | undefined;
-    for (const link of parseLinks(text)) {
+    const masked = text.replace(/\\[\\#\]|]/g, "aa");
+    for (const link of parseLinks(masked)) {
         const prefix = link.embed ? "![[" : "[[";
-        if (!text.startsWith(prefix, link.start)) continue;
+        if (!masked.startsWith(prefix, link.start)
+            || !masked.startsWith(`${link.target}]]`, link.start + prefix.length)) continue;
+        const token = Lexer.lexInline(masked.slice(link.start).split("\n", 1)[0]!)[0];
+        if (token?.type === "link" || token?.type === "image") continue;
         while (position < link.start) {
             if (text[position] === "\n") line++;
             position++;
         }
-        const match = /^(.*?)(?:#\^([A-Za-z0-9-]+))?$/.exec(link.target);
-        if (!match || !match[1] || match[1].includes("#")) continue;
+        const target = parseWikiTarget(text.slice(link.start + prefix.length, link.start + prefix.length + link.target.length));
+        if (!target) continue;
         while (nextBlock < sourceBlocks.length && sourceBlocks[nextBlock]!.start <= line) {
             const block = sourceBlocks[nextBlock++]!;
             if (block.list) list = block;
             else active = block;
         }
         const source = active && line < active.end ? active : list && line < list.end ? list : undefined;
-        result.push({ title: match[1], blockId: match[2] ?? null, fromId: source?.id ?? null, line, embed: link.embed });
+        result.push({ title: target.title, blockId: target.blockId, fromId: source?.id ?? null, line, embed: link.embed });
     }
     return result;
 }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { activate } from "../../../extensions/notes/extension.ts";
+import { escapeWikiTitle } from "../../../extensions/notes/link-target.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
@@ -86,19 +87,39 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const duplicates = await api.save(imported.id, 1, "One ^x\nTwo ^x\nChanged\n");
             expect(duplicates.ids).toEqual({ aliases: [], deletedIds: [], strippedIds: [], duplicates: ["x"] });
 
+            for (const title of ["C#", "A]B", "A|B", "A\\B", "C#] | \\ chart"]) {
+                const special = await post("create", { title, text: "treasure\n" });
+                const escaped = escapeWikiTitle(title);
+                const reference = await post("create", { title: `Reference ${title}`, text: `[[${escaped}]]\n` });
+                expect(await api.resolveLink(escaped)).toMatchObject({ status: "resolved", id: special.id, title });
+                expect((await api.backlinks(special.id, null)).backlinks.map((item) => item.id)).toEqual([reference.id]);
+            }
+            const numbered = await post("create", { title: "1", text: "number\n" });
+            await post("create", { title: "Markdown link", text: "[[1]](http://x)\n" });
+            expect((await api.backlinks(numbered.id, null)).backlinks).toEqual([]);
+
+            const longText = "x".repeat(260);
+            const longTarget = await post("create", { title: "Long", text: `${longText} ^long\n` });
+            const longSource = await post("create", { title: "Long source", text: `${longText} [[Long#^long]] ^source\n` });
+            expect(await api.resolveLink("Long#^long")).toMatchObject({ rev: 1, block_id: "long", text: `${longText} ^long` });
+            const longBacklink = (await api.backlinks(longTarget.id, null)).backlinks.find(item => item.id === longSource.id)!;
+            expect(longBacklink).toMatchObject({ rev: 1, block_id: "source" });
+            expect(longBacklink.text).toBe(`${longText} [[Long#^long]] ^source`.slice(0, 200));
+
             const target = await post("create", { title: "Lantern", text: "north\nstar\n" });
             const assigned = await api.blockId(target.id, 1, 0);
             expect(assigned.block_id).toMatch(/^[a-z0-9]{6}$/);
             expect(assigned.rev).toBe(2);
+            expect((await post("history", { id: target.id })).revisions[0]).toMatchObject({ rev: 2, author: "person" });
             expect(assigned.patch).not.toBeNull();
             const link = `Lantern#^${assigned.block_id}`;
             const source = await post("create", { title: "Route", text: `Follow [[${link}]]\n` });
             expect(await api.resolveLink(link)).toEqual({
-                status: "resolved", id: target.id, title: "Lantern", paragraph: 0,
+                status: "resolved", id: target.id, title: "Lantern", rev: 2, block_id: assigned.block_id, paragraph: 0,
                 text: `north ^${assigned.block_id}`,
             });
             expect(await api.backlinks(target.id, null)).toEqual({
-                backlinks: [{ id: source.id, title: "Route", paragraph: 0, text: `Follow [[${link}]]`, updated_at: source.updatedAt }],
+                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: source.updatedAt }],
                 next_cursor: null,
             });
             await post("create", { title: "Lantern", text: "another\n" });
@@ -116,7 +137,8 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             });
             const recovered = await api.restoreBlock(target.id, assigned.block_id, 3);
             expect(recovered.rev).toBe(4);
-            expect(recovered.patch).toEqual([{ from: 0, to: 0, insert: `north ^${assigned.block_id}\n` }]);
+            expect((await post("history", { id: target.id })).revisions[0]).toMatchObject({ rev: 4, author: "person" });
+            expect(recovered.patch).toEqual([{ from: 0, to: 0, insert: `north ^${assigned.block_id}\n\n` }]);
             expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: [], next_cursor: null });
             expect((await api.resolveLink(link)).status).toBe("resolved");
             await api.save(target.id, 4, "changed\nstar\n");
@@ -157,12 +179,12 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         const renamed = await post("rename", { id, title: "Map" });
         expect(renamed.id).toBe(id);
         expect(renamed.title).toBe("Map");
-        await post("create", { title: "Other", text: "treasure" });
+        const other = await post("create", { title: "Other", text: "unique-treasure" });
         const page = await post("list", { limit: 1 });
         expect(page.notes).toHaveLength(1);
         expect(page.next_cursor).not.toBeNull();
         expect((await post("list", { limit: 1, cursor: page.next_cursor })).notes).toHaveLength(1);
-        expect((await post("list", { query: "treasure" })).notes).toHaveLength(1);
+        expect((await post("list", { query: "unique-treasure" })).notes.map((note: { id: string }) => note.id)).toEqual([other.id]);
         expect(await post("delete", { id })).toEqual({ deleted: true });
         expect(await post("delete", { id })).toEqual({ deleted: false });
         for (const [name, payload] of [["read", { id }], ["rename", { id, title: "Lost" }]] as const) {

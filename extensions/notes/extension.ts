@@ -4,6 +4,7 @@ import { isExtensionId } from "../../src/extensions/extension-id.ts";
 import { ConflictChangedError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, ParagraphChangedError, PURGE_BATCH_SIZE } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { NoteCursor } from "./types.ts";
+import { parseWikiTarget } from "./link-target.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -60,9 +61,9 @@ export function activate(vera: VeraExtensionApi): void {
         const author = saveAuthor(context);
         return store.save({ id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"), author }) as unknown as JsonValue;
     });
-    vera.requests.handle("create", (payload) => {
+    vera.requests.handle("create", (payload, context) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: "person" }) as unknown as JsonValue;
+        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) }) as unknown as JsonValue;
     });
     vera.requests.handle("rename", (payload) => {
         const input = record(payload);
@@ -73,16 +74,16 @@ export function activate(vera: VeraExtensionApi): void {
     vera.requests.handle("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
     vera.requests.handle("resolve-link", (payload): JsonValue => {
         const target = stringField(record(payload), "target");
-        const match = /^([^#\]\n]+?)(?:#\^([A-Za-z0-9-]+))?$/.exec(target);
-        if (!match) return { status: "missing" };
-        const result = store.resolveLink(match[1]!, match[2] ?? null);
+        const parsed = parseWikiTarget(target);
+        if (!parsed) return { status: "missing" };
+        const result = store.resolveLink(parsed.title, parsed.blockId);
         if (result.status === "unresolved") return { status: result.reason };
         if (result.status === "deleted") {
             return { status: "deleted", id: result.note.id, title: result.note.title, block_id: result.blockId, rev: result.rev };
         }
         return {
-            status: "resolved", id: result.note.id, title: result.note.title,
-            paragraph: result.line, text: result.paragraph ?? result.note.text,
+            status: "resolved", id: result.note.id, title: result.note.title, rev: result.note.headRev,
+            block_id: result.blockId, paragraph: result.line, text: result.paragraph,
         };
     });
     vera.requests.handle("backlinks", (payload) => {
@@ -93,7 +94,8 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return {
             backlinks: result.backlinks.map((link) => ({
-                id: link.id, title: link.title, paragraph: link.paragraph, text: link.text, updated_at: link.updatedAt,
+                id: link.id, title: link.title, paragraph: link.paragraph, block_id: link.blockId,
+                rev: link.rev, text: link.text, updated_at: link.updatedAt,
             })),
             next_cursor: result.nextCursor && {
                 id: result.nextCursor.id, updated_at: result.nextCursor.updatedAt, paragraph: result.nextCursor.line,
@@ -109,7 +111,7 @@ export function activate(vera: VeraExtensionApi): void {
             after: brokenLinkCursor(input.after), limit: input.limit as number | undefined,
         }) as unknown as JsonValue;
     });
-    vera.requests.handle("block-id", (payload) => {
+    vera.requests.handle("block-id", (payload, context) => {
         const input = record(payload);
         if (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1
             || !Number.isSafeInteger(input.paragraph) || (input.paragraph as number) < 0) {
@@ -117,7 +119,7 @@ export function activate(vera: VeraExtensionApi): void {
         }
         try {
             const result = store.blockId({
-                id: stringField(input, "id"), baseRev: input.base_rev as number, paragraph: input.paragraph as number, author: "user",
+                id: stringField(input, "id"), baseRev: input.base_rev as number, paragraph: input.paragraph as number, author: saveAuthor(context),
             });
             return { block_id: result.blockId, rev: result.rev, patch: result.patch } as unknown as JsonValue;
         } catch (error) {
@@ -125,14 +127,14 @@ export function activate(vera: VeraExtensionApi): void {
             throw error;
         }
     });
-    vera.requests.handle("restore-block", (payload) => {
+    vera.requests.handle("restore-block", (payload, context) => {
         const input = record(payload);
         if (input.base_rev !== undefined && (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1)) {
             throw new Error("invalid base revision");
         }
         return store.restoreBlock({
             id: stringField(input, "id"), blockId: stringField(input, "block_id"),
-            baseRev: input.base_rev as number | undefined, author: "user",
+            baseRev: input.base_rev as number | undefined, author: saveAuthor(context),
         }) as unknown as JsonValue;
     });
     vera.requests.handle("history", (payload) => {
@@ -149,9 +151,9 @@ export function activate(vera: VeraExtensionApi): void {
         const input = record(payload);
         return { text: store.revision(stringField(input, "id"), positiveInteger(input, "rev")) };
     });
-    vera.requests.handle("restore", (payload) => {
+    vera.requests.handle("restore", (payload, context) => {
         const input = record(payload);
-        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: "person" });
+        const result = store.restore({ id: stringField(input, "id"), rev: positiveInteger(input, "rev"), author: saveAuthor(context) });
         return { rev: result.rev };
     });
     vera.requests.handle("conflicts", (payload) => {
@@ -165,7 +167,7 @@ export function activate(vera: VeraExtensionApi): void {
         });
         return { conflicts: result.conflicts, next_before: result.nextBefore } as unknown as JsonValue;
     });
-    vera.requests.handle("resolve", (payload): JsonValue => {
+    vera.requests.handle("resolve", (payload, context): JsonValue => {
         const input = record(payload);
         const choice = stringField(input, "choice");
         if (choice !== "theirs" && choice !== "mine" && choice !== "suggested" && choice !== "edited") {
@@ -173,7 +175,7 @@ export function activate(vera: VeraExtensionApi): void {
         }
         const text = choice === "edited" ? stringField(input, "text") : undefined;
         try {
-            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: "person" });
+            return store.resolve({ conflict: positiveInteger(input, "conflict"), choice, text, author: saveAuthor(context) });
         } catch (error) {
             if (error instanceof ConflictChangedError) {
                 return { error: error.code, current_text: error.currentText };

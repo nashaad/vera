@@ -63,7 +63,7 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
         indexSource(database, input.id, result.text);
-        if (blockIdsChanged(note.text, result.text) || result.ids.aliases.length) refreshTitle(database, note.title);
+        if ((blockIdsChanged(note.text, result.text) || result.ids.aliases.length) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
         const broken = brokenLinks(database, input.id, result.ids.deletedIds);
         pruneDeletedIds(database);
         const savedConflicts = result.conflicts.map((conflict) => insertConflict(database, input.id, rev, conflict, input.author, now));
@@ -89,11 +89,17 @@ export function restoreNote(database: Database, input: RestoreNoteInput): Restor
         );
         recordRestoredNoteIds(database, input.id, rev, note.text, text);
         indexSource(database, input.id, text);
-        if (blockIdsChanged(note.text, text)) refreshTitle(database, note.title);
+        if (blockIdsChanged(note.text, text) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
         pruneDeletedIds(database);
         return { rev };
     });
     return restore.immediate();
+}
+
+export function duplicatedTitle(database: Database, title: string): boolean {
+    return database.query<{ found: number }, [string]>(
+        "SELECT 1 AS found FROM note_titles WHERE title_key = ? LIMIT 1 OFFSET 1",
+    ).get(title.normalize("NFC").toLowerCase()) !== null;
 }
 
 export function requireNote(database: Database, id: string): NoteDocument {

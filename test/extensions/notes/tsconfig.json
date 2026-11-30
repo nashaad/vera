@@ -15,6 +15,7 @@
         "editor-conformance.test.ts",
         "editor-conformance-adapter.ts",
         "editor-conformance-suite.ts",
+        "page-restore-scroll.test.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []

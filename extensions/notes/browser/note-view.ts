@@ -4,21 +4,23 @@ import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
+import { lines } from "../core/diff.ts";
+import { escapeWikiTitle } from "../link-target.ts";
 import type { NoteConflict, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi, NotesRequestError } from "./api.ts";
 import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError } from "./conflict-buffer.ts";
 import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
-import { NoteLinks } from "./links.ts";
+import { NoteLinks, type OpenLink } from "./links.ts";
 import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
-    readonly open?: (id: string, paragraph: number | null) => void;
-    readonly restored?: (id: string, paragraph: number | null) => void;
+    readonly open?: OpenLink;
+    readonly restored?: OpenLink;
 }
 
 export class NoteView {
@@ -129,12 +131,13 @@ export class NoteView {
             const position = this.buffer.view.posAtCoords({ x: event.clientX, y: event.clientY });
             if (position === null) return;
             const line = this.buffer.view.state.doc.lineAt(position);
-            for (const match of line.text.matchAll(/(?<!!)\[\[([^\]\r\n]+)\]\]/g)) {
+            for (const match of line.text.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {
                 const start = line.from + match.index!;
                 if (position >= start && position <= start + match[0].length && match[1]) {
                     let node = syntaxTree(this.buffer.view.state).resolveInner(start, 1);
-                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode"].includes(node.name)) node = node.parent;
-                    if (["FencedCode", "CodeBlock", "InlineCode"].includes(node.name)) return;
+                    while (node.parent && !["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) node = node.parent;
+                    if (["FencedCode", "CodeBlock", "InlineCode", "Link", "Image"].includes(node.name)) return;
+                    if (line.text[match.index! + match[0].length] === "(") return;
                     let slashes = 0;
                     for (let index = match.index! - 1; index >= 0 && line.text[index] === "\\"; index--) slashes++;
                     if (slashes % 2 !== 0) return;
@@ -244,8 +247,34 @@ export class NoteView {
         return this.buffer.getText();
     }
 
-    scrollToParagraph(paragraph: number): void {
-        this.buffer.scrollToParagraph(paragraph);
+    async scrollToParagraph(paragraph: number, blockId?: string | null, rev?: number): Promise<void> {
+        let text = this.buffer.getText();
+        if (blockId) {
+            const block = blocks(text).find(item => item.id === blockId);
+            if (block) {
+                this.buffer.scrollToParagraph(block.start);
+                return;
+            }
+        }
+        try {
+            const snapshot = this.saver.snapshot();
+            const base = rev === undefined || rev === snapshot.rev ? snapshot.text : (await this.api.revision(this.id, rev)).text;
+            if (this.destroyed) return;
+            text = this.buffer.getText();
+            const source = blockAt(blocks(base), paragraph);
+            const mapped = source && mapBlock(base, text, source);
+            if (mapped) {
+                this.buffer.scrollToParagraph(mapped.start);
+                return;
+            }
+            const offset = lines(base).slice(0, paragraph).join("").length;
+            const changes = ChangeSet.of(noteChanges(base, text), base.length);
+            const position = changes.mapPos(Math.min(offset, base.length), 1);
+            const line = (text.slice(0, position).match(/\n/g) ?? []).length;
+            this.buffer.scrollToParagraph(line);
+        } catch (error) {
+            if (!this.destroyed) this.showMessage(error instanceof Error ? error.message : "Could not find the paragraph.", true);
+        }
     }
 
     addEditorPicker(element: HTMLElement): void {
@@ -312,7 +341,7 @@ export class NoteView {
                 this.savedTitle = current.title;
                 this.onRename();
             }
-            await navigator.clipboard.writeText(`[[${current.title}#^${id}]]`);
+            await navigator.clipboard.writeText(`[[${escapeWikiTitle(current.title)}#^${id}]]`);
             if (!this.destroyed) this.showMessage("Link copied.");
         } catch (error) {
             if (!this.destroyed) {
@@ -429,6 +458,7 @@ export class NoteView {
         const head = await this.api.head(this.id);
         if (!this.canApply(base.rev)) return;
         if (head.rev <= base.rev) {
+            await this.links.pollTarget();
             this.clearLiveError();
             return;
         }
@@ -439,7 +469,10 @@ export class NoteView {
             this.reconcile(base.text, text);
             this.showMarks(text, changes.marks);
         });
-        if (applied) this.links.refreshBacklinks();
+        if (applied) {
+            this.links.refreshEmbeds();
+            this.links.refreshBacklinks();
+        }
         this.clearLiveError();
     }
 
