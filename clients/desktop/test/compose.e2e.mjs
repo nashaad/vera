@@ -90,16 +90,17 @@ try {
     // New Chat: pick the folder, type, Enter. The prompt goes out once the new session attaches.
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
-    await page.waitForSelector(".context-chips .chip-label:text-is(\"work\")");
-    const input = page.locator(".composer-input");
+    const composer = page.locator(".composer-inner:visible");
+    await composer.locator('.context-chips .chip-label:text-is("work")').waitFor();
+    const input = composer.locator(".composer-input");
     await input.fill("Hello crow");
     await input.press("Enter");
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: 45_000 });
     await page.waitForSelector(`${USER}:text-is("Hello crow")`, { timeout: 30_000 });
     await page.waitForSelector(`text=${REPLY}`, { timeout: 30_000 });
-    await page.waitForSelector(".context-chips .chip-label:text-is(\"work\")");
+    await composer.locator('.context-chips .chip-label:text-is("work")').waitFor();
 
-    const send = page.locator(".send-button");
+    const send = composer.locator(".send-button");
     const sendMode = () => send.getAttribute("data-mode");
 
     // Queue while a turn runs, take it back with ArrowUp, queue it again, then release it.
@@ -125,14 +126,14 @@ try {
     await input.fill("held file draft");
     await input.press("Enter");
     await page.waitForSelector('.queue-strip .queue-first:has-text("held file draft")');
-    await page.getByRole("button", { name: "Attach files" }).click();
-    await page.waitForSelector('.chip-file[data-attaching="false"]');
+    await composer.getByRole("button", { name: "Attach files" }).click();
+    await composer.locator('.chip-file[data-attaching="false"]').waitFor();
     await input.press("Enter");
     if (await page.locator('.queue-strip .queue-first:has-text("held file draft")').count() !== 1) throw new Error("Enter released a queue with a file draft.");
     await input.press("Escape");
     await until("the stopped turn", async () => (await input.getAttribute("placeholder")) === "Reply to Vera");
     if (await page.locator('.queue-strip .queue-first:has-text("held file draft")').count() !== 1) throw new Error("Escape released a queue with a file draft.");
-    await page.locator(".chip-file .chip-x").click();
+    await composer.locator(".chip-file .chip-x").click();
     await page.locator(".queue-release").click();
     await page.waitForSelector(`${USER}:text-is("held file draft")`, { timeout: 30_000 });
     await until("the held turn to finish", async () => (await input.getAttribute("placeholder")) === "Reply to Vera");
@@ -163,13 +164,13 @@ try {
     }
 
     // Attach an image from the picker; the prompt carries it once the host has a copy.
-    await page.getByRole("button", { name: "Attach files" }).click();
-    await page.waitForSelector(".chip-file[data-attaching=\"false\"]", { timeout: 15_000 });
+    await composer.getByRole("button", { name: "Attach files" }).click();
+    await composer.locator('.chip-file[data-attaching="false"]').waitFor({ timeout: 15_000 });
     const before = requests.length;
     await input.fill("What is in the picture?");
     await input.press("Enter");
     await page.waitForSelector(`${USER}:text-is("What is in the picture?")`, { timeout: 30_000 });
-    await page.waitForSelector(".chip-file", { state: "detached" });
+    await composer.locator(".chip-file").waitFor({ state: "detached" });
     await until("the image request", async () => requests.slice(before).some((text) => text.includes("data:image/png")));
 
     const inside = join(folder, "inside.txt");
@@ -179,8 +180,8 @@ try {
     await app.evaluate(({ dialog }, files) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
     }, [inside, outside]);
-    await page.getByRole("button", { name: "Attach files" }).click();
-    await page.waitForSelector('.chip-file:has-text("outside.txt")');
+    await composer.getByRole("button", { name: "Attach files" }).click();
+    await composer.locator('.chip-file:has-text("outside.txt")').waitFor();
     const beforeFiles = requests.length;
     await input.fill("Read both files");
     await input.press("Enter");
