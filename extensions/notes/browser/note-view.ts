@@ -41,6 +41,7 @@ export class NoteView {
     private paneVisible = typeof IntersectionObserver === "undefined";
     private liveError = false;
     private applyingRemote = false;
+    private oversizedDraft = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
     private readonly editor: HTMLElement;
@@ -127,6 +128,7 @@ export class NoteView {
             onUpdatesSaved: (updates, rejected) => this.acknowledgeUpdates(updates, rejected),
             onUpdatesSettled: () => this.refreshConflictMetadata(),
             blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
+            unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
             applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
             onStatus: (status, message) => this.showStatus(status, message),
             onConflicts: () => {},
@@ -428,6 +430,7 @@ export class NoteView {
         const encoder = new TextEncoder();
         let count = 0;
         let bytes = 0;
+        this.oversizedDraft = false;
         for (const conflict of this.conflicts.list(this.buffer.getText())) {
             const mine = conflict.mineInDocument === false ? conflict.mine : draftText(conflict.mine);
             const foldIds = conflict.foldIds ?? [];
@@ -438,6 +441,10 @@ export class NoteView {
             const batch = foldIds.slice(0, available - 1);
             const deferMine = batch.length < foldIds.length;
             const size = deferMine ? 0 : encoder.encode(mine).byteLength;
+            if (size > 1024 * 1024) {
+                this.oversizedDraft = true;
+                continue;
+            }
             if (bytes + size > 1024 * 1024 && updates.length > 0) break;
             updates.push({ id: conflict.id, mine: deferMine ? "" : mine, foldIds: batch, deferMine: deferMine || undefined });
             count += batch.length + 1;
@@ -567,7 +574,8 @@ export class NoteView {
             const saved = await this.saver.saveNow();
             const unfolded = this.conflicts.list(this.buffer.getText())
                 .some(conflict => conflict.id === id && (conflict.foldIds?.length ?? 0) > 0);
-            if (!saved && (unfolded || (choice !== "theirs" && this.pendingConflictUpdates().length > 0))) return;
+            if (!saved && (unfolded || (choice !== "theirs"
+                && (this.pendingConflictUpdates().length > 0 || this.oversizedDraft)))) return;
             await this.api.resolve(id, choice, text);
             if (this.stopped) return;
             const changes = this.conflicts.resolve(id, "theirs", this.buffer.getText());

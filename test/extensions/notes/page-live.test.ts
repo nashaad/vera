@@ -376,6 +376,62 @@ test("@core joined conflict groups larger than the per-save cap are sent in batc
     });
 });
 
+test("@core an oversized conflict draft does not block other text or polling", async () => {
+    const size = 1024 * 1024 + 1;
+    await withPage("crow\n\nmap\n", async ({ store, id, note, editor, clock }) => {
+        editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
+        store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
+        await clock.tick();
+        expect(await note.flush()).toBe(true);
+        const conflict = store.conflicts(id, { state: "open" }).conflicts[0]!;
+        const current = editor.state.doc.toString();
+        editor.dispatch({ changes: [
+            { from: 0, to: "pirate".length, insert: "x".repeat(size) },
+            { from: current.indexOf("map"), to: current.indexOf("map") + 3, insert: "chart" },
+        ] });
+        expect(await note.flush()).toBe(false);
+        expect(store.read(id)!.text).toBe("raven\n\nchart\n");
+        expect(store.conflicts(id, { state: "open" }).conflicts[0]!.mine).toBe("pirate");
+        expect(editor.state.doc.toString().startsWith("x".repeat(size))).toBe(true);
+        expect(note.element.querySelector(".notes-status")?.textContent).toContain("Conflict draft exceeds 1 MiB");
+        store.save({ id, baseRev: store.head(id), text: "raven\n\ngolden chart\n", author: "agent:deck" });
+        await clock.tick();
+        expect(editor.state.doc.toString()).toBe("x".repeat(size) + "\n\ngolden chart\n");
+        expect(note.element.querySelector(".notes-status")?.textContent).toContain("Conflict draft exceeds 1 MiB");
+        editor.dispatch({ changes: { from: 0, to: size, insert: "privateer" } });
+        expect(await note.flush()).toBe(true);
+        expect(store.conflicts(id, { state: "open" }).conflicts.find(item => item.id === conflict.id)!.mine).toBe("privateer");
+        expect(store.read(id)!.text).toBe("raven\n\ngolden chart\n");
+    });
+});
+
+test("@core an oversized conflict draft cannot resolve using an older saved draft", async () => {
+    const original = "The crow found a chart.";
+    const mine = "The pirate crow found a chart.";
+    const theirs = "The raven found a chart.";
+    const size = 1024 * 1024 + 1;
+    await withPage(`${original}\n\nmap\n`, async ({ store, id, note, editor, clock }) => {
+        editor.dispatch({ changes: { from: 0, to: original.length, insert: mine } });
+        store.save({ id, baseRev: 1, text: `${theirs}\n\nmap\n`, author: "agent:deck" });
+        await clock.tick();
+        expect(await note.flush()).toBe(true);
+        expect(store.conflicts(id, { state: "open" }).conflicts[0]!.suggested).not.toBeNull();
+        editor.dispatch({ changes: { from: 0, to: mine.length, insert: "x".repeat(size) } });
+        expect(await note.flush()).toBe(false);
+        for (const choice of ["Use mine", "Use suggested", "Edit"]) {
+            await clickChoice(note, choice, "edited");
+            expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(1);
+            expect(store.conflicts(id, { state: "open" }).conflicts[0]!.mine).toBe(mine);
+            expect(editor.state.doc.toString()).toBe("x".repeat(size) + "\n\nmap\n");
+            expect(note.element.querySelector(".notes-status")?.textContent).toContain("Conflict draft exceeds 1 MiB");
+        }
+        await clickChoice(note, "Keep theirs");
+        expect(store.conflicts(id, { state: "open" }).conflicts).toHaveLength(0);
+        expect(store.read(id)!.text).toBe(`${theirs}\n\nmap\n`);
+        expect(editor.state.doc.toString()).toBe(`${theirs}\n\nmap\n`);
+    });
+});
+
 test("@core conflict drafts are batched within the per-save byte cap", async () => {
     const size = 530_000;
     await withPage("first crow\n\nsecond crow\n\nmap\n", async ({ store, id, reopen, seedConflicts, saveResults }) => {

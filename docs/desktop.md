@@ -319,8 +319,10 @@ paragraph unchanged until you choose. An open conflict and its saved draft retur
 when you reopen the note. Joining conflicted paragraphs makes one conflict whose
 choice applies to the whole joined region. If a conflict was resolved or changed
 elsewhere, the page drops the stale draft and refreshes its conflicts without
-blocking the rest of the text from saving. Resolve the note's conflicts before
-opening History or restoring a revision.
+blocking the rest of the text from saving. A conflict draft over 1 MiB stays
+visible but is not saved; shorten it to save it. Other text can still save and
+live updates can continue. Resolve the note's conflicts before opening History
+or restoring a revision.
 
 Choose History to see the note's revisions, newest first, and select a revision
 to see its changes. Load more lists earlier revisions. The list holds up to 200

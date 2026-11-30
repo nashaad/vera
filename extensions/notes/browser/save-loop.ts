@@ -21,6 +21,7 @@ export interface SaveLoopOptions {
     readonly onUpdatesSaved?: (updates: readonly NoteConflictUpdate[], rejected: readonly number[]) => void | Promise<void>;
     readonly onUpdatesSettled?: (rejected: readonly number[]) => void | Promise<void>;
     readonly blockedReason?: () => string | undefined;
+    readonly unsavedReason?: () => string | undefined;
     readonly applySaveResult?: (sent: string, saved: string, patch: readonly NoteTextChange[] | null, conflicts: readonly NoteConflict[], rejected: readonly number[]) => void;
     readonly onSaved?: (baseRev: number, rev: number) => void;
     readonly setTimer?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
@@ -90,8 +91,9 @@ export class SaveLoop {
         apply();
         this.rev = rev;
         this.savedText = text;
-        if (this.preparedText() !== text || (this.options.prepareUpdates?.().length ?? 0) > 0) this.changed();
-        else this.options.onStatus("saved");
+        const updates = this.options.prepareUpdates?.() ?? [];
+        if (this.preparedText() !== text || updates.length > 0) this.changed();
+        else if (!this.showUnsaved()) this.options.onStatus("saved");
         return true;
     }
 
@@ -148,8 +150,16 @@ export class SaveLoop {
                 this.options.buffer.endSave();
             }
         }
-        if (!this.stopped) this.options.onStatus("saved");
-        return !this.stopped;
+        if (this.stopped || this.showUnsaved()) return false;
+        this.options.onStatus("saved");
+        return true;
+    }
+
+    private showUnsaved(): boolean {
+        const message = this.options.unsavedReason?.();
+        if (message === undefined) return false;
+        this.options.onStatus("error", message);
+        return true;
     }
 
     private showBlocked(): boolean {
