@@ -1,6 +1,6 @@
 import { blocks, type Block } from "../blocks.ts";
 import { liftIds } from "../core/ids.ts";
-import { parseLinks } from "../core/parse.ts";
+import { parseLinks, type NoteLink } from "../core/parse.ts";
 import { parseWikiTarget, wikiImageTarget } from "../link-target.ts";
 import { decodeTablePipes, encodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
 import { WikiMarkdownLine } from "./wiki-markdown.ts";
@@ -25,10 +25,11 @@ export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blo
     let active: Block | undefined;
     let list: Block | undefined;
     const masked = text.replace(/\\[\\#\]|]/g, "aa");
-    const hasPipes = text.includes("|");
+    const links = parseLinks(masked);
     let cells: Generator<WikiTableCell> | undefined;
     let cell: WikiTableCell | undefined;
-    for (const link of parseLinks(masked)) {
+    for (let index = 0; index < links.length; index++) {
+        const link = links[index]!;
         while (position < link.start) {
             if (text[position] === "\n") {
                 line++;
@@ -51,12 +52,15 @@ export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blo
             if (markdown?.matches(link.start - lineStart, link.target, link.embed)) continue;
         }
         const rawTarget = text.slice(link.start + prefix.length, link.start + prefix.length + link.target.length);
-        if (hasPipes && !cells) {
-            cells = wikiTableCells(text);
-            cell = cells.next().value;
+        const hasPipe = rawTarget.includes("|");
+        if (hasPipe) {
+            if (!cells) {
+                cells = wikiTableCells(text, tableCandidates(text, masked, links, index));
+                cell = cells.next().value;
+            }
+            while (cell && cell.to <= link.start) cell = cells!.next().value;
         }
-        while (cell && cell.to <= link.start) cell = cells!.next().value;
-        const inTableCell = cell !== undefined && cell.from <= link.start && after <= cell.to;
+        const inTableCell = hasPipe && cell !== undefined && cell.from <= link.start && after <= cell.to;
         const decodedTarget = inTableCell ? decodeTablePipes(rawTarget) : rawTarget;
         if (link.embed && wikiImageTarget(decodedTarget)) continue;
         const target = parseWikiTarget(decodedTarget);
@@ -75,4 +79,15 @@ export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blo
         onLink?.(parsed, blockIdStart);
     }
     return result;
+}
+
+function* tableCandidates(text: string, masked: string, links: readonly NoteLink[], start: number): Generator<WikiTableCell> {
+    for (let index = start; index < links.length; index++) {
+        const link = links[index]!;
+        const prefix = link.embed ? "![[" : "[[";
+        const targetFrom = link.start + prefix.length;
+        const targetTo = targetFrom + link.target.length;
+        if (!masked.startsWith(prefix, link.start) || !masked.startsWith(`${link.target}]]`, targetFrom)) continue;
+        if (text.slice(targetFrom, targetTo).includes("|")) yield { from: link.start, to: targetTo + 2 };
+    }
 }
