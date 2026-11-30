@@ -101,24 +101,57 @@ test("@core unanchored conflict requests refuse writing choices and allow theirs
     });
 });
 
-test("@core conflict requests preserve the current paragraph in a stale-choice refusal", async () => {
-    await withPage(async (post, root) => {
-        const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "Launch Monday ^launch" }));
-        const database = new Database(join(root, "notes.db"));
-        let conflict: number;
-        try {
-            const row = database.query<{ id: number }, [string]>(
-                `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
-                 VALUES (?, 1, 'Launch Monday ^launch', 'Launch Friday ^launch', 'Launch Tuesday ^launch', NULL,
-                         'person', 'open', 1, 0, 'launch') RETURNING id`,
-            ).get(created.id);
-            conflict = row!.id;
-        } finally {
-            database.close();
+test("@core late-save requests resolve each choice after an insertion above the conflict", async () => {
+    const examples = [
+        { choice: "theirs", paragraph: "Launch on Monday ^launch" },
+        { choice: "mine", paragraph: "Launch on Friday with toast ^launch" },
+        { choice: "suggested", paragraph: "Launch on Monday with toast ^launch" },
+        { choice: "edited", paragraph: "Launch at dawn ^launch" },
+    ] as const;
+    await withPage(async (post) => {
+        for (const example of examples) {
+            const created = await json<{ id: string }>(await post("create", {
+                title: "Crow chart", text: "Start\nLaunch on Friday ^launch\nCargo waiting\n",
+            }));
+            await json(await post("save", {
+                id: created.id, base_rev: 1, text: "Start\nLaunch on Monday ^launch\nCargo waiting\n",
+            }));
+            const late = await json<{ rev: number; conflicts: readonly { id: number; at: number; blockId: string }[] }>(await post("save", {
+                id: created.id, base_rev: 1, text: "Start\nLaunch on Friday with toast ^launch\nCargo ready\n",
+            }));
+            expect(late.rev).toBe(3);
+            expect(late.conflicts).toHaveLength(1);
+            expect(late.conflicts[0]).toMatchObject({ at: 1, blockId: "launch" });
+            const conflict = late.conflicts[0]!.id;
+            const moved = "Start\nA new map\nLaunch on Monday ^launch\nCargo ready\n";
+            await json(await post("save", { id: created.id, base_rev: 3, text: moved }));
+            const result = await json(await post("resolve", { conflict, choice: example.choice, text: "Launch at dawn ^launch" }));
+            expect(result).toEqual(example.choice === "theirs" ? {} : { rev: 5 });
+            expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id }))).toMatchObject({
+                rev: example.choice === "theirs" ? 4 : 5,
+                text: moved.replace("Launch on Monday ^launch", example.paragraph),
+            });
+            const resolved = await json<{ conflicts: readonly { id: number; state: string }[] }>(
+                await post("conflicts", { id: created.id, state: "resolved" }),
+            );
+            expect(resolved.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, example.choice]]);
         }
+    });
+});
+
+test("@core conflict requests preserve the current paragraph in a stale-choice refusal", async () => {
+    await withPage(async (post) => {
+        const created = await json<{ id: string }>(await post("create", { title: "Crow chart", text: "Launch Friday ^launch" }));
+        await json(await post("save", { id: created.id, base_rev: 1, text: "Launch Monday ^launch" }));
+        const late = await json<{ conflicts: readonly { id: number; at: number; blockId: string }[] }>(
+            await post("save", { id: created.id, base_rev: 1, text: "Launch Tuesday ^launch" }),
+        );
+        expect(late.conflicts).toHaveLength(1);
+        expect(late.conflicts[0]).toMatchObject({ at: 0, blockId: "launch" });
+        const conflict = late.conflicts[0]!.id;
         const open = await json<{ conflicts: readonly { id: number }[] }>(await post("conflicts", { id: created.id, state: "open" }));
         expect(open.conflicts.map((row) => row.id)).toEqual([conflict]);
-        await json(await post("save", { id: created.id, base_rev: 1, text: "Launch Wednesday ^launch" }));
+        await json(await post("save", { id: created.id, base_rev: 2, text: "Launch Wednesday ^launch" }));
         const refusal = await json<{ error: string; current_text: string }>(await post("resolve", { conflict, choice: "mine" }), 409);
         expect(refusal.error).toBe("paragraph_changed");
         expect(refusal.current_text).toContain("Launch Wednesday");
@@ -128,7 +161,7 @@ test("@core conflict requests preserve the current paragraph in a stale-choice r
         const resolved = await json<{ conflicts: readonly { id: number; state: string }[] }>(await post("conflicts", { id: created.id, state: "resolved" }));
         expect(resolved.conflicts.map((row) => [row.id, row.state])).toEqual([[conflict, "theirs"]]);
         expect(await json<{ rev: number; text: string }>(await post("read", { id: created.id }))).toMatchObject({
-            rev: 2, text: "Launch Wednesday ^launch",
+            rev: 3, text: "Launch Wednesday ^launch",
         });
         expect((await post("resolve", { conflict, choice: "edited" })).status).toBe(500);
         expect((await post("conflicts", { id: created.id, state: "wrong" })).status).toBe(500);
