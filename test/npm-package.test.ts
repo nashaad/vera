@@ -5,10 +5,20 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type {
+    MergeResult, MergeSuccess, MergeFailure, MergeConflict, MergeIdChanges, MergeIdentityFailure,
+    IdAlias, IdLineSpan, IdProvenance, LiftedId, LiftedIds, RestoredIds, TextRange, ReparseFailure,
+} from "../src/sdk/notes-core.ts";
+
+type NotesCoreTypes = [
+    MergeResult, MergeSuccess, MergeFailure, MergeConflict, MergeIdChanges, MergeIdentityFailure,
+    IdAlias, IdLineSpan, IdProvenance, LiftedId, LiftedIds, RestoredIds, TextRange, ReparseFailure,
+];
 
 const builder = resolve(import.meta.dir, "..", "scripts", "build-npm-package.ts");
 const validator = resolve(import.meta.dir, "..", "scripts", "validate-npm-package.ts");
@@ -20,9 +30,14 @@ function run(
     return Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe", ...options });
 }
 
-test("npm package contains only the curated runtime and release metadata", () => {
+test("npm package contains only the curated runtime and release metadata", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-npm-package-test-"));
     try {
+        const sourceRoot = join(root, "source");
+        mkdirSync(sourceRoot);
+        const sourceArchive = join(root, "source.tar");
+        expect(run(["git", "archive", "--format=tar", `--output=${sourceArchive}`, "HEAD"]).exitCode).toBe(0);
+        expect(run(["tar", "-xf", sourceArchive, "-C", sourceRoot]).exitCode).toBe(0);
         const sourcePackage = JSON.parse(
             readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8"),
         ) as { dependencies: Record<string, string> };
@@ -51,10 +66,11 @@ test("npm package contains only the curated runtime and release metadata", () =>
         const built = run(["bun", builder, "1.2.3", root], {
             env: {
                 ...process.env,
-                VERA_NPM_SOURCE_ROOT: resolve(import.meta.dir, ".."),
+                VERA_NPM_SOURCE_ROOT: sourceRoot,
                 VERA_NPM_SHRINKWRAP_SOURCE: shrinkwrap,
             },
         });
+        expect(built.stderr?.toString()).toBe("");
         expect(built.exitCode).toBe(0);
         const archive = built.stdout?.toString().trim() ?? "";
         expect(archive).toEndWith("nashaad-vera-1.2.3.tgz");
@@ -93,6 +109,10 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(metadata.version).toBe("1.2.3");
         expect(metadata.private).toBeUndefined();
         expect(metadata.bin).toEqual({ vera: "./bin/vera" });
+        expect(metadata.exports).toEqual({
+            ".": "./index.ts",
+            "./notes-core": "./src/sdk/notes-core.ts",
+        });
         expect(metadata.engines).toEqual({ bun: ">=1.4.4" });
         expect(metadata.repository).toEqual({
             type: "git",
@@ -113,6 +133,24 @@ test("npm package contains only the curated runtime and release metadata", () =>
         }
         expect(readFileSync(join(packageRoot, "VERSION"), "utf8")).toBe("1.2.3\n");
         expect(statSync(join(packageRoot, "bin", "vera")).mode & 0o111).not.toBe(0);
+
+        const consumer = join(root, "consumer");
+        mkdirSync(join(consumer, "node_modules", "@nashaad"), { recursive: true });
+        symlinkSync(packageRoot, join(consumer, "node_modules", "@nashaad", "vera"));
+        mkdirSync(join(packageRoot, "node_modules"));
+        symlinkSync(resolve(import.meta.dir, "..", "node_modules", "marked"), join(packageRoot, "node_modules", "marked"));
+        const entry = join(consumer, "entry.ts");
+        writeFileSync(entry, 'export * from "@nashaad/vera/notes-core";\n');
+        const bundle = await Bun.build({ entrypoints: [entry], target: "browser" });
+        expect(bundle.success).toBe(true);
+        const bundled = await bundle.outputs[0]!.text();
+        const api = await import(`data:text/javascript;base64,${Buffer.from(bundled).toString("base64")}`);
+        expect(Object.keys(api).sort()).toEqual([
+            "MissingIdProvenanceError", "escapeStrayCarets", "liftIds", "merge3",
+            "normalizePastedIds", "restoreIds",
+        ].sort());
+        expect(api.liftIds("Ahoy ^crow").text).toBe("Ahoy");
+        rmSync(join(packageRoot, "node_modules"), { recursive: true });
 
         const validated = run(["bun", validator, archive, "1.2.3"]);
         expect(validated.exitCode).toBe(0);

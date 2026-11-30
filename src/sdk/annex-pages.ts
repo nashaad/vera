@@ -17,11 +17,30 @@ export type VeraAnnexRouteHandler = (
     url: URL,
 ) => Response | Promise<Response>;
 
+export interface VeraAnnexEditorPage {
+    readonly extensionId: string;
+    readonly pageId: string;
+    readonly title: string;
+}
+
+export interface VeraAnnexEditorPageListOptions {
+    readonly offset?: number;
+    readonly limit?: number;
+}
+
+export interface VeraAnnexEditorPageBatch {
+    readonly pages: readonly VeraAnnexEditorPage[];
+    readonly nextOffset: number | null;
+}
+
 /** What a page's `server` module receives inside the annex process. */
 export interface VeraAnnexPageApi {
     readonly extensionId: string;
     readonly pageId: string;
     readonly storage: VeraExtensionStorage;
+    readonly editors: {
+        list(options?: VeraAnnexEditorPageListOptions): VeraAnnexEditorPageBatch;
+    };
     /** Serves `<page>/api/<path>`. Requests other than GET must come from the page itself. */
     route(path: string, handler: VeraAnnexRouteHandler): void;
     markdownBlocks(markdown: string): readonly VeraMarkdownBlock[];

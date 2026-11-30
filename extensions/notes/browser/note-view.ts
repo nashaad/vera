@@ -248,6 +248,10 @@ export class NoteView {
         this.buffer.scrollToParagraph(paragraph);
     }
 
+    addEditorPicker(element: HTMLElement): void {
+        this.element.querySelector(".notes-editor-head")?.append(element);
+    }
+
     focusTitle(): void {
         this.title.focus();
         this.title.select();

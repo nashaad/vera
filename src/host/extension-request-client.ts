@@ -1,7 +1,7 @@
 import type { JsonValue } from "../sdk/json.ts";
 import { ExtensionRequestError, isExtensionRequestErrorCode } from "../extensions/request-error.ts";
 import { connectHost } from "./connection.ts";
-import type { ExtensionCall, ExtensionRequest } from "./extension-request-protocol.ts";
+import type { ExtensionCall, ExtensionPageRequest, ExtensionRequest } from "./extension-request-protocol.ts";
 
 /** Sends one extension request on its own connection. Closing it cancels the handler. */
 export async function requestExtensionThroughHost(
@@ -12,6 +12,25 @@ export async function requestExtensionThroughHost(
     signal: AbortSignal,
 ): Promise<JsonValue> {
     return sendExtensionRequest(socketPath, { type: "extension_request", extensionId, name, payload }, signal);
+}
+
+export async function requestExtensionPageThroughHost(
+    socketPath: string,
+    credential: string | undefined,
+    extensionId: string,
+    pageId: string,
+    name: string,
+    payload: JsonValue,
+    signal: AbortSignal,
+): Promise<JsonValue> {
+    return sendExtensionRequest(socketPath, {
+        type: "extension_page_request",
+        ...(credential === undefined ? {} : { credential }),
+        extensionId,
+        pageId,
+        name,
+        payload,
+    }, signal);
 }
 
 export async function callExtensionThroughHost(
@@ -35,7 +54,7 @@ export async function callExtensionThroughHost(
 
 async function sendExtensionRequest(
     socketPath: string,
-    request: ExtensionRequest | ExtensionCall,
+    request: ExtensionRequest | ExtensionCall | ExtensionPageRequest,
     signal: AbortSignal,
 ): Promise<JsonValue> {
     const connection = await connectHost({ socketPath, signal });
@@ -58,7 +77,7 @@ async function sendExtensionRequest(
             : undefined;
         if (record?.type === "extension_response" && "value" in record) return record.value as JsonValue;
         if (record?.type === "extension_request_failed" && typeof record.message === "string") {
-            if (request.type === "extension_call" && record.code !== undefined) {
+            if (request.type !== "extension_request" && record.code !== undefined) {
                 if (!isExtensionRequestErrorCode(record.code)) {
                     throw new Error("The host returned an invalid extension request error");
                 }

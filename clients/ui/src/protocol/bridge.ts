@@ -289,6 +289,7 @@ export interface AnnexPage {
     readonly path: string;
     // The extension that adds the page; Vera's own pages have none.
     readonly extensionId?: string;
+    readonly pageId?: string;
     readonly about?: string;
     // True when the extension gave the page its own pane.
     readonly pane?: true;

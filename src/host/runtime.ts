@@ -1471,7 +1471,9 @@ async function startHostRuntime(
                 annexExtensionCalls: {
                     credential: annexCredential,
                     handle: (callerId, extensionId, name, payload, signal) =>
-                        extensions.callRequest(callerId, extensionId, name, payload, signal),
+                        extensions.callAnnexRequest(callerId, extensionId, name, payload, signal),
+                    handlePageRequest: (extensionId, pageId, name, payload, signal) =>
+                        extensions.handlePageRequest(extensionId, pageId, name, payload, signal),
                 },
                 storageMeasure: (refresh) => storageMeasurer.measure(refresh),
                 storageCleanupPreview: (area, maxAgeDays) =>

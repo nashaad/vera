@@ -15,6 +15,7 @@ test("@core the notes extension is included with its page and no tools", () => {
     expect(manifest.id).toBe("vera.notes");
     expect(manifest.version).toBe("0.1.0");
     expect(manifest.capabilities).toEqual(["requests.handle"]);
+    expect(manifest.openRequests).toEqual(["read", "save", "head", "changes"]);
     expect(manifest.contributes.pages).toEqual([
         { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true },
     ]);

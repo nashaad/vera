@@ -3,8 +3,11 @@ import { pathToFileURL } from "node:url";
 
 import { loadExtensionManifest, realFileWithin } from "../extensions/manifest.ts";
 import { extensionStorage } from "../extensions/storage.ts";
-import { callExtensionThroughHost, requestExtensionThroughHost } from "../host/extension-request-client.ts";
+import { callExtensionThroughHost, requestExtensionPageThroughHost } from "../host/extension-request-client.ts";
 import type {
+    VeraAnnexEditorPage,
+    VeraAnnexEditorPageBatch,
+    VeraAnnexEditorPageListOptions,
     VeraAnnexPageApi,
     VeraAnnexPageModule,
     VeraAnnexRouteHandler,
@@ -26,6 +29,7 @@ export interface ExtensionPageSummary {
 
 interface LoadedPage {
     readonly summary: ExtensionPageSummary;
+    readonly editorFor?: string;
     readonly browserPath: string;
     readonly handlers: ReadonlyMap<string, VeraAnnexRouteHandler>;
 }
@@ -47,7 +51,7 @@ export async function extensionPageRoutes(
     });
     const pages = new Map<string, LoadedPage>();
     for (const directory of directories) {
-        for (const page of await loadPages(directory, options.hostSocketPath, options.extensionCallCredential, log)) {
+        for (const page of await loadPages(directory, pages, options.hostSocketPath, options.extensionCallCredential, log)) {
             pages.set(pageKey(page.summary.extensionId, page.summary.pageId), page);
         }
     }
@@ -102,6 +106,7 @@ export async function extensionPageRoutes(
 
 async function loadPages(
     directory: string,
+    pages: ReadonlyMap<string, LoadedPage>,
     hostSocketPath: string | undefined,
     extensionCallCredential: string | undefined,
     log: (message: string) => void,
@@ -132,6 +137,9 @@ async function loadPages(
                 extensionId,
                 pageId: contribution.id,
                 storage: extensionStorage(extensionId),
+                editors: Object.freeze({
+                    list: (options?: VeraAnnexEditorPageListOptions) => listEditors(pages, extensionId, options),
+                }),
                 route(path: string, handler: VeraAnnexRouteHandler): void {
                     if (!API_PATH_PATTERN.test(path) || path.split("/").includes("..")) {
                         throw new Error(`Invalid page route path: ${path}`);
@@ -148,7 +156,10 @@ async function loadPages(
                         if (hostSocketPath === undefined) {
                             throw new Error("This annex has no host to ask");
                         }
-                        return requestExtensionThroughHost(hostSocketPath, extensionId, name, payload, signal);
+                        return requestExtensionPageThroughHost(
+                            hostSocketPath, extensionCallCredential, extensionId,
+                            contribution.id, name, payload, signal,
+                        );
                     },
                     async call(
                         targetExtensionId: string,
@@ -179,6 +190,7 @@ async function loadPages(
                     href: `/x/${encodeURIComponent(extensionId)}/${contribution.id}`,
                     ...(contribution.pane === true ? { pane: true as const } : {}),
                 },
+                ...(contribution.editor_for === undefined ? {} : { editorFor: contribution.editor_for }),
                 browserPath,
                 handlers,
             });
@@ -187,6 +199,33 @@ async function loadPages(
         }
     }
     return loaded;
+}
+
+function listEditors(
+    pages: ReadonlyMap<string, LoadedPage>,
+    extensionId: string,
+    options: VeraAnnexEditorPageListOptions = {},
+): VeraAnnexEditorPageBatch {
+    const offset = options.offset ?? 0;
+    const limit = options.limit ?? 50;
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        throw new RangeError("Invalid editor page offset or limit");
+    }
+    const result: VeraAnnexEditorPage[] = [];
+    let index = 0;
+    for (const page of pages.values()) {
+        if (page.editorFor !== extensionId) continue;
+        if (index++ < offset) continue;
+        if (result.length === limit) {
+            return { pages: result, nextOffset: offset + result.length };
+        }
+        result.push({
+            extensionId: page.summary.extensionId,
+            pageId: page.summary.pageId,
+            title: page.summary.label,
+        });
+    }
+    return { pages: result, nextOffset: null };
 }
 
 function pageKey(extensionId: string, pageId: string): string {

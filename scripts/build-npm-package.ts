@@ -138,7 +138,10 @@ try {
         description: "Vera agent runtime and terminal client",
         type: "module",
         module: "./index.ts",
-        exports: "./index.ts",
+        exports: {
+            ".": "./index.ts",
+            "./notes-core": "./src/sdk/notes-core.ts",
+        },
         bin: { vera: "./bin/vera" },
         repository: { type: "git", url: REPOSITORY_URL },
         engines: { bun: ">=1.4.4" },
