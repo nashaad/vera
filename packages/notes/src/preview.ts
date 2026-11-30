@@ -4,7 +4,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { blockCandidates, updateBlockCandidates, type BlockCandidate } from "./block-candidates";
 import { previewTheme } from "./theme";
 import { calloutHeader, wikiDisplays } from "./inline-markup";
-import { imageSize, SizedImage } from "./image-size";
+import { imageFailures } from "./image-failures";
+import { imageSize, SizedImage, type ImageResolver } from "./image-size";
 import { tableBlocks, tableNavigation } from "./table-block";
 import { tableInput } from "./table-input";
 import { tableSource } from "./table-state";
@@ -19,8 +20,8 @@ export interface FenceWidgetContext {
 
 export type FenceWidget = (context: FenceWidgetContext) => HTMLElement;
 export type EmbedResolver = (target: string) => HTMLElement | null;
-export type ImageResolver = (src: string, alt: string) => HTMLElement | null;
-export interface ImageEmbed { element: HTMLElement; image: HTMLImageElement }
+export type { ImageResolver } from "./image-size";
+export interface ImageEmbed { src: string; alt: string }
 export type ImageEmbedResolver = (target: string) => ImageEmbed | null;
 
 export interface PreviewOptions {
@@ -28,6 +29,7 @@ export interface PreviewOptions {
     resolveEmbed?: EmbedResolver;
     imageResolver?: ImageResolver;
     resolveImageEmbed?: ImageEmbedResolver;
+    imageVersion?: () => number;
     keepSource?: (from: number, to: number) => boolean;
 }
 
@@ -158,7 +160,7 @@ class Block extends WidgetType {
     override ignoreEvent(): boolean { return true; }
 }
 
-function blockDecorations(state: EditorState, options: PreviewOptions, candidates: RangeSet<BlockCandidate>): DecorationSet {
+function blockDecorations(state: EditorState, options: PreviewOptions, candidates: RangeSet<BlockCandidate>, imageVersion: number): DecorationSet {
     const ranges: Range<Decoration>[] = tableBlocks(state, candidates, options.keepSource);
     const doc = state.doc;
     if (options.widgets) {
@@ -212,8 +214,10 @@ function blockDecorations(state: EditorState, options: PreviewOptions, candidate
             if (resolved) {
                 const from = line.from + line.text.indexOf("![[");
                 const source = `![[${target}]]`;
-                const end = from + 3 + target.length;
-                ranges.push(Decoration.replace({ widget: new SizedImage(from, source, size ? from + 3 + size.from : end, end, resolved.element, resolved.image, size, state.readOnly, true), block: true }).range(line.from, line.to));
+                const end = 3 + target.length;
+                const widget = new SizedImage(source, from, from - line.from, size ? 3 + size.from : end, end,
+                    resolved.src, resolved.alt, imageVersion, size, state.readOnly, true, options.imageResolver);
+                ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
                 continue;
             }
             const element = options.resolveEmbed?.(target);
@@ -225,7 +229,7 @@ function blockDecorations(state: EditorState, options: PreviewOptions, candidate
     return Decoration.set(ranges, true);
 }
 
-function inlineDecorations(view: EditorView, options: PreviewOptions, candidates: RangeSet<BlockCandidate>): DecorationSet {
+function inlineDecorations(view: EditorView, options: PreviewOptions, candidates: RangeSet<BlockCandidate>, imageVersion: number): DecorationSet {
     const state = view.state;
     const doc = state.doc;
     const ranges: Range<Decoration>[] = [];
@@ -304,7 +308,7 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
                     const url = node.node.getChild("URL");
                     const marks = node.node.getChildren("LinkMark");
                     const close = marks.find(mark => doc.sliceString(mark.from, mark.to) === "]");
-                    if (close && options.imageResolver) {
+                    if (close && (options.imageResolver || match)) {
                         const rawAlt = doc.sliceString(node.from + 2, close.from);
                         const size = imageSize(rawAlt);
                         const alt = unescapeMarkdown(size ? rawAlt.slice(0, size.from) : rawAlt);
@@ -312,21 +316,11 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
                         const name = label ? doc.sliceString(label.from + 1, label.to - 1) : "";
                         const src = url ? imageDestination(doc.sliceString(url.from, url.to)) : reference(name || unescapeMarkdown(rawAlt));
                         if (src !== undefined) {
-                            const element = options.imageResolver(src, alt);
-                            if (element) {
-                                const image = element.tagName === "IMG" ? element as HTMLImageElement : element.querySelector("img");
-                                if (image) push(node.from, node.to, Decoration.replace({ widget: new SizedImage(node.from, text, size ? node.from + 2 + size.from : close.from, close.from, element, image, size, state.readOnly) }));
-                                else push(node.from, node.to, Decoration.replace({ widget: new InlineEmbed(src, element) }));
-                                return false;
-                            }
+                            const end = close.from - node.from;
+                            const widget = new SizedImage(text, node.from, 0, size ? 2 + size.from : end, end,
+                                src, alt, imageVersion, size, state.readOnly, false, options.imageResolver);
+                            push(node.from, node.to, Decoration.replace({ widget }));
                         }
-                    }
-                    if (match && match[1] !== undefined && match[2] !== undefined && close) {
-                        const size = imageSize(match[1]);
-                        const image = document.createElement("img");
-                        image.alt = unescapeMarkdown(size ? match[1].slice(0, size.from) : match[1]);
-                        image.src = match[2];
-                        push(node.from, node.to, Decoration.replace({ widget: new SizedImage(node.from, text, size ? node.from + 2 + size.from : close.from, close.from, image, image, size, state.readOnly) }));
                     }
                     return false;
                 }
@@ -401,8 +395,10 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
                     const size = imageSize(embed[1]);
                     const resolved = options.resolveImageEmbed?.(size ? embed[1].slice(0, size.from) : embed[1]);
                     if (resolved) {
-                        const end = from + 3 + embed[1].length;
-                        push(from, from + embed[0].length, Decoration.replace({ widget: new SizedImage(from, embed[0], size ? from + 3 + size.from : end, end, resolved.element, resolved.image, size, state.readOnly) }));
+                        const end = 3 + embed[1].length;
+                        const widget = new SizedImage(embed[0], from, 0, size ? 3 + size.from : end, end,
+                            resolved.src, resolved.alt, imageVersion, size, state.readOnly, false, options.imageResolver);
+                        push(from, from + embed[0].length, Decoration.replace({ widget }));
                     } else {
                         const element = options.resolveEmbed?.(embed[1]);
                         if (element) push(from, from + embed[0].length, Decoration.replace({ widget: new InlineEmbed(embed[1], element) }));
@@ -423,28 +419,33 @@ function inlineDecorations(view: EditorView, options: PreviewOptions, candidates
 }
 
 export function livePreview(options: PreviewOptions = {}): Extension {
+    const imageGeneration = StateField.define<number>({
+        create: () => 0,
+        update: (value, transaction) => transaction.effects.some(effect => effect.is(refreshImages)) ? value + 1 : value,
+    });
+    const version = (state: EditorState) => options.imageVersion?.() ?? state.field(imageGeneration);
     const candidates = StateField.define<RangeSet<BlockCandidate>>({
         create: state => blockCandidates(state.doc),
         update: updateBlockCandidates,
     });
     const blocks = StateField.define<DecorationSet>({
-        create: state => blockDecorations(state, options, state.field(candidates)),
+        create: state => blockDecorations(state, options, state.field(candidates), version(state)),
         update(value, transaction) {
             return transaction.docChanged || transaction.selection || transaction.startState.readOnly !== transaction.state.readOnly || transaction.effects.some(effect => effect.is(refreshImages))
                 || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
-                ? blockDecorations(transaction.state, options, transaction.state.field(candidates))
+                ? blockDecorations(transaction.state, options, transaction.state.field(candidates), version(transaction.state))
                 : value;
         },
         provide: field => EditorView.decorations.from(field),
     });
     const inline = ViewPlugin.fromClass(class {
         decorations: DecorationSet;
-        constructor(view: EditorView) { this.decorations = inlineDecorations(view, options, view.state.field(candidates)); }
+        constructor(view: EditorView) { this.decorations = inlineDecorations(view, options, view.state.field(candidates), version(view.state)); }
         update(update: ViewUpdate): void {
             if (update.docChanged || update.selectionSet || update.viewportChanged || update.startState.readOnly !== update.state.readOnly || update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshImages))) || syntaxTree(update.startState) !== syntaxTree(update.state)) {
-                this.decorations = inlineDecorations(update.view, options, update.state.field(candidates));
+                this.decorations = inlineDecorations(update.view, options, update.state.field(candidates), version(update.state));
             }
         }
     }, { decorations: value => value.decorations });
-    return [tableSource, tableInput(options.keepSource), tableUpdates, candidates, blocks, inline, tableNavigation(options.keepSource), tableTheme, previewTheme];
+    return [imageFailures, imageGeneration, tableSource, tableInput(options.keepSource), tableUpdates, candidates, blocks, inline, tableNavigation(options.keepSource), tableTheme, previewTheme];
 }

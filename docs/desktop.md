@@ -281,7 +281,7 @@ Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
-and six different words; repeated words count once. If it exceeds either limit,
+and 16 different words; repeated words count once. If it exceeds either limit,
 the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
@@ -388,7 +388,10 @@ image data, including retained unlinked items. A note can have up to 1,000
 linked paths, each at most 1,024 UTF-8 bytes. Linked output is limited to 120 MiB,
 summed over linked paths, including aliases. An image linked at two paths counts
 twice, even if the paths normalize to the same export filename. References without
-an uploaded image stay in the text and show a missing-image placeholder.
+an uploaded image stay in the text and show a missing-image placeholder. A remote
+image that fails to load shows the same placeholder. Notes retries a failed image
+when its source changes, when the note is reopened, or when an upload changes the
+note's images.
 
 When an image path leaves the Markdown, its link is retained for 30 days.
 Restoring or adding that path again within retention can show the image. A later

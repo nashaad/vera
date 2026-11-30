@@ -384,7 +384,9 @@ class NotesPage {
             if (error instanceof NotesApiError && error.status === 404) throw new NoteUnavailableError();
             throw error;
         });
+        const imageHead = note.text.includes("![") ? this.api.head(id).catch(() => undefined) : undefined;
         const page = await this.api.conflicts(id);
+        const initialImageVersion = (await imageHead)?.image_version;
         const conflicts: LoadedConflict[] = [];
         const revisions = new Map<number, string | undefined>([[note.rev, note.text]]);
         for (const conflict of page.conflicts) {
@@ -407,6 +409,7 @@ class NotesPage {
         this.active?.destroy();
         this.active = new NoteView(this.api, id, note, () => void this.refresh(), this.desktop, {
             initialConflicts: conflicts,
+            initialImageVersion,
             open: (target, line, targetBlock, targetRev, targetHeading) => void this.open(target, line, targetBlock, targetRev, targetHeading),
             restored: (target, line, targetBlock, targetRev) => void this.openRestored(target, line, targetBlock, targetRev),
         });

@@ -34,6 +34,7 @@ import { uploadPicker, type UploadPicker } from "./upload-picker.ts";
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
     readonly initialConflicts?: readonly LoadedConflict[];
+    readonly initialImageVersion?: number;
     readonly open?: OpenLink;
     readonly restored?: OpenLink;
 }
@@ -110,6 +111,8 @@ export class NoteView {
         options: NoteViewOptions = {},
     ) {
         this.savedTitle = note.title;
+        this.imageVersion = options.initialImageVersion ?? 0;
+        this.observedImageVersion = this.imageVersion;
         this.element = document.createElement("section");
         this.element.className = "notes-editor";
         this.element.setAttribute("aria-label", "Open note");
@@ -228,7 +231,7 @@ export class NoteView {
         this.noteBody.before(this.links.followNotice);
         this.noteBody.append(this.links.backlinks);
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
-        const resolveImageEmbed = imageEmbed(resolve);
+        const resolveImageEmbed = imageEmbed();
         this.buffer = new EditorBuffer(
             this.editor,
             note.text,
@@ -257,7 +260,8 @@ export class NoteView {
                 },
                 imageResolver: resolve,
                 resolveImageEmbed,
-                resolveEmbed: target => resolveImageEmbed(target)?.element ?? this.links.embed(target),
+                imageVersion: () => this.imageVersion,
+                resolveEmbed: target => this.links.embed(target),
                 keepSource: (from, to) => {
                     const view = this.buffer?.view;
                     if (view === undefined) return false;
@@ -458,7 +462,6 @@ export class NoteView {
                 if (this.saver.receive(held.rev, head.rev, head.text, () => this.reconcile(held.text, head.text))) {
                     this.links.refreshEmbeds();
                     this.links.refreshBacklinks();
-                    this.imageVersion++;
                     refreshImageSources(this.buffer.view);
                 }
                 return;
@@ -537,11 +540,7 @@ export class NoteView {
                 return response.result;
             });
             if (!this.destroyed && warnings !== undefined) this.showUploadWarnings(warnings);
-            if (saved) {
-                this.imageVersion++;
-                refreshImageSources(this.buffer.view);
-                this.onRename();
-            }
+            if (saved) this.onRename();
         } finally {
             if (!this.destroyed) {
                 this.title.readOnly = false;
@@ -854,7 +853,7 @@ export class NoteView {
         }
         if (head.image_version !== this.observedImageVersion) {
             this.observedImageVersion = head.image_version;
-            this.imageVersion++;
+            this.imageVersion = head.image_version;
             refreshImageSources(this.buffer.view);
         }
         if (head.rev <= base.rev) {
@@ -877,7 +876,6 @@ export class NoteView {
             this.updateRevision(this.saver.snapshot().rev);
             this.links.refreshEmbeds();
             this.links.refreshBacklinks();
-            this.imageVersion++;
             refreshImageSources(this.buffer.view);
         }
         this.clearLiveError();
