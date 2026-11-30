@@ -74,6 +74,23 @@ async function cursor(page: Page): Promise<{ line: string; offset: number }> {
         await page.goto(`http://127.0.0.1:${server.port}/`);
         await page.getByRole("button", { name: "Voyage notes" }).click();
         await page.locator(".notes-conflict-box").waitFor();
+        await page.waitForFunction(() => document.querySelector(".notes-status")?.textContent === "Saved. 1 conflict open.");
+        const box = page.locator(".notes-conflict-box");
+        const actions = box.locator(".notes-conflict-actions").first();
+        await actions.getByRole("button", { name: "Edit" }).click();
+        const field = box.locator("textarea");
+        expect(await actions.evaluate(element => ({ hidden: element.hasAttribute("hidden"), display: getComputedStyle(element).display }))).toEqual({ hidden: true, display: "none" });
+        expect(await field.evaluate(element => ({ focused: document.activeElement === element, focusVisible: element.matches(":focus-visible"), outline: getComputedStyle(element).outlineStyle }))).toEqual({ focused: true, focusVisible: true, outline: "solid" });
+        await actions.locator("button").filter({ hasText: "Edit" }).evaluate(element => element.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+        expect(await field.count()).toBe(1);
+        await page.keyboard.press("Tab");
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Apply");
+        await field.fill("Unfinished crow");
+        expect(await page.locator(".notes-status").textContent()).toBe("Unsaved");
+        await box.getByRole("button", { name: "Cancel" }).click();
+        expect(await field.count()).toBe(0);
+        expect(await actions.isVisible()).toBe(true);
+        expect(await page.locator(".notes-status").textContent()).toBe("Saved. 1 conflict open.");
         expect(await text(page)).toBe(initial);
         for (const target of ["Below first", "Below third"]) {
             const line = page.locator(".cm-line").filter({ hasText: target });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PollLoop } from "../../../extensions/notes/browser/poll-loop.ts";
+import { NotesOfflineError } from "../../../extensions/notes/browser/api.ts";
 
 class Clock {
     time = 0;
@@ -94,6 +95,89 @@ describe("PollLoop", () => {
         s.visible(true);
         await s.clock.advance(0);
         expect(s.calls).toEqual([1000, 2000, 5000]);
+        s.loop.stop();
+    });
+
+    test("offline visibility, online and focus retry immediately without hidden polls", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        let count = 0;
+        const s = setup(async () => { count++; throw new NotesOfflineError(); });
+        try {
+            s.loop.start();
+            await s.clock.advance(2000);
+            expect(count).toBe(2);
+            s.visible(false);
+            win.dispatchEvent(new Event("online"));
+            win.dispatchEvent(new Event("focus"));
+            await s.clock.advance(100);
+            expect(count).toBe(2);
+            s.visible(true);
+            await s.clock.advance(0);
+            expect(count).toBe(3);
+            win.dispatchEvent(new Event("online"));
+            win.dispatchEvent(new Event("focus"));
+            await s.clock.advance(0);
+            expect(count).toBe(4);
+            s.loop.stop();
+            win.dispatchEvent(new Event("focus"));
+            await s.clock.advance(0);
+            expect(count).toBe(4);
+        } finally {
+            s.loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("reconnect during a pending poll retries once after offline failure", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        let fail!: (error: Error) => void;
+        let count = 0;
+        const s = setup(async () => {
+            count++;
+            if (count === 1) await new Promise<void>((_resolve, reject) => { fail = reject; });
+            else throw new NotesOfflineError();
+        });
+        try {
+            s.loop.start();
+            await s.clock.advance(1000);
+            win.dispatchEvent(new Event("online"));
+            win.dispatchEvent(new Event("focus"));
+            expect(count).toBe(1);
+            fail(new NotesOfflineError());
+            await Promise.resolve();
+            await Promise.resolve();
+            await s.clock.advance(0);
+            expect(count).toBe(2);
+            await s.clock.advance(999);
+            expect(count).toBe(2);
+        } finally {
+            s.loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("an old offline poll cannot report an error after restart", async () => {
+        let fail!: (error: Error) => void;
+        let count = 0;
+        const errors: unknown[] = [];
+        const s = setup(async () => {
+            count++;
+            if (count === 1) await new Promise<void>((_resolve, reject) => { fail = reject; });
+        }, error => errors.push(error));
+        s.loop.start();
+        await s.clock.advance(1000);
+        s.loop.stop();
+        s.loop.start();
+        fail(new NotesOfflineError());
+        await Promise.resolve();
+        await Promise.resolve();
+        await s.clock.advance(1000);
+        expect(errors).toEqual([]);
+        expect(count).toBe(2);
         s.loop.stop();
     });
 

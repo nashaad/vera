@@ -385,8 +385,10 @@ Upload consumes valid Vera block metadata from frontmatter. Malformed or
 conflicting metadata stays in the text and is reported; when an imported ID
 conflicts with a local ID, the local ID is kept and the conflicting key remains
 in the text with a warning. Imported deleted IDs have no restorable revision.
-The Markdown must be valid UTF-8. Referenced local PNG, JPEG, GIF, WebP and SVG
-images in the selection are matched by path relative to the Markdown file.
+The Markdown must be valid UTF-8. An empty Markdown file creates an empty note.
+An empty image is refused with `That file is empty.` Referenced local PNG, JPEG,
+GIF, WebP and SVG images in the selection are matched by path relative to the
+Markdown file.
 Images cannot be pasted by themselves; the editor asks you to use Upload. To add
 an image, upload the Markdown file that references it along with the image.
 Pasting text with an image still pastes the text. Images can use
@@ -435,8 +437,10 @@ the cursor and undo.
 If another change overlaps your draft, Vera keeps the stored text and shows a
 conflict box at the paragraph in the Vera editor. The box names the author of the
 kept text, when known, and compares the original text, your draft and any
-suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. A suggestion
-is available only when Vera can merge the texts. Keep theirs closes the conflict
+suggested merge. Choose Keep theirs, Use mine, Use suggested or Edit. Edit hides
+the choice buttons until Apply or Cancel. Text changed in its field stays unsaved
+until applied; Cancel leaves the conflict open. A suggestion is available only
+when Vera can merge the texts. Keep theirs closes the conflict
 without making a revision; the other choices make a revision only if they change
 the text. If the paragraph changes again, those other choices are refused and the
 box shows its current text. The refused choices are disabled, and the box says
@@ -480,11 +484,18 @@ first change is out of view, the diff scrolls to it with some preceding context.
 kind, with the relative time underneath. Load more lists earlier revisions. The
 list holds up to 200 rows; loading more then drops the newest page, and Back to
 latest returns to the first page. Restore makes the selected revision the current
-text as a new revision, so the later history stays available.
+text as a new revision, so the later history stays available. History shows note
+revisions, not drafts kept only in conflict records, including after Keep theirs.
+Copy a draft before resolving its box if you need it outside the conflict.
+
+When the note and conflict drafts are stored, the status counts visible boxes,
+for example `Saved. 1 conflict open.` With no boxes, it says `Saved`.
 
 If a save or live update cannot reach Vera, Notes says `Offline. Changes are
 kept here and saved when Vera is back.` and retries automatically while the
-editor stays open. The draft remains in the open editor, not on disk, until a
+editor stays open. A visible page retries within five seconds, and checks at once
+when the connection returns or the page becomes visible or focused. The draft
+remains in the open editor, not on disk, until a
 save succeeds. If a note exceeds 1 MiB, the page says `Save failed: this note is
 over the 1 MiB limit. Shorten it to save.` If you try New note or another note
 while that save is refused, Notes repeats the reason and keeps the current note

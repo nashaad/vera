@@ -87,7 +87,9 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         const uploadId = requiredQuery(url, "upload");
         const path = requiredQuery(url, "path");
         try {
+            if (request.body === null) throw new ValidationError("That file is empty.", 400);
             const bytes = await readBody(request, MAX_IMAGE_BYTES);
+            if (bytes.length === 0) throw new ValidationError("That file is empty.", 400);
             return await host(page, "image-upload-image", { uploadId, path, data: bytes.toString("base64") }, request.signal);
         } catch (error) {
             await host(page, "image-upload-abort", { uploadId }, AbortSignal.timeout(30_000)).catch(() => {});

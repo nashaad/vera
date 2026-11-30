@@ -1,4 +1,5 @@
 import { NotesOfflineError } from "./api.ts";
+import { subscribeReconnect } from "./reconnect-events.ts";
 
 export interface PollLoopOptions {
     readonly poll: () => Promise<void>;
@@ -19,10 +20,25 @@ export class PollLoop {
     private readonly clearTimer: NonNullable<PollLoopOptions["clearTimer"]>;
     private timer: ReturnType<typeof setTimeout> | undefined;
     private unsubscribe: (() => void) | undefined;
+    private unsubscribeReconnect: (() => void) | undefined;
     private active = false;
     private polling = false;
     private nextPoll = 0;
     private retryDelay = POLL_INTERVAL_MS;
+    private offline = false;
+    private retryOnSettlement = false;
+    private generation = 0;
+    private readonly reconnect = () => {
+        if (!this.active || !this.options.isVisible()) return;
+        if (this.polling) {
+            this.retryOnSettlement = true;
+            return;
+        }
+        if (!this.offline) return;
+        this.nextPoll = this.now();
+        this.cancelTimer();
+        this.schedule();
+    };
 
     constructor(private readonly options: PollLoopOptions) {
         this.now = options.now ?? (() => Date.now());
@@ -35,13 +51,19 @@ export class PollLoop {
         this.active = true;
         this.nextPoll = Math.max(this.nextPoll, this.now() + POLL_INTERVAL_MS);
         this.unsubscribe = this.options.subscribeVisibility(() => this.visibilityChanged());
+        this.unsubscribeReconnect = subscribeReconnect(this.reconnect);
         this.schedule();
     }
 
     stop(): void {
         if (!this.active) return;
         this.active = false;
+        this.generation++;
         this.retryDelay = POLL_INTERVAL_MS;
+        this.offline = false;
+        this.retryOnSettlement = false;
+        this.unsubscribeReconnect?.();
+        this.unsubscribeReconnect = undefined;
         this.nextPoll = 0;
         this.cancelTimer();
         this.unsubscribe?.();
@@ -50,6 +72,7 @@ export class PollLoop {
 
     visibilityChanged(): void {
         this.cancelTimer();
+        this.reconnect();
         this.schedule();
     }
 
@@ -76,25 +99,35 @@ export class PollLoop {
             return;
         }
         this.polling = true;
+        const generation = this.generation;
         this.nextPoll = this.now() + POLL_INTERVAL_MS;
         try {
             await this.options.poll();
-            this.retryDelay = POLL_INTERVAL_MS;
-        } catch (error) {
-            if (error instanceof NotesOfflineError) {
-                this.nextPoll = this.now() + this.retryDelay;
-                this.retryDelay = Math.min(this.retryDelay * 2, 30_000);
-            } else {
+            if (generation === this.generation) {
+                this.offline = false;
                 this.retryDelay = POLL_INTERVAL_MS;
             }
-            if (this.active) {
-                try {
-                    this.options.onError?.(error);
-                } catch {}
+        } catch (error) {
+            if (generation === this.generation) {
+                if (error instanceof NotesOfflineError) {
+                    this.offline = true;
+                    this.nextPoll = this.now() + this.retryDelay;
+                    this.retryDelay = Math.min(this.retryDelay * 2, 5_000);
+                } else {
+                    this.offline = false;
+                    this.retryDelay = POLL_INTERVAL_MS;
+                }
+                if (this.active) {
+                    try {
+                        this.options.onError?.(error);
+                    } catch {}
+                }
             }
         } finally {
             this.polling = false;
-            this.nextPoll = Math.max(this.nextPoll, this.now() + POLL_INTERVAL_MS);
+            const retryNow = generation === this.generation && this.retryOnSettlement && this.offline && this.options.isVisible();
+            this.retryOnSettlement = false;
+            this.nextPoll = retryNow ? this.now() : Math.max(this.nextPoll, this.now() + POLL_INTERVAL_MS);
             this.schedule();
         }
     }

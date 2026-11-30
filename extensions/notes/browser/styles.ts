@@ -32,6 +32,7 @@ export function installStyle(): void {
         .notes-search-field { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); width: min(100%, calc(var(--vera-space) * 55)); box-sizing: border-box; padding: 0 calc(var(--vera-space) * 3); min-height: var(--vera-row-height); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text-muted); background: var(--vera-surface-input); }
         .notes-search-field:focus-within { border-color: var(--vera-focus); }
         .notes-search { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; color: var(--vera-text); background: transparent; }
+        .notes-search::placeholder { color: var(--vera-text-muted); opacity: 1; }
         .notes-page .notes-search:focus-visible { outline: 0; }
         .notes-layout { display: grid; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(calc(var(--vera-space) * 40), calc(var(--vera-space) * 55)) minmax(0, 1fr); gap: calc(var(--vera-space) * 4); }
         .notes-layout aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

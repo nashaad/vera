@@ -229,6 +229,35 @@ async function withPage(text: string, run: (page: {
     }
 }
 
+test("@core conflict status follows visible boxes and unfinished Edit text", async () => {
+    await withPage("first crow\n\nsecond crow\n\nmap\n", async ({ note, reopen, seedConflicts }) => {
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        seedConflicts();
+        const opened = await reopen();
+        const status = opened.note.element.querySelector(".notes-status")!;
+        expect(status.textContent).toBe("Saved. 2 conflicts open.");
+        const box = opened.note.element.querySelector<HTMLElement>(".notes-conflict-box")!;
+        const actions = box.querySelector<HTMLElement>(".notes-conflict-actions")!;
+        const edit = Array.from(actions.querySelectorAll("button")).find(button => button.textContent === "Edit")!;
+        edit.click();
+        expect(actions.hidden).toBe(true);
+        edit.click();
+        expect(box.querySelectorAll("textarea")).toHaveLength(1);
+        const textarea = box.querySelector<HTMLTextAreaElement>("textarea")!;
+        textarea.value = "unfinished";
+        textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+        expect(status.textContent).toBe("Unsaved");
+        Array.from(box.querySelectorAll("button")).find(button => button.textContent === "Cancel")!.click();
+        expect(box.querySelectorAll("textarea")).toHaveLength(0);
+        expect(actions.hidden).toBe(false);
+        expect(status.textContent).toBe("Saved. 2 conflicts open.");
+        await clickChoice(opened.note, "Keep theirs");
+        expect(status.textContent).toBe("Saved. 1 conflict open.");
+        await clickChoice(opened.note, "Keep theirs");
+        expect(status.textContent).toBe("Saved");
+    });
+});
+
 for (const label of ["Keep theirs", "Use mine", "Use suggested", "Edit"] as const) {
     test(`@core choosing ${label} keeps a neighbouring conflict and page live`, async () => {
         const base = "first crow\n\nsecond crow\n\nmap\n";
@@ -523,7 +552,7 @@ for (const action of ["resolved", "moved"] as const) {
                 { from: map, to: map + "map".length, insert: "chart" },
             ] });
             const flushed = await note.flush();
-            expect({ flushed, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ flushed: true, status: "Saved" });
+            expect({ flushed, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ flushed: true, status: "Saved. 1 conflict open." });
             const save = saveResults().find(item => item.updates.some(update => update.id === conflict.id && update.mine === "pirate captain"));
             expect(save).toBeDefined();
             if (action === "resolved") {
@@ -695,7 +724,7 @@ test("@core conflict drafts are batched within the per-save byte cap", async () 
             { from: current.indexOf("map"), to: current.indexOf("map") + 3, insert: "chart" },
         ] });
         const ok = await note.flush();
-        expect({ ok, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ ok: true, status: "Saved" });
+        expect({ ok, status: note.element.querySelector(".notes-status")?.textContent }).toEqual({ ok: true, status: "Saved. 2 conflicts open." });
         const sent = saveResults().filter(item => item.updates.length > 0);
         expect(sent.map(item => item.updates.length)).toEqual([1, 1]);
         expect(sent.map(item => item.updates[0]!.mine.length)).toEqual([size, size]);
@@ -904,7 +933,7 @@ test("@core a saved conflict recovers from a boundary mapping pause", async () =
         const end = text.indexOf("after");
         editor.dispatch({ changes: { from: 0, to: end, insert: text.slice(0, end) } });
         await settle();
-        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved. 1 conflict open.");
         expect(editor.state.doc.toString()).toBe(base.replace("old", "theirs"));
         expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("mine");
         const after = editor.state.doc.toString().indexOf("after");
@@ -1010,7 +1039,7 @@ test("@core an acknowledged conflict save recovers its durable body and draft", 
         expect(editor.state.doc.toString()).toBe("raven\n");
         expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("pirate");
         expect(store.conflicts(id, { state: "open" }).conflicts.map(row => row.mine)).toEqual(["pirate"]);
-        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved. 1 conflict open.");
     });
 });
 
@@ -1102,7 +1131,7 @@ test("@core recovery does not reveal an unknown conflict from another page", asy
         await settle();
         expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
         expect(note.element.textContent).not.toContain("second outsider");
-        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved");
+        expect(note.element.querySelector(".notes-status")?.textContent).toBe("Saved. 1 conflict open.");
         expect(editor.state.doc.toString()).toContain("second raven");
     });
 });

@@ -94,6 +94,7 @@ class BoxWidget extends WidgetType {
         actions.className = "notes-conflict-actions";
         box.append(actions);
         let pending = !!busy;
+        let editing = false;
         const button = (label: string, disabled: boolean, action: () => void): HTMLButtonElement => {
             const element = document.createElement("button");
             element.type = "button";
@@ -113,7 +114,9 @@ class BoxWidget extends WidgetType {
         button("Use mine", unavailable, () => choose("mine"));
         button("Use suggested", unavailable || conflict.suggested === null, () => choose("suggested"));
         const edit = (value: string, focus: boolean): void => {
-            actions.hidden = !unavailable;
+            if (editing) return;
+            editing = true;
+            actions.hidden = true;
             const editor = document.createElement("div");
             editor.className = "notes-conflict-editor";
             const textarea = document.createElement("textarea");
@@ -134,14 +137,18 @@ class BoxWidget extends WidgetType {
             cancel.className = "notes-button";
             cancel.textContent = "Cancel";
             cancel.addEventListener("click", () => {
-                if (!pending) { this.onEdit(conflict.id, undefined); editor.remove(); actions.hidden = false; }
+                if (!pending) { this.onEdit(conflict.id, undefined); editor.remove(); editing = false; actions.hidden = false; }
             });
             controls.append(apply, cancel);
             editor.append(textarea, controls);
             box.append(editor);
             if (focus) textarea.focus();
         };
-        button("Edit", unavailable, () => { this.onEdit(conflict.id, conflict.mine); edit(conflict.mine, true); });
+        button("Edit", unavailable, () => {
+            if (editing) return;
+            this.onEdit(conflict.id, conflict.mine);
+            edit(conflict.mine, true);
+        });
         if (this.box.editDraft !== undefined) edit(this.box.editDraft, false);
         const wrapper = document.createElement("div");
         wrapper.className = "notes-conflict-wrapper";
@@ -189,7 +196,9 @@ export function createConflictBoxes(onChoose: Choose, onEdit: (id: number, text:
             ".notes-conflict-text": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
             ".notes-conflict-added": { color: "var(--vera-diff-added)", fontWeight: "500" },
             ".notes-conflict-actions": { display: "flex", flexWrap: "wrap", gap: "calc(var(--vera-space) * 2)", marginTop: "calc(var(--vera-space) * 2.5)" },
+            ".notes-conflict-actions[hidden]": { display: "none" },
             ".notes-conflict-editor textarea": { boxSizing: "border-box", width: "100%", minHeight: "calc(var(--vera-row-height) * 3)", color: "var(--vera-text)", backgroundColor: "var(--vera-surface-input)", border: "thin solid var(--vera-border-input)", borderRadius: "var(--vera-radius)", font: "inherit" },
+            ".notes-conflict-editor textarea:focus-visible": { outline: "thin solid var(--vera-focus)", outlineOffset: "calc(var(--vera-space) / 2)" },
         })],
         update(view, boxes) { view.dispatch({ effects: setBoxes.of(boxes) }); },
         intersects(view, from, to) {

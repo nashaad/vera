@@ -558,7 +558,7 @@ class NotesPage {
         this.error.hidden = error === undefined;
         if (error !== undefined) {
             const message = error instanceof Error && error.message ? error.message : "Please try again.";
-            this.error.textContent = `Notes: ${message}`;
+            this.error.textContent = message === "That file is empty." ? message : `Notes: ${message}`;
         }
     }
 }

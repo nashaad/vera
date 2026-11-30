@@ -69,6 +69,7 @@ export class NoteView {
         this.conflictEpoch++;
         if (text === undefined) this.editDrafts.delete(id);
         else this.editDrafts.set(id, text);
+        this.refreshSettledStatus();
         if (this.recoveryFailed !== undefined) this.pauseLiveUpdates();
     });
     private readonly editability = new Compartment();
@@ -78,6 +79,8 @@ export class NoteView {
     private readonly editDrafts = new Map<number, string>();
     private readonly refusals = new Map<number, ConflictBox["refusal"]>();
     private renderQueued = false;
+    private saveStatus: SaveStatus = "saved";
+    private visibleConflictCount = 0;
     private choosing = false;
     private readonly saver: SaveLoop;
     private readonly links: NoteLinks;
@@ -911,12 +914,29 @@ export class NoteView {
         return this.status.classList.contains("notes-error") && message?.startsWith("Save failed:") ? message : undefined;
     }
 
+    private savedStatus(): string {
+        for (const [id, draft] of this.editDrafts) {
+            if (draftText(draft) !== this.savedDrafts.get(id)) return "Unsaved";
+        }
+        if (this.visibleConflictCount === 0) return "Saved";
+        const noun = this.visibleConflictCount === 1 ? "conflict" : "conflicts";
+        return `Saved. ${this.visibleConflictCount} ${noun} open.`;
+    }
+
+    private refreshSettledStatus(): void {
+        const current = this.status.textContent ?? "";
+        if (this.saveStatus !== "saved" || this.status.classList.contains("notes-error")
+            || (current !== "Saved" && current !== "Unsaved" && !/^Saved\. \d+ conflicts? open\.$/.test(current))) return;
+        this.status.textContent = this.savedStatus();
+    }
+
     private showStatus(status: SaveStatus, message?: string): void {
+        this.saveStatus = status;
         if (status === "saved" && this.saver !== undefined) this.updateRevision(this.saver.snapshot().rev);
         this.status.classList.toggle("notes-error", status === "error");
         if (status === "waiting") this.status.textContent = "Unsaved";
         else if (status === "saving") this.status.textContent = "Saving";
-        else if (status === "saved") this.status.textContent = "Saved";
+        else if (status === "saved") this.status.textContent = this.savedStatus();
         else if (message === OFFLINE_MESSAGE) this.status.textContent = OFFLINE_MESSAGE;
         else if (this.conflicts.isPaused()) this.status.textContent = message ?? UNTRACKED_CONFLICT_MESSAGE;
         else if (this.busy) this.status.textContent = `Upload failed: ${message ?? "Please try again."}`;
@@ -1660,6 +1680,8 @@ export class NoteView {
                 });
             }
             this.conflictBoxes.update(this.buffer.view, boxes);
+            this.visibleConflictCount = boxes.length;
+            this.refreshSettledStatus();
             refreshImageSources(this.buffer.view);
         });
     }

@@ -1,6 +1,7 @@
 import type { NoteConflict, NoteConflictUpdate, NoteSaveEditor, NoteTextChange, SaveNoteResult } from "../types.ts";
 import { singleTextChange, textFingerprint } from "../save-change.ts";
 import { NotesOfflineError, OFFLINE_MESSAGE, type LeavingSave } from "./api.ts";
+import { observeReconnectVisibility, subscribeReconnect } from "./reconnect-events.ts";
 
 export type SaveStatus = "saved" | "waiting" | "saving" | "error";
 
@@ -72,6 +73,27 @@ export class SaveLoop {
     private retryTimer: ReturnType<typeof setTimeout> | undefined;
     private retryDelay = 1_000;
     private offline = false;
+    private retryOnSettlement = false;
+
+    private readonly visibility = observeReconnectVisibility(() => this.reconnect());
+    private readonly unsubscribeReconnect = subscribeReconnect(() => this.reconnect(), true);
+
+    private reconnect(): void {
+        if (this.stopped || !this.visibility.visible()) return;
+        const running = this.running;
+        if (running !== undefined) {
+            if (!this.retryOnSettlement) {
+                this.retryOnSettlement = true;
+                const settled = () => {
+                    this.retryOnSettlement = false;
+                    if (this.offline && this.visibility.visible()) queueMicrotask(() => this.reconnect());
+                };
+                void running.then(settled, settled);
+            }
+            return;
+        }
+        if (this.offline) void this.save(false);
+    }
 
     constructor(private readonly options: SaveLoopOptions) {
         this.rev = options.rev;
@@ -273,6 +295,8 @@ export class SaveLoop {
     }
 
     stop(): void {
+        this.visibility.stop();
+        this.unsubscribeReconnect();
         this.stopped = true;
         this.clearRetry();
         if (this.timer !== undefined) this.clearTimer(this.timer);
@@ -287,10 +311,18 @@ export class SaveLoop {
 
     private scheduleRetry(): void {
         if (this.stopped || this.suspended || this.retryTimer !== undefined) return;
-        const delay = this.retryDelay;
+        const originalDelay = this.retryDelay;
+        const delay = this.visibility.visible() ? Math.min(originalDelay, 5_000) : originalDelay;
         this.retryDelay = Math.min(this.retryDelay * 2, 30_000);
         this.retryTimer = this.setTimer(() => {
             this.retryTimer = undefined;
+            if (!this.visibility.visible() && originalDelay > delay) {
+                this.retryTimer = this.setTimer(() => {
+                    this.retryTimer = undefined;
+                    void this.save(false);
+                }, originalDelay - delay);
+                return;
+            }
             void this.save(false);
         }, delay);
     }

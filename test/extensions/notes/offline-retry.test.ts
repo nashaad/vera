@@ -53,14 +53,178 @@ test("@core offline polls back off to a cap and reset on success", async () => {
         now: () => clock.now, setTimer: clock.set, clearTimer: clock.clear,
     });
     poll.start();
-    await clock.tick(92_000);
-    expect(calls).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 62000, 92000]);
+    await clock.tick(23_000);
+    expect(calls).toEqual([1000, 2000, 4000, 8000, 13000, 18000, 23000]);
     offline = false;
-    await clock.tick(30_000);
+    await clock.tick(5_000);
     await clock.tick(1_000);
-    expect(calls.slice(-2)).toEqual([122000, 123000]);
+    expect(calls.slice(-2)).toEqual([28000, 29000]);
     poll.stop();
     expect(clock.tasks.size).toBe(0);
+});
+
+test("@core offline saves retry with a five second cap", async () => {
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    const calls: number[] = [];
+    const fail = async () => { calls.push(clock.now); throw new NotesOfflineError(); };
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: fail, saveLeaving: fail, onStatus: () => {}, onConflicts: () => {},
+    });
+    buffer.text = "crow sails";
+    loop.changed();
+    await clock.tick(22_800);
+    expect(calls).toEqual([800, 1800, 3800, 7800, 12800, 17800, 22800]);
+    loop.stop();
+});
+
+test("hidden save retries retain the original backoff", async () => {
+    const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const doc = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    const calls: number[] = [];
+    const fail = async () => { calls.push(clock.now); throw new NotesOfflineError(); };
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: fail, saveLeaving: fail, onStatus: () => {}, onConflicts: () => {},
+    });
+    try {
+        buffer.text = "crow sails";
+        loop.changed();
+        await clock.tick(31_800);
+        expect(calls).toEqual([800, 1800, 3800, 7800, 15800, 31800]);
+    } finally {
+        loop.stop();
+        if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument); else Reflect.deleteProperty(globalThis, "document");
+    }
+});
+
+test("@core reconnect events retry offline saves only while visible and never overlap", async () => {
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    let calls = 0;
+    let finish: (() => void) | undefined;
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: async () => { calls++; throw new NotesOfflineError(); },
+        saveLeaving: async () => {
+            calls++;
+            await new Promise<void>(resolve => { finish = resolve; });
+            throw new NotesOfflineError();
+        },
+        onStatus: () => {}, onConflicts: () => {},
+    });
+    try {
+        buffer.text = "crow sails";
+        loop.changed();
+        await clock.tick(800);
+        expect(calls).toBe(1);
+        doc.visibilityState = "hidden";
+        win.dispatchEvent(new Event("online"));
+        win.dispatchEvent(new Event("focus"));
+        doc.dispatchEvent(new Event("visibilitychange"));
+        expect(calls).toBe(1);
+        doc.visibilityState = "visible";
+        doc.dispatchEvent(new Event("visibilitychange"));
+        expect(calls).toBe(2);
+        win.dispatchEvent(new Event("online"));
+        win.dispatchEvent(new Event("focus"));
+        expect(calls).toBe(2);
+        finish?.();
+        await clock.tick(0);
+        expect(calls).toBe(3);
+        finish?.();
+        await clock.tick(0);
+        expect(calls).toBe(3);
+        loop.stop();
+        win.dispatchEvent(new Event("online"));
+        expect(calls).toBe(3);
+    } finally {
+        loop.stop();
+        if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument); else Reflect.deleteProperty(globalThis, "document");
+    }
+});
+
+test("a reconnect during the first pending save retries after failure without overlap", async () => {
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const win = new EventTarget();
+    Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    let failFirst!: () => void;
+    let calls = 0;
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: async () => {
+            calls++;
+            await new Promise<void>(resolve => { failFirst = resolve; });
+            throw new NotesOfflineError();
+        },
+        saveLeaving: async () => { calls++; throw new NotesOfflineError(); },
+        onStatus: () => {}, onConflicts: () => {},
+    });
+    try {
+        buffer.text = "crow sails";
+        loop.changed();
+        await clock.tick(800);
+        win.dispatchEvent(new Event("online"));
+        win.dispatchEvent(new Event("focus"));
+        expect(calls).toBe(1);
+        failFirst();
+        await clock.tick(0);
+        expect(calls).toBe(2);
+        await clock.tick(999);
+        expect(calls).toBe(2);
+    } finally {
+        loop.stop();
+        if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+    }
+});
+
+test("a hidden page keeps the original save retry deadline across events", async () => {
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+    const clock = new Clock();
+    const buffer = new Buffer("crow");
+    const calls: number[] = [];
+    const fail = async () => { calls.push(clock.now); throw new NotesOfflineError(); };
+    const loop = new SaveLoop({
+        rev: 1, text: "crow", buffer, setTimer: clock.set, clearTimer: clock.clear,
+        save: fail, saveLeaving: fail, onStatus: () => {}, onConflicts: () => {},
+    });
+    try {
+        buffer.text = "crow sails";
+        loop.changed();
+        await clock.tick(7800);
+        expect(calls).toEqual([800, 1800, 3800, 7800]);
+        doc.visibilityState = "hidden";
+        doc.dispatchEvent(new Event("visibilitychange"));
+        await clock.tick(2000);
+        win.dispatchEvent(new Event("online"));
+        win.dispatchEvent(new Event("focus"));
+        await clock.tick(5999);
+        expect(calls).toEqual([800, 1800, 3800, 7800]);
+        await clock.tick(1);
+        expect(calls).toEqual([800, 1800, 3800, 7800, 15800]);
+    } finally {
+        loop.stop();
+        if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument); else Reflect.deleteProperty(globalThis, "document");
+    }
 });
 
 for (const landed of [false, true]) for (const reverted of [false, true]) {

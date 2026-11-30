@@ -131,16 +131,20 @@ describe("conflict boxes", () => {
         expect(button("Edit").disabled).toBe(true);
     });
 
-    test("a refused edited draft stays copyable with Keep theirs available", () => {
+    test("a refused edited draft stays copyable before its choices return", () => {
         show({ editDraft: "unfinished pirate", refusal: { code: "paragraph_changed", currentText: "raven" } });
         const textarea = view.dom.querySelector<HTMLTextAreaElement>("textarea")!;
         expect(textarea.value).toBe("unfinished pirate");
         expect(textarea.readOnly).toBe(true);
         expect(button("Apply").disabled).toBe(true);
         expect(button("Keep theirs").disabled).toBe(false);
-        expect(button("Keep theirs").parentElement?.hidden).toBe(false);
+        expect(button("Keep theirs").parentElement?.hidden).toBe(true);
         button("Apply").click();
         expect(calls).toEqual([]);
+        button("Cancel").click();
+        expect(button("Keep theirs").parentElement?.hidden).toBe(false);
+        button("Keep theirs").click();
+        expect(calls).toEqual([[7, "theirs", undefined]]);
     });
 
     test("maps box positions across document changes", () => {
