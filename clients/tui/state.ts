@@ -2480,9 +2480,11 @@ function finishToolEntry(
                 ...completed,
                 ...(output === undefined ? {} : { prefix: "  │ " }),
                 ...(exitCode === undefined ? {} : { exitCode }),
-                ...(toolExitCode({ exitCode }) === undefined
-                    ? {}
-                    : { text: `${entry.text} · exit ${toolExitCode({ exitCode })}` }),
+                ...(toolExitCode({ exitCode }) !== undefined
+                    ? { text: `${entry.text} · exit ${toolExitCode({ exitCode })}` }
+                    : tool === "bash" && isError && exitCode === undefined
+                        ? { text: `${entry.text} · failed` }
+                        : {}),
                 ...(hasAnotherActiveCall ? {} : { header: completedHeader }),
                 ...(tool === "bash" && processId !== undefined
                     ? { startedProcessId: processId }
@@ -2986,6 +2988,7 @@ function toTuiTranscriptEntries(
                     entry.id,
                     entry.exitCode,
                     entry.withheld,
+                    entry.isError,
                 )
                 : withWaitResult(
                     converted,
@@ -3162,6 +3165,7 @@ function withHistoricalToolResult(
     entryId?: string,
     exitCode?: number,
     withheld?: boolean,
+    isError?: boolean,
 ): TuiTranscriptEntry[] {
     const callIndex = entries.findIndex((entry) =>
         entry.kind === "tool"
@@ -3192,10 +3196,12 @@ function withHistoricalToolResult(
         ...(classifierOutcome === undefined && tool === "bash" && processId !== undefined
             ? { startedProcessId: processId }
             : {}),
-        ...(toolExitCode({ exitCode, withheld }) === undefined ? {} : {
+        ...(toolExitCode({ exitCode, withheld }) !== undefined ? {
             exitCode: toolExitCode({ exitCode, withheld }),
             text: `${call.text} · exit ${toolExitCode({ exitCode, withheld })}`,
-        }),
+        } : tool === "bash" && isError === true && exitCode === undefined && withheld !== true
+            ? { text: `${call.text} · failed` }
+            : {}),
     };
     const markedCall = classifierOutcome === undefined
         ? completed

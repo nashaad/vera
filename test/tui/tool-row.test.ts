@@ -176,6 +176,27 @@ test("exit tags render as neutral text on the compact heading and call row", asy
     }
 });
 
+test("a failed bash tag renders as neutral text", async () => {
+    const setup = await createTestRenderer({ width: 56, height: 4 });
+    setup.renderer.root.add(createTuiToolRow(
+        setup.renderer,
+        "failed-tag-row",
+        { kind: "tool", header: "Ran", prefix: "  └ ", text: "missing · failed" },
+        0,
+    ));
+    try {
+        await setup.flush();
+        const rows = setup.captureCharFrame().split("\n");
+        expect(rows[0]).toContain("  └ missing · failed");
+        expect(rows[1]?.trim()).toBe("");
+        const span = setup.captureSpans().lines.flatMap((line) => line.spans)
+            .find((item) => item.text.includes("missing · failed"));
+        expect(span?.fg.equals(parseColor(TUI_MUTED))).toBe(true);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
 test("a wrapped tool row hangs under its own text", async () => {
     const setup = await createTestRenderer({ width: 20, height: 8 });
     setup.renderer.root.add(createTuiToolRow(

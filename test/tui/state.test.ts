@@ -994,7 +994,30 @@ test("exit summaries fold repeated and capped codes without changing failure hea
     });
     expect(old.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
     expect(old.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
-        .toBe("legacy");
+        .toBe("legacy · failed");
+});
+
+test("bash errors without an exit code are tagged live and after replay", () => {
+    let live = applyAgentUpdate(createTuiState(), {
+        type: "tool_started", tool: "bash", args: { command: "missing" }, seq: 1,
+    });
+    live = applyAgentUpdate(live, {
+        type: "tool_finished", tool: "bash", output: "could not start", isError: true, seq: 2,
+    });
+    expect(live.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
+    expect(live.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
+        .toBe("missing · failed");
+    const replay = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [
+            { kind: "tool", tool: "bash", args: { command: "missing" } },
+            { kind: "tool_result", tool: "bash", output: "could not start", isError: true },
+        ],
+        seq: 3,
+    });
+    expect(replay.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
+    expect(replay.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
+        .toBe("missing · failed");
 });
 
 test("zero exits add no tag and nonzero exits do not promote failed tool rows", () => {
@@ -1058,6 +1081,7 @@ test("withheld results stay Did not run and hide their exit code", () => {
     });
     expect(state.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Did not run");
     expect(state.entries.some((entry) => entry.kind === "tool" && entry.text.includes("exit"))).toBe(false);
+    expect(state.entries.some((entry) => entry.kind === "tool" && entry.text.includes("failed"))).toBe(false);
 
     const grouped = applyAgentUpdate(createTuiState(), {
         type: "history",

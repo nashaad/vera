@@ -42,8 +42,9 @@ classifier or skipped by a halt is headed Did not run. Tools with their own
 headings, such as Ran or Explored, keep them when they return errors. A command
 that exits with a non-zero code shows a neutral `exit N` on its row and group
 heading. The heading shows the first three distinct codes, counts repetitions
-and counts any further distinct codes. A timeout or a failure to start or observe
-an exit is not an exit code.
+and counts any further distinct codes. A bash call that errors without an exit
+code shows a neutral `failed` on its row. A timeout or a failure to start or
+observe an exit is not an exit code.
 
 Older parts of a long conversation load as you scroll up, in the main transcript
 and in a side pane.
