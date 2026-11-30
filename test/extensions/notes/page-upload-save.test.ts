@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SaveLoop, type SaveBuffer } from "../../../extensions/notes/browser/save-loop.ts";
+import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 import type { NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
 
 class Buffer implements SaveBuffer {
@@ -61,7 +62,7 @@ describe("Notes upload save", () => {
 
     test("blocks live updates during upload and applies the result through the save callback", async () => {
         const buffer = new Buffer("old");
-        const applied: Array<{ sent: string; saved: string; patch: readonly NoteTextChange[] | null }> = [];
+        const applied: Array<{ sent: string; saved: string; patch: readonly NoteTextChange[] | null; conflicts: number; rejected: readonly number[] }> = [];
         const saved: Array<{ base: number; rev: number }> = [];
         let release: ((result: SaveNoteResult) => void) | undefined;
         const loop = new SaveLoop({
@@ -69,8 +70,8 @@ describe("Notes upload save", () => {
             text: "old",
             buffer,
             save: async rev => success(rev + 1),
-            applySaveResult: (sent, text, patch) => {
-                applied.push({ sent, saved: text, patch });
+            applySaveResult: (sent, text, patch, conflicts, rejected) => {
+                applied.push({ sent, saved: text, patch, conflicts: conflicts.length, rejected });
                 if (patch !== null) buffer.applyPatch(patch);
             },
             onSaved: (base, rev) => saved.push({ base, rev }),
@@ -84,7 +85,7 @@ describe("Notes upload save", () => {
         release!(success(2, [{ from: 0, to: 4, insert: "merged" }]));
         expect(await pending).toBe(true);
         expect(buffer.text).toBe("merged");
-        expect(applied).toEqual([{ sent: "old", saved: "merged", patch: [{ from: 0, to: 3, insert: "merged" }] }]);
+        expect(applied).toEqual([{ sent: "old", saved: "merged", patch: [{ from: 0, to: 3, insert: "merged" }], conflicts: 0, rejected: [] }]);
         expect(saved).toEqual([{ base: 1, rev: 2 }]);
         expect(loop.snapshot()).toEqual({ rev: 2, text: "merged" });
     });
@@ -107,13 +108,13 @@ describe("Notes upload save", () => {
 
     test("uploads unchanged text for image changes and preserves text on failure", async () => {
         const buffer = new Buffer("same");
-        const statuses: string[] = [];
+        const statuses: Array<{ status: string; message?: string }> = [];
         const loop = new SaveLoop({
             rev: 7,
             text: "same",
             buffer,
             save: async rev => success(rev + 1),
-            onStatus: status => statuses.push(status),
+            onStatus: (status, message) => statuses.push({ status, message }),
             onConflicts: () => {},
         });
         let called = false;
@@ -121,9 +122,9 @@ describe("Notes upload save", () => {
         expect(called).toBe(true);
         expect(await loop.upload("replacement", async rev => {
             expect(rev).toBe(8);
-            throw new Error("could not upload");
+            throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR);
         })).toBe(false);
         expect(buffer.text).toBe("same");
-        expect(statuses.at(-1)).toBe("error");
+        expect(statuses.at(-1)).toEqual({ status: "error", message: "Resolve open conflicts before uploading into this note." });
     });
 });

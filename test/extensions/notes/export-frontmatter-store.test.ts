@@ -1,14 +1,16 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../../../extensions/notes/block-frontmatter.ts";
 import { ImageHost } from "../../../extensions/notes/image-host.ts";
 import { ImageResults } from "../../../extensions/notes/image-results.ts";
 import { MAX_NOTE_BYTES } from "../../../extensions/notes/limits.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import type { NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
+import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 
 interface Upload {
     note: { id: string };
@@ -218,6 +220,78 @@ test("a failed upload rolls back metadata and note changes together", async () =
         expect(store.read(note.id)).toMatchObject({ text: stored, headRev: 1 });
         expect(raw.query("SELECT id FROM block_ids WHERE doc = ?").all(note.id)).toEqual([]);
         expect(store.resolveLink("Target", "old").status).toBe("unresolved");
+    } finally {
+        raw.close();
+        host.dispose();
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("open conflicts refuse staged frontmatter before import or writes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-block-conflict-"));
+    const store = NotesStore.open(join(root, "notes.db"));
+    const host = new ImageHost(store, root);
+    const raw = new Database(join(root, "notes.db"), { readonly: true });
+    try {
+        const base = "Start\nLaunch Friday\nEnd ^kept\n";
+        const note = store.create({ title: "Target", text: base, author: "person" });
+        store.create({ title: "Source", text: "[[Target#^old]] [[Target#^gone]]", author: "person" });
+        const head = base.replace("Friday", "Monday");
+        store.save({ id: note.id, baseRev: 1, text: head, author: "person" });
+        const text = '---\nvera-block-aliases: ["old = kept"]\nvera-deleted-blocks: ["gone rev 12"]\n---\nChanged ^kept\n\n![map](map.png)\n';
+        const image = await sharp({ create: { width: 1, height: 1, channels: 3, background: "red" } }).png().toBuffer();
+        const manifest = {
+            name: "Target.md", sourcePath: "Target.md", textSize: Buffer.byteLength(text), doc: note.id, baseRev: 2,
+            images: [{ path: "map.png", name: "map.png", size: image.length }],
+        };
+        const staged = host.start({ manifest }) as { uploadId: string };
+        await host.image({ uploadId: staged.uploadId, path: "map.png", data: image.toString("base64") });
+        const conflict = store.save({ id: note.id, baseRev: 1, text: base.replace("Friday", "Tuesday"), author: "person" });
+        expect(conflict.rev).toBe(2);
+        expect(conflict.conflicts).toHaveLength(1);
+
+        const state = () => ({
+            note: store.read(note.id),
+            source: store.sourcePath(note.id),
+            revisions: raw.query("SELECT * FROM revisions ORDER BY doc, rev").all(),
+            conflicts: raw.query("SELECT * FROM conflicts ORDER BY id").all(),
+            ids: raw.query("SELECT * FROM block_ids ORDER BY doc, id").all(),
+            refs: raw.query("SELECT * FROM refs ORDER BY from_doc, from_line, ordinal").all(),
+            items: raw.query("SELECT * FROM image_items ORDER BY id").all(),
+            links: raw.query("SELECT * FROM links ORDER BY doc, path").all(),
+            files: existsSync(join(root, "images")) ? readdirSync(join(root, "images")).sort() : [],
+        });
+        const before = state();
+        let prepared = 0;
+        const prepare = store.prepareBlockImport.bind(store);
+        store.prepareBlockImport = (id, incoming) => {
+            prepared++;
+            return prepare(id, incoming);
+        };
+        const metadata = { aliases: [{ id: "old", target: "kept" }], deleted: [{ id: "gone", rev: 12 }] };
+        expect(() => store.saveWithImages({ id: note.id, baseRev: 2, text, author: "person" }, [], "Target.md", [], metadata))
+            .toThrow(UPLOAD_OPEN_CONFLICTS_ERROR);
+        expect(state()).toEqual(before);
+        await expect(host.upload({ uploadId: staged.uploadId, text }, "person")).rejects.toThrow(UPLOAD_OPEN_CONFLICTS_ERROR);
+        expect(prepared).toBe(0);
+        expect(state()).toEqual(before);
+        expect(readdirSync(join(root, "image-staging"))).toEqual([]);
+
+        store.resolve({ conflict: conflict.conflicts[0]!.id, choice: "theirs", author: "person" });
+        const retry = host.start({ manifest }) as { uploadId: string };
+        await host.image({ uploadId: retry.uploadId, path: "map.png", data: image.toString("base64") });
+        const result = await host.upload({ uploadId: retry.uploadId, text }, "person") as Upload;
+        expect(prepared).toBe(1);
+        expect(result.warnings).toBeUndefined();
+        expect(result.result?.conflicts).toEqual([]);
+        expect(apply(text, result.result!.patch)).toBe(store.read(note.id)!.text);
+        expect(raw.query("SELECT id, kind, target, rev FROM block_ids WHERE doc = ? ORDER BY id").all(note.id)).toEqual([
+            { id: "gone", kind: "deleted", target: null, rev: null },
+            { id: "old", kind: "alias", target: "kept", rev: null },
+        ]);
+        expect(host.lookup({ doc: note.id, path: "map.png" })).toMatchObject({ mime: "image/png", size: image.length });
+        expect(readdirSync(join(root, "image-staging"))).toEqual([]);
     } finally {
         raw.close();
         host.dispose();

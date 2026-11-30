@@ -25,6 +25,7 @@ test("upload warnings remain visible for new and open notes and clear on navigat
                 ids: { aliases: [], deletedIds: [], strippedIds: [], duplicates: [] }, broken_links: [], broken_links_total: 0,
             } };
         } else if (name === "read") result = { rev: 1, title: body.id === "other" ? "Other" : "Crow", text: "Old" };
+        else if (name === "conflicts") result = { conflicts: [], next_before: null };
         else if (name === "backlinks") result = { backlinks: [], next_cursor: null };
         else if (name === "editors") result = { pages: [], nextOffset: null };
         else if (name === "editor-default") result = { editor: null };

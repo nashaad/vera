@@ -9,6 +9,7 @@ import { resolveImagePath, sourcePathValid } from "./image-path.ts";
 import { MAX_NOTE_BYTES } from "./limits.ts";
 import { MAX_IMAGE_BYTES } from "./image-validation.ts";
 import { PortableFilePaths } from "./portable-paths.ts";
+import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import { zipStream, type ZipEntry } from "./zip-stream.ts";
 
 const JSON_LIMIT = MAX_NOTE_BYTES * 6 + 256 * 1024;
@@ -18,6 +19,7 @@ class ValidationError extends Error {}
 
 const HOST_VALIDATION_ERRORS: Readonly<Record<string, string>> = {
     "This note changed. Upload again.": "This note changed. Upload again.",
+    [UPLOAD_OPEN_CONFLICTS_ERROR]: UPLOAD_OPEN_CONFLICTS_ERROR,
     "image path contains a Markdown directory": "Image path contains a Markdown directory.",
     "invalid Markdown filename": "Invalid Markdown filename.",
     "invalid Markdown source path": "Invalid Markdown source path.",

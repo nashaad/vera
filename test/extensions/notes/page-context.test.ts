@@ -43,6 +43,7 @@ describe("Notes page draft and context", () => {
             const action = String(input).split("/").pop();
             const request = JSON.parse(String(init?.body));
             if (action === "list") return Response.json({ notes: summaries, next_cursor: null });
+            if (action === "conflicts") return Response.json({ conflicts: [], next_before: null });
             if (action === "read") {
                 const title = summaries.find((note) => note.id === request.id)?.title;
                 return Response.json({ rev: 1, title, text: `${title} text` });

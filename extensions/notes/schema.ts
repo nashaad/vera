@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-export const NOTES_SCHEMA_VERSION = 4;
+export const NOTES_SCHEMA_VERSION = 5;
 
 export function migrateNotes(database: Database): void {
     if (schemaVersion(database) === NOTES_SCHEMA_VERSION) return;
@@ -137,6 +137,30 @@ export function migrateNotes(database: Database): void {
                 CREATE INDEX ref_targets_title ON ref_targets (target_title);
             `);
         }
+        if (version < 5) database.exec(`
+            CREATE TABLE conflicts_v5 (
+                id INTEGER PRIMARY KEY,
+                doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                rev INTEGER NOT NULL,
+                kept TEXT NOT NULL,
+                base TEXT NOT NULL,
+                mine TEXT NOT NULL,
+                suggested TEXT,
+                author TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('open', 'theirs', 'mine', 'suggested', 'edited', 'folded')),
+                created_at INTEGER NOT NULL,
+                at INTEGER,
+                block_id TEXT,
+                folded_into INTEGER,
+                kept_author TEXT
+            );
+            INSERT INTO conflicts_v5 (id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
+                SELECT id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id FROM conflicts;
+            DROP TABLE conflicts;
+            ALTER TABLE conflicts_v5 RENAME TO conflicts;
+            CREATE INDEX conflicts_doc_state ON conflicts (doc, state, id);
+            CREATE INDEX conflicts_folded_into ON conflicts (folded_into);
+        `);
         database.exec(`PRAGMA user_version = ${NOTES_SCHEMA_VERSION}`);
     });
     migrate.immediate();

@@ -256,3 +256,49 @@ test("@core resolved paging is capped and open conflicts all load", () => {
     expect(store.conflicts(note.id, { state: "resolved", before: second.nextBefore! }).conflicts).toHaveLength(5);
     db.close(); store.close();
 });
+
+
+test("unchanged writing choices close without a revision, and deleted notes cannot resolve", () => {
+    for (const choice of ["mine", "suggested", "edited"] as const) {
+        const { store, note, db } = setup();
+        const id = insert(db, note.id, 1, "kept", "kept");
+        db.query("UPDATE conflicts SET suggested = 'kept' WHERE id = ?").run(id);
+        expect(store.resolve({ conflict: id, choice, text: "kept", author: "person" })).toEqual({ rev: 1 });
+        expect(store.history(note.id).revisions).toHaveLength(1);
+        expect(store.conflicts(note.id, { state: "resolved" }).conflicts[0]?.state).toBe(choice);
+        db.close(); store.close();
+    }
+    const { store, note, db } = setup();
+    const id = insert(db, note.id, 1);
+    store.delete(note.id);
+    expect(() => store.resolve({ conflict: id, choice: "theirs", author: "person" })).toThrow("note not found");
+    expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(1);
+    db.close(); store.close();
+});
+
+test("restore refuses open conflicts without changing history", () => {
+    const { store, note, db } = setup();
+    const id = insert(db, note.id, 1);
+    expect(() => store.restore({ id: note.id, rev: 1, author: "person" })).toThrow("Resolve open conflicts before restoring this note.");
+    expect(store.read(note.id)?.headRev).toBe(1);
+    store.resolve({ conflict: id, choice: "theirs", author: "person" });
+    expect(store.restore({ id: note.id, rev: 1, author: "person" })).toEqual({ rev: 2 });
+    db.close(); store.close();
+});
+
+test("merge anchors after blank lines survive reopening and keep the head author", () => {
+    for (const [headAuthor, lateAuthor] of [["person", "agent:crow"], ["agent:crow", "person"]]) {
+        const { store, note, db, path } = setup("start\n\n\nbase ^crow\nend");
+        store.save({ id: note.id, baseRev: 1, text: "start\n\n\nhead ^crow\nend", author: headAuthor! });
+        const result = store.save({ id: note.id, baseRev: 1, text: "start\n\n\nmine ^crow\nend", author: lateAuthor! });
+        expect(result.conflicts).toMatchObject([{ at: 3, author: lateAuthor, keptAuthor: headAuthor }]);
+        const id = result.conflicts[0]!.id;
+        db.close(); store.close();
+        const reopened = NotesStore.open(path);
+        try {
+            expect(reopened.conflicts(note.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 3, keptAuthor: headAuthor });
+            reopened.resolve({ conflict: id, choice: "mine", author: "person" });
+            expect(reopened.read(note.id)?.text).toBe("start\n\n\nmine ^crow\nend");
+        } finally { reopened.close(); }
+    }
+});

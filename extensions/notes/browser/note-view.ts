@@ -1,16 +1,19 @@
 import { syntaxTree } from "@codemirror/language";
-import { ChangeSet } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { refreshImageSources } from "../../../packages/notes/src/index.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
 import { noteChanges } from "../changes.ts";
+import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from "../types.ts";
+import { type NoteContent, NotesApi, NotesApiError, NotesRequestError } from "./api.ts";
+import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError, type LiveConflict } from "./conflict-buffer.ts";
+import { createConflictBoxes, type ConflictBox } from "./conflict-boxes.ts";
+import { conflictAnchor, draftText, placeConflict, type LoadedConflict } from "./conflict-placement.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
-import type { NoteConflict, NoteMark } from "../types.ts";
-import { type NoteContent, NotesApi, NotesRequestError } from "./api.ts";
-import { ConflictBuffer, UNTRACKED_CONFLICT_MESSAGE, UntrackedConflictError } from "./conflict-buffer.ts";
 import { createDraftChips } from "./draft-chips.ts";
 import { EditorBuffer } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
@@ -24,6 +27,7 @@ import { uploadPicker } from "./upload-picker.ts";
 
 export interface NoteViewOptions {
     readonly pollTiming?: Pick<PollLoopOptions, "now" | "setTimer" | "clearTimer">;
+    readonly initialConflicts?: readonly LoadedConflict[];
     readonly open?: OpenLink;
     readonly restored?: OpenLink;
 }
@@ -32,21 +36,28 @@ export class NoteView {
     readonly element: HTMLElement;
     private readonly title: HTMLInputElement;
     private readonly status: HTMLElement;
-    private readonly notice: HTMLElement;
     private readonly contextNotice: HTMLElement;
     private readonly uploadWarnings: HTMLElement;
+    private readonly notice: HTMLElement;
     private readonly stopDraftChips: () => void;
     private readonly buffer: EditorBuffer;
     private readonly conflicts = new ConflictBuffer();
+    private readonly conflictBoxes = createConflictBoxes((id, choice, text) => void this.chooseConflict(id, choice, text));
+    private readonly editability = new Compartment();
+    private readonly rows = new Map<number, LoadedConflict>();
+    private readonly savedDrafts = new Map<number, string>();
+    private readonly refusals = new Map<number, ConflictBox["refusal"]>();
+    private renderQueued = false;
+    private choosing = false;
     private readonly saver: SaveLoop;
     private readonly links: NoteLinks;
     private menu: HTMLElement | undefined;
     private readonly poller: PollLoop;
-    private savedConflicts: readonly NoteConflict[] = [];
     private stopped = false;
     private paneVisible = typeof IntersectionObserver === "undefined";
     private liveError = false;
     private applyingRemote = false;
+    private oversizedDraft = false;
     private savedTitle: string;
     private renaming: Promise<boolean> | undefined;
     private imageVersion = 0;
@@ -143,6 +154,7 @@ export class NoteView {
                 this.renderConflicts();
             },
             (changes, oldText) => {
+                this.mapUntracked(changes, oldText.length);
                 if (this.applyingRemote) return;
                 const wasPaused = this.conflicts.isPaused();
                 this.conflicts.map(changes, oldText);
@@ -151,7 +163,7 @@ export class NoteView {
                     this.renderConflicts();
                 }
             },
-            [remoteMarks],
+            [remoteMarks, this.conflictBoxes.extension, this.editability.of(editable(true))],
             { imageResolver: resolve, resolveEmbed: target => resolveImageEmbed(target) ?? this.links.embed(target) },
         );
         this.buffer.view.contentDOM.addEventListener("click", (event) => {
@@ -180,21 +192,16 @@ export class NoteView {
             rev: note.rev,
             text: note.text,
             buffer: this.buffer,
-            save: (rev, text) => this.api.save(this.id, rev, text),
+            save: (rev, text, updates) => this.api.save(this.id, rev, text, updates),
             prepareText: () => this.conflicts.project(this.buffer.getText()),
+            prepareUpdates: () => this.pendingConflictUpdates(),
+            onUpdatesSaved: (updates, rejected) => this.acknowledgeUpdates(updates, rejected),
+            onUpdatesSettled: () => this.refreshConflictMetadata(),
             blockedReason: () => this.conflicts.isPaused() ? UNTRACKED_CONFLICT_MESSAGE : undefined,
-            applySaveResult: (sent, saved, patch) => {
-                if (this.conflicts.list(this.buffer.getText()).length === 0) {
-                    if (patch !== null) this.buffer.applyPatch(patch);
-                } else {
-                    this.reconcile(sent, saved);
-                }
-            },
+            unsavedReason: () => this.oversizedDraft ? "Conflict draft exceeds 1 MiB. Shorten it to save." : undefined,
+            applySaveResult: (sent, saved, patch, rows, rejected) => this.applySaveResult(sent, saved, patch, rows, rejected),
             onStatus: (status, message) => this.showStatus(status, message),
-            onConflicts: (conflicts) => {
-                this.savedConflicts = conflicts;
-                this.renderConflicts();
-            },
+            onConflicts: () => {},
         });
         this.buffer.view.contentDOM.addEventListener("contextmenu", (event) => {
             event.preventDefault();
@@ -255,6 +262,8 @@ export class NoteView {
                 this.status.classList.add("notes-error");
             },
         });
+        this.installLoadedConflicts(options.initialConflicts ?? [], note.text);
+        this.renderConflicts();
         this.poller.start();
         this.element.addEventListener("keydown", (event) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -274,7 +283,7 @@ export class NoteView {
         if (this.transition !== undefined) await this.transition;
         const saved = await this.saver.saveNow();
         const named = await this.saveTitle();
-        return saved && named && this.conflicts.list(this.buffer.getText()).length === 0;
+        return saved && named;
     }
 
     text(): string {
@@ -371,7 +380,7 @@ export class NoteView {
             }
         }).catch((error: unknown) => {
             if (this.destroyed) return;
-            if (error instanceof NotesRequestError && error.message === LINK_INDEX_EXPORT_MESSAGE) this.showMessage(LINK_INDEX_EXPORT_MESSAGE, true);
+            if ((error instanceof NotesApiError || error instanceof NotesRequestError) && error.message === LINK_INDEX_EXPORT_MESSAGE) this.showMessage(LINK_INDEX_EXPORT_MESSAGE, true);
             else this.showExportError();
         });
     }
@@ -428,7 +437,7 @@ export class NoteView {
             const originalBlock = blockAt(blocks(originalDocument), paragraph);
             if (!originalBlock) throw new Error("No paragraph at that position.");
             if (!await this.flush() || !await this.saver.saveNow()) return;
-            if (this.destroyed) return;
+            if (this.destroyed || this.conflicts.list(this.buffer.getText()).length > 0) return;
             const target = mapBlock(originalDocument, this.buffer.getText(), originalBlock);
             if (!target) throw new Error("The paragraph changed. Try copying the link again.");
             const id = await this.saver.blockId(() => target.start, (rev, index) => this.api.blockId(this.id, rev, index));
@@ -445,7 +454,7 @@ export class NoteView {
         } catch (error) {
             if (!this.destroyed) {
                 this.showMessage(error instanceof Error ? error.message : "Could not copy the link.", true);
-                if (error instanceof NotesRequestError && error.code === "paragraph_changed" && error.currentText !== undefined) {
+                if ((error instanceof NotesApiError || error instanceof NotesRequestError) && error.code === "paragraph_changed" && error.currentText !== undefined) {
                     this.notice.replaceChildren();
                     const label = document.createElement("p");
                     label.textContent = "Current stored text:";
@@ -472,7 +481,7 @@ export class NoteView {
         this.editor.hidden = true;
         const pending = (async () => {
             if (!await this.saver.saveNow() || !await this.saveTitle() || this.destroyed
-                || this.conflicts.isPaused() || this.conflicts.list(this.buffer.getText()).length > 0) {
+                || this.conflicts.isPaused() || this.rows.size > 0) {
                 if (!this.destroyed) this.editor.hidden = false;
                 return;
             }
@@ -581,6 +590,10 @@ export class NoteView {
         const changes = await this.api.changes(this.id, base.rev);
         if (!this.canApply(base.rev)) return;
         const text = "text" in changes ? changes.text : applyPatch(base.text, changes.patch);
+        if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) {
+            if (await this.saver.saveNow()) this.showMarks(text, changes.marks);
+            return;
+        }
         const applied = this.saver.receive(base.rev, changes.rev, text, () => {
             this.reconcile(base.text, text);
             this.showMarks(text, changes.marks);
@@ -605,6 +618,7 @@ export class NoteView {
         return !this.stopped
             && !this.busy
             && this.transition === undefined
+            && !this.choosing
             && this.history === undefined
             && this.isVisible()
             && !this.conflicts.isPaused()
@@ -657,42 +671,243 @@ export class NoteView {
         this.showStatus(status);
     }
 
-    private renderConflicts(): void {
-        const live = this.conflicts.list(this.buffer.getText());
-        const count = this.savedConflicts.length + live.length;
-        this.notice.replaceChildren();
-        this.notice.hidden = count === 0;
-        if (count === 0) return;
-        const heading = document.createElement("p");
-        heading.textContent = `${count} ${count === 1 ? "conflict" : "conflicts"}. The stored text was kept:`;
-        this.notice.append(heading);
-        for (const conflict of this.savedConflicts) {
-            const pair = document.createElement("div");
-            pair.className = "notes-conflict";
-            pair.append(conflictText("Kept text", conflict.kept), conflictText("Your text", conflict.mine));
-            this.notice.append(pair);
+    private installLoadedConflicts(rows: readonly LoadedConflict[], text: string): void {
+        const tracked: LiveConflict[] = [];
+        for (const row of rows) {
+            const conflict = row.conflict;
+            this.rows.set(conflict.id, row);
+            this.savedDrafts.set(conflict.id, conflict.mine);
+            const place = row.placement;
+            if (place === undefined || place.touched) continue;
+            tracked.push({
+                id: conflict.id, from: place.from, to: place.to,
+                kept: text.slice(place.from, place.to), mine: conflict.mine,
+                blockId: conflict.blockId ?? null, mineInDocument: false,
+            });
         }
-        for (const conflict of live) {
-            const pair = document.createElement("div");
-            pair.className = "notes-conflict";
-            const choices = document.createElement("div");
-            choices.className = "notes-conflict-actions";
-            for (const [label, choice] of [["Keep theirs", "theirs"], ["Use mine", "mine"]] as const) {
-                const button = document.createElement("button");
-                button.type = "button";
-                button.className = "notes-button";
-                button.textContent = label;
-                button.addEventListener("click", () => {
-                    const changes = this.conflicts.resolve(conflict.id, choice, this.buffer.getText());
-                    this.buffer.applyRemote(changes);
-                    this.saver.changed();
-                    this.renderConflicts();
-                });
-                choices.append(button);
+        tracked.sort((left, right) => left.from - right.from);
+        this.conflicts.replace(tracked);
+    }
+
+    private mapUntracked(changes: readonly import("../types.ts").NoteTextChange[], length: number): void {
+        const mapped = ChangeSet.of(changes, length);
+        for (const [id, row] of this.rows) {
+            const place = row.placement;
+            if (place === undefined) continue;
+            this.rows.set(id, { ...row, placement: {
+                ...place,
+                from: mapped.mapPos(place.from, -1),
+                to: mapped.mapPos(place.to, 1),
+            } });
+        }
+    }
+
+    private pendingConflictUpdates(): readonly NoteConflictUpdate[] {
+        const updates: NoteConflictUpdate[] = [];
+        const encoder = new TextEncoder();
+        let count = 0;
+        let bytes = 0;
+        this.oversizedDraft = false;
+        for (const conflict of this.conflicts.list(this.buffer.getText())) {
+            const mine = conflict.mineInDocument === false ? conflict.mine : draftText(conflict.mine);
+            const foldIds = conflict.foldIds ?? [];
+            const changed = mine !== this.savedDrafts.get(conflict.id);
+            if (!changed && foldIds.length === 0) continue;
+            const available = 50 - count;
+            if (available === 0 || (available === 1 && foldIds.length > 0)) break;
+            const batch = foldIds.slice(0, available - 1);
+            const deferMine = batch.length < foldIds.length;
+            const size = deferMine ? 0 : encoder.encode(mine).byteLength;
+            if (size > 1024 * 1024) {
+                this.oversizedDraft = true;
+                continue;
             }
-            pair.append(conflictText("Your text", conflict.mine), conflictText("Their text", conflict.kept), choices);
-            this.notice.append(pair);
+            if (bytes + size > 1024 * 1024 && updates.length > 0) break;
+            updates.push({ id: conflict.id, mine: deferMine ? "" : mine, foldIds: batch, deferMine: deferMine || undefined });
+            count += batch.length + 1;
+            bytes += size;
         }
+        return updates;
+    }
+
+    private acknowledgeUpdates(updates: readonly NoteConflictUpdate[], rejected: readonly number[]): void {
+        const rejectedIds = new Set(rejected);
+        for (const update of updates) {
+            if (rejectedIds.has(update.id)) {
+                const text = this.buffer.getText();
+                const conflict = this.conflicts.list(text).find(item => item.id === update.id);
+                const changes = this.conflicts.resolve(update.id, "theirs", text);
+                this.buffer.applyRemote(changes);
+                for (const id of [update.id, ...(conflict?.foldIds ?? [])]) {
+                    this.rows.delete(id);
+                    this.savedDrafts.delete(id);
+                    this.refusals.delete(id);
+                }
+                continue;
+            }
+            if (!update.deferMine) this.savedDrafts.set(update.id, update.mine);
+            this.conflicts.acknowledge(update.id, update.foldIds ?? []);
+            for (const id of update.foldIds ?? []) {
+                this.rows.delete(id);
+                this.savedDrafts.delete(id);
+                this.refusals.delete(id);
+            }
+        }
+    }
+
+    private async refreshConflictMetadata(): Promise<void> {
+        try {
+            const page = await this.api.conflicts(this.id);
+            if (this.stopped) return;
+            const revisions = new Map<number, string | undefined>([[this.saver.snapshot().rev, this.saver.snapshot().text]]);
+            const missing: Array<{ conflict: NoteConflict; original: string | undefined }> = [];
+            for (const conflict of page.conflicts) {
+                const previous = this.rows.get(conflict.id);
+                if (previous !== undefined) {
+                    this.rows.set(conflict.id, { conflict, placement: previous.placement });
+                    continue;
+                }
+                if (!revisions.has(conflict.rev)) {
+                    try {
+                        revisions.set(conflict.rev, (await this.api.revision(this.id, conflict.rev)).text);
+                    } catch {
+                        revisions.set(conflict.rev, undefined);
+                    }
+                    if (this.stopped) return;
+                }
+                missing.push({ conflict, original: revisions.get(conflict.rev) });
+            }
+            const text = this.buffer.getText();
+            const tracked = [...this.conflicts.list(text)];
+            for (const { conflict, original } of missing) {
+                const placement = original === undefined ? undefined : placeConflict(conflict, original, text);
+                const row = original === undefined ? { ...conflict, at: null } : conflict;
+                this.rows.set(conflict.id, { conflict: row, placement });
+                this.savedDrafts.set(conflict.id, conflict.mine);
+                if (placement === undefined || placement.touched) continue;
+                if (tracked.some(item => item.from < placement.to && item.to > placement.from)) continue;
+                tracked.push({
+                    id: conflict.id, from: placement.from, to: placement.to,
+                    kept: text.slice(placement.from, placement.to), mine: conflict.mine,
+                    blockId: conflict.blockId ?? null, mineInDocument: false,
+                });
+            }
+            tracked.sort((left, right) => left.from - right.from);
+            this.conflicts.replace(tracked);
+            this.renderConflicts();
+        } catch (error) {
+            if (!this.stopped) {
+                const message = error instanceof Error && error.message ? error.message : "Please try again.";
+                this.showStatus("error", message);
+            }
+        }
+    }
+
+    private applySaveResult(sent: string, saved: string, patch: readonly import("../types.ts").NoteTextChange[] | null, rows: readonly NoteConflict[], rejected: readonly number[]): void {
+        const before = this.conflicts.list(this.buffer.getText());
+        if (rows.length === 0 && before.length === 0 && rejected.length === 0) {
+            if (patch !== null) this.buffer.applyPatch(patch);
+            return;
+        }
+        const current = this.buffer.getText();
+        const base = rows.length === 0 ? sent : this.saver.snapshot().text;
+        const result = this.conflicts.prepare(base, current, saved);
+        const existing = new Set(before.map(item => item.id));
+        const temporary = new ConflictBuffer();
+        temporary.replace(result.conflicts);
+        const projected = temporary.project(result.text);
+        let shift = 0;
+        const used = new Set<number>();
+        const mapped = result.conflicts.map((item) => {
+            const start = item.from + shift;
+            shift += item.kept.length - (item.to - item.from);
+            if (existing.has(item.id)) return item;
+            const row = rows.find(candidate => {
+                const place = placeConflict(candidate, saved, projected);
+                return !used.has(candidate.id) && place !== undefined && !place.touched && place.from === start;
+            });
+            if (row === undefined) throw new UntrackedConflictError();
+            used.add(row.id);
+            return { ...item, id: row.id, mineInDocument: true };
+        });
+        if (used.size !== rows.length) throw new UntrackedConflictError();
+        this.applyingRemote = true;
+        try { this.buffer.applyRemote(noteChanges(current, result.text)); }
+        finally { this.applyingRemote = false; }
+        this.conflicts.replace(mapped);
+        for (const conflict of rows) {
+            this.rows.set(conflict.id, { conflict, placement: undefined });
+            this.savedDrafts.set(conflict.id, conflict.mine);
+        }
+        this.renderConflicts();
+    }
+
+    private async chooseConflict(id: number, choice: ConflictChoice, text?: string): Promise<void> {
+        if (this.choosing || this.stopped) return;
+        this.choosing = true;
+        this.buffer.view.dispatch({ effects: this.editability.reconfigure(editable(false)) });
+        this.renderConflicts();
+        try {
+            const saved = await this.saver.saveNow();
+            const unfolded = this.conflicts.list(this.buffer.getText())
+                .some(conflict => conflict.id === id && (conflict.foldIds?.length ?? 0) > 0);
+            if (!saved && (unfolded || (choice !== "theirs"
+                && (this.pendingConflictUpdates().length > 0 || this.oversizedDraft)))) return;
+            await this.api.resolve(id, choice, text);
+            if (this.stopped) return;
+            const changes = this.conflicts.resolve(id, "theirs", this.buffer.getText());
+            this.buffer.applyRemote(changes);
+            this.rows.delete(id);
+            this.savedDrafts.delete(id);
+            this.refusals.delete(id);
+            const current = await this.api.read(this.id);
+            if (this.stopped) return;
+            this.reconcile(this.saver.snapshot().text, current.text);
+            this.saver.reset(current.rev, current.text);
+            if (this.conflicts.project(this.buffer.getText()) !== current.text || this.pendingConflictUpdates().length > 0) this.saver.changed();
+        } catch (error) {
+            if (error instanceof NotesApiError && (error.code === "paragraph_changed" || error.code === "conflict_unanchored")) {
+                this.refusals.set(id, { code: error.code, currentText: error.currentText });
+            } else {
+                const message = error instanceof Error && error.message ? error.message : "Please try again.";
+                this.showStatus("error", message);
+            }
+        } finally {
+            this.choosing = false;
+            if (!this.stopped) {
+                this.buffer.view.dispatch({ effects: this.editability.reconfigure(editable(true)) });
+                this.renderConflicts();
+            }
+        }
+    }
+
+    private renderConflicts(): void {
+        if (this.renderQueued || this.stopped) return;
+        this.renderQueued = true;
+        queueMicrotask(() => {
+            this.renderQueued = false;
+            if (this.stopped) return;
+            const text = this.buffer.getText();
+            const tracked = this.conflicts.list(text);
+            const hidden = new Set(tracked.flatMap(item => item.foldIds ?? []));
+            const boxes: ConflictBox[] = [];
+            for (const [id, row] of this.rows) {
+                if (hidden.has(id)) continue;
+                const live = tracked.find(item => item.id === id);
+                const place = live ?? row.placement;
+                const from = place?.from ?? 0;
+                const to = place?.to ?? from;
+                const mine = live === undefined ? row.conflict.mine
+                    : live.mineInDocument === false ? live.mine : draftText(live.mine);
+                boxes.push({
+                    conflict: { ...row.conflict, mine },
+                    anchor: conflictAnchor(text, from, to),
+                    busy: this.choosing,
+                    refusal: this.refusals.get(id),
+                });
+            }
+            this.conflictBoxes.update(this.buffer.view, boxes);
+        });
     }
 }
 
@@ -700,13 +915,6 @@ function isKnownAuthor(author: string): boolean {
     return author === "person" || author === "user" || author.startsWith("agent:") || author.startsWith("editor:");
 }
 
-function conflictText(label: string, text: string): HTMLElement {
-    const block = document.createElement("div");
-    const caption = document.createElement("span");
-    caption.className = "notes-conflict-label";
-    caption.textContent = label;
-    const content = document.createElement("pre");
-    content.textContent = text || "(deleted)";
-    block.append(caption, content);
-    return block;
+function editable(value: boolean) {
+    return [EditorView.editable.of(value), EditorState.readOnly.of(!value)];
 }

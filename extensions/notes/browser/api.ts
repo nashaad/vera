@@ -1,5 +1,18 @@
-import type { BrokenLinkCursor, BrokenLinkPage, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, SaveNoteResult } from "../types.ts";
+import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
 import type { ImportFiles } from "./import-files.ts";
+
+
+export class NotesApiError extends Error {
+    constructor(message: string, readonly code?: string, readonly currentText?: string) {
+        super(message);
+        this.name = "NotesApiError";
+    }
+}
+
+export interface ConflictPage {
+    readonly conflicts: readonly NoteConflict[];
+    readonly next_before: number | null;
+}
 
 export interface HistoryPage {
     readonly revisions: readonly NoteRevision[];
@@ -94,8 +107,19 @@ export class NotesApi {
         return this.request("rename", { id, title });
     }
 
-    save(id: string, baseRev: number, text: string): Promise<SaveNoteResult> {
-        return this.request("save", { id, base_rev: baseRev, text });
+    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[]): Promise<SaveNoteResult> {
+        return this.request("save", {
+            id, base_rev: baseRev, text,
+            conflict_updates: updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds, defer_mine: update.deferMine })),
+        });
+    }
+
+    conflicts(id: string, state: "open" | "resolved" = "open"): Promise<ConflictPage> {
+        return this.request("conflicts", { id, state, limit: 50 });
+    }
+
+    resolve(conflict: number, choice: ConflictChoice, text?: string): Promise<ResolveConflictResult> {
+        return this.request("resolve", { conflict, choice, text });
     }
 
     resolveLink(target: string): Promise<LinkResolution> {
@@ -226,16 +250,21 @@ export class NotesApi {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
         });
-        return await this.check(response) as T;
+        return await this.check(response, name) as T;
     }
 
-    private async check(response: Response): Promise<unknown> {
+    private async check(response: Response, name?: string): Promise<unknown> {
         const result: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
             const error = result !== null && typeof result === "object" && "error" in result ? result.error : undefined;
-            const currentText = result !== null && typeof result === "object" && "current_text" in result && typeof result.current_text === "string"
-                ? result.current_text : undefined;
-            throw new NotesRequestError(typeof error === "string" && error ? error : `Notes request failed (${response.status}).`, currentText);
+            const message = typeof error === "string" && error ? error : `Notes request failed (${response.status}).`;
+            const currentText = result !== null && typeof result === "object" && "current_text" in result
+                && typeof result.current_text === "string" ? result.current_text : undefined;
+            if ((name === "block-id" || name === "restore-block") && error === "paragraph_changed") {
+                throw new NotesRequestError(message, currentText);
+            }
+            if (response.status === 409 || response.status === 404) throw new NotesApiError(message, typeof error === "string" ? error : undefined, currentText);
+            throw new NotesRequestError(message, currentText);
         }
         return result;
     }
