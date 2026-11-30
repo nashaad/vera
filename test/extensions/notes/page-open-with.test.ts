@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mount } from "../../../extensions/notes/browser/main.ts";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
+import { NotesStore } from "../../../extensions/notes/store.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -174,6 +178,81 @@ test("Notes lists and opens editors when the default preference cannot be read",
         restore();
     }
 });
+
+test("@core closing the page drains edits behind a poll save", async () => {
+    const restoreDOM = installDOM();
+    const originalWindow = globalThis.Window;
+    const originalFetch = globalThis.fetch;
+    const directory = mkdtempSync(join(tmpdir(), "notes-page-close-"));
+    const store = NotesStore.open(join(directory, "notes.db"));
+    const created = store.create({ title: "Chart", text: "crow\n\nmap\n", author: "person" });
+    const desktop = new FakeDesktop();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let saves = 0;
+    const waitForClose = async (check: () => boolean): Promise<void> => {
+        for (let attempt = 0; attempt < 300; attempt++) {
+            if (check()) return;
+            await Bun.sleep(10);
+        }
+        throw new Error("Timed out waiting for Notes");
+    };
+    globalThis.Window = window.Window;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const route = new URL(String(input)).pathname.slice(1);
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (route === "list") return Response.json({ notes: [{ id: created.id, title: created.title, updatedAt: 1 }], next_cursor: null });
+        if (route === "read") {
+            const current = store.read(body.id)!;
+            return Response.json({ rev: current.headRev, title: current.title, text: current.text });
+        }
+        if (route === "head") return Response.json(store.headState(body.id));
+        if (route === "changes") return Response.json(store.changes(body.id, body.from));
+        if (route === "conflicts") return Response.json({ conflicts: store.conflicts(body.id, { state: "open" }).conflicts, next_before: null });
+        if (route === "backlinks") return Response.json({ backlinks: [], next_cursor: null });
+        if (route === "editors") return Response.json({ pages: [], nextOffset: null });
+        if (route === "editor-default") return Response.json({ editor: null });
+        if (route === "save") {
+            saves++;
+            const result = store.save({ id: body.id, baseRev: body.base_rev, text: body.text, author: "person" });
+            if (saves === 1) await gate;
+            return Response.json(result);
+        }
+        throw new Error(`Unexpected route ${route}`);
+    }) as typeof fetch;
+    const root = document.createElement("div");
+    document.body.append(root);
+    let stop: (() => void) | undefined;
+    try {
+        stop = mount(root, { api: "http://localhost/", desktop });
+        await waitForClose(() => root.querySelector(".notes-row") !== null);
+        root.querySelector<HTMLButtonElement>(".notes-row")!.click();
+        await waitForClose(() => root.querySelector(".cm-editor") !== null);
+        const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
+        await Bun.sleep(500);
+        editor.dispatch({ changes: { from: 4, insert: " sails" } });
+        store.save({ id: created.id, baseRev: 1, text: "crow\n\ngolden map\n", author: "agent:deck" });
+        await waitForClose(() => saves === 1);
+        editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " north" } });
+        stop();
+        stop = undefined;
+        expect(desktop.listenerCount).toBe(1);
+        editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " aboard" } });
+        release();
+        await waitForClose(() => desktop.listenerCount === 0);
+        expect(saves).toBe(2);
+        expect(store.read(created.id)!.text).toBe("crow sails north aboard\n\ngolden map\n");
+    } finally {
+        release();
+        stop?.();
+        await waitForClose(() => desktop.listenerCount === 0);
+        globalThis.fetch = originalFetch;
+        globalThis.Window = originalWindow;
+        store.close();
+        rmSync(directory, { recursive: true, force: true });
+        restoreDOM();
+    }
+}, 10000);
 
 test("editor discovery rejects oversized pages and nonprogressing offsets", async () => {
     const original = globalThis.fetch;

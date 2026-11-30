@@ -42,6 +42,14 @@ async function settle(): Promise<void> {
     for (let i = 0; i < 60; i++) await Promise.resolve();
 }
 
+async function waitForStore(check: () => boolean): Promise<void> {
+    for (let attempt = 0; attempt < 250; attempt++) {
+        if (check()) return;
+        await Bun.sleep(20);
+    }
+    throw new Error("Timed out waiting for the note store");
+}
+
 async function clickChoice(note: NoteView, label: string, text?: string): Promise<void> {
     const button = Array.from(note.element.querySelectorAll<HTMLButtonElement>(".notes-conflict-box button"))
         .find(item => item.textContent === label);
@@ -883,6 +891,121 @@ test("Copy link refuses to proceed while a live conflict is unresolved", async (
         expect(editor.state.doc.toString()).toContain("draft");
         expect(store.read(id)?.text).toBe("a\nremote\nc\n");
     }, undefined, { beforeBlockId: async () => { blockRequests++; } });
+});
+
+test("@core a remote edit does not amplify saves during a typing burst", async () => {
+    const base = "crow sails\n\ntreasure map\n";
+    await withPage(base, async ({ store, id, note, editor, clock, saveResults }) => {
+        for (let index = 0; index < 25; index++) {
+            const end = editor.state.doc.line(1).to;
+            editor.dispatch({ changes: { from: end, insert: "x" }, selection: { anchor: 1, head: 4 } });
+            if (index === 4) {
+                store.save({ id, baseRev: 1, text: "crow sails\n\ngolden map\n", author: "agent:deck" });
+                await clock.tick();
+                expect(saveResults()).toHaveLength(1);
+            }
+            await Bun.sleep(80);
+        }
+        const expected = `crow sails${"x".repeat(25)}\n\ngolden map\n`;
+        await waitForStore(() => store.read(id)!.text === expected);
+        await settle();
+        expect(editor.state.doc.toString()).toBe(expected);
+        expect(store.read(id)!.text).toBe(expected);
+        expect(saveResults().length + 1).toBeLessThanOrEqual(3);
+        expect(editor.state.selection.main.anchor).toBe(1);
+        expect(editor.state.selection.main.head).toBe(4);
+        expect(undo(editor)).toBe(true);
+        expect(editor.state.doc.toString()).toContain("\n\ngolden map\n");
+        expect(editor.state.doc.toString()).not.toBe(expected);
+        expect(await note.flush()).toBe(true);
+        expect(store.read(id)!.text).toBe(editor.state.doc.toString());
+    }, undefined, async result => { await Bun.sleep(180); return result; });
+}, 10000);
+
+test("@core remote marks stay on the remote line while later typing remains unsaved", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPage("crow sails\n\ntreasure map\n", async ({ store, id, note, editor, clock, saveResults }) => {
+            editor.dispatch({ changes: { from: 10, insert: " north" } });
+            store.save({ id, baseRev: 1, text: "crow sails\n\ngolden map\n", author: "agent:deck" });
+            await clock.tick();
+            expect(saveResults()).toHaveLength(1);
+            editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " aboard" } });
+            release();
+            await settle();
+            expect(store.read(id)!.text).toBe("crow sails north\n\ngolden map\n");
+            expect(editor.state.doc.toString()).toBe("crow sails north aboard\n\ngolden map\n");
+            expect(saveResults()).toHaveLength(1);
+            const labels = note.element.querySelectorAll(".notes-remote-label");
+            const marked = note.element.querySelectorAll(".notes-remote-line");
+            const lines = Array.from(note.element.querySelectorAll(".cm-line"));
+            const localLine = lines.find(line => line.textContent?.includes("crow sails north aboard"));
+            const remoteLine = lines.find(line => line.textContent?.includes("golden map"));
+            expect(labels).toHaveLength(1);
+            expect(marked).toHaveLength(1);
+            expect(remoteLine).toBe(marked[0]);
+            expect(remoteLine?.contains(labels[0]!)).toBe(true);
+            expect(localLine).toBeDefined();
+            expect(localLine?.classList.contains("notes-remote-line")).toBe(false);
+            expect(localLine?.querySelector(".notes-remote-label")).toBeNull();
+        }, undefined, async result => { await gate; return result; });
+    } finally {
+        release();
+    }
+});
+
+test("@core a conflict and later typing survive an in-flight poll save", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPage("crow\n\nmap\n", async ({ store, id, note, editor, clock, saveResults }) => {
+            editor.dispatch({ changes: { from: 0, to: 4, insert: "pirate" } });
+            store.save({ id, baseRev: 1, text: "raven\n\nmap\n", author: "agent:deck" });
+            await clock.tick();
+            expect(saveResults()).toHaveLength(1);
+            for (const character of " crew") {
+                editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: character } });
+                await Bun.sleep(30);
+            }
+            release();
+            await waitForStore(() => store.conflicts(id, { state: "open" }).conflicts[0]?.mine === "pirate crew");
+            await settle();
+            expect(note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
+            expect(editor.state.doc.toString()).toBe("pirate crew\n\nmap\n");
+            expect(store.read(id)!.text).toBe("raven\n\nmap\n");
+            expect(store.conflicts(id, { state: "open" }).conflicts.map(conflict => conflict.mine)).toEqual(["pirate crew"]);
+            expect(saveResults().length + 1).toBeLessThanOrEqual(3);
+        }, undefined, async result => { await gate; return result; });
+    } finally {
+        release();
+    }
+}, 10000);
+
+test("@core closing flushes typing during an in-flight poll save", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPage("crow\n\nmap\n", async ({ store, id, note, editor, clock, saveResults }) => {
+            editor.dispatch({ changes: { from: 4, insert: " sails" } });
+            store.save({ id, baseRev: 1, text: "crow\n\ngolden map\n", author: "agent:deck" });
+            await clock.tick();
+            expect(saveResults()).toHaveLength(1);
+            editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " north" } });
+            let closed = false;
+            const closing = note.flush().then(saved => { closed = saved; return saved; });
+            editor.dispatch({ changes: { from: editor.state.doc.line(1).to, insert: " aboard" } });
+            await settle();
+            expect(closed).toBe(false);
+            release();
+            expect(await closing).toBe(true);
+            note.destroy();
+            expect(saveResults()).toHaveLength(2);
+            expect(store.read(id)!.text).toBe("crow sails north aboard\n\ngolden map\n");
+        }, undefined, async result => { await gate; return result; });
+    } finally {
+        release();
+    }
 });
 
 test("@core remote edit merges with typing, preserves cursor and undo, and marks only remote text", async () => {

@@ -591,7 +591,7 @@ export class NoteView {
         if (!this.canApply(base.rev)) return;
         const text = "text" in changes ? changes.text : applyPatch(base.text, changes.patch);
         if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) {
-            if (await this.saver.saveNow()) this.showMarks(text, changes.marks);
+            if (await this.saver.saveForPoll()) this.showMarks(text, changes.marks);
             return;
         }
         const applied = this.saver.receive(base.rev, changes.rev, text, () => {
