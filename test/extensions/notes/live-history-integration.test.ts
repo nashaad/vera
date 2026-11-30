@@ -115,6 +115,31 @@ function expectChips(note: NoteView, desktop: FakeDesktop): void {
     expect(desktop.drafts.at(-1)).toBe('Help me capture an idea in my note "Crow chart".');
 }
 
+test("@core a table cell edit saves to the store and appears as one history change", async () => {
+    const base = "intro\n\n| Name | Count |\n| --- | --- |\n| crow | 2 |\n| nest | 3 |\n\nafter\n";
+    const updated = base.replace("crow", "raven");
+    await withPage(base, async ({ store, id, note }) => {
+        const cells = note.element.querySelectorAll<HTMLElement>(".cm-note-table-grid th, .cm-note-table-grid td");
+        expect(cells).toHaveLength(6);
+        cells[2]!.click();
+        const input = note.element.querySelector<HTMLInputElement>(".cm-note-table-input")!;
+        expect(input).not.toBeNull();
+        input.value = "raven";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+        expect(note.text()).toBe(updated);
+        expect(await note.flush()).toBe(true);
+        expect(store.read(id)!.text).toBe(updated);
+        expect(store.revision(id, 1)).toBe(base);
+        button(note.element, "History").click();
+        await settle();
+        const diff = note.element.querySelector(".notes-history-diff")!;
+        expect(diff.querySelector("del")?.textContent).toBe("crow");
+        expect(diff.querySelector("ins")?.textContent).toBe("raven");
+        expect(diff.querySelectorAll("del")).toHaveLength(1);
+        expect(diff.querySelectorAll("ins")).toHaveLength(1);
+    });
+});
+
 test("@core live conflict blocks History until resolved while keeping the draft and chips", async () => {
     const base = "Crow sails north\n\nTreasure waits ashore\n";
     const mine = "Crow sails west\n\nTreasure waits ashore\n";

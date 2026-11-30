@@ -40,6 +40,13 @@ test("wiki images and paragraph embeds remain distinct", () => {
     expect(imageReferences(text)).toEqual(["map.png"]);
 });
 
+test("@core sized images keep image references and wiki-link indexing unchanged", () => {
+    const plain = "![map](./crow.svg) ![map](./crow.svg) ![[./crow.svg]] [[Harbor]]";
+    const sized = "![map|300](./crow.svg) ![map|300x200](./crow.svg) ![[./crow.svg|400]] [[Harbor]]";
+    expect(imageReferences(sized)).toEqual(imageReferences(plain));
+    expect(parseWikiLinks(sized)).toEqual(parseWikiLinks(plain));
+});
+
 test("indexes links inside list items and standalone identified blocks", () => {
     const links = parseWikiLinks([
         "- List item ^listid",

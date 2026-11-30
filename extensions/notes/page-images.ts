@@ -11,11 +11,17 @@ import { MAX_IMAGE_BYTES } from "./image-validation.ts";
 import { PortableFilePaths } from "./portable-paths.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import { zipStream, type ZipEntry } from "./zip-stream.ts";
+import { decodePageRefusal } from "./page-refusal.ts";
+import { NotesRefusal } from "./store/refusal.ts";
 
 const JSON_LIMIT = MAX_NOTE_BYTES * 6 + 256 * 1024;
 const ITEM_ID = /^img_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-class ValidationError extends Error {}
+class ValidationError extends Error {
+    constructor(message: string, readonly status?: 400 | 404 | 409 | 413) {
+        super(message);
+    }
+}
 
 const HOST_VALIDATION_ERRORS: Readonly<Record<string, string>> = {
     "This note changed. Upload again.": "This note changed. Upload again.",
@@ -89,10 +95,10 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         }
     }));
     page.route("upload-finish", (request) => post(request, async () => {
-        const input = object(await readJson(request));
+        const input = requestObject(await readJson(request));
         const uploadId = stringField(input, "uploadId");
         try {
-            if (typeof input.text !== "string") throw new ValidationError("Invalid text.");
+            if (typeof input.text !== "string") throw new ValidationError("Invalid text.", 400);
             const result = await host(page, "image-upload-finish", { uploadId, text: input.text }, request.signal);
             return await uploadResult(page, result, request.signal);
         } catch (error) {
@@ -101,11 +107,11 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         }
     }));
     page.route("upload-abort", (request) => post(request, async () => {
-        const input = object(await readJson(request));
+        const input = requestObject(await readJson(request));
         return await host(page, "image-upload-abort", { uploadId: stringField(input, "uploadId") }, request.signal);
     }));
     page.route("read", (request) => post(request, async () => {
-        const input = object(await readJson(request));
+        const input = requestObject(await readJson(request));
         const doc = stringField(input, "id");
         const meta = await exportMeta(page, doc, request.signal);
         try {
@@ -120,7 +126,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
         } finally {
             await closeExport(page, meta.token);
         }
-    }, 500));
+    }));
     page.route("image", async (request, url) => {
         if (request.method !== "GET") return errorResponse("use GET", 405);
         try {
@@ -138,7 +144,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
                 },
             });
         } catch (error) {
-            return errorResponse(message(error), 404);
+            return errorResponse(message(error), refusalStatus(error));
         }
     });
     page.route("export", async (request, url) => {
@@ -155,7 +161,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
                 headers: { "content-type": "application/zip", "cache-control": "no-store", "x-content-type-options": "nosniff" },
             });
         } catch (error) {
-            return errorResponse(message(error), 400);
+            return errorResponse(message(error), refusalStatus(error));
         }
     });
 }
@@ -288,30 +294,29 @@ async function uploadResult(page: VeraAnnexPageApi, value: unknown, signal: Abor
 }
 
 async function host(page: VeraAnnexPageApi, name: string, value: unknown, signal: AbortSignal): Promise<JsonValue> {
-    try {
-        return await page.host.request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
-    } catch (error) {
-        if (error instanceof Error && Object.hasOwn(HOST_VALIDATION_ERRORS, error.message)) {
-            throw new ValidationError(HOST_VALIDATION_ERRORS[error.message]);
-        }
-        if (error instanceof Error && error.message.startsWith("Conflicting frontmatter key: ")) {
-            throw new ValidationError("The note has a conflicting block metadata key. Edit it before exporting.");
-        }
-        throw error;
+    const result = await page.host.request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    const refusal = decodePageRefusal(result);
+    if (refusal === undefined) return result;
+    if (Object.hasOwn(HOST_VALIDATION_ERRORS, refusal.message)) {
+        throw new ValidationError(HOST_VALIDATION_ERRORS[refusal.message]!, refusal.status);
     }
+    if (refusal.message.startsWith("Conflicting frontmatter key: ")) {
+        throw new ValidationError("The note has a conflicting block metadata key. Edit it before exporting.", refusal.status);
+    }
+    throw refusal;
 }
 
-async function post(request: Request, action: () => Promise<unknown>, errorStatus = 400): Promise<Response> {
+async function post(request: Request, action: () => Promise<unknown>): Promise<Response> {
     if (request.method !== "POST") return errorResponse("use POST", 405);
     try {
         return Response.json(await action(), { headers: { "cache-control": "no-store" } });
     } catch (error) {
-        return errorResponse(message(error), errorStatus);
+        return errorResponse(message(error), refusalStatus(error));
     }
 }
 
 async function readBody(request: Request, limit: number): Promise<Buffer> {
-    if (request.body === null) throw new ValidationError("Missing request body.");
+    if (request.body === null) throw new ValidationError("Missing request body.", 400);
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -320,7 +325,7 @@ async function readBody(request: Request, limit: number): Promise<Buffer> {
             const result = await reader.read();
             if (result.done) break;
             size += result.value.length;
-            if (size > limit) throw new ValidationError("Notes request is too large.");
+            if (size > limit) throw new ValidationError("Notes request is too large.", 413);
             chunks.push(result.value);
         }
     } catch (error) {
@@ -333,7 +338,13 @@ async function readBody(request: Request, limit: number): Promise<Buffer> {
 }
 
 async function readJson(request: Request): Promise<unknown> {
-    return JSON.parse((await readBody(request, JSON_LIMIT)).toString("utf8")) as unknown;
+    const body = await readBody(request, JSON_LIMIT);
+    try {
+        return JSON.parse(body.toString("utf8")) as unknown;
+    } catch (error) {
+        if (error instanceof SyntaxError) throw new ValidationError("Notes request failed.", 400);
+        throw error;
+    }
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -341,16 +352,27 @@ function object(value: unknown): Record<string, unknown> {
     return value as Record<string, unknown>;
 }
 
+function requestObject(value: unknown): Record<string, unknown> {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new ValidationError("Invalid Notes request.", 400);
+    return value as Record<string, unknown>;
+}
+
 function stringField(value: Record<string, unknown>, field: string): string {
     const result = value[field];
-    if (typeof result !== "string" || !result) throw new ValidationError(`Invalid ${field}.`);
+    if (typeof result !== "string" || !result) throw new ValidationError(`Invalid ${field}.`, 400);
     return result;
 }
 
 function requiredQuery(url: URL, name: string): string {
     const value = url.searchParams.get(name);
-    if (value === null || !value) throw new ValidationError(`Missing ${name}.`);
+    if (value === null || !value) throw new ValidationError(`Missing ${name}.`, 400);
     return value;
+}
+
+function refusalStatus(error: unknown): number {
+    if (error instanceof NotesRefusal) return error.status;
+    if (error instanceof ValidationError) return error.status ?? 500;
+    return 500;
 }
 
 function message(error: unknown): string {

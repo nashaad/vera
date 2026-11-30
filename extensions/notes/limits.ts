@@ -1,3 +1,5 @@
+import { NotesRefusal } from "./store/refusal.ts";
+
 export const MAX_NOTE_BYTES = 1024 * 1024;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_UPLOAD_IMAGES = 200;
@@ -13,7 +15,7 @@ export const MAX_NOTE_ZIP_BYTES = MAX_NOTE_BYTES + MAX_NOTE_IMAGE_BYTES
 export function noteBytes(text: string): number {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > MAX_NOTE_BYTES) {
-        throw new Error(`note text exceeds the 1 MiB limit (${MAX_NOTE_BYTES} bytes)`);
+        throw new NotesRefusal(`note text exceeds the 1 MiB limit (${MAX_NOTE_BYTES} bytes)`, 413);
     }
     return bytes;
 }

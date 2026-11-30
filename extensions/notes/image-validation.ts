@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { extname } from "node:path";
 import { MAX_IMAGE_PATH_BYTES } from "./limits.ts";
 
@@ -22,21 +23,22 @@ export function safeImagePath(path: string): boolean {
 
 export function imageMime(name: string): string {
     const type = IMAGE_TYPES[extname(name).toLowerCase()];
-    if (type === undefined) throw new Error("unsupported image extension");
+    if (type === undefined) throw new NotesRefusal("unsupported image extension", 400);
     return type.mime;
 }
 
 export async function validateImage(file: string | Buffer, name: string): Promise<string> {
     const type = IMAGE_TYPES[extname(name).toLowerCase()];
-    if (type === undefined) throw new Error("unsupported image extension");
+    if (type === undefined) throw new NotesRefusal("unsupported image extension", 400);
+    const { default: sharp } = await import("sharp");
     let format: string | undefined;
     try {
-        const { default: sharp } = await import("sharp");
         format = (await sharp(file, { limitInputPixels: 268402689 }).metadata()).format;
-    } catch {
-        throw new Error("invalid image content");
+    } catch (error) {
+        if (Buffer.isBuffer(file)) throw new NotesRefusal("invalid image content", 400);
+        throw error;
     }
-    if (format !== type.format) throw new Error("image content does not match its extension");
+    if (format !== type.format) throw new NotesRefusal("image content does not match its extension", 400);
     return type.mime;
 }
 

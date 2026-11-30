@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
+import { pageRefusal } from "../../../extensions/notes/page-refusal.ts";
+import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 
@@ -46,7 +48,7 @@ test("upload routes preserve the open-conflict refusal", async () => {
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
         host: { request: async (name: string) => {
             if (name === "image-upload-abort") return {};
-            throw new Error(UPLOAD_OPEN_CONFLICTS_ERROR);
+            return pageRefusal(new NotesRefusal(UPLOAD_OPEN_CONFLICTS_ERROR, 409));
         } },
     } as never);
     try {
@@ -56,7 +58,7 @@ test("upload routes preserve the open-conflict refusal", async () => {
         ] as const) {
             const url = new URL(`http://localhost/${name}`);
             const response = await routes.get(name)!(new Request(url.toString(), { method: "POST", body: JSON.stringify(body) }), url);
-            expect(response.status).toBe(400);
+            expect(response.status).toBe(409);
             expect(await response.json()).toEqual({ error: "Resolve open conflicts before uploading into this note." });
         }
     } finally {

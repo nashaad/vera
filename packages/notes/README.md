@@ -32,6 +32,17 @@ Call `view.destroy()` when the editor is no longer needed. `getText` returns the
 show markdown without live-preview decorations. Pass extra CodeMirror
 extensions in `extensions`.
 
+Away from the cursor, wiki links show their title or label and callouts show a
+bold title with a tone for their kind. Task buttons expose their checked state.
+The source remains available on the selected line. Theme colors use `--notes-*`
+CSS variables and have standalone fallbacks.
+
+Images accept the size suffixes `![alt|300](path)`, `![alt|300x200](path)` and
+`![[image.png|300]]`. Hover over or focus an image to drag its width handle;
+Left and Right adjust the width by 10 pixels, and double-click removes the size.
+Read-only preview shows the size without a handle. Source mode shows the original
+Markdown.
+
 To create the CodeMirror state yourself, pass the same initial text to
 `notesExtensions` so it selects the correct line separator:
 
@@ -42,6 +53,34 @@ import { notesExtensions } from "notes";
 const text = "First\r\nSecond\r\n";
 const state = EditorState.create({ doc: text, extensions: notesExtensions({ text }) });
 ```
+
+## Fenced code
+
+Closed fenced code blocks are syntax highlighted in live preview, source and
+read-only editors. The first word after the opening fence selects a language,
+without regard to case. Supported words are:
+
+- JavaScript and JSX: `js`, `mjs`, `cjs`, `javascript`, `jsx`
+- TypeScript and TSX: `ts`, `mts`, `cts`, `typescript`, `tsx`
+- JSON: `json`, `jsonc`
+- HTML and XML: `html`, `xml`
+- CSS: `css`
+- Python: `py`, `python`
+- Shell: `sh`, `bash`, `zsh`, `shell`, `console`
+- YAML: `yaml`, `yml`
+- SQL: `sql`
+- Go: `go`, `golang`
+- Rust: `rs`, `rust`
+- Diff: `diff`, `patch`
+
+Unknown languages and unclosed fences stay plain. Highlighting does not change
+the stored markdown. A registered widget for a fence language still takes
+precedence when its source is not being edited.
+
+The editor uses the CSS properties `--notes-syntax-comment`,
+`--notes-syntax-string`, `--notes-syntax-number`, `--notes-syntax-keyword`,
+`--notes-syntax-function`, `--notes-syntax-type`, `--notes-syntax-property`
+and `--notes-syntax-tag`. Each has a neutral fallback when not set.
 
 ## Remote changes
 
@@ -66,9 +105,9 @@ if (start !== -1) {
 Pass a `widgets` record keyed by fence language. A renderer receives the
 language, the full fenced markdown source and a `replace` function. That
 function replaces only the widget's source range. Use the block's `Edit source`
-button or move the selection inside the block to show the source. Stale widget
-callbacks and writes in a
-read-only editor are ignored.
+button or move the selection inside the block to show the source. The button
+appears on hover, keyboard focus, or a touch device. Stale widget callbacks and
+writes in a read-only editor are ignored.
 
 ```ts
 const view = mountEditor(parent, {
@@ -90,7 +129,14 @@ const view = mountEditor(parent, {
 ```
 
 `resolveEmbed` resolves `![[target]]` to an element or returns `null` to leave
-the source visible. Tables are shown as markdown, not as an editable grid.
+the source visible. For image embeds, `resolveImageEmbed` receives the target
+without its size suffix and returns `{ element, image }` or `null`. Targets it
+does not resolve are passed unchanged to `resolveEmbed`.
+
+Top-level GFM tables appear as editable grids, with controls for rows, columns
+and alignment. Alt+F10 focuses the table toolbar from a cell. A table can also
+be opened as source. Pass `keepSource(from, to)` to keep a table as markdown when
+another decoration needs its lines. The positions are CodeMirror document offsets.
 
 ## Example and tests
 

@@ -76,7 +76,7 @@ test("@core save request accepts snake case folds and rejects malformed updates 
             .run(created.id, at, kept).lastInsertRowid);
         const first = add(0, "one"), second = add(2, "two");
         for (const conflict_updates of [null, [{ id: first, mine: "x", fold_ids: [first] }], [{ id: first, mine: "x", fold_ids: "bad" }], [{ id: first, mine: "x", fold_ids: [second, 0] }]]) {
-            expect((await post("save", { id: created.id, base_rev: 1, text: "changed", conflict_updates } as JsonValue)).status).toBe(500);
+            expect((await post("save", { id: created.id, base_rev: 1, text: "changed", conflict_updates } as JsonValue)).status).toBe(400);
         }
         expect(await json(await post("read", { id: created.id }))).toMatchObject({ rev: 1, text: "one\nbetween\ntwo" });
         expect(await json(await post("save", { id: created.id, base_rev: 1, text: "one\nbetween\ntwo", conflict_updates: [{ id: first, mine: "draft whole", fold_ids: [second] }] }))).toMatchObject({ rev: 1, conflicts: [] });

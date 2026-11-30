@@ -17,6 +17,9 @@ export function installStyle(doc: Document): void {
         .notes-source-content { min-width: 0; padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5); }
         .notes-source-content .cm-editor { min-width: 0; color: var(--vera-text); background: transparent; font-family: var(--vera-font-code); font-size: var(--vera-font-size-code, var(--vera-font-size)); }
         .notes-source-content .cm-editor.cm-focused { outline: none; }
+        .notes-source-content .cm-content { caret-color: var(--vera-focus); }
+        .notes-source-content .cm-cursor, .notes-source-content .cm-dropCursor { border-left-color: var(--vera-focus); }
+        .notes-source-content .cm-selectionBackground { background: var(--vera-selection) !important; }
         .notes-source-content .cm-scroller { font-family: inherit; overflow: auto; }
     `;
     doc.head.append(style);

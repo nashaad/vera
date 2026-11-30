@@ -1,7 +1,9 @@
 import { noteChanges } from "../../notes/changes.ts";
+import { installSyntaxStyles } from "../../notes/browser/syntax-styles.ts";
 import { EditorBuffer } from "../../notes/browser/editor-buffer.ts";
 import { NotesApi, type NoteContent } from "../../notes/browser/api.ts";
 import { PollLoop } from "../../notes/browser/poll-loop.ts";
+import { notesPalette } from "../../notes/browser/palette.ts";
 import { applyPatch, SaveLoop } from "../../notes/browser/save-loop.ts";
 import { installStyle } from "./styles.ts";
 
@@ -11,6 +13,7 @@ interface Context { readonly api: string }
 
 export function mount(root: HTMLElement, context: Context): () => void {
     installStyle(root.ownerDocument);
+    installSyntaxStyles(root.ownerDocument);
     const id = new URL(root.ownerDocument.defaultView!.location.href).searchParams.get("note");
     if (id === null || !/^note_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
         showMessage(root, "No valid note was selected. Open a note from Notes.", true);
@@ -54,6 +57,7 @@ function open(root: HTMLElement, api: NotesApi, id: string, note: NoteContent): 
     notice.hidden = true;
     const editor = doc.createElement("div");
     editor.className = "notes-source-content";
+    editor.style.cssText = notesPalette;
     head.append(title, status);
     page.append(head, notice, editor);
     root.replaceChildren(page);

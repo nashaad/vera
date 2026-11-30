@@ -10,6 +10,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
     const result = await Bun.build({
         entrypoints: [join(import.meta.dir, "browser-entry.ts")],
         target: "browser",
+        format: "esm",
     });
     if (!result.success || !result.outputs[0]) throw new Error(`Browser bundle failed: ${result.logs.join("\n")}`);
     const bundle = await result.outputs[0].text();
@@ -55,7 +56,7 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
 
         await page.evaluate(() => window.notesTest.mount("top\n- [ ] task"));
         await page.evaluate(() => window.notesTest.remote([{ from: 0, to: 0, insert: "prefix " }]));
-        await page.getByRole("button", { name: "Toggle task" }).click();
+        await page.getByRole("checkbox", { name: "Toggle task" }).click();
         expect(await page.evaluate(() => window.notesTest.text())).toBe("prefix top\n- [x] task");
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual(["prefix top\n- [x] task"]);
 
@@ -66,8 +67,18 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         await page.locator(".test-widget").click();
         expect(await page.evaluate(() => window.notesTest.text())).toContain("```demo\nupdated\n```");
         expect(await page.locator(".test-widget").textContent()).toBe("Updated widget");
-        await page.locator(".cm-note-block-widget").filter({ has: page.locator(".test-widget") })
-            .locator(".cm-note-edit-source").click();
+        const widget = page.locator(".cm-note-block-widget").filter({ has: page.locator(".test-widget") });
+        const editSource = widget.locator(".cm-note-edit-source");
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("0");
+        await widget.hover();
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        await page.mouse.move(0, 0);
+        await editSource.focus();
+        expect(await editSource.evaluate(element => document.activeElement === element)).toBe(true);
+        expect(await editSource.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        await page.keyboard.press("Enter");
         expect(await page.locator(".test-widget").count()).toBe(0);
         expect(await page.locator(".cm-content").textContent()).toContain("```demo");
         await page.evaluate(() => window.notesTest.select(0));
@@ -86,11 +97,127 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual([]);
 
         await page.evaluate(() => window.notesTest.mount("top\n- [ ] task", true));
-        expect(await page.getByRole("button", { name: "Toggle task" }).isDisabled()).toBe(true);
+        expect(await page.getByRole("checkbox", { name: "Toggle task" }).isDisabled()).toBe(true);
         await editor.click();
         await page.keyboard.type("no change");
         expect(await page.evaluate(() => window.notesTest.text())).toBe("top\n- [ ] task");
         expect(await page.evaluate(() => window.notesTest.changes())).toEqual([]);
+
+        const wiki = "intro\n[[Crow|captain]]\nend";
+        await page.evaluate(value => window.notesTest.mount(value), wiki);
+        expect(await page.locator(".cm-note-wiki").textContent()).toBe("captain");
+        const wikiStart = wiki.indexOf("[[");
+        await page.evaluate(pos => window.notesTest.select(pos), wikiStart);
+        expect(await page.locator(".cm-content").textContent()).toContain("[[Crow|captain]]");
+        await editor.focus();
+        for (let offset = 1; offset <= "[[Crow|captain]]".length; offset++) {
+            await page.keyboard.press("ArrowRight");
+            expect(await page.evaluate(() => window.notesTest.selection())).toBe(wikiStart + offset);
+        }
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wiki);
+
+        const layout = "intro\n> [!warning] Reef\n> Watch\nafter quote\n\n![map](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)\nafter image";
+        await page.evaluate(value => window.notesTest.mount(value), layout);
+        await page.locator(".cm-note-image").waitFor();
+        for (const [label, prefix] of [["after quote", "Q"], ["after image", "I"]] as const) {
+            const target = page.locator(".cm-line").filter({ hasText: label });
+            const box = await target.boundingBox();
+            if (!box) throw new Error(`Missing line: ${label}`);
+            await target.click({ position: { x: 1, y: box.height / 2 } });
+            await page.keyboard.type(prefix);
+        }
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(layout.replace("after quote", "Qafter quote").replace("after image", "Iafter image"));
+
+        const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>').toString("base64");
+        const imageText = `intro\n![map|300x500](data:image/svg+xml;base64,${svg})\nafter image`;
+        await page.evaluate(value => window.notesTest.mount(value), imageText);
+        const image = page.locator(".cm-note-image");
+        await image.waitFor();
+        await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".cm-note-image")?.complete);
+        const initial = await image.boundingBox();
+        if (!initial) throw new Error("Image was not rendered");
+        expect(initial.width).toBe(300);
+        expect(initial.height).toBe(500);
+        await image.hover();
+        const handle = page.getByRole("button", { name: "Resize image" });
+        expect(await handle.evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+        const grip = await handle.boundingBox();
+        if (!grip) throw new Error("Resize handle was not rendered");
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + grip.width / 2 + 60, grip.y + grip.height / 2, { steps: 5 });
+        expect(await image.evaluate(element => (element as HTMLElement).style.width)).toBe("360px");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText);
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|360"));
+
+        await page.evaluate(() => window.notesTest.select(0));
+        await editor.focus();
+        const modifier = process.platform === "darwin" ? "Meta" : "Control";
+        await page.keyboard.press(`${modifier}+Z`);
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText);
+        await page.keyboard.press(`${modifier}+Shift+Z`);
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|360"));
+        await handle.focus();
+        await page.keyboard.press("ArrowRight");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "|370"));
+        await handle.dblclick();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", ""));
+
+        const afterImage = page.locator(".cm-line").filter({ hasText: "after image" });
+        const afterBox = await afterImage.boundingBox();
+        if (!afterBox) throw new Error("Missing line after resized image");
+        await afterImage.click({ position: { x: 1, y: afterBox.height / 2 } });
+        await page.keyboard.type("I");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(imageText.replace("|300x500", "").replace("after image", "Iafter image"));
+
+        await page.evaluate(value => window.notesTest.mount(value, true), imageText);
+        await page.locator(".cm-note-image").waitFor();
+        expect(await page.getByRole("button", { name: "Resize image" }).count()).toBe(0);
+
+        const oversized = imageText.replace("|300x500", "|3000x500");
+        await page.evaluate(value => window.notesTest.mount(value, false, true), oversized);
+        await page.locator(".cm-note-image").waitFor();
+        const bounds = await page.locator(".cm-note-image").evaluate(element => ({
+            image: element.getBoundingClientRect().width,
+            line: element.closest(".cm-line")!.getBoundingClientRect().width,
+        }));
+        expect(bounds.image).toBeLessThanOrEqual(bounds.line);
+
+        const wikiImage = "intro\n![[crow.png|300]]\nafter block";
+        await page.evaluate(value => window.notesTest.mount(value, false, true), wikiImage);
+        await page.locator(".cm-note-block-widget .cm-note-image").waitFor();
+        const blockHandle = page.getByRole("button", { name: "Resize image" });
+        await page.locator(".cm-note-image").hover();
+        const blockGrip = await blockHandle.boundingBox();
+        if (!blockGrip) throw new Error("Block resize handle was not rendered");
+        await page.mouse.move(blockGrip.x + blockGrip.width / 2, blockGrip.y + blockGrip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(blockGrip.x + blockGrip.width / 2 + 50, blockGrip.y + blockGrip.height / 2, { steps: 5 });
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wikiImage.replace("|300", "|350"));
+        const editBlock = page.getByRole("button", { name: "Edit source" });
+        await editBlock.focus();
+        await page.keyboard.press("Enter");
+        expect(await page.locator(".cm-content").textContent()).toContain("![[crow.png|350]]");
+        await page.evaluate(() => window.notesTest.select(0));
+        const afterBlock = page.locator(".cm-line").filter({ hasText: "after block" });
+        const blockBox = await afterBlock.boundingBox();
+        if (!blockBox) throw new Error("Missing line after resized block image");
+        await afterBlock.click({ position: { x: 1, y: blockBox.height / 2 } });
+        await page.keyboard.type("I");
+        expect(await page.evaluate(() => window.notesTest.text())).toBe(wikiImage.replace("|300", "|350").replace("after block", "Iafter block"));
+
+        const code = "# Crow\n\n```sql\nSELECT 'sail'\n```\n\n```rust\nfn sail() {}\n```\n";
+        for (const [readOnly, source] of [[false, false], [false, true], [true, false]] as const) {
+            await page.evaluate(([text, readOnly, showSource]) => window.notesTest.mount(text, readOnly, false, showSource), [code, readOnly, source] as const);
+            await page.locator(".cm-notes-syntax-keyword").first().waitFor();
+            expect(await page.locator(".cm-notes-syntax-keyword").allTextContents()).toContain("SELECT");
+            expect(await page.locator(".cm-notes-syntax-keyword").allTextContents()).toContain("fn");
+            expect(await page.locator(".cm-notes-syntax-string").allTextContents()).toContain("'sail'");
+            expect(await page.evaluate(() => window.notesTest.text())).toBe(code);
+        }
+
     } finally {
         try {
             await context?.close();

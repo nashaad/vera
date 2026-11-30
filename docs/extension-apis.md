@@ -560,6 +560,29 @@ temporary and are not restored from the saved layout. Open in your browser opens
 it in the system browser. If the right pane cannot take another page, Vera shows
 a notice instead.
 
+Pages can use the shell's `--vera-*` CSS variables to follow the desktop's
+chosen or previewed theme and Appearance settings without a page API. Outside
+that desktop, the shell uses light or dark values from the system color scheme.
+The variables include:
+
+- Surfaces: `--vera-surface` and its `-sidebar`, `-panel`, `-raised`, `-menu`,
+  `-input`, `-hover`, `-selected` and `-code` variants; `--vera-titlebar`,
+  `--vera-tab-active` and `--vera-tab-inactive`.
+- Colors: `--vera-border`, `--vera-border-input`, `--vera-focus`, `--vera-text`
+  and its `-muted`, `-dim` and `-disabled` variants, `--vera-link`,
+  `--vera-accent`, `--vera-accent-text`, `--vera-badge`, `--vera-badge-text`,
+  `--vera-danger`, `--vera-warning`, `--vera-success`, `--vera-diff-added`,
+  `--vera-diff-removed`, `--vera-selection`, `--vera-scrollbar`,
+  `--vera-menu-check` and the `--vera-slider-*` colors.
+- Syntax: `--vera-syntax-comment`, `--vera-syntax-keyword`,
+  `--vera-syntax-string`, `--vera-syntax-number`, `--vera-syntax-function`,
+  `--vera-syntax-type`, `--vera-syntax-property` and `--vera-syntax-tag`.
+- Values: `--vera-shadow`, `--vera-shadow-knob`, `--vera-font-ui`,
+  `--vera-font-code`, `--vera-font-size` and its `-code`, `-label`, `-body`
+  and `-chat` variants, `--vera-radius` and its `-sm`, `-lg` and `-xl`
+  variants, `--vera-space`, `--vera-row-height`, `--vera-motion` and its
+  `-slow`, `-long` and `-loop` variants.
+
 The `server` module runs in the annex and exports `activatePage(page)`:
 
 ```ts

@@ -282,6 +282,17 @@ Search notes by title or text, and use Next page or First page to browse the
 results. Choose New note in the page header to create a note, then edit its title
 and text. Notes and Markdown source follow the desktop theme and Appearance settings.
 
+The Vera editor previews Markdown as you edit. A wiki link shows its title or
+label; place the cursor on its line to see its source. Callouts show their title
+and color, and task checkboxes can be toggled. A rendered block's Edit source
+button appears on hover, keyboard focus, or a touch device.
+
+Size an image with `![alt|300](path)`, `![alt|300x200](path)`, or
+`![[image.png|300]]`. Hover over or focus the image and drag its right handle to
+set its width. With the handle focused, Left and Right change the width by 10
+pixels; double-click the handle to remove the size. Read-only previews show the
+saved size without a handle.
+
 In a note's header, Open with lists the Vera editor, Markdown source, and
 other available editor extensions in that order. Markdown source shows the raw
 Markdown and paragraph IDs as text, including images, embeds and links. It does
@@ -301,9 +312,20 @@ separately to include selected editor text, or the whole open note when nothing
 is selected. If the selection or note is too large, nothing is attached and the
 page asks for a smaller selection.
 
+In the Vera editor, top-level GFM tables appear as grids. Select a cell to
+edit it, use the table controls to change rows, columns and alignment, or choose
+Edit source to edit the Markdown. Tab and Shift+Tab move between cells, Escape
+leaves the grid, and Alt+F10 focuses the table toolbar.
+
 Text saves 800 ms after you stop typing. Press Cmd+S (Ctrl+S on Windows and
 Linux) to save without waiting. The title saves when you finish editing it.
 Notes are stored locally in the Vera home. A note can hold up to 1 MiB of text.
+
+The Vera editor, Markdown source and read-only embeds color code in closed fences
+for JavaScript, JSX, TypeScript, TSX, JSON, HTML, XML, CSS, Python, shell, YAML,
+SQL, Go, Rust and diff. Put the language name or its usual abbreviation after
+the opening fence. Unknown languages and unclosed fences stay plain. Coloring
+does not change the saved Markdown.
 
 In the Notes page header, choose Upload > Files to select a Markdown `.md` file
 and its images, or Upload > Folder to select a folder. If the selection contains
@@ -401,7 +423,8 @@ its own pane returns to its list. The saved default remains.
 
 In the Vera editor, type `[[Crow's nest]]` to link to a note. To link to a
 paragraph, right-click it and choose Copy link to paragraph, then paste the link into
-another note. The copied title escapes `\`, `#`, `]` and `|`; when typing a link
+another note. If copying fails, Notes shows the link so you can select and copy it.
+The copied title escapes `\`, `#`, `]` and `|`; when typing a link
 by hand, add a backslash before those characters in the title. Cmd-click a link
 (Ctrl-click on Windows and Linux) to open its target; a paragraph link opens at
 that paragraph. On macOS, Control-click opens the context menu instead. Prefix a
@@ -1854,7 +1877,10 @@ closing the sheet; closing restores the last saved theme. Reloading during a
 preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
-already uses it.
+already uses it. Annex pages in the desktop, including Notes, Usage and
+Artifacts, follow the chosen or previewed theme and Appearance settings. An
+annex page opened in a browser, or in an older desktop, uses the system's
+light or dark color scheme instead.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and

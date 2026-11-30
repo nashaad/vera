@@ -1,3 +1,4 @@
+import { NotesRefusal } from "./store/refusal.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ export class ImageResults {
         const json = JSON.stringify(value);
         const bytes = Buffer.byteLength(json);
         if (bytes < 900000) return value;
-        if (bytes > MAX_BYTES || this.entries.size >= MAX_RESULTS) throw new Error("image upload result limit exceeded");
+        if (bytes > MAX_BYTES || this.entries.size >= MAX_RESULTS) throw new NotesRefusal("image upload result limit exceeded", 413);
         mkdirSync(this.directory, { recursive: true, mode: 0o700 });
         const token = randomBytes(32).toString("hex");
         const path = join(this.directory, token);
@@ -40,11 +41,12 @@ export class ImageResults {
     }
 
     read(value: unknown): { data: string; next: number | null } {
-        if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid result request");
+        if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NotesRefusal("invalid result request", 400);
         const { token, offset } = value as Record<string, unknown>;
-        if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token) || !Number.isSafeInteger(offset) || (offset as number) < 0) throw new Error("invalid result request");
+        if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token) || !Number.isSafeInteger(offset) || (offset as number) < 0) throw new NotesRefusal("invalid result request", 400);
         const entry = this.entries.get(token);
-        if (entry === undefined || (offset as number) >= entry.bytes) throw new Error("invalid result token or offset");
+        if (entry === undefined) throw new NotesRefusal("invalid result token or offset", 404);
+        if ((offset as number) >= entry.bytes) throw new NotesRefusal("invalid result token or offset", 400);
         const size = Math.min(65536, entry.bytes - (offset as number));
         const buffer = Buffer.alloc(size);
         const fd = openSync(join(this.directory, token), "r");

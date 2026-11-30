@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
+import { pageRefusal } from "../../../extensions/notes/page-refusal.ts";
+import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 
 const token = "a".repeat(64);
@@ -46,10 +48,12 @@ test("HTTP export aborts on a midstream host failure and closes its snapshot", a
 });
 
 test("routes hide host and filesystem errors and retain fixed validation", async () => {
-    let failure = "secret /profile/notes.db";
+    let failure: Error = new Error("secret /profile/notes.db");
+    let filesystem = false;
     const fixture = setup((name) => {
-        if (name === "image-lookup" && failure === "filesystem") return { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", mime: "image/png", size: 1 };
-        throw new Error(failure);
+        if (name === "image-lookup" && filesystem) return { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", mime: "image/png", size: 1 };
+        if (failure instanceof NotesRefusal) return pageRefusal(failure);
+        throw failure;
     });
     try {
         for (const route of ["upload-start", "read"]) {
@@ -58,28 +62,33 @@ test("routes hide host and filesystem errors and retain fixed validation", async
         }
         let response = await fetch(new URL("export?doc=crow", fixture.server.url));
         expect(await response.json()).toEqual({ error: "Notes request failed." });
-        failure = "filesystem";
+        filesystem = true;
         response = await fetch(new URL("image?doc=crow&path=a.png", fixture.server.url));
         expect(await response.json()).toEqual({ error: "Notes request failed." });
         response = await fetch(new URL("image?doc=crow", fixture.server.url));
         expect(await response.json()).toEqual({ error: "Missing path." });
-        for (const [input, output] of [
-            ["duplicate upload path", "duplicate upload path"],
-            ["This note changed. Upload again.", "This note changed. Upload again."],
-            ["image path contains a Markdown directory", "Image path contains a Markdown directory."],
-            ["note exceeds the 1,000 image link limit", "The note exceeds the 1,000 image link limit."],
-            ["file path exceeds the 1,024 byte limit", "File path exceeds the 1,024 byte limit."],
-            ["note text exceeds 1 MiB or has an invalid size", "Note text exceeds 1 MiB or has an invalid size."],
-            ["image exceeds 10 MiB or has an invalid size", "Image exceeds 10 MiB or has an invalid size."],
-            ["upload exceeds the 200 image limit", "An upload can include at most 200 images."],
-            ["upload images exceed the 128 MiB limit", "Upload images exceed the 128 MiB limit."],
-            ["invalid image content", "The image content is invalid."],
+        for (const [input, output, status] of [
+            ["duplicate upload path", "duplicate upload path", 400],
+            ["This note changed. Upload again.", "This note changed. Upload again.", 409],
+            ["image path contains a Markdown directory", "Image path contains a Markdown directory.", 400],
+            ["note exceeds the 1,000 image link limit", "The note exceeds the 1,000 image link limit.", 413],
+            ["file path exceeds the 1,024 byte limit", "File path exceeds the 1,024 byte limit.", 413],
+            ["note text exceeds 1 MiB or has an invalid size", "Note text exceeds 1 MiB or has an invalid size.", 413],
+            ["image exceeds 10 MiB or has an invalid size", "Image exceeds 10 MiB or has an invalid size.", 413],
+            ["upload exceeds the 200 image limit", "An upload can include at most 200 images.", 413],
+            ["upload images exceed the 128 MiB limit", "Upload images exceed the 128 MiB limit.", 413],
+            ["invalid image content", "The image content is invalid.", 400],
         ] as const) {
-            failure = input;
+            failure = new NotesRefusal(input, status);
             response = await fetch(new URL("upload-start", fixture.server.url), { method: "POST", body: "{}" });
+            expect(response.status).toBe(status);
             expect(await response.json()).toEqual({ error: output });
         }
-        failure = "duplicate upload path /profile/secret";
+        failure = new Error("invalid image content");
+        response = await fetch(new URL("upload-start", fixture.server.url), { method: "POST", body: "{}" });
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: "Notes request failed." });
+        failure = new Error("duplicate upload path /profile/secret");
         response = await fetch(new URL("upload-start", fixture.server.url), { method: "POST", body: "{}" });
         expect(await response.json()).toEqual({ error: "Notes request failed." });
     } finally { fixture.close(); }

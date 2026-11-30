@@ -1,12 +1,16 @@
+import { notesPalette } from "./palette.ts";
+import { installSyntaxStyles } from "./syntax-styles.ts";
+
 const STYLE_ID = "notes-page-style";
 
 export function installStyle(): void {
+    installSyntaxStyles(document);
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
         .page:has(.notes-page) { max-width: calc(var(--vera-space) * 300); padding: calc(var(--vera-space) * 6.5) calc(var(--vera-space) * 4) calc(var(--vera-space) * 10); }
-        .notes-page { min-width: 0; color: var(--vera-text); font-family: var(--vera-font-ui); }
+        .notes-page { ${notesPalette} min-width: 0; color: var(--vera-text); font-family: var(--vera-font-ui); }
         .notes-header, .notes-tools, .notes-paging, .notes-editor-head { display: flex; align-items: center; gap: calc(var(--vera-space) * 3); }
         .notes-header { justify-content: space-between; margin-bottom: calc(var(--vera-space) * 4); flex-wrap: wrap; }
         .notes-header h1 { margin: 0; font-size: calc(var(--vera-font-size) * 22 / 13); font-weight: 500; letter-spacing: calc(var(--vera-font-size) * -0.22 / 13); }
@@ -69,6 +73,9 @@ export function installStyle(): void {
         .notes-editor-content[hidden] { display: none; }
         .notes-editor-content .cm-editor { min-height: calc(var(--vera-row-height) * 10); font-family: var(--vera-font-ui); font-size: var(--vera-font-size-chat, var(--vera-font-size-body)); line-height: 1.6; background: transparent; }
         .notes-editor-content .cm-editor.cm-focused { outline: none; }
+        .notes-editor-content .cm-content { caret-color: var(--vera-focus); }
+        .notes-editor-content .cm-cursor, .notes-editor-content .cm-dropCursor { border-left-color: var(--vera-focus); }
+        .notes-editor-content .cm-selectionBackground { background: var(--vera-selection) !important; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
         .notes-editor-content :is(.cm-note-h1, .cm-note-h2, .cm-note-h3, .cm-note-h4, .cm-note-h5, .cm-note-h6) { font-weight: 500 !important; }
         .notes-conflict-label { font-weight: 500; }
