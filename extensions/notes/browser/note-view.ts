@@ -7,7 +7,7 @@ import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
 import { blockAt, blocks, mapBlock } from "../blocks.ts";
-import { noteChanges } from "../changes.ts";
+import { noteChanges, refineNoteChanges } from "../changes.ts";
 import type { ConflictChoice, NoteConflict, NoteConflictUpdate, NoteMark } from "../types.ts";
 import { type NoteContent, NotesApi, NotesApiError, NotesOfflineError, NotesRequestError, OFFLINE_MESSAGE } from "./api.ts";
 import { saveErrorMessage } from "./save-error.ts";
@@ -1462,7 +1462,7 @@ export class NoteView {
                 }
                 return [{ ...conflict, foldIds: live.foldIds }];
             });
-            result = prepareConflictSave(sent, saved, current, { ...context, conflicts }, rows);
+            result = prepareConflictSave(sent, saved, current, { ...context, conflicts }, rows, this.buffer.insertionDuringSave());
             mapped = result.conflicts;
         } else {
             const base = rows.length === 0 ? sent : mergeBase ?? this.saver.snapshot().text;
@@ -1493,7 +1493,7 @@ export class NoteView {
             if (used.size !== rows.length) throw new UntrackedConflictError();
         }
         this.applyingRemote = true;
-        try { this.buffer.applyRemote(noteChanges(current, result.text)); }
+        try { this.buffer.applyRemote(refineNoteChanges(current, noteChanges(current, result.text))); }
         finally { this.applyingRemote = false; }
         this.conflicts.replace(mapped);
         for (const conflict of rows) {

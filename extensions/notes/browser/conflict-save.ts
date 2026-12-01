@@ -1,6 +1,6 @@
-import { noteChanges } from "../changes.ts";
+import { noteChanges, refineNoteChanges, splitsTextPair } from "../changes.ts";
 import { merge3 } from "../core/merge3.ts";
-import type { NoteConflict } from "../types.ts";
+import type { NoteConflict, NoteTextChange } from "../types.ts";
 import { ConflictBuffer, type LiveConflict, UntrackedConflictError } from "./conflict-buffer.ts";
 import { placeConflict } from "./conflict-placement.ts";
 import { mapConflictRange, sourceChangeSet } from "./source-change-set.ts";
@@ -22,6 +22,7 @@ export function prepareConflictSave(
     current: string,
     snapshot: ConflictSaveSnapshot,
     rows: readonly NoteConflict[],
+    insertion?: NoteTextChange,
 ): { text: string; conflicts: readonly LiveConflict[] } {
     const prior = new ConflictBuffer();
     prior.replace(snapshot.conflicts);
@@ -72,18 +73,48 @@ export function prepareConflictSave(
     }
     visible += saved.slice(position);
     const result = merge3(snapshot.text, current, visible);
-    if (!result.ok || result.conflicts.length > 0) throw new UntrackedConflictError();
+    if (!result.ok) throw new UntrackedConflictError();
 
     const tracked = new ConflictBuffer();
-    tracked.replace(conflicts);
-    tracked.map(noteChanges(visible, result.text), visible);
-    if (tracked.isPaused()) throw new UntrackedConflictError();
-    const next = tracked.list(result.text);
+    let text = result.text;
+    const rebased = rebaseInsertion(snapshot.text, current, visible, insertion);
+    if (rebased !== undefined) {
+        text = visible.slice(0, rebased.from) + rebased.insert + visible.slice(rebased.from);
+        const checked = merge3(visible, text, visible);
+        if (!checked.ok || checked.conflicts.length > 0 || checked.text !== text) throw new UntrackedConflictError();
+        tracked.replace(conflicts.map(conflict => {
+            if (rebased.from <= conflict.from) {
+                return { ...conflict, from: conflict.from + rebased.insert.length, to: conflict.to + rebased.insert.length };
+            }
+            if (rebased.from < conflict.to) return { ...conflict, to: conflict.to + rebased.insert.length };
+            return conflict;
+        }));
+    } else {
+        if (result.conflicts.length > 0) throw new UntrackedConflictError();
+        tracked.replace(conflicts);
+        tracked.map(noteChanges(visible, text), visible);
+        if (tracked.isPaused()) throw new UntrackedConflictError();
+    }
+    const next = tracked.list(text);
     const nextIds = new Set(next.map(conflict => conflict.id));
     for (const conflict of conflicts) {
         if (conflict.mineInDocument !== false && !nextIds.has(conflict.id)) throw new UntrackedConflictError();
     }
-    return { text: result.text, conflicts: next };
+    return { text, conflicts: next };
+}
+
+function rebaseInsertion(base: string, current: string, visible: string, insertion: NoteTextChange | undefined): NoteTextChange | undefined {
+    if (insertion === undefined || insertion.from !== insertion.to || insertion.insert.length === 0
+        || insertion.from < 0 || insertion.from > base.length || splitsTextPair(base, insertion.from)
+        || current !== base.slice(0, insertion.from) + insertion.insert + base.slice(insertion.from)) return undefined;
+    let shift = 0;
+    for (const change of refineNoteChanges(base, noteChanges(base, visible))) {
+        if (insertion.from > change.from && insertion.from < change.to) return undefined;
+        if (change.to <= insertion.from) shift += change.insert.length - (change.to - change.from);
+    }
+    const from = insertion.from + shift;
+    if (splitsTextPair(visible, from)) return undefined;
+    return { from, to: from, insert: insertion.insert };
 }
 
 function overlap(left: SavedRegion, right: SavedRegion): boolean {
