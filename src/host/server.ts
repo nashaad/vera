@@ -110,6 +110,7 @@ import type { ScheduleOperation } from "../scheduler/types.ts";
 import {
     HOST_CAPABILITY_AGENT_ATTACHMENT_RELEASE,
     HOST_CAPABILITY_AGENT_ATTACH_RESUME,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_BRANCH_COMPACTION_BARRIERS,
     HOST_CAPABILITY_AGENT_BRANCH_INITIAL_MESSAGES,
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
@@ -135,6 +136,7 @@ import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
 const MAX_PENDING_EXTENSION_REQUESTS = 16;
 const MAX_PENDING_HISTORY_PAGES = 1;
+const MAX_PENDING_BACKGROUND_COMMAND_COUNTS = 4;
 // Idle time, not elapsed time: a frame carrying a large transcript or an attachment streams for longer than this and must not be mistaken for a stalled client.
 const REQUEST_TIMEOUT_MS = 1_000;
 const REQUEST_CEILING_MS = 60_000;
@@ -276,6 +278,8 @@ export interface StartHostServerOptions {
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>;
     readonly readAgentTree?: (rootAgentId: string) => readonly string[];
+    /** The attached agent's own live background command count, undefined when the host has no entry for it. */
+    readonly readBackgroundCommandCount?: (agentId: string) => number | undefined;
     readonly listAgents?: () =>
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>;
@@ -702,6 +706,7 @@ async function startListener(
             options.storageCleanup,
             options.readNewSessionAgents,
             options.readFolderCustomizations,
+            options.readBackgroundCommandCount,
             options.checkpointStores,
             options.handleExtensionRequest,
             options.stopWhenIdle,
@@ -1040,6 +1045,7 @@ function receiveConnection(
     storageCleanup: StartHostServerOptions["storageCleanup"],
     readNewSessionAgents: StartHostServerOptions["readNewSessionAgents"],
     readFolderCustomizations: StartHostServerOptions["readFolderCustomizations"],
+    readBackgroundCommandCount: StartHostServerOptions["readBackgroundCommandCount"],
     checkpointStores: ((
         destination: string,
     ) => Promise<{
@@ -1103,6 +1109,7 @@ function receiveConnection(
     let sentSessionTitle: { readonly title: string | undefined } | undefined;
     const extensionRequests = new Set<AbortController>();
     const extensionRequestIds = new Set<string>();
+    const backgroundCommandCountIds = new Set<string>();
     let pendingBranchId: string | undefined;
 
     const send = (
@@ -1147,6 +1154,7 @@ function receiveConnection(
         }
         extensionRequests.clear();
         extensionRequestIds.clear();
+        backgroundCommandCountIds.clear();
         attachmentClosed?.();
         attachmentClosed = undefined;
         if (pendingBranchId !== undefined) {
@@ -1293,6 +1301,7 @@ function receiveConnection(
             }
             extensionRequests.clear();
             extensionRequestIds.clear();
+            backgroundCommandCountIds.clear();
             void deferredStops.catch(() => []).then((roots) => {
                 for (const rootId of roots) void interactiveAttachments.closeIfReady(rootId).catch(() => undefined);
                 return send({ type: "detached" });
@@ -1340,6 +1349,7 @@ function receiveConnection(
             for (const controller of extensionRequests) controller.abort();
             extensionRequests.clear();
             extensionRequestIds.clear();
+            backgroundCommandCountIds.clear();
             void interactiveAttachments.release(releasedLease, releasedAgentId, releasedClientId, message.policy).then(
                 async ({ remaining, rootsToStop, ignoredLeaseIds }) => {
                     if (rootsToStop.length === 0) {
@@ -1394,6 +1404,44 @@ function receiveConnection(
                 && extensionRequestIds.has(message.request_id)
             ).catch(() => socket.destroy()).finally(() => {
                 extensionRequestIds.delete(message.request_id);
+            });
+            return;
+        }
+        if (message.type === "read_background_command_count") {
+            const countedAgentId = attachedAgentId;
+            if (
+                countedAgentId === undefined
+                || !attachedCapabilities.includes(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT)
+            ) {
+                finished = true;
+                attachment.detach();
+                attachment = undefined;
+                void send({
+                    type: "protocol_error",
+                    reason: "unsupported_or_invalid_command",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            if (
+                backgroundCommandCountIds.has(message.request_id)
+                || backgroundCommandCountIds.size >= MAX_PENDING_BACKGROUND_COMMAND_COUNTS
+            ) {
+                socket.destroy();
+                return;
+            }
+            backgroundCommandCountIds.add(message.request_id);
+            void send(() => {
+                const count = readBackgroundCommandCount?.(countedAgentId);
+                return {
+                    type: "background_command_count",
+                    request_id: message.request_id,
+                    ...(count === undefined ? {} : { count }),
+                };
+            }, () =>
+                !finished
+                && backgroundCommandCountIds.has(message.request_id)
+            ).catch(() => socket.destroy()).finally(() => {
+                backgroundCommandCountIds.delete(message.request_id);
             });
             return;
         }

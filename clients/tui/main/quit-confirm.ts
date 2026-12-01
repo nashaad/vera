@@ -25,14 +25,15 @@ export async function beginQuitConfirmation(rt: TuiRuntime): Promise<void> {
     const other = current === rt.client ? sidebar : rt.client;
     const summary = await quitBackgroundCommandSummary(
         rt.dependencies.listSessionPage,
-        current.agentId,
-        other?.agentId,
+        current,
+        other,
     );
 
     if (rt.shuttingDown || rt.sessionCloseConfirm !== undefined
         || focusedAgentClient(rt) !== current
         || rt.hostedSidebar.pane?.client !== sidebar) return;
     if (!shouldConfirmQuit(summary.total)) {
+        if (summary.unknown) rt.keepRunningOnExit = true;
         rt.renderer.destroy();
         return;
     }

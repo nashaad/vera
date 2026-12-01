@@ -9,6 +9,7 @@ import { isToolApprovalUiRequestUpdate } from "../../src/engine/protocol.ts";
 import { listAgentPageThroughHost } from "../../src/host/agent-list-client.ts";
 import { createAgentThroughHost } from "../../src/host/agent-start-client.ts";
 import { attachAgent, type AttachedAgentClient } from "../../src/host/attached-client.ts";
+import { HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT } from "../../src/host/capabilities.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
 import * as supervisor from "../../src/host/pool/supervisor.ts";
 import { readPoolWorkerPids } from "../support/pool-worker-pids.ts";
@@ -91,7 +92,11 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         poolPids = await readPoolWorkerPids(home);
         const agent = await createAgentThroughHost(host.server.socketPath, home);
         const socketPath = agent.location!.socket_path;
-        client = await attachAgent({ socketPath, agentId: agent.id });
+        client = await attachAgent({
+            socketPath,
+            agentId: agent.id,
+            requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+        });
         expect((await client.receive()).type).toBe("history");
         await waitUntil(async () => (await listAgentPageThroughHost(host!.server.socketPath))
             .agents.some((summary) => summary.id === agent.id));
@@ -103,6 +108,7 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         const started = await listAgentPageThroughHost(host.server.socketPath);
         expect(started.agents.find((summary) => summary.id === agent.id))
             .toMatchObject({ background_commands: 1 });
+        expect(await client.readBackgroundCommandCount()).toBe(1);
         await receiveTurnFinished(client);
 
         await client.send({ type: "prompt", content: "Kill the background command." });
@@ -110,6 +116,7 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         const stopped = await listAgentPageThroughHost(host.server.socketPath);
         expect(stopped.agents.find((summary) => summary.id === agent.id))
             .not.toHaveProperty("background_commands");
+        expect(await client.readBackgroundCommandCount()).toBe(0);
         await receiveTurnFinished(client);
         await waitForExit(processPid);
     } finally {

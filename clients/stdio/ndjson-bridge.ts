@@ -212,6 +212,10 @@ export async function runAttachedStdioBridge(
                     void forwardHistoryPage(message.request_id, message.before);
                     continue;
                 }
+                if (message.type === "read_background_command_count") {
+                    void forwardBackgroundCommandCount(message.request_id);
+                    continue;
+                }
                 try {
                     await client.send(message);
                 } catch (error) {
@@ -242,6 +246,21 @@ export async function runAttachedStdioBridge(
             fail(error);
             throw error;
         }
+    }
+
+    async function forwardBackgroundCommandCount(requestId: string): Promise<void> {
+        let count: number | undefined;
+        try {
+            count = await client.readBackgroundCommandCount();
+        } catch {
+            // The reply without a count is the failure answer.
+        }
+        if (stopping) return;
+        writeJson(output, {
+            type: "background_command_count",
+            request_id: requestId,
+            ...(count === undefined ? {} : { count }),
+        });
     }
 
     async function forwardHistoryPage(requestId: string, before: string): Promise<void> {

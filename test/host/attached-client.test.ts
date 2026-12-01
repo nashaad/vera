@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { afterEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 
 import type {
@@ -20,6 +20,7 @@ import { NO_BACKGROUND_AGENTS } from "../../src/host/background-agents.ts";
 import {
     HOST_CAPABILITY_AGENT_ATTACH_RESUME,
     HOST_CAPABILITY_AGENT_ATTACHMENT_RELEASE,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
 } from "../../src/host/capabilities.ts";
@@ -1656,6 +1657,189 @@ for (const action of ["detach", "release"] as const) {
     });
 }
 
+socketTest("a background command count is read from the host that serves the attachment", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const first = client.readBackgroundCommandCount();
+        await host.requestsReceived(1);
+        host.reply({ type: "background_command_count", request_id: host.requests[0], count: 3 });
+        await expect(first).resolves.toBe(3);
+
+        const second = client.readBackgroundCommandCount();
+        await host.requestsReceived(2);
+        expect(host.requests[1]).not.toBe(host.requests[0]);
+        host.reply({ type: "background_command_count", request_id: host.requests[1], count: 0 });
+        await expect(second).resolves.toBe(0);
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("a count reply without a count rejects the read and keeps the attachment open", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const missing = client.readBackgroundCommandCount().then(() => undefined, (error: unknown) => error);
+        await host.requestsReceived(1);
+        host.reply({ type: "background_command_count", request_id: host.requests[0] });
+        expect(await missing).toBeInstanceOf(Error);
+        expect(client.closed).toBe(false);
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("an invalid count reply closes the attachment and fails the read", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const pending = client.readBackgroundCommandCount().then(() => undefined, (error: unknown) => error);
+        await host.requestsReceived(1);
+        host.reply({ type: "background_command_count", request_id: host.requests[0], count: -1 });
+        expect(await pending).toBeInstanceOf(Error);
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("an aborted count read rejects and ignores the late reply", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const controller = new AbortController();
+        const aborted = client.readBackgroundCommandCount(controller.signal);
+        await host.requestsReceived(1);
+        controller.abort();
+        await expect(aborted).rejects.toThrow("aborted");
+        await expect(client.readBackgroundCommandCount(controller.signal)).rejects.toThrow("aborted");
+
+        host.reply({ type: "background_command_count", request_id: host.requests[0], count: 9 });
+        const retried = client.readBackgroundCommandCount();
+        await host.requestsReceived(2);
+        host.reply({ type: "background_command_count", request_id: host.requests[1], count: 1 });
+        await expect(retried).resolves.toBe(1);
+        expect(client.closed).toBe(false);
+
+        await expect(client.readBackgroundCommandCount(AbortSignal.timeout(20))).rejects.toThrow("aborted");
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("a pending count read rejects when the host connection closes", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const pending = client.readBackgroundCommandCount().then(() => undefined, (error: unknown) => error);
+        await host.requestsReceived(1);
+        host.destroyConnection();
+        expect(await pending).toBeInstanceOf(Error);
+        await expect(client.readBackgroundCommandCount()).rejects.toThrow();
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("detaching rejects a pending count read with AbortError", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const pending = client.readBackgroundCommandCount().then(() => undefined, (error: unknown) => error);
+        await host.requestsReceived(1);
+        await client.detach();
+        expect((await pending as Error).name).toBe("AbortError");
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("a host that does not grant the count capability is never asked", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath, false);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        expect(client.supportsHostCapability(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT)).toBe(false);
+        await expect(client.readBackgroundCommandCount()).rejects.toThrow("does not support");
+        await Bun.sleep(20);
+        expect(host.requests).toEqual([]);
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
+socketTest("count reads past the pending bound are refused", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const host = await countingHost(socketPath);
+    const client = await attachAgent({
+        socketPath,
+        agentId: "agent-1",
+        requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+    });
+    try {
+        const open = Array.from({ length: 4 }, () =>
+            client.readBackgroundCommandCount().then((count) => count, (error: unknown) => error));
+        await host.requestsReceived(4);
+        await expect(client.readBackgroundCommandCount()).rejects.toThrow("Too many");
+        host.reply({ type: "background_command_count", request_id: host.requests[0], count: 5 });
+        expect((await open[0])).toBe(5);
+        client.close();
+        for (const rest of open.slice(1)) expect(await rest).toBeInstanceOf(Error);
+    } finally {
+        client.close();
+        await closeServer(host.server);
+    }
+});
+
 socketTest(
     "a skipped unknown update does not move lastSequence past buffered known updates",
     async () => {
@@ -1769,6 +1953,70 @@ async function releasingHost(
         server.listen(socketPath, resolve);
     });
     return server;
+}
+
+interface CountingHost {
+    readonly server: ReturnType<typeof createServer>;
+    /** Request ids of the count requests received, in order. */
+    readonly requests: string[];
+    reply(message: unknown): void;
+    destroyConnection(): void;
+    requestsReceived(count: number): Promise<void>;
+}
+
+// Grants the count capability when asked and `grant` is true; never answers a count on its own.
+async function countingHost(socketPath: string, grant = true): Promise<CountingHost> {
+    const requests: string[] = [];
+    let connection: Socket | undefined;
+    const server = createServer((socket) => {
+        connection = socket;
+        let buffered = "";
+        socket.on("error", () => undefined);
+        socket.on("data", (chunk: Buffer) => {
+            buffered += chunk.toString("utf8");
+            let newline = buffered.indexOf("\n");
+            while (newline !== -1) {
+                const command = JSON.parse(buffered.slice(0, newline)) as {
+                    type?: unknown;
+                    request_id?: string;
+                    requested_capabilities?: readonly string[];
+                };
+                buffered = buffered.slice(newline + 1);
+                if (command.type === "attach") {
+                    socket.write(`${JSON.stringify({
+                        type: "attached",
+                        agent_id: "agent-1",
+                        workspace: "/work/one",
+                        background_agents: NO_BACKGROUND_AGENTS,
+                        capabilities: grant
+                            ? (command.requested_capabilities ?? []).filter((capability) =>
+                                capability === HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT)
+                            : [],
+                    })}\n`);
+                } else if (command.type === "read_background_command_count") {
+                    requests.push(command.request_id ?? "");
+                } else if (command.type === "detach") {
+                    socket.write(`${JSON.stringify({ type: "detached" })}\n`);
+                }
+                newline = buffered.indexOf("\n");
+            }
+        });
+    });
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(socketPath, resolve);
+    });
+    return {
+        server,
+        requests,
+        reply: (message) => connection?.write(`${JSON.stringify(message)}\n`),
+        destroyConnection: () => connection?.destroy(),
+        requestsReceived: async (count) => {
+            const deadline = Date.now() + 2_000;
+            while (requests.length < count && Date.now() < deadline) await Bun.sleep(5);
+            expect(requests.length).toBeGreaterThanOrEqual(count);
+        },
+    };
 }
 
 function temporaryDirectory(): string {

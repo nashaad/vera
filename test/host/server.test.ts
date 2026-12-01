@@ -33,7 +33,11 @@ import {
     requestHostShutdownIfIdle,
     requestHostStop,
 } from "../../src/host/protocol.ts";
-import { HOST_CAPABILITIES, HOST_CAPABILITY_STOP_WAIT } from "../../src/host/capabilities.ts";
+import {
+    HOST_CAPABILITIES,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
+    HOST_CAPABILITY_STOP_WAIT,
+} from "../../src/host/capabilities.ts";
 import { cutStopWaitThroughHost } from "../../src/host/stop-wait-cut-client.ts";
 import { StopWhenIdle, type StopWaitTarget } from "../../src/host/stop-when-idle.ts";
 import { UserFacingError } from "../../src/user-facing-error.ts";
@@ -552,6 +556,99 @@ socketTest(
                 type: "protocol_error",
                 reason: "unsupported_or_invalid_command",
             });
+        } finally {
+            connection.close();
+            agent.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
+    "an attached client reads the live background command count of its own agent",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const agent = new ResidentAgent("agent-1", "/work/one");
+        const asked: string[] = [];
+        const answers: Array<number | undefined> = [4, 0, undefined];
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            capabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+            findAgent: () => agent,
+            readBackgroundCommandCount: (agentId) => {
+                asked.push(agentId);
+                return answers.shift();
+            },
+        });
+        const connection = await connectHost({ socketPath });
+        try {
+            await connection.send({
+                type: "attach",
+                agent_id: agent.id,
+                requested_capabilities: [
+                    HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+                    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
+                ],
+            });
+            expect(await connection.receive()).toMatchObject({
+                type: "attached",
+                capabilities: [
+                    HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+                    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
+                ],
+            });
+            await connection.receive();
+            for (const [requestId, expected] of [["count-1", 4], ["count-2", 0], ["count-3", undefined]] as const) {
+                await connection.send({ type: "read_background_command_count", request_id: requestId });
+                expect(await connection.receive()).toEqual({
+                    type: "background_command_count",
+                    request_id: requestId,
+                    ...(expected === undefined ? {} : { count: expected }),
+                });
+            }
+            expect(asked).toEqual(["agent-1", "agent-1", "agent-1"]);
+        } finally {
+            connection.close();
+            agent.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
+    "a background command count request without the negotiated capability is refused",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const agent = new ResidentAgent("agent-1", "/work/one");
+        let asked = 0;
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            capabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+            findAgent: () => agent,
+            readBackgroundCommandCount: () => {
+                asked += 1;
+                return 1;
+            },
+        });
+        const connection = await connectHost({ socketPath });
+        try {
+            await connection.send({
+                type: "attach",
+                agent_id: agent.id,
+                requested_capabilities: [HOST_CAPABILITY_AGENT_HISTORY_PAGING],
+            });
+            await connection.receive();
+            await connection.receive();
+            await connection.send({ type: "read_background_command_count", request_id: "count-1" });
+            expect(await connection.receive()).toEqual({
+                type: "protocol_error",
+                reason: "unsupported_or_invalid_command",
+            });
+            expect(asked).toBe(0);
         } finally {
             connection.close();
             agent.close();
