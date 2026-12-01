@@ -1,19 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { migrate } from "../src/schema.ts";
+import { restoreVersion6Schema } from "./legacy-store-fixture.ts";
 
 function legacyStore(): Database {
     const db = new Database(":memory:");
     migrate(db, "crow", "ship");
-    db.exec("PRAGMA foreign_keys = OFF");
-    const table = db.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE name = 'tasks' AND type = 'table'").get()!.sql;
-    const objects = db.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE tbl_name = 'tasks' AND sql IS NOT NULL AND type IN ('index', 'trigger') AND name != 'tasks_epic'").all();
-    db.exec(table.replace(/^CREATE TABLE\s+"?tasks"?/i, "CREATE TABLE old_tasks")
-        .replace(", epic_id INTEGER REFERENCES epics(number)", "")
-        .replace(", 'needs_breakdown'", ""));
-    db.exec("DROP TABLE tasks; ALTER TABLE old_tasks RENAME TO tasks; DROP TABLE epics; DELETE FROM projects; PRAGMA user_version = 6");
-    for (const object of objects) db.exec(object.sql);
-    db.exec("PRAGMA foreign_keys = ON");
+    restoreVersion6Schema(db);
+    db.exec("DELETE FROM projects");
     return db;
 }
 
@@ -47,7 +41,7 @@ describe("Arc schema migration", () => {
         `);
         const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
         migrate(db, "crow", "ship");
-        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 7 });
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 8 });
         expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
         expect(db.query("SELECT number, brief, status, target_date, archived_at FROM projects WHERE name = 'Personal'").get()).toEqual({ number: 12, brief: 'keep', status: 'in_progress', target_date: '2030-01-01', archived_at: null });
@@ -69,7 +63,7 @@ describe("Arc schema migration", () => {
             { name: 'missing', filter_json: '{"kind":"task"}' },
         ]);
         const after = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
-        expect(after.filter(row => row.name !== 'tasks_epic')).toEqual(indexes);
+        expect(after.filter(row => !['tasks_epic', 'tasks_epic_progress', 'tasks_project_progress'].includes(row.name))).toEqual(indexes);
         db.exec("UPDATE tasks SET status = 'needs_breakdown' WHERE id = 1");
         db.exec("INSERT INTO tasks (id, place, number, kind, title, status, priority, created_at, updated_at) VALUES (7, 'ship', 7, 'task', 'new', 'draft', 0, 'a', 'b')");
         expect(db.query("SELECT count(*) AS n FROM body_versions WHERE task_id = 7").get()).toEqual({ n: 1 });

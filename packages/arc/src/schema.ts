@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { ArcStoreError } from "./errors.ts";
 
-const VERSION = 7;
+const VERSION = 8;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);
@@ -184,6 +184,22 @@ CREATE TRIGGER idempotent_writes_delete AFTER DELETE ON idempotent_writes BEGIN
 END;
 `;
 
+const MIGRATION_8 = `
+DROP INDEX IF EXISTS tasks_updated;
+DROP INDEX IF EXISTS tasks_created;
+DROP INDEX IF EXISTS projects_updated;
+DROP INDEX IF EXISTS projects_created;
+CREATE INDEX tasks_updated ON tasks(place, updated_at, id);
+CREATE INDEX tasks_created ON tasks(place, created_at, id);
+CREATE INDEX projects_updated ON projects(place, updated_at, number);
+CREATE INDEX projects_created ON projects(place, created_at, number);
+CREATE INDEX epics_target_order ON epics(place, (target_date IS NULL), target_date, number);
+CREATE INDEX events_create_task ON events(task_ref, author_kind) WHERE kind = 'create';
+CREATE INDEX tasks_project_progress ON tasks(place, project_id, kind, archived_at, status);
+CREATE INDEX tasks_epic_progress ON tasks(epic_id, kind, archived_at, status);
+CREATE INDEX epics_name ON epics(place, name, number);
+`;
+
 function migrateEpics(db: Database, place: string): void {
     db.exec(`
         CREATE TABLE epics (
@@ -300,6 +316,10 @@ export function migrate(db: Database, account: string, place: string, expectedIn
         if (version < 7) {
             migrateEpics(db, place);
             db.exec("PRAGMA user_version = 7");
+        }
+        if (version < 8) {
+            db.exec(MIGRATION_8);
+            db.exec("PRAGMA user_version = 8");
         }
         return incarnation;
         }).immediate();

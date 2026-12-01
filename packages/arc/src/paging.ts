@@ -57,7 +57,7 @@ export function cursorClause(page: Paging, key: string, args: SQLQueryBindings[]
     if (page.order === "due" || page.order === "target_date") {
         if (page.cursor.value === null) {
             args.push(page.cursor.key);
-            return ` AND ${page.field} IS NULL AND ${key} > ?`;
+            return ` AND (${page.field} IS NULL) >= 1 AND ${key} > ?`;
         }
         args.push(page.cursor.value, page.cursor.key);
         return ` AND (${page.field} IS NULL OR (${page.field}, ${key}) > (?, ?))`;

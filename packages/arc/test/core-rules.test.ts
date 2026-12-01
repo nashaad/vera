@@ -41,7 +41,7 @@ test("@core migration 2 backfills existing tasks and runs once", () => {
     });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 7 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 8 });
     expect(db.query("SELECT status_changed_at FROM tasks WHERE id = 1").get()).toEqual({ status_changed_at: "2026-02-01T00:00:00.000Z" });
     db.close();
     store = openArcStore({ path: file, ...identity });
