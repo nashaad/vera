@@ -30,6 +30,7 @@ export async function* walkWithSearchSkips(
     skips: SearchSkips,
     signal: AbortSignal,
     onSkippedLink: (path: string) => void = () => {},
+    onUnreadableDirectory: () => void = () => {},
 ): AsyncGenerator<string> {
     const glob = globSegments(pattern);
     const matcher = new Bun.Glob(glob.pattern);
@@ -37,7 +38,14 @@ export async function* walkWithSearchSkips(
     const directories: PendingDirectory[] = [{ path: root, physical: root, states: closeStates(glob, [0]) }];
     while (directories.length > 0 && !signal.aborted) {
         const directory = directories.pop()!;
-        const entries = await readdir(directory.physical, { withFileTypes: true });
+        let entries;
+        try {
+            entries = await readdir(directory.physical, { withFileTypes: true });
+        } catch (error) {
+            if (directory.parent === undefined || !isPermissionDenied(error)) throw error;
+            onUnreadableDirectory();
+            continue;
+        }
         for (const dirent of entries) {
             if (signal.aborted) return;
             const entry = join(directory.path, dirent.name);
@@ -75,6 +83,11 @@ export async function* walkWithSearchSkips(
             }
         }
     }
+}
+
+export function isPermissionDenied(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error
+        && (error.code === "EACCES" || error.code === "EPERM");
 }
 
 function globSegments(pattern: string): GlobSegments {
