@@ -91,6 +91,7 @@ import {
 export interface CreateSubagentEffectApplierOptions {
     readonly adapter: ModelAdapter;
     readonly workspace: string;
+    readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly parentSessionId?: string;
     /** The parent's hooks. The child runs on them, and they hear `subagent_finished`. */
     readonly hooks?: ToolHooks;
@@ -396,6 +397,7 @@ function poolNamed(
 }
 
 export interface RunSubagentOptions {
+    readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly adapter: ModelAdapter;
     readonly provider?: string;
     readonly model: string;
@@ -673,6 +675,7 @@ export function createSubagentSpawner(
                 model: resolved.model,
                 description: effect.description,
                 workspace: options.workspace,
+                readToolOptions: options.readToolOptions,
                 ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
                 ...(options.instructionRoot === undefined
                     ? {}
@@ -854,6 +857,7 @@ export async function runSubagent(
             () => options.approvalMode,
             store.header.readRoots,
         );
+        toolRuntime.readToolOptions = options.readToolOptions;
         toolRuntime.checkSkillFile = options.checkSkillFile;
         const inbound = new InboundCommandRouter(channel.engine, events);
         const readModelSettings = (): ModelTurnSettings => ({

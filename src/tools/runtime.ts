@@ -26,6 +26,7 @@ export type CheckSkillFile = (
 ) => Promise<string | undefined>;
 
 export class ToolRuntime {
+    readToolOptions: (() => Readonly<Record<string, unknown>>) | undefined;
     readonly workspace: string;
     readonly instructionRoot: string;
     readonly stashDirectory: string | undefined;
@@ -65,6 +66,7 @@ export class ToolRuntime {
         isSubagent = false,
         scratchDirectory?: string,
     ) {
+        this.readToolOptions = undefined;
         this.isSubagent = isSubagent;
         this.scratchDirectory = scratchDirectory;
         this.invocation = isSubagent ? "subagent" : "top_level";
@@ -92,6 +94,10 @@ export class ToolRuntime {
         this.readApprovalMode = undefined;
         this.readRoots = undefined;
         this.checkSkillFile = undefined;
+    }
+
+    get toolOptions(): Readonly<Record<string, unknown>> {
+        return this.readToolOptions?.() ?? {};
     }
 
     // What a sandboxed command needs to identify itself in the host log.

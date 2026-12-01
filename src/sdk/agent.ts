@@ -19,6 +19,7 @@ import {
 import { configuredTurnPolicy } from "../turn-policy.ts";
 import {
     createLiveVeraConfigReader,
+    searchToolOptionsOf,
     type VeraConfig,
 } from "../config.ts";
 import {
@@ -208,6 +209,7 @@ interface BoundAgentOptions {
     readonly runtimePosture: string;
     readonly createAdapter: RunAdapterFactory;
     readonly readRequestOptionsConfig: () => VeraConfig;
+    readonly readToolConfig: () => VeraConfig;
     readonly runtime: SdkRuntime;
 }
 
@@ -221,6 +223,7 @@ interface ResolvedAgentOptions {
     readonly functions: readonly RegisteredTool[];
     readonly createAdapter: RunAdapterFactory;
     readonly readRequestOptionsConfig: () => VeraConfig;
+    readonly readToolConfig: () => VeraConfig;
 }
 
 interface ResolvedDefaultPair {
@@ -243,6 +246,7 @@ export class Vera {
         private readonly runtimePosture: string,
         private readonly createAdapter: RunAdapterFactory,
         private readonly readRequestOptionsConfig: () => VeraConfig,
+        private readonly readToolConfig: () => VeraConfig,
         private readonly runtime: SdkRuntime = new SdkRuntime(),
     ) {}
 
@@ -264,6 +268,7 @@ export class Vera {
             profileDirectory,
             runtimePosture,
             options.createAdapter ?? defaultAdapterFactory(),
+            readRequestOptionsConfig,
             readRequestOptionsConfig,
         );
     }
@@ -291,6 +296,9 @@ export class Vera {
             runtimePosture,
             options.createAdapter ?? defaultRunAdapterFactory(),
             () => config,
+            options.config === undefined
+                ? createLiveVeraConfigReader(config, { path: join(profileDirectory, "config.json") })
+                : () => config,
         );
         const definition = options.agent ?? (
             options.tools === undefined
@@ -342,6 +350,7 @@ export class Vera {
             runtimePosture: this.runtimePosture,
             createAdapter: this.createAdapter,
             readRequestOptionsConfig: this.readRequestOptionsConfig,
+            readToolConfig: this.readToolConfig,
             runtime: this.runtime,
         });
     }
@@ -396,6 +405,7 @@ export class Vera {
             runtimePosture: this.runtimePosture,
             createAdapter: () => new ToolCallAdapter(name, input),
             readRequestOptionsConfig: () => config,
+            readToolConfig: this.readToolConfig,
             runtime: this.runtime,
         };
         const result = await runAgentTurn(bound, "Run the tool.", {}, events);
@@ -599,6 +609,7 @@ async function runResolvedTurn<Output>(
                         : { contextLimit: resolved.config.context_limit }),
                 }),
                 readPolicy: () => configuredTurnPolicy(resolved.config),
+                readToolOptions: () => searchToolOptionsOf(resolved.readToolConfig()),
                 readSelectedAgent: () => selected,
                 ...(options.prepareTurn === undefined && options.beforeTurnEnds === undefined
                     ? {}
@@ -792,6 +803,7 @@ async function resolveAgentOptions(
         functions: (options.binding.functions ?? []).map(registeredFunctionTool),
         createAdapter: options.createAdapter,
         readRequestOptionsConfig: options.readRequestOptionsConfig,
+        readToolConfig: options.readToolConfig,
     };
 }
 
