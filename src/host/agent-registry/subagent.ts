@@ -68,6 +68,7 @@ export function liveWorkerCount(reg: AgentRegistry): number {
 function hostToolRuntime(
     store: SessionStore,
     data: RunHeadlessLoopData,
+    services: RunHeadlessLoopServices,
 ): ToolRuntime {
     const runtime = new ToolRuntime(
         store.header.cwd,
@@ -78,6 +79,7 @@ function hostToolRuntime(
         undefined,
         store.header.parentId !== undefined,
     );
+    runtime.readToolOptions = services.readToolOptions;
     runtime.sessionId = store.header.id;
     runtime.readRoots = store.header.readRoots;
     return runtime;
@@ -160,7 +162,7 @@ export async function runInWorker(reg: AgentRegistry, options: {
                 ? {}
                 : {
                     extensionTools: options.extensionTools,
-                    toolRuntime: hostToolRuntime(store, options.data),
+                    toolRuntime: hostToolRuntime(store, options.data, services),
                 }),
             onProcessCountChanged: (ownerId, count) => {
                 if (ownerId !== store.header.id) return;

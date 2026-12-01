@@ -193,6 +193,7 @@ export interface RunHeadlessLoopServices {
     readonly haltCheck?: TurnHaltCheck;
 
     readonly readPolicy?: () => LoopPolicy;
+    readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly readModelSettings?: () => ModelTurnSettings;
     readonly readSelectedAgent?: () => AgentSnapshot | undefined;
     readonly loadAgents?: () => Promise<readonly AgentDefinition[]>;

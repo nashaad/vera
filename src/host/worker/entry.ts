@@ -27,6 +27,7 @@ import {
     createLastGoodVeraConfigReader,
     defaultVeraConfigPath,
     sandboxConfigOf,
+    searchToolOptionsOf,
     type VeraConfig,
 } from "../../config.ts";
 import {
@@ -302,7 +303,13 @@ export async function runWorker(
                         options.model,
                         options.reasoningEffort,
                         options.data,
-                        { scratchDir: sessionScratchDir(remote.boundary.owned.sessionStore!.header.id, options.home) },
+                        {
+                            scratchDir: sessionScratchDir(remote.boundary.owned.sessionStore!.header.id, options.home),
+                            readToolOptions: () => {
+                                const config = readWorkerConfig();
+                                return config === undefined ? {} : searchToolOptionsOf(config);
+                            },
+                        },
                         remote.boundary,
                     ),
                     replicaFailure,

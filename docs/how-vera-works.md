@@ -45,6 +45,68 @@ partial and asks for a narrower path; if it collected nothing, it reports an
 error. When a search encounters errors, it keeps any matches and reports a
 bounded summary of the errors.
 
+### Folders skipped by file search
+
+When `grep` or a `list` pattern searches below a parent of a skipped folder,
+it leaves that folder out without opening it. This includes descending glob
+patterns even when `recursive` is false. On macOS this means a broad search
+can finish without the system asking for access to a protected folder. A
+listing confined to one folder can name a skipped folder without opening it.
+
+By default, the skipped folders are:
+
+- Every platform: `~/.ssh` and `~/.gnupg`.
+- macOS: `~/Library`, `~/Pictures/Photos Library.photoslibrary`, and
+  `~/Music/Music`.
+- Windows: `~/AppData` and `~/iCloudDrive`.
+- Linux: `~/.local/share/keyrings`, `~/.mozilla`,
+  `~/.config/google-chrome`, and `~/.config/chromium`.
+
+Documents, Desktop, Downloads, the rest of Pictures, Music and Movies, and
+OneDrive are not in the defaults. The rule applies to the configured paths,
+not to other folders with the same name. Hidden-file searches and glob filters
+do not bring skipped folders back into a broad search. When a skipped folder is
+below the listed folder, a descending non-recursive glob checks symlink targets
+against the skip list before opening them. When no skipped folder is below the
+listed folder, the normal scan applies, including following an explicitly
+named symlink into a skipped folder.
+
+If Vera cannot resolve an entry, it skips any known paths for that entry below
+the search root. It cannot skip an unknown target reached through another path.
+On macOS and Windows, matching ignores case, so a case-sensitive volume may
+also have a differently cased path skipped.
+
+To search a skipped folder, ask Vera to search that folder's path directly,
+or a path inside it. On macOS, the system may then ask for access as usual.
+The skip list is not a permission boundary and does not apply to other tools.
+
+To change the list, open `/configure`, choose Home config, and add a top-level
+`search` block to its `config.json`:
+
+```json
+{
+    "search": {
+        "skip_folders": ["~/.ssh", "~/Crow's Charts"]
+    }
+}
+```
+
+Each entry must be an absolute folder path or start with `~/`. This list
+replaces the platform defaults, so include any default folders you still want
+to skip. Use `"skip_folders": []` to skip none, or remove `skip_folders` to
+restore the defaults. Project config cannot set this list. Changes apply to the
+next search in an existing session without restarting the host.
+
+If the setting is invalid, Vera uses the defaults and leaves the invalid value
+in the file. When a default folder is skipped, the result says the setting is
+invalid and that the defaults apply.
+
+When an existing folder was skipped, the tool result ends with a line saying
+that folders were skipped, naming `search.skip_folders` in `config.json`, and
+explaining that naming a folder's path searches it. The line does not name the
+folders and also appears with no matches, counts, paged results, and partial
+results. It is absent when no existing folder was skipped.
+
 Each conversation has a scratch folder for Vera's own working notes at
 `runtime/scratch/<session-id>` in its Vera home. A synchronous subagent shares
 its parent's folder. The folder is removed when its session is deleted, or when

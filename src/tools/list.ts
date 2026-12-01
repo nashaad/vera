@@ -3,6 +3,8 @@ import { isAbsolute, sep } from "node:path";
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
 import { waitForReadPath } from "./read-path-wait.ts";
+import { searchFoldersFromOptions, waitForSearchSkips, withSkippedFoldersNotice, type SearchSkips } from "./search-folders.ts";
+import { listPatternDescends, walkWithSearchSkips } from "./search-folder-walk.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
 const MAX_RESULTS_CAP = 1000;
@@ -56,22 +58,31 @@ export const listTool: RegisteredTool = {
         const maxResults = parseMaxResults(input.max_results);
         const offset = parseOffset(input.offset);
         const pattern = `${recursive ? "**/" : ""}${globValue ?? "*"}`;
+        const descends = listPatternDescends(pattern);
+        const toolOptions = descends ? context.toolOptions : {};
+        const planned = descends
+            ? await waitForSearchSkips(targetPath, searchFoldersFromOptions(toolOptions), signal, undefined, !recursive)
+            : { kind: "resolved" as const, skips: { paths: [] } };
+        if (planned.kind !== "resolved") {
+            return { kind: "output", output: "Listing stopped.", isError: true };
+        }
+        const skips: SearchSkips = planned.skips;
 
         signal.throwIfAborted();
         const glob = new Bun.Glob(pattern);
-        const paths = await collectEntries(glob.scan({
-            cwd: targetPath,
-            dot: hidden,
-            onlyFiles: false,
-            absolute: true,
-        }), targetPath, signal);
+        let skippedLink: string | undefined;
+        const entries = skips.paths.length === 0
+            ? glob.scan({ cwd: targetPath, dot: hidden, onlyFiles: false, absolute: true })
+            : walkWithSearchSkips(targetPath, pattern, hidden, skips, signal, (path) => { skippedLink = path; });
+        const paths = await collectEntries(entries, targetPath, signal);
+        const noticedSkips = skippedLink === undefined ? skips : { paths: [...skips.paths, skippedLink] };
         if (paths === undefined) {
-            return { kind: "output", output: "Listing stopped.", isError: true };
+            return { kind: "output", output: withSkippedFoldersNotice("Listing stopped.", noticedSkips, toolOptions.searchSkipFoldersInvalid === true), isError: true };
         }
         paths.sort();
         return {
             kind: "output",
-            output: formatEntries(paths, maxResults, offset),
+            output: withSkippedFoldersNotice(formatEntries(paths, maxResults, offset), noticedSkips, toolOptions.searchSkipFoldersInvalid === true),
             isError: false,
         };
     },

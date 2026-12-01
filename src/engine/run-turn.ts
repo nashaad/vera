@@ -766,6 +766,7 @@ export async function runHeadlessLoop(
             instructionRoot,
             scratchDir,
             processRegistry,
+            readToolOptions: services.readToolOptions,
             parentSessionId: store.header.id,
             ...(owned.hooks === undefined ? {} : { hooks: owned.hooks }),
             get disabledPromptContributions() {
@@ -1000,6 +1001,7 @@ export async function runHeadlessLoop(
             loadContextualContributions: boundary.loadContextualContributions,
         }),
     };
+    state.toolRuntime.readToolOptions = services.readToolOptions;
     state.toolRuntime.checkSkillFile = boundary.checkSkillFile;
     const startupSettings = readModelSettings?.();
     const startupContext = startupSettings === undefined

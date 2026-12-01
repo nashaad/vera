@@ -17,6 +17,7 @@ import {
     configuredToolResults,
     eventLogEnabled,
     sandboxConfigOf,
+    searchToolOptionsOf,
     type VeraConfig,
 } from "../config.ts";
 import { defaultEventLogPath, eventLogRoot } from "../engine/events.ts";
@@ -227,6 +228,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     });
     const registry: AgentRegistry = new AgentRegistry({
         sandbox,
+        readToolOptions: () => searchToolOptionsOf(currentConfig()),
         processObservations: observationHandlers === undefined ? undefined : {
             ...observationHandlers,
             ...(observationHandlers.onObservationSettled === undefined ? {} : {

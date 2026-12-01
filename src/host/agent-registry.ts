@@ -1132,6 +1132,7 @@ export class AgentRegistry {
             };
         }
         const spawnSubagent = createSubagentSpawner({
+            ...(this.options.readToolOptions === undefined ? {} : { readToolOptions: this.options.readToolOptions }),
             adapter,
             hooks,
             readWindowSettings: readModelSettings,
@@ -1363,6 +1364,7 @@ export class AgentRegistry {
             : undefined;
         const loopServices: RunHeadlessLoopServices = {
                 scratchDir: sessionScratchDir(store.header.id, this.options.home),
+                ...(this.options.readToolOptions === undefined ? {} : { readToolOptions: this.options.readToolOptions }),
                 sessionStore: store,
                 ...(this.options.modelFailureLedger === undefined
                     ? {}

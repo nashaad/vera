@@ -1,3 +1,4 @@
+import { effectiveSearchSkipFolders, validSearchSkipFolders } from "./search-config.ts";
 import { isVeraProviderId } from "./providers/builtin-id.ts";
 export { isVeraProviderId } from "./providers/builtin-id.ts";
 import { fileReadStamp } from "./store/read-cache.ts";
@@ -63,6 +64,23 @@ import {
     type SandboxConfig,
 } from "./config/sandbox.ts";
 export type { SandboxConfig };
+
+const INVALID_SEARCH_SKIP_FOLDERS = Symbol("invalid-search-skip-folders");
+
+export function searchSkipFoldersInvalid(config: VeraConfig): boolean {
+    return config[INVALID_SEARCH_SKIP_FOLDERS] === true;
+}
+
+export function searchToolOptionsOf(config: VeraConfig): Readonly<Record<string, unknown>> {
+    return {
+        ...(config.search?.skip_folders === undefined ? {} : { searchSkipFolders: config.search.skip_folders }),
+        searchSkipFoldersInvalid: searchSkipFoldersInvalid(config),
+    };
+}
+
+export function searchSkipFoldersOf(config: VeraConfig, home?: string): readonly string[] {
+    return effectiveSearchSkipFolders(config.search?.skip_folders, process.platform, home);
+}
 
 export function sandboxConfigOf(config: VeraConfig): SandboxConfig {
     return config.sandbox ?? DEFAULT_SANDBOX_CONFIG;
@@ -238,6 +256,8 @@ export interface VeraHostConfig {
 export interface VeraConfig {
     readonly schema_version: typeof VERA_CONFIG_SCHEMA_VERSION;
     readonly host?: VeraHostConfig;
+    readonly search?: { readonly skip_folders?: readonly string[] };
+    readonly [INVALID_SEARCH_SKIP_FOLDERS]?: true;
     readonly provider: VeraProviderId;
     /** Named instances of standard model-provider wire protocols. */
     readonly providers?: Readonly<Record<string, VeraCustomProviderConfig>>;
@@ -1019,6 +1039,7 @@ function writeVeraConfigFile(
         ...settings,
         ...writtenEntry(path, "hooks"),
         ...writtenEntry(path, "extensions"),
+        ...writtenEntry(path, "search"),
     };
     // Cross-field rules make some pairs of settings, each legal alone, invalid
     // together. A file holding such a pair does not load, and the config is
@@ -1250,7 +1271,7 @@ function foreignConfigEntries(path: string): Record<string, unknown> {
  * command against the profile's `hooks/` directory, so writing the loaded
  * config back would replace the user's short names with absolute paths.
  */
-function writtenEntry(path: string, key: "hooks" | "extensions"): Record<string, unknown> {
+function writtenEntry(path: string, key: "hooks" | "extensions" | "search"): Record<string, unknown> {
     try {
         const value: unknown = JSON.parse(readRegularFileTextSync(path));
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -1328,6 +1349,10 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         );
     }
 
+    const rawSearch = isPlainRecord(config.search) ? config.search : undefined;
+    const skipFolders = validSearchSkipFolders(rawSearch?.skip_folders) ? rawSearch.skip_folders : undefined;
+    const invalidSearch = config.search !== undefined && (rawSearch === undefined
+        || (rawSearch.skip_folders !== undefined && skipFolders === undefined));
     const host = parseHostConfig(config.host);
     if (host === undefined) return undefined;
 
@@ -1603,6 +1628,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     return {
         schema_version: VERA_CONFIG_SCHEMA_VERSION,
         ...(config.host === undefined ? {} : { host }),
+        ...(skipFolders === undefined ? {} : { search: { skip_folders: skipFolders } }),
+        ...(invalidSearch ? { [INVALID_SEARCH_SKIP_FOLDERS]: true as const } : {}),
         provider: config.provider ?? "openrouter",
         ...(config.providers === undefined ? {} : { providers }),
         ...(config.provider_endpoints === undefined

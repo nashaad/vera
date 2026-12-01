@@ -2,6 +2,7 @@ import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
 import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { ripgrepExclusion, searchFoldersFromOptions, waitForSearchSkips, withSkippedFoldersNotice } from "./search-folders.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
 const MAX_LINE_BYTES = 2 * 1024;
@@ -76,6 +77,15 @@ export const grepTool: RegisteredTool = {
         }
         if (resolved.kind === "timeout") return searchTimeout();
         const targetPath = resolved.path;
+        const remainingForSkips = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
+        if (remainingForSkips <= 0) return searchTimeout();
+        const toolOptions = context.toolOptions;
+        const planned = await waitForSearchSkips(targetPath, searchFoldersFromOptions(toolOptions), signal, remainingForSkips);
+        if (planned.kind === "aborted") {
+            return { kind: "output", output: "(no output)\nSearch stopped; results are partial.", isError: true };
+        }
+        if (planned.kind === "timeout") return searchTimeout();
+        const skips = planned.skips;
         const outputMode = parseOutputMode(input.output_mode);
         const maxResults = parseMaxResults(input.max_results);
         const offset = parseCount(
@@ -115,12 +125,17 @@ export const grepTool: RegisteredTool = {
             args.push("--line-number");
             pushContextArgs(args, input);
         }
+        for (const path of skips.paths) {
+            args.push(process.platform === "darwin" || process.platform === "win32" ? "--iglob" : "--glob", ripgrepExclusion(targetPath, path));
+        }
         args.push("--", pattern, targetPath);
 
         signal.throwIfAborted();
         const remaining = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
-        if (remaining <= 0) return searchTimeout();
-        return runRipgrep(args, maxResults, offset, signal, remaining);
+        const result = remaining <= 0
+            ? searchTimeout()
+            : await runRipgrep(args, maxResults, offset, signal, remaining, skips.paths.length === 0 ? undefined : targetPath);
+        return { ...result, output: withSkippedFoldersNotice(result.output, skips, toolOptions.searchSkipFoldersInvalid === true) };
     },
 };
 
@@ -161,13 +176,14 @@ export async function runRipgrep(
     offset: number,
     signal: AbortSignal,
     timeoutMs = SEARCH_TIMEOUT_MS,
+    cwd?: string,
 ): Promise<ToolOutput> {
     signal.throwIfAborted();
     if (Bun.which("rg", { PATH: process.env.PATH ?? "" }) === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
-    const subprocess = spawnRipgrep(args);
+    const subprocess = spawnRipgrep(args, cwd);
     if (subprocess === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
@@ -493,9 +509,9 @@ function truncateBytes(line: string, limit: number): string {
         .replace(/\uFFFD+$/, "");
 }
 
-function spawnRipgrep(args: string[]) {
+function spawnRipgrep(args: string[], cwd?: string) {
     try {
-        return Bun.spawn(args, { stdout: "pipe", stderr: "pipe", ...backgroundWindowsSpawnOptions() });
+        return Bun.spawn(args, { stdout: "pipe", stderr: "pipe", ...backgroundWindowsSpawnOptions(), cwd });
     } catch (error) {
         if (isMissingBinaryError(error)) {
             return null;
