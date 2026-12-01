@@ -100,6 +100,19 @@ export class EditorBuffer implements SaveBuffer {
         this.localChanges = ChangeSet.empty(this.sourceText().length);
     }
 
+    insertionDuringSave(): NoteTextChange | undefined {
+        let insertion: NoteTextChange | undefined;
+        let multiple = false;
+        this.localChanges?.iterChanges((from, to, _fromB, _toB, inserted) => {
+            if (insertion !== undefined || from !== to) {
+                multiple = true;
+                return;
+            }
+            insertion = { from, to, insert: inserted.toString() };
+        });
+        return multiple ? undefined : insertion;
+    }
+
     applyPatch(patch: readonly NoteTextChange[]): void {
         const local = this.localChanges;
         if (local === undefined) throw new Error("No save is in progress.");
