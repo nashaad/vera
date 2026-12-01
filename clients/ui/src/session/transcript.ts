@@ -95,6 +95,7 @@ function addEntry(blocks: Block[], entry: WireEntry, key: string, paired: { last
                 deliveryKind: delivery.deliveryKind,
                 text: delivery.content,
                 fromExtension: delivery.fromExtension,
+                ...(delivery.messageAll === undefined ? {} : { messageAll: delivery.messageAll }),
                 ...timed(entry),
             });
             return;

@@ -9,11 +9,12 @@ export interface SessionListingPage {
 
 export function pageSessionListing(
     agents: readonly RegisteredAgentSummary[],
-    request: Pick<ListAgentsRequest, "limit" | "cursor" | "order" | "query">,
+    request: Pick<ListAgentsRequest, "limit" | "cursor" | "order" | "query" | "live">,
 ): SessionListingPage {
+    const live = request.live === true ? agents.filter((agent) => agent.live) : agents;
     const filtered = request.query === undefined
-        ? agents
-        : filterSessionListing(agents, request.query);
+        ? live
+        : filterSessionListing(live, request.query);
     const ordered = request.order === "recent"
         ? [...filtered].sort(byRecencyThenId)
         : filtered;

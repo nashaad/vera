@@ -30,6 +30,19 @@ test("@core list_agents sends the optional query without changing default pollin
     await list;
 });
 
+test("@core list_agents sends the optional live filter with each page", async () => {
+    const { client, frames } = connected();
+    const first = client.listAgents({ live: true, limit: 50, order: "recent" });
+    expect(JSON.parse(frames[0]!)).toEqual({ type: "list_agents", live: true, limit: 50, order: "recent" });
+    client.feed("{\"type\":\"agent_list\",\"agents\":[],\"next_cursor\":\"crow-50\"}\n");
+    await first;
+    const next = client.listAgents({ live: true, limit: 50, order: "recent", cursor: "crow-50" });
+    await Bun.sleep(0);
+    expect(JSON.parse(frames[1]!)).toEqual({ type: "list_agents", live: true, limit: 50, order: "recent", cursor: "crow-50" });
+    client.feed("{\"type\":\"agent_list\",\"agents\":[]}\n");
+    await next;
+});
+
 test("@core the client reads coalesced replies and counts sessions", async () => {
     const { client, frames } = connected();
     const identity = client.hostIdentity();

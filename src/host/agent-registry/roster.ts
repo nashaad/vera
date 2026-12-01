@@ -15,6 +15,7 @@ import { UNCOUNTED_INBOX_KINDS, type InboxAdmissionCandidate, type InboxAdmissio
 import { PEER_MESSAGE_KIND, RETIRED_PEER_READ_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "../local-participation.ts";
 import { EXTENSION_MESSAGE_KIND, extensionMessageFamily, parseExtensionMessage } from "../extension-messages.ts";
 import { durableNoticeText } from "../inbox-notices.ts";
+import { MESSAGE_ALL_KIND, messageAllDelivery } from "../message-sessions.ts";
 import type { WorkAgentFacts, WorkScheduleFacts } from "../work-index.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import type { VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../../sdk/extensions.ts";
@@ -406,6 +407,25 @@ async function peerSenderLabel(reg: AgentRegistry, seq: number): Promise<string 
 // An admitted turn for a peer message needs the notice, or the recipient wakes with nothing new to read.
 // A notice that cannot be recorded rejects, so the inbox starts the entry again at its next pump.
 export async function startAdmittedInboxTurn(reg: AgentRegistry, recipient: RegisteredAgentEntry, candidate: InboxAdmissionCandidate): Promise<void> {
+        if (candidate.kind === MESSAGE_ALL_KIND) {
+            const coordinator = reg.options.inboxDelivery;
+            const stored = coordinator?.entry(candidate.seq);
+            if (stored === undefined || stored.address !== recipient.agent.id
+                || coordinator?.isDurablyAdmitted(candidate.seq) !== true) return;
+            const delivery = messageAllDelivery(stored);
+            if (delivery === undefined) return;
+            const recorded = await recordDeliveryAndNotify(recipient.store, recipient.events, delivery);
+            const pending = recorded || recipient.store.pendingDeliveries().some((item) => item.id === delivery.id);
+            const acknowledged = recipient.inbox?.noteDelivered(candidate.seq);
+            if (acknowledged !== undefined) await acknowledged;
+            if (!pending) return;
+            try {
+                recipient.agent.triggerDeliveryTurn();
+            } catch {
+                // The stored delivery remains pending when the recipient closes.
+            }
+            return;
+        }
         if (candidate.kind === PEER_MESSAGE_KIND) {
             const sender = await peerSenderLabel(reg, candidate.seq);
             // A notice already recorded by a detached wake is not repeated, and its turn is not run twice.

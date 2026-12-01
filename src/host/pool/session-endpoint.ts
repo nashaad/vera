@@ -18,7 +18,6 @@ import type { SessionOwner } from "./roster.ts";
 import type { ClosedMember } from "../agent-registry/support.ts";
 import type { TrashReservation, TrashRestartPlan } from "../agent-registry/trash.ts";
 import type { IndexedSessionWorkspace } from "../session-workspaces.ts";
-import type { ActiveQueueResult } from "../message-sessions.ts";
 
 export interface RoutedSession {
     readonly id: string;
@@ -120,7 +119,6 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     suppressCompletion(id: string, suppress: boolean): Promise<void>;
     cut(id: string, reason: string, stopCause?: StopCause): Promise<boolean>;
     offerWrapUp(id: string, text: string, transcript: string): Promise<boolean>;
-    queueWhileActive?(id: string, text: string): Promise<ActiveQueueResult>;
     stopWaitTargets(): Promise<readonly StopWaitTarget[]>;
     runningSubagents(parentId: string): Promise<number>;
     parkFacts(): Promise<readonly SessionParkFacts[]>;

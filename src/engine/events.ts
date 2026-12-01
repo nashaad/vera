@@ -18,7 +18,7 @@ import type {
     ContextSizePolicy,
     ContextSizeTriggerReason,
 } from "./context-size-triggers.ts";
-import type { NoticeFacts } from "./notice-facts.ts";
+import type { DeliveryFacts, NoticeFacts } from "./notice-facts.ts";
 import type { ToolResultTruncation } from "../tools/tool-result-limit.ts";
 import type {
     AssistantMessage,
@@ -103,6 +103,7 @@ export interface TaskNotificationEvent {
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
     readonly sourceKind?: "extension";
+    readonly facts?: DeliveryFacts;
 }
 
 export interface NoticeEvent {

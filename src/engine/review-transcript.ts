@@ -145,8 +145,8 @@ function collectItems(
     const items: TranscriptItem[] = [];
     for (const message of messages) {
         if (message.role === "user") {
-            if (message.internal === true) continue;
-            const text = textOf(message.content);
+            if (message.internal === true && message.approvalUserText === undefined) continue;
+            const text = message.internal === true ? message.approvalUserText! : textOf(message.content);
             if (text.length > 0) {
                 items.push({
                     index: items.length + 1,

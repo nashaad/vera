@@ -63,14 +63,9 @@ export async function runWorker(
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
         async onRequest(body: unknown): Promise<unknown> {
-            const request = body as { method?: string; content?: unknown; limit?: unknown };
+            const request = body as { method?: string };
             if (request.method === "session.currentModelRequest") return currentModelRequest() ?? null;
-            if (request.method !== "session.queueWhileActive") throw new Error(`The worker does not answer ${request.method}`);
-            if (typeof request.content !== "string" || !Number.isSafeInteger(request.limit) || (request.limit as number) < 1) {
-                throw new Error("Invalid active queue request");
-            }
-            if (inbound === undefined) return "idle";
-            return await inbound.queueWhileActive({ type: "prompt", content: request.content }, request.limit as number);
+            throw new Error(`The worker does not answer ${request.method}`);
         },
         onNotification(body: unknown): void {
             const message = body as { readonly method?: string };

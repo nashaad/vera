@@ -17,8 +17,10 @@ export function parseSessionCache(value: unknown): readonly SessionRow[] | undef
             || typeof row.status !== "string" || !STATUSES.includes(row.status as SessionStatus)
             || typeof row.live !== "boolean" || typeof row.chat !== "boolean"
             || (row.updatedAt !== undefined && (typeof row.updatedAt !== "number" || !Number.isFinite(row.updatedAt)))
+            || (row.kind !== undefined && typeof row.kind !== "string")
             || (row.archived !== undefined && typeof row.archived !== "boolean")
             || (row.parentId !== undefined && (typeof row.parentId !== "string" || row.parentId.length === 0))
+            || (row.hasUserContent !== undefined && typeof row.hasUserContent !== "boolean")
             || (row.backgroundCommands !== undefined && (!Number.isSafeInteger(row.backgroundCommands) || (row.backgroundCommands as number) <= 0))) {
             return undefined;
         }
@@ -29,9 +31,11 @@ export function parseSessionCache(value: unknown): readonly SessionRow[] | undef
             status: row.status as SessionStatus,
             live: row.live,
             chat: row.chat,
+            ...(row.kind === undefined ? {} : { kind: row.kind as string }),
             ...(row.updatedAt === undefined ? {} : { updatedAt: row.updatedAt as number }),
             ...(row.archived === undefined ? {} : { archived: row.archived as boolean }),
             ...(row.parentId === undefined ? {} : { parentId: row.parentId as string }),
+            ...(row.hasUserContent === undefined ? {} : { hasUserContent: row.hasUserContent as boolean }),
             ...(row.backgroundCommands === undefined ? {} : { backgroundCommands: row.backgroundCommands as number }),
         });
     }

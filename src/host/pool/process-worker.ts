@@ -1035,9 +1035,9 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                 catch { return true; }
             }))).some(Boolean);
         },
+        isResident: (id) => routed.router.isResident(id),
         cutSession: (id, reason, stopCause) => routed.router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => routed.router.offerWrapUp(id, text, transcript),
-        queueWhileActive: (id, text) => routed.router.queueWhileActive(id, text),
         async clearProviderSelection(provider) {
             await Promise.all(slots.filter((slot) => slot.ready)
                 .map((slot) => requestWorker<void>(slot, "worker.clearProviderSelection", [provider])));

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -241,6 +241,89 @@ test("@core active child completions join the next request once and discard the 
         expect(rig.requests[2]!.turnId).not.toBe(rig.requests[1]!.turnId);
         expect(deliveryIds(rig.requests[2]!.messages)).toEqual(["child-one", "child-two"]);
         expect(rig.observed.filter((event) => event.type === "turn_finished")).toHaveLength(2);
+    } finally {
+        await rig.close();
+    }
+});
+
+test("delivery metadata is validated on write and reopen", async () => {
+    const rig = await setup();
+    try {
+        const invalid = delivery("invalid", {
+            facts: { label: "a".repeat(257) },
+        });
+        await expect(rig.store.recordDelivery(invalid)).rejects.toThrow();
+        await rig.store.recordDelivery(delivery("valid", {
+            facts: { label: "Sender" },
+            modelEnvelope: { prefix: "<body>", suffix: "</body>" },
+        }));
+        const text = await readFile(rig.path, "utf8");
+        await writeFile(rig.path, text.replace('"label":"Sender"', `"label":"${"a".repeat(257)}"`));
+        await expect(SessionStore.open(rig.path)).rejects.toThrow();
+    } finally {
+        await rig.close();
+    }
+});
+
+test("@core generic envelope delivery joins the next boundary once without another prompt", async () => {
+    const rig = await setup();
+    try {
+        rig.channel.sideA.send({ type: "prompt", content: "Start work" });
+        const turn = runTurn(rig.adapter, "test", rig.state);
+        await rig.started.promise;
+        const entry: PendingDelivery = {
+            id: "generic", sourceAgentId: "sender", kind: "attention", content: `<&>"'`,
+            facts: { label: "Sender", source: "source" },
+            modelEnvelope: { prefix: "<body>", suffix: "</body>" },
+            reviewAsUser: true, deliverDuringTurn: true,
+        };
+        await rig.store.recordDelivery(entry);
+        const reopened = await SessionStore.open(rig.path);
+        expect(reopened.pendingDeliveries()[0]).toMatchObject(entry);
+        await reopened.recordDelivery(entry);
+        await expect(reopened.recordDelivery({ ...entry, deliverDuringTurn: undefined })).rejects.toThrow("conflicts");
+        rig.release.resolve();
+        await turn;
+        const messages = rig.requests[1]!.messages.filter((item) => item.role === "user"
+            && item.content.some((part) => part.type === "text" && part.text.startsWith("<body>")));
+        expect(messages).toHaveLength(1);
+        expect(messages[0]?.content).toEqual([{ type: "text", text: "<body>&lt;&amp;&gt;&quot;&apos;</body>" }]);
+        const saved = await SessionStore.open(rig.path);
+        expect(saved.pendingDeliveries()).toEqual([]);
+        expect(savedDeliveryIds(saved)).toEqual(["generic"]);
+        expect(saved.activeEntries().find((item) => item.type === "message" && item.deliveryId === entry.id))
+            .toMatchObject({ message: { internal: true, approvalUserText: entry.content } });
+    } finally {
+        await rig.close();
+    }
+});
+
+test("@core an envelope arriving during the final request starts a delivery turn", async () => {
+    const rig = await setup({ gateFollowup: true });
+    try {
+        rig.channel.sideA.send({ type: "prompt", content: "Start work" });
+        const firstTurn = runTurn(rig.adapter, "test", rig.state);
+        await rig.started.promise;
+        rig.release.resolve();
+        await rig.followupStarted.promise;
+        await rig.store.recordDelivery({
+            id: "last-boundary", sourceAgentId: "sender", kind: "attention", content: "Broadcast text",
+            modelEnvelope: { prefix: "<body>", suffix: "</body>" },
+            reviewAsUser: true, deliverDuringTurn: true,
+        });
+        rig.channel.sideA.send({ type: "trigger_delivery_turn" });
+        rig.releaseFollowup.resolve();
+        await firstTurn;
+        expect(rig.store.pendingDeliveries().map((entry) => entry.id)).toEqual(["last-boundary"]);
+
+        await runTurn(rig.adapter, "test", rig.state);
+        expect(rig.requests).toHaveLength(3);
+        expect(rig.requests[2]!.messages).toContainEqual({
+            role: "user", internal: true,
+            content: [{ type: "text", text: "<body>Broadcast text</body>" }],
+        });
+        expect(rig.store.pendingDeliveries()).toEqual([]);
+        expect(savedDeliveryIds(await SessionStore.open(rig.path))).toEqual(["last-boundary"]);
     } finally {
         await rig.close();
     }

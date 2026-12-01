@@ -85,16 +85,22 @@ export interface HostIdentityRequest {
     readonly type: "host_identity";
 }
 
+export type MessageSessionsOrigin =
+    | { readonly type: "session"; readonly session_id: string }
+    | { readonly type: "work" }
+    | { readonly type: "new_chat" };
+
 export interface MessageSessionsRequest {
     readonly type: "message_sessions";
     readonly request_id: string;
     readonly session_ids: readonly string[];
     readonly text: string;
+    readonly origin: MessageSessionsOrigin;
 }
 
 export interface MessageSessionSuccess {
     readonly session_id: string;
-    readonly outcome: "queued" | "idle" | "not_found";
+    readonly outcome: "queued" | "not_open" | "not_found";
 }
 
 export interface MessageSessionFailure {
@@ -225,6 +231,7 @@ export interface ListAgentsRequest {
     readonly type: "list_agents";
     readonly query?: string;
     readonly include?: readonly SessionFactName[];
+    readonly live?: boolean;
     /** Row order. Defaults to id, which is the historic shape. */
     readonly order?: "id" | "recent";
     /** Rows per page. Absent means every row, which is the historic shape. */
@@ -1396,7 +1403,8 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
     }
     if (value?.type === "message_sessions") {
-        if (!validProviderRequestId(value.request_id)
+        if (Object.keys(value).some((key) => !["type", "request_id", "session_ids", "text", "origin"].includes(key))
+            || !validProviderRequestId(value.request_id)
             || !Array.isArray(value.session_ids)
             || value.session_ids.length > 100
             || !value.session_ids.every((id: unknown) => typeof id === "string"
@@ -1405,7 +1413,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             || typeof value.text !== "string"
             || value.text.trim().length === 0
             || Buffer.byteLength(value.text, "utf8") > 256 * 1024) return undefined;
-        return { type: "message_sessions", request_id: value.request_id, session_ids: value.session_ids, text: value.text };
+        const origin = parseMessageSessionsOrigin(value.origin);
+        if (origin === undefined) return undefined;
+        return { type: "message_sessions", request_id: value.request_id, session_ids: value.session_ids, text: value.text, origin };
     }
     if (value?.type === "provider_list" && validProviderRequestId(value.request_id)) {
         return { type: "provider_list", request_id: value.request_id };
@@ -1570,6 +1580,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             type: "list_agents",
             ...(query.length === 0 ? {} : { query }),
             ...(include === undefined ? {} : { include }),
+            ...(typeof value.live === "boolean" ? { live: value.live } : {}),
             ...(order === undefined ? {} : { order }),
             ...(typeof limit === "number" && Number.isSafeInteger(limit)
                     && limit > 0
@@ -2665,6 +2676,21 @@ function parseScheduleOperation(value: unknown): ScheduleOperation | undefined {
         default:
             return undefined;
     }
+}
+
+function parseMessageSessionsOrigin(value: unknown): MessageSessionsOrigin | undefined {
+    if (!isRecord(value)) return undefined;
+    const keys = Object.keys(value);
+    if ((value.type === "work" || value.type === "new_chat") && keys.length === 1) {
+        return { type: value.type };
+    }
+    if (value.type === "session" && keys.length === 2
+        && typeof value.session_id === "string"
+        && value.session_id.length <= 256
+        && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value.session_id)) {
+        return { type: "session", session_id: value.session_id };
+    }
+    return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

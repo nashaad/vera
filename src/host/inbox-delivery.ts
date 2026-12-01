@@ -66,6 +66,13 @@ export interface InboxSessionBridge {
     drain(): Promise<void>;
 }
 
+interface AdmittedAppendResult {
+    readonly entry: InboxEntry;
+    readonly created: boolean;
+}
+
+type AdmittedAppender = (source: string, key: string, entry: InboxEntryInput) => Promise<AdmittedAppendResult>;
+
 export class InboxDeliverySession {
     private readonly coordinator: InboxDeliveryCoordinator;
     private readonly handle: ConsumerHandle;
@@ -571,6 +578,36 @@ export class InboxDeliveryCoordinator {
         const stored = this.consumers.appendOnceAdmitted(source, key, entry);
         await this.pumpAll();
         return stored;
+    }
+
+    async withAdmittedBatch<T>(run: (append: AdmittedAppender) => Promise<T>): Promise<T> {
+        const inFlight = new Set<Promise<void>>();
+        let appended = false;
+        let closed = false;
+        const append: AdmittedAppender = (source, key, entry) => {
+            if (closed) return Promise.reject(new Error("The admitted inbox batch is closed"));
+            const operation = (async (): Promise<AdmittedAppendResult> => {
+                if (this.sessionBridge !== undefined) {
+                    throw new Error("Durable inbox admission is available only to the host");
+                }
+                if (this.beforeAppend !== undefined) await this.beforeAppend(entry);
+                const stored = this.consumers.appendOnceAdmitted(source, key, entry);
+                if (stored.created) appended = true;
+                return stored;
+            })();
+            const settled = operation.then(() => undefined, () => undefined);
+            inFlight.add(settled);
+            void settled.then(() => { inFlight.delete(settled); });
+            return operation;
+        };
+        try {
+            return await run(append);
+        } finally {
+            closed = true;
+            // A rejected batch may still have appends preparing in parallel.
+            await Promise.all(inFlight);
+            if (appended) await this.pumpAll();
+        }
     }
 
     async appendOnce(

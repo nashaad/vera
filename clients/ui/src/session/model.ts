@@ -134,6 +134,12 @@ export interface SubstitutionBlock {
 
 export type DeliveryKind = "attention" | "completion" | "peer";
 
+export interface MessageAll {
+    readonly origin: "session" | "work" | "new_chat";
+    readonly from: string;
+    readonly sessionId?: string;
+}
+
 // A report delivered into this session, such as a finished subagent's conclusion.
 export interface DeliveryBlock {
     readonly kind: "delivery";
@@ -143,6 +149,7 @@ export interface DeliveryBlock {
     readonly deliveryKind: DeliveryKind;
     readonly text: string;
     readonly fromExtension: boolean;
+    readonly messageAll?: MessageAll;
     readonly at?: number;
 }
 

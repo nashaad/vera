@@ -2,7 +2,7 @@ import { addSessionModelUsage, summarizeSessionModelUsage, type SessionModelUsag
 export { summarizeSessionModelUsage } from "../model/session-usage.ts";
 export type { SessionModelUsage, SessionModelUsageRow } from "../model/session-usage.ts";
 import { isStopCause, type HookContextPhase, type TurnTiming } from "../model/types.ts";
-import type { NoticeFacts } from "./notice-facts.ts";
+import type { DeliveryFacts, NoticeFacts } from "./notice-facts.ts";
 import type {
     ConfigurationRequiredUiRequest,
     EngineEventSubscriber,
@@ -182,6 +182,7 @@ export interface DeliveryTranscriptEntry {
     readonly deliveryKind: "attention" | "completion" | "peer";
     readonly content: string;
     readonly sourceKind?: "extension";
+    readonly facts?: DeliveryFacts;
 }
 
 export interface TranscriptTurnTiming {
@@ -847,6 +848,7 @@ export interface TaskNotificationUpdate {
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
     readonly sourceKind?: "extension";
+    readonly facts?: DeliveryFacts;
     readonly seq: number;
 }
 
@@ -1931,6 +1933,7 @@ export function createProtocolEncoder(
                 content: event.content,
                 ...(event.kind === undefined ? {} : { kind: event.kind }),
                 ...(event.sourceKind === undefined ? {} : { sourceKind: event.sourceKind }),
+                ...(event.facts === undefined ? {} : { facts: { ...event.facts } }),
                 seq,
             });
             return;
@@ -2702,6 +2705,7 @@ export type DeliveryLookup = ReadonlyMap<ModelMessage, {
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
     readonly sourceKind?: "extension";
+    readonly facts?: DeliveryFacts;
 }>;
 
 export function projectTranscript(
@@ -2766,6 +2770,7 @@ export function projectTranscript(
                     deliveryKind: delivery.kind ?? "completion",
                     content: delivery.content,
                     ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
+                    ...(delivery.facts === undefined ? {} : { facts: { ...delivery.facts } }),
                 });
             } else if (message.role === "user" && message.contextSource === "session_start") {
                 push({ kind: "harness", text: textContent(message.content), tone: "soft" });

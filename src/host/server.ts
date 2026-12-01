@@ -50,6 +50,7 @@ import {
     type BlockSessionRequest,
     type UnblockSessionRequest,
     type MessageSessionResult,
+    type MessageSessionsRequest,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
 import type {
@@ -237,7 +238,7 @@ export interface StartHostServerOptions {
     readonly arcOwner?: HostArcOwner;
     readonly readSessionTitles?: import("./session-titles.ts").SessionTitleLookup;
     readonly readSessionWorkspace?: import("./session-workspaces.ts").SessionWorkspaceLookup;
-    readonly messageSessions?: (sessionIds: readonly string[], text: string) => Promise<readonly MessageSessionResult[]>;
+    readonly messageSessions?: (request: MessageSessionsRequest) => Promise<readonly MessageSessionResult[]>;
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
     readonly socketPath?: string;
@@ -2198,7 +2199,7 @@ function receiveConnection(
                 return;
             }
             const operationClosed = operationOpened();
-            void Promise.resolve().then(() => messageSessions(request.session_ids, request.text))
+            void Promise.resolve().then(() => messageSessions(request))
                 .then((results) => send({ type: "message_sessions_result", request_id: request.request_id, results }))
                 .then(() => socket.end(), () => socket.destroy())
                 .finally(operationClosed);

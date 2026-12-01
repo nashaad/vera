@@ -5,6 +5,7 @@ import { connectHost } from "./connection.ts";
 export interface ListAgentsOptions {
     readonly query?: string;
     readonly include?: readonly SessionFactName[];
+    readonly live?: boolean;
     readonly limit?: number;
     readonly cursor?: string;
     readonly order?: "id" | "recent";
@@ -37,6 +38,7 @@ export async function listAgentPageThroughHost(
             type: "list_agents",
             ...(options.query === undefined ? {} : { query: options.query }),
             ...(options.include === undefined ? {} : { include: options.include }),
+            ...(options.live === undefined ? {} : { live: options.live }),
             ...(options.limit === undefined ? {} : { limit: options.limit }),
             ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
             ...(options.order === undefined ? {} : { order: options.order }),

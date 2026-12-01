@@ -370,6 +370,9 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                 resumeLateSubagentFollow(rt);
             }
             holdLateSubagentViewport(rt, update);
+            if (rt.state.sessionId !== source.agentId) {
+                rt.state = { ...rt.state, sessionId: source.agentId };
+            }
             rt.state = applyAgentUpdate(rt.state, update);
             if (isSettingsRetryTrigger(rt, update)) {
                 retryMissingAgentSettings(rt, source, rt.state);

@@ -2221,8 +2221,9 @@ export async function runTurn(
                 state.toolRuntime.allowedTools = applied.allowedTools;
             }
             await drainPendingDeliveries(state, {
-                select: (delivery) => (delivery.kind ?? "completion") === "completion"
-                    && delivery.sourceKind === undefined,
+                select: (delivery) => delivery.deliverDuringTurn === true
+                    || ((delivery.kind ?? "completion") === "completion"
+                        && delivery.sourceKind === undefined),
                 canContinue: () => !turn.signal.aborted && state.haltCheck?.() === undefined,
             });
             const capacity = capacityForModel(activeModel);
@@ -2644,6 +2645,14 @@ async function drainPendingDeliveries(
 }
 
 function deliveryMessage(delivery: SessionDeliveryEntry): UserMessage {
+    if (delivery.modelEnvelope !== undefined) {
+        return {
+            role: "user",
+            internal: true,
+            ...(delivery.reviewAsUser === true ? { approvalUserText: delivery.content } : {}),
+            content: [{ type: "text", text: delivery.modelEnvelope.prefix + escapeXml(delivery.content) + delivery.modelEnvelope.suffix }],
+        };
+    }
     const kind = delivery.kind ?? "completion";
     const peer = kind === "peer" ? delivery.peer : undefined;
     const body = peer !== undefined
@@ -2678,6 +2687,7 @@ function deliveryMessage(delivery: SessionDeliveryEntry): UserMessage {
     return {
         role: "user",
         internal: true,
+        ...(delivery.reviewAsUser === true ? { approvalUserText: delivery.content } : {}),
         content: [{
             type: "text",
             text: body.join("\n"),

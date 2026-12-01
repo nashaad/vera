@@ -1531,18 +1531,18 @@ async function startHostRuntime(
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
                 readWorkerHealth: () => inProcessWorker?.workerHealth?.() ?? [],
-                messageSessions: async (ids, text) => {
-                    const { messageSessions } = await import("./message-sessions.ts");
-                    const { sessionEndpoint } = await import("./session-host/endpoint.ts");
-                    const local = sessionEndpoint(sessionHost);
-                    return await messageSessions(ids, text, async (id, message) => {
-                        if (inProcessWorker !== undefined) {
-                            return await (inProcessWorker.queueWhileActive?.(id, message) ?? Promise.resolve("failed"));
-                        }
-                        const result = await local.queueWhileActive!(id, message);
-                        if (result !== "missing") return result;
-                        return await sessionHost.handlers.storedSessionPath(id) === undefined ? "missing" : "idle";
-                    });
+                messageSessions: async (request) => {
+                    const { MESSAGE_ALL_SOURCE, messageSessions } = await import("./message-sessions.ts");
+                    const listAgents = inProcessWorker?.hostHandlers.listAgents ?? sessionHost.handlers.listAgents;
+                    if (listAgents === undefined) throw new Error("Session list is unavailable");
+                    const agents = await listAgents();
+                    return await inboxDelivery.withAdmittedBatch((append) => messageSessions(
+                        request,
+                        agents,
+                        (key, entry) => append(MESSAGE_ALL_SOURCE, key, entry),
+                        (id) => inProcessWorker?.isResident?.(id) ?? true,
+                        (id) => registry.blockRefusalFor(id),
+                    ));
                 },
                 storageMeasure: (refresh) => storageMeasurer.measure(refresh),
                 storageCleanupPreview: (area, maxAgeDays) =>

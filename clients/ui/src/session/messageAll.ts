@@ -1,11 +1,12 @@
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import { MESSAGE_SESSIONS_MAX_IDS, MESSAGE_SESSIONS_MAX_TEXT_BYTES, type MessageSessionsResult } from "../protocol/message-sessions.ts";
+import { MESSAGE_SESSIONS_MAX_IDS, MESSAGE_SESSIONS_MAX_TEXT_BYTES, type MessageSessionsOrigin, type MessageSessionsResult } from "../protocol/message-sessions.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 
 export const MESSAGE_ALL_TEXT_ONLY = "@all sends text only. Remove attachments and comments first.";
-export const MESSAGE_ALL_NO_RECIPIENTS = "No running or waiting sessions to message.";
+export const MESSAGE_ALL_NO_RECIPIENTS = "No open sessions to message.";
 export const MESSAGE_ALL_UNCONFIRMED = "Delivery is unconfirmed. Check the sessions before sending again.";
 export const MESSAGE_ALL_RESTART = "Vera needs a restart to message all sessions.";
+export const MESSAGE_ALL_TOO_MANY = "Message all can address up to 10,000 sessions at a time.";
 
 export interface MessageAllFailure {
     readonly sessionId: string;
@@ -45,7 +46,7 @@ export interface MessageAllStagedContent {
 export function messageAllRecipients(rows: readonly SessionRow[]): readonly SessionRow[] {
     const seen = new Set<string>();
     return rows.filter((row) => {
-        if (row.parentId !== undefined || (row.status !== "working" && row.status !== "waiting") || seen.has(row.id)) return false;
+        if (row.parentId !== undefined || !row.live || row.archived === true || row.kind !== "interactive" || row.hasUserContent === false || seen.has(row.id)) return false;
         seen.add(row.id);
         return true;
     });
@@ -56,6 +57,7 @@ export function parseMessageAllPrefix(text: string): string | undefined {
 }
 
 export function messageAllHint(count: number): string {
+    if (count > MESSAGE_SESSIONS_MAX_IDS) return MESSAGE_ALL_TOO_MANY;
     return `Message all: ${count} ${count === 1 ? "session" : "sessions"}.`;
 }
 
@@ -81,11 +83,7 @@ export function messageAllReport(rows: readonly SessionRow[], result: MessageSes
             sent += 1;
             continue;
         }
-        const reason = entry.outcome === "failed"
-            ? entry.detail
-            : entry.outcome === "idle"
-                ? "No longer running or waiting."
-                : "Session not found.";
+        const reason = entry.outcome === "failed" ? entry.detail : "No longer open.";
         failures.push({ sessionId: entry.session_id, name: names.get(entry.session_id) ?? entry.session_id, reason });
     }
     return { sent, failures };
@@ -95,16 +93,17 @@ export async function sendMessageAll(
     bridge: Pick<DesktopBridge, "messageSessions">,
     recipients: readonly SessionRow[],
     text: string,
+    origin: MessageSessionsOrigin,
 ): Promise<MessageAllReport | MessageAllRefused> {
     if (recipients.length === 0) return { kind: "refused", reason: MESSAGE_ALL_NO_RECIPIENTS };
     if (recipients.length > MESSAGE_SESSIONS_MAX_IDS) {
-        return { kind: "refused", reason: "Message all can address up to 10,000 sessions at a time." };
+        return { kind: "refused", reason: MESSAGE_ALL_TOO_MANY };
     }
     if (text.length > MESSAGE_SESSIONS_MAX_TEXT_BYTES || new TextEncoder().encode(text).byteLength > MESSAGE_SESSIONS_MAX_TEXT_BYTES) {
         return { kind: "refused", reason: "Message all accepts up to 256 KiB of text." };
     }
     try {
-        const result = await bridge.messageSessions(recipients.map((row) => row.id), text);
+        const result = await bridge.messageSessions(recipients.map((row) => row.id), text, origin);
         return messageAllReport(recipients, result);
     } catch {
         return { kind: "refused", reason: MESSAGE_ALL_UNCONFIRMED };
