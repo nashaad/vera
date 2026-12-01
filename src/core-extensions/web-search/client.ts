@@ -1,5 +1,6 @@
 import type { JsonValue } from "../../sdk/hooks.ts";
 import type { VeraClientExtensionApi, VeraClientPickerRow, VeraSearchProviderInfo } from "../../sdk/extensions.ts";
+import { parseProviderInfo } from "./providers.ts";
 import { isBuiltIn, SearchStore } from "./store.ts";
 import { NO_PROVIDER_HINT } from "./search.ts";
 
@@ -13,7 +14,7 @@ export function activateClient(vera: VeraClientExtensionApi): void {
         palette: { label: "Search providers", group: "Settings" },
         interactive: true,
         async run({ signal }) {
-            registered = parseProviders(await vera.host.request("providers", null, signal));
+            registered = parseProviderInfo(await vera.host.request("providers", null, signal));
             await openSearchProviders(vera, store, signal);
             return { kind: "handled" };
         },
@@ -121,16 +122,6 @@ async function verifyProvider(vera: VeraClientExtensionApi, provider: VeraSearch
     try { await Promise.race([pending.catch(() => undefined), work]); }
     finally { controller.abort(); await Promise.allSettled([pending, work]); }
     return notice;
-}
-
-function parseProviders(value: JsonValue): readonly VeraSearchProviderInfo[] {
-    if (!Array.isArray(value)) throw new Error("The host returned an invalid search provider list.");
-    return value.flatMap((entry): VeraSearchProviderInfo[] => {
-        if (entry === null || typeof entry !== "object") return [];
-        const { id, label, requiresKey, keyEnv } = entry as Record<string, unknown>;
-        if (typeof id !== "string" || typeof label !== "string" || typeof requiresKey !== "boolean") return [];
-        return [{ id, label, requiresKey, ...(typeof keyEnv === "string" ? { keyEnv } : {}) }];
-    });
 }
 
 function resultCount(value: JsonValue): number {

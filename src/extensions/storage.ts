@@ -1,8 +1,7 @@
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 
 import {
-    EXTENSION_DATA_DIRECTORY,
+    extensionDataDirectoryIn,
     veraMachineDirectory,
     veraProfileDirectory,
 } from "../profile-paths.ts";
@@ -28,7 +27,7 @@ export function extensionStorage(
 }
 
 function ensure(tier: string, id: string): string {
-    const path = join(tier, EXTENSION_DATA_DIRECTORY, id);
+    const path = extensionDataDirectoryIn(tier, id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     return path;
 }

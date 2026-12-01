@@ -1,4 +1,5 @@
-import type { VeraSearchProvider, VeraSearchResult } from "../../sdk/extensions.ts";
+import type { VeraSearchProvider, VeraSearchProviderInfo, VeraSearchResult } from "../../sdk/extensions.ts";
+import type { JsonValue } from "../../sdk/hooks.ts";
 
 export type SearchResult = VeraSearchResult;
 export type SearchFetch = (input: URL, init: RequestInit) => Promise<Response>;
@@ -13,6 +14,17 @@ export function builtInProviders(fetcher: SearchFetch = (input, init) => fetch(i
         { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY",
             search: ({ query, count, key, signal }) => searchBuiltIn("exa", query, count, key, signal, fetcher) },
     ];
+}
+
+/** The host's `providers` answer, read by every client that configures search. */
+export function parseProviderInfo(value: JsonValue): readonly VeraSearchProviderInfo[] {
+    if (!Array.isArray(value)) throw new Error("The host returned an invalid search provider list.");
+    return value.flatMap((entry): VeraSearchProviderInfo[] => {
+        if (entry === null || typeof entry !== "object") return [];
+        const { id, label, requiresKey, keyEnv } = entry as Record<string, unknown>;
+        if (typeof id !== "string" || typeof label !== "string" || typeof requiresKey !== "boolean") return [];
+        return [{ id, label, requiresKey, ...(typeof keyEnv === "string" ? { keyEnv } : {}) }];
+    });
 }
 
 type BuiltIn = typeof BUILT_IN_PROVIDERS[number];
