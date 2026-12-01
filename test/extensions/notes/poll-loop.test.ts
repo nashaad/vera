@@ -155,6 +155,30 @@ describe("PollLoop", () => {
         }
     });
 
+    test("@core a reconnect burst after a long backoff shares its first retry", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        const calls: number[] = [];
+        const s = setup(async () => { calls.push(s.clock.time); throw new NotesOfflineError(); });
+        try {
+            s.loop.start();
+            await s.clock.advance(5500);
+            expect(calls).toEqual([1000, 2000, 4000]);
+            win.dispatchEvent(new Event("online"));
+            await s.clock.advance(0);
+            win.dispatchEvent(new Event("focus"));
+            s.visible(true);
+            await s.clock.advance(49);
+            expect(calls).toEqual([1000, 2000, 4000, 5500]);
+            await s.clock.advance(1);
+            expect(calls).toEqual([1000, 2000, 4000, 5500, 5550]);
+        } finally {
+            s.loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
     test("@core a recovered head waits for changes only when the request budget is full", async () => {
         const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
         const win = new EventTarget();
@@ -265,12 +289,12 @@ describe("PollLoop", () => {
             await clock.advance(0);
             expect(calls).toEqual([1000, 1000, 4000]);
             win.dispatchEvent(new Event("focus"));
-            await clock.advance(0);
+            await clock.advance(50);
             win.dispatchEvent(new Event("online"));
-            await clock.advance(0);
+            await clock.advance(50);
             loop.stop();
             await clock.advance(3000);
-            expect(calls).toEqual([1000, 1000, 4000, 4000]);
+            expect(calls).toEqual([1000, 1000, 4000, 4050]);
             expect(clock.count).toBe(0);
         } finally {
             loop.stop();
