@@ -6,6 +6,8 @@ import { projectStatuses, taskStatuses } from "./internal.ts";
 import { prepareTaskFilter } from "./task-filters.ts";
 import type { CursorPageOptions, ProjectGroupBy, ProjectListOptions, ProjectProgress, ProjectRef, ProjectStatus, TaskGroupBy, TaskGroupPage, TaskListOptions, TaskStatus } from "./types.ts";
 
+const TOPIC_CANDIDATE_LIMIT = 51;
+
 interface GroupRow {
     key: string | number | null;
     count: number | null;
@@ -85,6 +87,13 @@ export function countTasks(context: Context, options: TaskListOptions, groupBy: 
     })).digest("hex");
     const cursor = groupCursor(options, group, signature);
     const query = filter.query(cursor?.snapshot, cursor !== null);
+    let grouping = group.column;
+    if (options.topic !== undefined && options.kind !== undefined && (groupBy === "status" || groupBy === "project")) {
+        const candidates = context.db.query(`SELECT id FROM tasks WHERE place = ? AND kind = ?
+            AND topic = ? COLLATE NOCASE LIMIT ?`)
+            .all(context.place, options.kind, options.topic, TOPIC_CANDIDATE_LIMIT);
+        if (candidates.length < TOPIC_CANDIDATE_LIMIT) grouping = `+${group.column}`;
+    }
     const project = filter.projectRef;
     const parent = filter.parentRef;
     const refs = `SELECT ${project ? `(${project.sql})` : "NULL"} AS project_ref,
@@ -108,7 +117,7 @@ export function countTasks(context: Context, options: TaskListOptions, groupBy: 
     const rows = context.db.query<GroupRow, SQLQueryBindings[]>(
         `WITH refs AS (${refs}), grouped AS (
             SELECT ${group.column} AS key, COUNT(*) AS count FROM tasks CROSS JOIN refs${query.where}${keyset}
-            GROUP BY ${group.column} ORDER BY ${order} LIMIT ?
+            GROUP BY ${grouping} ORDER BY ${order} LIMIT ?
         ) SELECT grouped.key, grouped.count, refs.project_ref, refs.parent_ref,
             ${groupBy === "project" ? "projects.name" : groupBy === "epic" ? "epics.name" : "NULL"} AS label
           FROM refs LEFT JOIN grouped ON 1 = 1

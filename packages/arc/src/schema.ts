@@ -195,9 +195,16 @@ CREATE INDEX projects_updated ON projects(place, updated_at, number);
 CREATE INDEX projects_created ON projects(place, created_at, number);
 CREATE INDEX epics_target_order ON epics(place, (target_date IS NULL), target_date, number);
 CREATE INDEX events_create_task ON events(task_ref, author_kind) WHERE kind = 'create';
+CREATE INDEX events_create_author ON events(author_kind, task_ref) WHERE kind = 'create';
 CREATE INDEX tasks_project_progress ON tasks(place, project_id, kind, archived_at, status);
 CREATE INDEX tasks_epic_progress ON tasks(epic_id, kind, archived_at, status);
 CREATE INDEX epics_name ON epics(place, name, number);
+CREATE INDEX tasks_kind_filter ON tasks(place, kind, archived_at, id);
+CREATE INDEX tasks_status_filter ON tasks(place, kind, status, archived_at, id);
+CREATE INDEX tasks_topic_filter ON tasks(place, kind, topic COLLATE NOCASE, archived_at, id);
+CREATE INDEX tasks_assignee_filter ON tasks(place, kind, assignee, archived_at, id);
+CREATE INDEX task_sessions_session ON task_sessions(session_id, task_id);
+CREATE INDEX comments_kind_task ON comments(comment_kind, task_id) WHERE kind = 'comment';
 `;
 
 function migrateEpics(db: Database, place: string): void {

@@ -20,11 +20,21 @@ interface FilterQuery {
     snapshot?: string;
 }
 
+interface FilterQueryOptions {
+    selectiveAssociations?: boolean;
+    unindexedPlace?: boolean;
+    unindexedKind?: boolean;
+    unindexedArchived?: boolean;
+    unindexedPriority?: boolean;
+    unindexedDue?: boolean;
+}
+
 export interface PreparedTaskFilter {
     signature: object;
     projectRef: Reference | null;
     parentRef: Reference | null;
-    query(snapshot?: string, hasCursor?: boolean): FilterQuery;
+    query(snapshot?: string, hasCursor?: boolean, options?: FilterQueryOptions): FilterQuery;
+    selectiveAssociations(limit: number): boolean;
 }
 
 function projectReference(context: Context, ref: string | number): Reference {
@@ -123,35 +133,91 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
         ...(options.session === undefined ? {} : { session: createHash("sha256").update(options.session).digest("hex") }) };
     return {
         signature: filter, projectRef, parentRef,
-        query(snapshot?: string, hasCursor = false): FilterQuery {
+        selectiveAssociations(limit: number): boolean {
+            const cap = limit + 1;
+            if (options.createdByMe) {
+                const prefix = `${context.account}/${context.place}/`;
+                const rows = context.db.query(`SELECT task_ref FROM events WHERE kind = 'create' AND author_kind = 'user'
+                    AND task_ref >= ? AND task_ref < ? LIMIT ?`).all(prefix, `${prefix.slice(0, -1)}0`, cap);
+                if (rows.length === cap) return false;
+            }
+            if (options.session !== undefined) {
+                const rows = context.db.query("SELECT task_id FROM task_sessions WHERE session_id = ? LIMIT ?").all(options.session, cap);
+                if (rows.length === cap) return false;
+            }
+            if (options.commentKind !== undefined) {
+                const rows = context.db.query("SELECT task_id FROM comments WHERE kind = 'comment' AND comment_kind = ? LIMIT ?")
+                    .all(options.commentKind, cap);
+                if (rows.length === cap) return false;
+            }
+            if (epic !== undefined && epic !== null) {
+                const rows = context.db.query(`SELECT own.id FROM tasks own WHERE own.place = ? AND own.epic_id = ?
+                    UNION ALL SELECT child.id FROM tasks parent CROSS JOIN tasks child
+                    WHERE parent.epic_id = ? AND child.parent_id = parent.id AND child.place = ? AND child.epic_id IS NULL LIMIT ?`)
+                    .all(context.place, epic, epic, context.place, cap);
+                if (rows.length === cap) return false;
+            }
+            return true;
+        },
+        query(snapshot?: string, hasCursor = false, queryOptions: FilterQueryOptions = {}): FilterQuery {
+            const { selectiveAssociations = false } = queryOptions;
             const time = cutoffs(options, snapshot, hasCursor);
             const args: SQLQueryBindings[] = [context.place];
-            let where = " WHERE place = ?";
-            if (!filter.includeArchived) where += " AND archived_at IS NULL";
+            let where = ` WHERE ${queryOptions.unindexedPlace ? "+" : ""}place = ?`;
+            if (!filter.includeArchived) where += ` AND ${queryOptions.unindexedArchived ? "+" : ""}archived_at IS NULL`;
             if (project === null) where += " AND project_id IS NULL";
             else if (projectRef) where += " AND project_id = refs.project_ref";
             else if (project !== undefined) { where += " AND project_id = ?"; args.push(project); }
             const epicColumn = "COALESCE(tasks.epic_id, (SELECT parent.epic_id FROM tasks parent WHERE parent.id = tasks.parent_id))";
             if (epic === null) where += ` AND ${epicColumn} IS NULL`;
-            else if (epic !== undefined) { where += ` AND ${epicColumn} = ?`; args.push(epic); }
+            else if (epic !== undefined && !selectiveAssociations) { where += ` AND ${epicColumn} = ?`; args.push(epic); }
+            else if (epic !== undefined) {
+                where += ` AND tasks.id IN (
+                    SELECT own.id FROM tasks own WHERE own.place = ? AND own.epic_id = ?
+                    UNION ALL
+                    SELECT child.id FROM tasks parent CROSS JOIN tasks child
+                    WHERE parent.epic_id = ? AND child.parent_id = parent.id AND child.place = ? AND child.epic_id IS NULL
+                )`;
+                args.push(context.place, epic, epic, context.place);
+            }
             if (parent === null) where += " AND parent_id IS NULL";
             else if (parentRef) where += " AND parent_id = refs.parent_ref";
             else if (parent !== undefined) { where += " AND parent_id = ?"; args.push(parent); }
             if (filter.status) { where += " AND status = ?"; args.push(filter.status); }
-            if (options.openOnly) where += " AND status NOT IN ('done', 'failed')";
+            if (options.openOnly) {
+                where += selectiveAssociations
+                    ? ` AND status IN (${taskStatuses.filter(status => status !== "done" && status !== "failed").map(status => `'${status}'`).join(", ")})`
+                    : " AND status NOT IN ('done', 'failed')";
+            }
             if (options.session !== undefined) {
-                where += " AND EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = tasks.id AND s.session_id = ?)";
+                where += selectiveAssociations
+                    ? " AND tasks.id IN (SELECT task_id FROM task_sessions WHERE session_id = ?)"
+                    : " AND EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = tasks.id AND s.session_id = ?)";
                 args.push(options.session);
             }
-            if (filter.kind) { where += " AND kind = ?"; args.push(filter.kind); }
-            if (options.topic !== undefined) { where += " AND topic LIKE ? ESCAPE '\\'"; args.push(options.topic.replace(/[\\%_]/g, "\\$&")); }
+            if (filter.kind) { where += ` AND ${queryOptions.unindexedKind ? "+" : ""}kind = ?`; args.push(filter.kind); }
+            if (options.topic !== undefined) {
+                where += " AND topic = ? COLLATE NOCASE";
+                args.push(options.topic);
+                if (options.topic.includes("\0")) {
+                    where += " AND topic = ? COLLATE BINARY";
+                    args.push(options.topic);
+                }
+            }
             if (options.assignee === null) where += " AND (assignee IS NULL OR assignee = '')";
             else if (options.assignee !== undefined) { where += " AND assignee = ?"; args.push(options.assignee); }
             if (options.commentKind !== undefined) {
-                where += " AND EXISTS (SELECT 1 FROM comments c WHERE c.task_id = tasks.id AND c.kind = 'comment' AND c.comment_kind = ?)";
+                where += selectiveAssociations
+                    ? " AND tasks.id IN (SELECT task_id FROM comments WHERE kind = 'comment' AND comment_kind = ?)"
+                    : " AND EXISTS (SELECT 1 FROM comments c WHERE c.task_id = tasks.id AND c.kind = 'comment' AND c.comment_kind = ?)";
                 args.push(options.commentKind);
             }
-            if (options.maxPriority) { where += " AND priority > 0 AND priority <= ?"; args.push(options.maxPriority); }
+            if (options.maxPriority) {
+                where += selectiveAssociations
+                    ? " AND (CASE WHEN priority = 0 THEN 6 ELSE priority END) <= ?"
+                    : ` AND ${queryOptions.unindexedPriority ? "+" : ""}priority > 0 AND ${queryOptions.unindexedPriority ? "+" : ""}priority <= ?`;
+                args.push(options.maxPriority);
+            }
             if (search) {
                 const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
                 where += ` AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR topic LIKE ? ESCAPE '\\' OR assignee LIKE ? ESCAPE '\\'
@@ -166,10 +232,19 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
                 args.push(time.stale, time.stale);
             }
             if (time.overdue !== undefined) {
-                where += " AND due_at IS NOT NULL AND due_at < ? AND status != 'done' AND archived_at IS NULL";
+                where += selectiveAssociations
+                    ? " AND (due_at IS NULL) = 0 AND due_at < ? AND status != 'done' AND archived_at IS NULL"
+                    : ` AND ${queryOptions.unindexedDue ? "+" : ""}due_at IS NOT NULL AND ${queryOptions.unindexedDue ? "+" : ""}due_at < ? AND status != 'done' AND archived_at IS NULL`;
                 args.push(time.overdue);
             }
-            if (options.createdByMe) {
+            if (options.createdByMe && selectiveAssociations) {
+                const prefix = `${context.account}/${context.place}/`;
+                const position = prefix.length + 1;
+                where += ` AND tasks.number IN (SELECT CAST(substr(task_ref, ?) AS INTEGER) FROM events
+                    WHERE kind = 'create' AND author_kind = 'user' AND task_ref >= ? AND task_ref < ?
+                    AND task_ref = ? || CAST(substr(task_ref, ?) AS INTEGER))`;
+                args.push(position, prefix, `${prefix.slice(0, -1)}0`, prefix, position);
+            } else if (options.createdByMe) {
                 where += ` AND EXISTS (SELECT 1 FROM events e WHERE e.task_ref = (? || '/' || tasks.place || '/' || tasks.number)
                     AND e.kind = 'create' AND e.author_kind = 'user')`;
                 args.push(context.account);

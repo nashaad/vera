@@ -8,8 +8,10 @@ import type { Context } from "./internal.ts";
 import { nullableText, optionalTimestamp, taskStatuses, text } from "./internal.ts";
 import { fullId, nextNumber, requireKey, resolveKey } from "./ids.ts";
 import { cursorClause, nextCursor, orderClause, paging } from "./paging.ts";
+import type { Paging } from "./paging.ts";
 import { requireProject } from "./projects.ts";
 import { prepareTaskFilter } from "./task-filters.ts";
+import type { PreparedTaskFilter } from "./task-filters.ts";
 import type { ArcTaskSummary, CursorPageOptions, Page, RecentTaskSession, Task, TaskInput, TaskKind, TaskListOptions, TaskSession, TaskStatus, TaskUpdateOptions, WriteOptions } from "./types.ts";
 
 export interface TaskSummaryRow {
@@ -239,21 +241,77 @@ export function archiveTask(context: Context, ref: string, expectedKind?: TaskKi
     }).immediate();
 }
 
+const TASK_CANDIDATE_LIMIT = 500;
+
+function listTaskPage(context: Context, options: TaskListOptions, filter: PreparedTaskFilter, page: Paging, probe: boolean): Page<ArcTaskSummary> {
+    const initial = filter.query(page.cursor?.snapshot, page.cursor !== null);
+    const result = (rows: TaskSummaryRow[]): Page<ArcTaskSummary> => {
+        const more = rows.length > page.limit;
+        const items = rows.slice(0, page.limit).map(row => fromSummaryRow(context, row));
+        const last = rows[Math.min(rows.length, page.limit) - 1];
+        return { items, nextCursor: more && last ? nextCursor(page, page.field === "updated_at" ? last.updated_at : page.field === "due_at" ? last.due_at : last.created_at,
+            last.id, initial.snapshot, last.priority || 6) : null };
+    };
+    let broadCandidates = false;
+    if (probe && filter.selectiveAssociations(TASK_CANDIDATE_LIMIT)) {
+        const association = options.epic != null || options.parent !== undefined || options.session !== undefined || options.commentKind !== undefined;
+        const otherIndex = Boolean(options.maxPriority || options.overdue || options.createdByMe);
+        const candidates = filter.query(initial.snapshot, page.cursor !== null, {
+            selectiveAssociations: true,
+            unindexedPlace: association,
+            unindexedKind: association || otherIndex,
+            unindexedArchived: otherIndex,
+        });
+        candidates.args.push(TASK_CANDIDATE_LIMIT + 1);
+        const ids = context.db.query<{ id: number }, SQLQueryBindings[]>(
+            `SELECT id FROM tasks${candidates.where} LIMIT ?`,
+        ).all(...candidates.args);
+        if (ids.length <= TASK_CANDIDATE_LIMIT) {
+            if (ids.length === 0) return { items: [], nextCursor: null };
+            const args: SQLQueryBindings[] = [JSON.stringify(ids.map(row => row.id))];
+            const cursor = cursorClause(page, "id", args);
+            args.push(page.limit + 1);
+            const rows = context.db.query<TaskSummaryRow, SQLQueryBindings[]>(
+                `SELECT ${SUMMARY_COLUMNS} FROM tasks${PROJECT_JOIN}
+                 WHERE id IN (SELECT value FROM json_each(?))${cursor} ORDER BY ${orderClause(page, "id")} LIMIT ?`,
+            ).all(...args);
+            return result(rows);
+        }
+        broadCandidates = true;
+    }
+    const query = filter.query(initial.snapshot, page.cursor !== null, {
+        unindexedPriority: broadCandidates && Boolean(options.maxPriority),
+        unindexedDue: broadCandidates && options.overdue === true,
+    });
+    const where = query.where + cursorClause(page, "id", query.args);
+    query.args.push(page.limit + 1);
+    if (!probe && options.staleAfterMs !== undefined) {
+        const ids = context.db.query<{ id: number }, SQLQueryBindings[]>(
+            `SELECT id FROM tasks${where} ORDER BY ${orderClause(page, "id")} LIMIT ?`,
+        ).all(...query.args);
+        if (ids.length === 0) return { items: [], nextCursor: null };
+        const rows = context.db.query<TaskSummaryRow, SQLQueryBindings[]>(
+            `SELECT ${SUMMARY_COLUMNS} FROM tasks${PROJECT_JOIN}
+             WHERE id IN (SELECT value FROM json_each(?)) ORDER BY ${orderClause(page, "id")}`,
+        ).all(JSON.stringify(ids.map(row => row.id)));
+        return result(rows);
+    }
+    const rows = context.db.query<TaskSummaryRow, SQLQueryBindings[]>(
+        `SELECT ${SUMMARY_COLUMNS} FROM tasks${PROJECT_JOIN}${where} ORDER BY ${orderClause(page, "id")} LIMIT ?`,
+    ).all(...query.args);
+    return result(rows);
+}
+
 export function listTasks(context: Context, options: TaskListOptions = {}): Page<ArcTaskSummary> {
     const filter = prepareTaskFilter(context, options);
     const page = paging(options, filter.signature);
-    const query = filter.query(page.cursor?.snapshot, page.cursor !== null);
-    const args = query.args;
-    const where = query.where + cursorClause(page, "id", args);
-    args.push(page.limit + 1);
-    const rows = context.db.query<TaskSummaryRow, SQLQueryBindings[]>(
-        `SELECT ${SUMMARY_COLUMNS} FROM tasks${PROJECT_JOIN}${where} ORDER BY ${orderClause(page, "id")} LIMIT ?`,
-    ).all(...args);
-    const more = rows.length > page.limit;
-    const items = rows.slice(0, page.limit).map(row => fromSummaryRow(context, row));
-    const last = rows[Math.min(rows.length, page.limit) - 1];
-    return { items, nextCursor: more && last ? nextCursor(page, page.field === "updated_at" ? last.updated_at : page.field === "due_at" ? last.due_at : last.created_at,
-        last.id, query.snapshot, last.priority || 6) : null };
+    const probe = options.kind === "todo" || options.status !== undefined || options.project !== undefined
+        || options.epic !== undefined || options.parent !== undefined || options.session !== undefined
+        || options.topic !== undefined || options.assignee !== undefined || options.commentKind !== undefined
+        || Boolean(options.q) || Boolean(options.maxPriority) || options.overdue === true
+        || options.createdByMe === true || options.openOnly === true;
+    const list = () => listTaskPage(context, options, filter, page, probe);
+    return probe || options.staleAfterMs !== undefined ? context.db.transaction(list)() : list();
 }
 
 interface RecentSessionRow {

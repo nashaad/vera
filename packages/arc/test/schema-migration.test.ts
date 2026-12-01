@@ -63,7 +63,10 @@ describe("Arc schema migration", () => {
             { name: 'missing', filter_json: '{"kind":"task"}' },
         ]);
         const after = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
-        expect(after.filter(row => !['tasks_epic', 'tasks_epic_progress', 'tasks_project_progress'].includes(row.name))).toEqual(indexes);
+        expect(after.filter(row => ![
+            'tasks_epic', 'tasks_epic_progress', 'tasks_project_progress', 'tasks_kind_filter', 'tasks_status_filter',
+            'tasks_topic_filter', 'tasks_assignee_filter',
+        ].includes(row.name))).toEqual(indexes);
         db.exec("UPDATE tasks SET status = 'needs_breakdown' WHERE id = 1");
         db.exec("INSERT INTO tasks (id, place, number, kind, title, status, priority, created_at, updated_at) VALUES (7, 'ship', 7, 'task', 'new', 'draft', 0, 'a', 'b')");
         expect(db.query("SELECT count(*) AS n FROM body_versions WHERE task_id = 7").get()).toEqual({ n: 1 });
