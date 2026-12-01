@@ -166,7 +166,8 @@ async function withPage(text: string, run: (page: {
             },
             rename: async (id: string, title: string) => {
                 if (options.beforeRename) await options.beforeRename();
-                return db.rename(id, title);
+                db.rename(id, title);
+                return {};
             },
             history: async (id: string, before?: number) => {
                 const page = db.history(id, { before });

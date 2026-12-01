@@ -15,6 +15,7 @@ export interface PollLoopOptions {
 }
 
 const POLL_INTERVAL_MS = 1000;
+const RECONNECT_COALESCE_MS = 50;
 
 class PollCancelled extends Error {}
 
@@ -31,17 +32,24 @@ export class PollLoop {
     private retryDelay = POLL_INTERVAL_MS;
     private offline = false;
     private retryOnSettlement = false;
+    private retryNotBefore = 0;
+    private reconnectNotBefore = 0;
     private generation = 0;
     private readonly requests: number[] = [];
     private budgetWait: { timer: ReturnType<typeof setTimeout>; resume: () => void } | undefined;
     private readonly reconnect = () => {
         if (!this.active || !this.options.isVisible()) return;
+        if (this.polling && this.retryOnSettlement) return;
+        if (!this.polling && !this.offline) return;
+        const now = this.now();
+        const retryAt = Math.max(now, this.reconnectNotBefore);
+        if (retryAt === now) this.reconnectNotBefore = now + RECONNECT_COALESCE_MS;
         if (this.polling) {
             this.retryOnSettlement = true;
+            this.retryNotBefore = retryAt;
             return;
         }
-        if (!this.offline) return;
-        this.nextPoll = this.now();
+        this.nextPoll = Math.min(this.nextPoll, retryAt);
         this.cancelTimer();
         this.schedule();
     };
@@ -68,6 +76,8 @@ export class PollLoop {
         this.retryDelay = POLL_INTERVAL_MS;
         this.offline = false;
         this.retryOnSettlement = false;
+        this.retryNotBefore = 0;
+        this.reconnectNotBefore = 0;
         this.unsubscribeReconnect?.();
         this.unsubscribeReconnect = undefined;
         this.nextPoll = 0;
@@ -160,9 +170,10 @@ export class PollLoop {
             }
         } finally {
             this.polling = false;
-            const retryNow = generation === this.generation && this.retryOnSettlement && this.offline && this.options.isVisible();
+            const retry = generation === this.generation && this.retryOnSettlement && this.offline && this.options.isVisible();
             this.retryOnSettlement = false;
-            this.nextPoll = retryNow ? this.now() : Math.max(this.nextPoll, this.now() + POLL_INTERVAL_MS);
+            this.nextPoll = retry ? Math.max(this.now(), this.retryNotBefore) : Math.max(this.nextPoll, this.now() + POLL_INTERVAL_MS);
+            this.retryNotBefore = 0;
             this.schedule();
         }
     }

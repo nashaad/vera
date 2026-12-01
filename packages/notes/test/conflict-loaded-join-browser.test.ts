@@ -147,7 +147,13 @@ browserDescribe("@core loaded conflict joins in a browser", () => {
                     await check(notes[index]!.id, "joined words\n");
                 } else {
                     await selectBoth(page);
-                    await page.keyboard.press(`${modifier}+x`);
+                    const cut = await page.locator(".cm-content").evaluate(element => {
+                        const clipboard = new DataTransfer();
+                        const event = new ClipboardEvent("cut", { bubbles: true, cancelable: true, clipboardData: clipboard });
+                        element.dispatchEvent(event);
+                        return { text: clipboard.getData("text/plain"), prevented: event.defaultPrevented };
+                    });
+                    expect(cut).toEqual({ text: "Alpha kept\n\nBeta kept", prevented: true });
                     await check(notes[index]!.id, "\n");
                     await page.keyboard.press(`${modifier}+z`);
                     await check(notes[index]!.id, initial);

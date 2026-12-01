@@ -1,4 +1,4 @@
-import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCursor, NoteDocument, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
 import type { ImportFiles } from "./import-files.ts";
 
 
@@ -123,11 +123,11 @@ export class NotesApi {
         return this.request("read", { id }, false, undefined, liveUpdate);
     }
 
-    create(): Promise<NoteDocument> {
+    create(): Promise<NoteCreateResult> {
         return this.request("create", { title: "Untitled note", text: "" });
     }
 
-    rename(id: string, title: string, keepalive = false): Promise<NoteDocument> {
+    rename(id: string, title: string, keepalive = false): Promise<Record<string, never>> {
         return this.request("rename", { id, title }, keepalive);
     }
 

@@ -78,7 +78,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             return response.json();
         }
         const created = await post("create", { title: "Chart", text: "one\n\ntwo\n" });
-        expect(created.headRev).toBe(1);
+        expect(created).toEqual({ id: expect.stringMatching(/^note_/) });
         const id = created.id as string;
         expect(await post("read", { id })).toEqual({ rev: 1, title: "Chart", text: "one\n\ntwo\n" });
         const first = await post("save", { id, base_rev: 1, text: "ONE\n\ntwo\n" });
@@ -153,12 +153,14 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             expect(assigned.patch).not.toBeNull();
             const link = `Lantern#^${assigned.block_id}`;
             const source = await post("create", { title: "Route", text: `Follow [[${link}]]\n` });
+            const sourceSummary = (await post("list", { query: "Route" })).notes.find((note: { id: string }) => note.id === source.id);
+            expect(sourceSummary).toBeDefined();
             expect(await api.resolveLink(link)).toEqual({
                 status: "resolved", id: target.id, title: "Lantern", rev: 2, block_id: assigned.block_id, paragraph: 0,
                 text: `north ^${assigned.block_id}`,
             });
             expect(await api.backlinks(target.id, null)).toEqual({
-                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: source.updatedAt }],
+                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: sourceSummary.updatedAt }],
                 next_cursor: null,
             });
             await post("create", { title: "Lantern", text: "another\n" });
@@ -215,9 +217,8 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         } finally {
             globalThis.fetch = fetchBefore;
         }
-        const renamed = await post("rename", { id, title: "Map" });
-        expect(renamed.id).toBe(id);
-        expect(renamed.title).toBe("Map");
+        expect(await post("rename", { id, title: "Map" })).toEqual({});
+        expect((await post("read", { id })).title).toBe("Map");
         const other = await post("create", { title: "Other", text: "unique-treasure" });
         const page = await post("list", { limit: 1 });
         expect(page.notes).toHaveLength(1);

@@ -72,13 +72,17 @@ async function checkTitleFocus(page: Page, value: string): Promise<void> {
                 const note = store.read(body.id)!;
                 return Response.json({ title: note.title, text: note.text, rev: note.headRev });
             }
-            if (path === "create") return Response.json(store.create({ title: body.title, text: body.text, author: "person" }));
+            if (path === "create") {
+                const note = store.create({ title: body.title, text: body.text, author: "person" });
+                return Response.json({ id: note.id });
+            }
             if (path === "rename") {
                 heldRename = true;
                 await new Promise<void>(resolve => { releaseRename = resolve; });
                 heldRename = false;
                 if (rejectRename) return Response.json({ error: "Rename refused" }, { status: 500 });
-                return Response.json(store.rename(body.id, body.title));
+                store.rename(body.id, body.title);
+                return Response.json({});
             }
             if (path === "upload-start") {
                 if (rejectUpload) return Response.json({ error: "Upload refused" }, { status: 500 });

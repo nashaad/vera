@@ -145,7 +145,7 @@ test("@core concurrent first requests share a file-backed open and cleanup start
         expect(open).not.toHaveBeenCalled();
         const [first, created, last] = await Promise.all(pending);
         expect(first).toEqual({ notes: [], next_cursor: null });
-        expect(created).toMatchObject({ title: "Crow", text: "treasure" });
+        expect(created).toEqual({ id: expect.stringMatching(/^note_/) });
         expect(last).toMatchObject({ notes: [{ title: "Crow" }] });
         expect(open).toHaveBeenCalledTimes(1);
         expect(orphans).not.toHaveBeenCalled();

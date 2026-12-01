@@ -29,7 +29,7 @@ test("search refuses in the list without forwarding and recovers on valid input"
             return Response.json({ notes: [{ id: "a", title: "Chart", updatedAt: 1 }], next_cursor: null });
         }
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
-        if (name === "rename") { renames++; return Response.json({ id: "a", title: "New title" }); }
+        if (name === "rename") { renames++; return Response.json({}); }
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });
