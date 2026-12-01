@@ -44,7 +44,13 @@ const browserPath = process.env.NOTES_TEST_BROWSER;
         await page.keyboard.press("Home");
         await page.keyboard.press("Shift+End");
         expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("blue crow");
-        await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
+        const prevented = await draft.evaluate(element => {
+            const clipboard = new DataTransfer();
+            const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: clipboard });
+            element.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        expect(prevented).toBe(true);
         expect(await page.locator("body").getAttribute("data-copied")).toBe("blue crow");
         await page.keyboard.type("x");
         expect(await draft.textContent()).toBe("blue crow");
