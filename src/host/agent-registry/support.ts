@@ -375,6 +375,7 @@ export interface AgentRegistryOptions {
     readonly compactionModels?: readonly VeraCatalogModel[];
     readonly compactionOverrides?: CompactionOverrides;
     readonly toolResults?: ToolResultLimits;
+    readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly permissionPreferences?: Pick<PermissionPreferenceStore, "list" | "add" | "remove">;
     readonly prepareModelCatalog?: () => Promise<void>;
     readonly beforeModelTerminal?: (

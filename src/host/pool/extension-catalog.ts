@@ -68,9 +68,11 @@ export function remoteExtensions(peer: ControlChannel, catalog: ExtensionCatalog
             tool: {
                 ...tool,
                 execute: async (input, context, signal) => {
+                    const toolOptions = context.toolOptions;
                     const requestContext = {
                         workspace: context.workspace,
                         isSubagent: context.isSubagent,
+                        ...(toolOptions === undefined ? {} : { toolOptions }),
                         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
                     };
                     const result = await peer.request<ToolExecutionResult & { ownershipRefused?: true }>(
@@ -131,6 +133,7 @@ export async function serveExtensionRequest(
         const [name, input, context] = args;
         if (typeof name !== "string" || !record(input) || !record(context)
             || typeof context.workspace !== "string" || typeof context.isSubagent !== "boolean"
+            || (context.toolOptions !== undefined && !record(context.toolOptions))
             || (context.sessionId !== undefined && typeof context.sessionId !== "string")) {
             throw new Error("Invalid extension tool request");
         }
@@ -138,6 +141,8 @@ export async function serveExtensionRequest(
             HOST_EXTENSION_IDS.has(extensionId) && tool.definition.name === name);
         if (registered === undefined) throw new Error("Host extension tool is unavailable");
         const runtime = new ToolRuntime(context.workspace, undefined, undefined, undefined, undefined, undefined, context.isSubagent);
+        const requestOptions = context.toolOptions as Readonly<Record<string, unknown>> | undefined;
+        if (requestOptions !== undefined) runtime.readToolOptions = () => requestOptions;
         runtime.sessionId = context.sessionId as string | undefined;
         try { return await registered.tool.execute(input, runtime, signal); }
         finally { await runtime.close(); }
