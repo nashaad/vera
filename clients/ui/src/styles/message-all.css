@@ -1,16 +1,13 @@
 .message-all {
-    flex: 0 1 auto;
     min-width: 0;
-    max-width: min(100%, calc(var(--vera-space) * 70));
 }
 
 .message-all-form {
     display: flex;
     flex-direction: column;
     gap: calc(var(--vera-space) * 2);
-    width: calc(var(--vera-space) * 70);
-    max-width: 100%;
-    margin-top: calc(var(--vera-space) * 2);
+    width: 100%;
+    margin-bottom: calc(var(--vera-space) * 4);
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size);
 }
@@ -31,8 +28,15 @@
     outline: thin solid var(--vera-focus);
 }
 
-.message-all-form button {
-    align-self: flex-start;
+.message-all-actions {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.message-all-form .solid-btn:disabled {
+    color: var(--vera-text-disabled);
+    background: var(--vera-surface-hover);
+    cursor: default;
 }
 
 .message-all-notice,

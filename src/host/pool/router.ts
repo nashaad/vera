@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 
 import type { CreateRegisteredAgentOptions, RegisteredAgentSummary, RenameSessionOutcome } from "../agent-registry.ts";
 import type { MoveSessionInput, MoveSessionOutcome } from "../agent-registry/move.ts";
 import type { AgentLocationFailedResponse, AgentLocationResponse, BlockSessionRequest, UnblockSessionRequest } from "../protocol.ts";
-import type { ActiveQueueResult } from "../message-sessions.ts";
 import type { BlockSessionOutcome, CloseAgentOutcome, UnblockSessionOutcome } from "../server.ts";
 import { UserFacingError, userFacingMessage } from "../../user-facing-error.ts";
 import type { SessionEndReason } from "../../sdk/hooks.ts";
@@ -1145,51 +1143,6 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
 
     offerWrapUp(id: string, text: string, transcript: string): Promise<boolean> {
         return this.extensionOperation(id, async (endpoint) => await endpoint.offerWrapUp?.(id, text, transcript) ?? false);
-    }
-
-    async queueWhileActive(id: string, text: string): Promise<ActiveQueueResult> {
-        const route = await this.serial(async () => {
-            if (this.options.ownershipUncertain?.() === true || this.workers.some((worker) => !worker.ready())) {
-                throw new Error("Session ownership is unavailable");
-            }
-            const matches = (await this.allResidents()).filter((entry) => entry.session.id === id);
-            if (matches.length > 1) throw new Error("Session is resident on multiple hosts");
-            if (this.trashing.has(id) || this.hostOpening.has(id) || this.closing.has(id)) return "busy" as const;
-            const owner = matches[0]?.owner;
-            if (owner !== undefined) this.startOperation(id);
-            return owner;
-        });
-        if (route === undefined) {
-            const path = this.paths.get(id)
-                ?? await this.options.storedSessionPath?.(id)
-                ?? (/^[A-Za-z0-9_-]+$/.test(id) ? this.options.sessionPathForId?.(id) : undefined);
-            if (path === undefined) return "missing";
-            try {
-                return (await stat(path)).isFile() ? "idle" : "missing";
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-                throw error;
-            }
-        }
-        if (route === "busy") return "busy";
-        const delivery = Promise.resolve()
-            .then(() => this.endpoint(route).queueWhileActive?.(id, text) ?? "failed" as const)
-            .finally(() => this.finishOperation(id));
-        {
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            try {
-                const result = await Promise.race([
-                    delivery,
-                    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Session owner acknowledgment timed out")), 5_000); }),
-                ]);
-                if (result !== "queued" && result !== "idle" && result !== "blocked" && result !== "queue_full" && result !== "failed" && result !== "missing" && result !== "busy") {
-                    throw new Error("Invalid session owner acknowledgment");
-                }
-                return result;
-            } finally {
-                if (timer !== undefined) clearTimeout(timer);
-            }
-        }
     }
 
     async stopWaitTargets(): Promise<readonly StopWaitTarget[]> {

@@ -23,11 +23,10 @@ the current turn. If that turn fails or is stopped, Vera drops the waiting
 switch or skill and says so in one line; select the agent or run the skill
 again. Prompts waiting at the same time stay queued.
 
-In the desktop, Work's Message all and `@all ` in an open session's composer
-can queue the same text in the running or waiting top-level sessions in the
-window's session list. A session waiting for an approval keeps the message
-queued until it can continue. Idle and finished sessions are not started. See
-[Desktop](desktop.md) for the controls and delivery notices.
+In the desktop, Work's Message all and `@all ` on New Chat or in a session
+composer send text to eligible conversations' inboxes, separate from the prompt
+queue described here. See [Desktop](desktop.md) for recipients, controls and
+delivery notices.
 
 ## Send queued prompts
 

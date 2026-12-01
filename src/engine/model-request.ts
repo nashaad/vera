@@ -69,8 +69,13 @@ export function projectModelRequest(
         .filter(isReplayableModelMessage)
         .map(
             (message): ModelMessage => {
-                if (message.role === "user" && message.arrivedDuringTurn === true) {
-                    return wrapArrivedDuringTurn(message);
+                if (message.role === "user") {
+                    const modelMessage = message.approvalUserText === undefined
+                        ? message
+                        : withoutApprovalUserText(message);
+                    return modelMessage.arrivedDuringTurn === true
+                        ? wrapArrivedDuringTurn(modelMessage)
+                        : modelMessage;
                 }
                 if (message.role === "assistant" && "stopCause" in message) {
                     const { stopCause: _stopCause, ...modelMessage } = message;
@@ -144,6 +149,11 @@ export function projectModelRequest(
         request,
         promptContributions: prompt.contributions,
     });
+}
+
+function withoutApprovalUserText(message: UserMessage): UserMessage {
+    const { approvalUserText: _approvalUserText, ...rest } = message;
+    return rest;
 }
 
 function wrapArrivedDuringTurn(message: UserMessage): UserMessage {

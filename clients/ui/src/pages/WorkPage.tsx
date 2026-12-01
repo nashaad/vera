@@ -1,11 +1,14 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 import { BellIcon, BranchIcon, ChevronRightIcon } from "../components/Icons.tsx";
 import type { WorkRowFacts } from "../protocol/client.ts";
+import { MESSAGE_SESSIONS_MAX_IDS } from "../protocol/message-sessions.ts";
 import { rowFolderName, rowFolderPath } from "../protocol/sessionGroups.ts";
 import type { SessionIcon as SavedSessionIcon } from "../protocol/session-tags.ts";
 import { SessionIcon } from "../session/SessionIcon.tsx";
 import { tokenCount } from "../session/notices.ts";
+import { MESSAGE_ALL_NO_RECIPIENTS, MESSAGE_ALL_TOO_MANY } from "../session/messageAll.ts";
+import { useMessageAllCount } from "../session/messageAllList.ts";
 import { useFinished } from "../state/finished.ts";
 import { NOW_TICK_MS } from "../state/frameBudget.ts";
 import { useSessionTags } from "../state/useSessionTags.ts";
@@ -13,7 +16,7 @@ import { setWorkGrouping, useWorkGrouping } from "../state/useSidebarGrouping.ts
 import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState, Page } from "./Page.tsx";
-import { MessageAllControl } from "./MessageAllControl.tsx";
+import { MessageAllAction, MessageAllControl } from "./MessageAllControl.tsx";
 import { useRouter } from "./router.tsx";
 import { runningDetail, waitingDetail, workBuckets, type WorkRowView } from "./workBuckets.ts";
 
@@ -97,7 +100,17 @@ function WorkRow({ row, facts, now, maxDepth, desktop, icon }: {
 }
 
 export function WorkPage() {
-    const { connection, getWorkRows } = useViewEnvironment();
+    const { connection, getWorkRows, listAgents } = useViewEnvironment();
+    const messageAllCount = useMessageAllCount(connection.phase === "attached", connection.sessionRows, listAgents);
+    const [messageAllOpen, setMessageAllOpen] = useState(false);
+    const [messageAllBusy, setMessageAllBusy] = useState(false);
+    const messageAllSending = useRef(false);
+    const messageAllReasonId = useId();
+    const messageAllBridge = typeof window === "undefined" ? undefined : window.veraDesktop;
+    const messageAllReason = messageAllCount === undefined ? undefined
+        : messageAllCount === 0 ? MESSAGE_ALL_NO_RECIPIENTS
+            : messageAllCount > MESSAGE_SESSIONS_MAX_IDS ? MESSAGE_ALL_TOO_MANY
+                : messageAllBridge === undefined ? "Message all is unavailable in this window." : undefined;
     const { navigate } = useRouter();
     const tags = useSessionTags();
     const desktop = window.veraDesktop !== undefined;
@@ -107,7 +120,31 @@ export function WorkPage() {
     const buckets = workBuckets(connection.sessionRows ?? [], finished, now, grouping);
     const details = useWorkDetails(buckets.flatMap((bucket) => bucket.rows.map((row) => row.id)), connection.phase === "attached", getWorkRows);
     return (
-        <Page title="Work" lede="Every session that needs you, is running, or just finished." Icon={BellIcon} actions={<MessageAllControl rows={connection.sessionRows ?? []} bridge={typeof window === "undefined" ? undefined : window.veraDesktop} />}>
+        <Page
+            title="Work"
+            lede="Every session that needs you, is running, or just finished."
+            Icon={BellIcon}
+            actions={<MessageAllAction
+                count={messageAllCount}
+                open={messageAllOpen}
+                busy={messageAllBusy}
+                unavailableReason={messageAllReason}
+                reasonId={messageAllReasonId}
+                onToggle={() => { if (!messageAllSending.current) setMessageAllOpen(!messageAllOpen); }}
+            />}
+        >
+            <MessageAllControl
+                count={messageAllCount}
+                listAgents={listAgents}
+                bridge={messageAllBridge}
+                open={messageAllOpen}
+                busy={messageAllBusy}
+                unavailableReason={messageAllReason}
+                reasonId={messageAllReasonId}
+                sending={messageAllSending}
+                setOpen={setMessageAllOpen}
+                setBusy={setMessageAllBusy}
+            />
             <div className="work-grouping" role="group" aria-label="Group by">
                 <span>Group by</span>
                 <button type="button" aria-pressed={grouping === "state"} onClick={() => setWorkGrouping("state")}>State</button>

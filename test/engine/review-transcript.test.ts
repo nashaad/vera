@@ -129,6 +129,15 @@ test("internal user messages are not authorization evidence", () => {
     expect(rendered).toBe("");
 });
 
+test("internal review text is raw and other internal messages remain excluded", () => {
+    const rendered = renderReviewTranscript([
+        { role: "user", internal: true, content: [{ type: "text", text: "<wrapper>escaped</wrapper>" }], approvalUserText: "raw <text> & more" },
+        { role: "user", internal: true, content: [{ type: "text", text: "hidden" }] },
+        { role: "user", content: [{ type: "text", text: "visible" }], approvalUserText: "ignored" },
+    ]).text;
+    expect(rendered).toBe("[1] user: raw <text> & more\n[2] user: visible");
+});
+
 test("assistant text is stripped while assistant tool calls stay", () => {
     const rendered = renderReviewTranscript([
         user("inspect the workspace"),

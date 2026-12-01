@@ -1,3 +1,4 @@
+import { parseMessageAllFacts } from "../../../shared/message-all-facts.ts";
 import type {
     BackgroundAgents,
     Checklist,
@@ -6,6 +7,7 @@ import type {
     ContextComponent,
     ContextState,
     DeliveryKind,
+    MessageAll,
     NoticeLink,
     Presentation,
     RetryState,
@@ -44,6 +46,7 @@ export interface Delivery {
     readonly deliveryKind: DeliveryKind;
     readonly content: string;
     readonly fromExtension: boolean;
+    readonly messageAll?: MessageAll;
 }
 
 export function compactCommand(requestId: string): string {
@@ -324,7 +327,8 @@ export function parseDelivery(value: Fields, kindField: "kind" | "deliveryKind")
     if (deliveryId === undefined || sourceAgentId === undefined || content === undefined) return undefined;
     const kind = value[kindField];
     const deliveryKind: DeliveryKind = kind === "attention" || kind === "peer" ? kind : "completion";
-    return { deliveryId, sourceAgentId, content, deliveryKind, fromExtension: value.sourceKind === "extension" };
+    const messageAll = parseMessageAllFacts(value.facts);
+    return { deliveryId, sourceAgentId, content, deliveryKind, fromExtension: value.sourceKind === "extension", ...optional("messageAll", messageAll) };
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {

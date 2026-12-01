@@ -11,7 +11,6 @@ import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
 import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
-import { messageAllHint, messageAllRecipients, messageAllSubmission, parseMessageAllPrefix, sendMessageAll, type MessageAllReport } from "../session/messageAll.ts";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { abortCommand, releaseQueuedCommand, withdrawQueuedCommand } from "../session/wire.ts";
@@ -35,6 +34,7 @@ import { useBranch } from "./useBranch.ts";
 import { useDiffComments } from "./useDiffComments.ts";
 import { useFolderMissing } from "./useFolderMissing.ts";
 import { useMoveToFolder } from "./useMoveToFolder.ts";
+import { useMessageAll } from "./useMessageAll.ts";
 import { useSessionImages } from "./useImages.ts";
 import { useFiles } from "./useFiles.ts";
 
@@ -62,12 +62,11 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
-    const [messageAllReport, setMessageAllReport] = useState<MessageAllReport>();
-    const broadcasting = useRef(false);
-    const { connection } = useViewEnvironment();
+    const { connection, listAgents } = useViewEnvironment();
     // Set when a New Chat prompt waits for its images before it goes out.
     const [autoSend, setAutoSend] = useState(false);
     const [preparing, setPreparing] = useState(false);
+    const messageAll = useMessageAll({ bridge, listAgents, rows: connection.sessionRows, active: connection.phase === "attached", origin: { type: "session", session_id: agentId }, text, setText, setNotice, setBusy: setPreparing });
     const lastSent = useRef<(SentPrompt & { readonly hasDiffComments?: boolean }) | undefined>(undefined);
     const captureHandoff = useRef<DraftCaptureRecipient | undefined>(undefined);
     const pendingFirst = useRef<PendingPrompt | undefined>(undefined);
@@ -272,36 +271,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     }, [watch.models, watch.modelRefused, startPending, restorePending]);
 
     const submit = async (): Promise<void> => {
-        if (!attached || hold !== undefined || preparing || broadcasting.current) return;
-        const broadcast = messageAllSubmission(text, {
-            files: selected.files.length,
-            images: images.length,
-            pageCaptures: pageCaptures.length,
-            reviewComments: comments.length,
-            preparingFiles: selected.busy,
-        });
-        if (broadcast.kind !== "normal") {
-            setMessageAllReport(undefined);
-            if (broadcast.kind === "refused") {
-                setNotice(broadcast.reason);
-                return;
-            }
-            broadcasting.current = true;
-            setPreparing(true);
-            setNotice(undefined);
-            try {
-                const recipients = messageAllRecipients(connection.sessionRows ?? []);
-                const result = await sendMessageAll(bridge, recipients, broadcast.text);
-                if ("kind" in result) {
-                    setNotice(result.reason);
-                    return;
-                }
-                setMessageAllReport(result);
-                setText((current) => current === text ? "" : current);
-            } finally {
-                broadcasting.current = false;
-                setPreparing(false);
-            }
+        if (!attached || hold !== undefined || preparing || messageAll.isSending()) return;
+        if (messageAll.isBroadcast) {
+            await messageAll.submit({
+                files: selected.files.length,
+                images: images.length,
+                pageCaptures: pageCaptures.length,
+                reviewComments: comments.length,
+                preparingFiles: selected.busy,
+            });
             return;
         }
         if (selected.busy) return;
@@ -333,7 +311,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         }
         if (fileText.length > 0) sentContent = `${sentContent}\n\n${fileText}`;
         setNotice(undefined);
-        setMessageAllReport(undefined);
+        messageAll.clearReport();
         setText("");
         lastSent.current = { ...sendPrompt(send, sentContent, ready.attachmentIds), hasDiffComments: sentComments.length > 0 };
         removeDiffComments(agentId, sentComments.map((comment) => comment.id));
@@ -399,7 +377,6 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     });
 
     const stopping = running && empty;
-    const isBroadcast = parseMessageAllPrefix(text) !== undefined;
     const placeholder = hold !== undefined
         ? hold
         : slowOpening
@@ -461,8 +438,8 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 <p className="composer-notice" data-tone="danger" role="alert">{move.problem}</p>
             )}
             {notice === undefined ? null : <p className="composer-notice" role="status">{notice}</p>}
-            {isBroadcast ? <p className="composer-notice">{messageAllHint(messageAllRecipients(connection.sessionRows ?? []).length)}</p> : null}
-            {messageAllReport === undefined ? null : <MessageAllSummary report={messageAllReport} />}
+            {messageAll.hint === undefined ? null : <p className="composer-notice">{messageAll.hint}</p>}
+            {messageAll.report === undefined ? null : <MessageAllSummary report={messageAll.report} />}
             <ComposerBox
                 text={text}
                 onText={setText}
@@ -473,7 +450,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 onBlur={slash.onBlur}
                 inputRef={input}
                 buttonMode={stopping ? "stop" : "send"}
-                buttonEnabled={hold === undefined && !preparing && (stopping ? attached : attached && !empty && (isBroadcast || (!selected.busy && ready.kind === "ready")))}
+                buttonEnabled={hold === undefined && !preparing && (stopping ? attached : attached && !empty && (messageAll.isBroadcast || (!selected.busy && ready.kind === "ready")))}
                 onPress={() => (stopping ? send(abortCommand()) : void submit())}
                 onFiles={addFiles}
                 onPaths={(paths) => void selected.add(paths)}

@@ -478,7 +478,6 @@ export class InboundCommandRouter {
     };
     private receiveFailed = false;
     private pendingPromptCount = 0;
-    private activeAdmissions = 0;
     private deliveryTurnQueued = false;
     private askingHostForDelivery = false;
     private wakeSeenWhileAsking = false;
@@ -751,35 +750,6 @@ export class InboundCommandRouter {
         this.pendingPromptCount -= taken.length;
         this.emitPromptQueue();
         return taken;
-    }
-
-    async queueWhileActive(command: PromptCommand, limit: number): Promise<"queued" | "idle" | "blocked" | "queue_full" | "failed"> {
-        const active = this.activeTurn;
-        if (this.haltReason !== undefined) return "blocked";
-        if (active === undefined || active.signal.aborted) return "idle";
-        if (this.pendingPromptCount + this.activeAdmissions >= limit) return "queue_full";
-        if (this.options.appendQueuedPrompt === undefined || this.options.removeQueuedPrompt === undefined) return "failed";
-        this.activeAdmissions += 1;
-        const id = randomUUID();
-        try {
-            try {
-                await this.options.appendQueuedPrompt(id, command);
-            } catch {
-                return "failed";
-            }
-            if (this.activeTurn !== active || active.signal.aborted || this.haltReason !== undefined) {
-                await this.options.removeQueuedPrompt(id);
-                return this.haltReason === undefined ? "idle" : "blocked";
-            }
-            const settings = this.options.readModelSettings?.();
-            this.enqueueTurn({
-                prompt: { ...command, queuedPromptId: id },
-                ...(settings === undefined ? {} : { modelSettings: copyModelSettings(settings) }),
-            });
-            return "queued";
-        } finally {
-            this.activeAdmissions -= 1;
-        }
     }
 
     private enqueueTurn(queued: QueuedTurn): void {

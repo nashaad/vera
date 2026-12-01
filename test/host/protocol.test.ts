@@ -31,6 +31,17 @@ test("the host history page wire carries reasoning facts", () => {
     expect(JSON.parse(encodeHostResponse(page))).toEqual(page);
 });
 
+test("host list_agents parses the live filter", () => {
+    for (const live of [true, false]) {
+        const request = { type: "list_agents", live, order: "recent", limit: 1, cursor: "one" } as const;
+        expect(parseHostRequest(JSON.stringify(request))).toEqual(request);
+    }
+    for (const live of [null, "true", 1, {}]) {
+        expect(parseHostRequest(JSON.stringify({ type: "list_agents", live }))).toEqual({ type: "list_agents" });
+    }
+    expect(parseHostRequest('{"type":"list_agents"}')).toEqual({ type: "list_agents" });
+});
+
 test("host protocol parses identity requests and encodes responses", () => {
     expect(parseHostRequest(JSON.stringify({ type: "list_agents", query: "  title and folder  " })))
         .toEqual({ type: "list_agents", query: "title and folder" });

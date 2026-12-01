@@ -1,7 +1,7 @@
 // Chat test for the desktop shell. Run with: node clients/desktop/test/chat.e2e.mjs
 // A chat is a session with no folder of its own choosing; the host gives it a folder under the home.
 
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
@@ -111,6 +111,113 @@ try {
     await page.waitForSelector(chipLabel("kept"));
     await startSession("Hello kept");
     const keptId = await attachedId();
+
+    await newChat();
+    const sessionIdsBeforeBroadcast = await page.locator(".session-row[data-session]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")).sort());
+    const longBroadcast = "Hoist the sails\nRaise the anchor\nWatch the waves\nFollow the stars";
+    await input.fill(`@all ${longBroadcast}`);
+    await page.getByText("Message all: 2 sessions.", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    await input.press("Enter");
+    await page.getByText("Sent to 2 sessions", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    if (await page.locator('main[data-page="home"]').count() !== 1) throw new Error("The broadcast left New Chat.");
+    const sessionIdsAfterBroadcast = await page.locator(".session-row[data-session]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")).sort());
+    if (JSON.stringify(sessionIdsAfterBroadcast) !== JSON.stringify(sessionIdsBeforeBroadcast)) throw new Error("The broadcast created a session.");
+    await openFromSidebar(keptId);
+    const broadcast = page.locator('.inbox-banner[data-kind="attention"]');
+    await broadcast.getByText("From New Chat, sent to all", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    await broadcast.getByText("Hoist the sails", { exact: false }).waitFor();
+    if (await broadcast.getByRole("button", { name: "Open it" }).count() !== 0) throw new Error("A New Chat broadcast offered a source link.");
+    if ((await broadcast.innerText()).includes("Follow the stars")) throw new Error("The long delivery was not collapsed.");
+    await broadcast.getByRole("button", { name: "Show all" }).click();
+    await broadcast.getByText("Follow the stars", { exact: false }).waitFor();
+    await broadcast.getByRole("button", { name: "Show less" }).click();
+    if ((await broadcast.innerText()).includes("Follow the stars")) throw new Error("The long delivery did not collapse again.");
+    const keptSessionPath = join(trial.home, "runtime", "sessions", `${keptId}.jsonl`);
+    await until("the New Chat delivery origin", () => {
+        if (!existsSync(keptSessionPath)) return false;
+        const lines = readFileSync(keptSessionPath, "utf8").split("\n");
+        lines.pop();
+        return lines.filter(Boolean).some((line) => {
+            const entry = JSON.parse(line);
+            return entry.type === "delivery" && entry.content === longBroadcast
+                && entry.facts?.type === "message_all" && entry.facts.origin === "new_chat";
+        });
+    });
+
+    const emptySession = await page.evaluate(() => window.veraDesktop.createSession(undefined));
+    if (!emptySession.ok) throw new Error(`Could not create the empty sender: ${emptySession.reason}`);
+    const emptyId = emptySession.agentId;
+    const emptyRow = page.locator(`.session-row[data-session="${emptyId}"]`);
+    await emptyRow.waitFor({ timeout: LONG_TIMEOUT });
+    const emptyTitle = await emptyRow.getAttribute("title");
+    if (!emptyTitle) throw new Error("The empty sender has no visible title.");
+    await openFromSidebar(emptyId);
+    await page.getByText("Nothing has been said in this session yet.", { exact: true }).waitFor();
+    await input.fill("@all Chart the harbor");
+    await page.getByText("Message all: 2 sessions.", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    await input.press("Enter");
+    await page.getByText("Sent to 2 sessions", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    await page.getByText("Nothing has been said in this session yet.", { exact: true }).waitFor();
+    if (await page.locator('.inbox-banner[data-kind="attention"]').count() !== 0) throw new Error("The empty sender received its own broadcast.");
+    await openFromSidebar(keptId);
+    const fromEmpty = page.locator('.inbox-banner[data-kind="attention"]').filter({ hasText: "Chart the harbor" });
+    await fromEmpty.getByText(`From ${emptyTitle}, sent to all`, { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    await fromEmpty.getByRole("button", { name: "Open it" }).click();
+    await page.waitForSelector(`[data-session="${emptyId}"][data-phase="attached"]`, { timeout: LONG_TIMEOUT });
+    await page.getByText("Nothing has been said in this session yet.", { exact: true }).waitFor();
+    await openFromSidebar(keptId);
+
+    await page.locator('.nav-row[data-page="work"]').click();
+    const work = page.locator('main[data-page="work"]');
+    await work.waitFor();
+    const workToggle = work.getByRole("button", { name: "Message all", exact: true });
+    await until("Work message all to be available", () => workToggle.isEnabled());
+    const headingBefore = await work.locator(".page-title").boundingBox();
+    const ledeBefore = await work.locator(".page-lede").boundingBox();
+    await workToggle.click();
+    const workForm = work.locator(".message-all-form");
+    const workDraft = workForm.locator("textarea");
+    const workSend = workForm.getByRole("button", { name: "Send", exact: true });
+    await workDraft.waitFor();
+    if (!(await workSend.isDisabled())) throw new Error("An empty Work broadcast can be sent.");
+    const headingAfter = await work.locator(".page-title").boundingBox();
+    const ledeAfter = await work.locator(".page-lede").boundingBox();
+    const formBounds = await workForm.boundingBox();
+    const pageBounds = await work.locator(".page-inner").boundingBox();
+    const groupingBounds = await work.locator(".work-grouping").boundingBox();
+    if (!headingBefore || !headingAfter || !ledeBefore || !ledeAfter || !formBounds || !pageBounds || !groupingBounds
+        || Math.abs(headingBefore.x - headingAfter.x) > 0.5 || Math.abs(headingBefore.y - headingAfter.y) > 0.5
+        || Math.abs(ledeBefore.x - ledeAfter.x) > 0.5 || Math.abs(ledeBefore.y - ledeAfter.y) > 0.5
+        || Math.abs(formBounds.width - pageBounds.width) > 0.5
+        || formBounds.y < ledeAfter.y + ledeAfter.height || groupingBounds.y < formBounds.y + formBounds.height) {
+        throw new Error("The Work broadcast form moved the heading or is not full width below the subtitle.");
+    }
+    await workDraft.fill("Keep this draft");
+    await workForm.getByRole("button", { name: "Cancel" }).click();
+    await workForm.waitFor({ state: "detached" });
+    await workToggle.click();
+    if (await workDraft.inputValue() !== "Keep this draft") throw new Error("Cancel discarded the Work draft.");
+    await workToggle.click();
+    await workForm.waitFor({ state: "detached" });
+    await workToggle.click();
+    if (await workDraft.inputValue() !== "Keep this draft") throw new Error("The toggle discarded the Work draft.");
+    await workSend.press("Escape");
+    await workForm.waitFor({ state: "detached" });
+    await workToggle.click();
+    if (await workDraft.inputValue() !== "Keep this draft") throw new Error("Escape discarded the Work draft.");
+    const archived = await page.evaluate(async (ids) => Promise.all(ids.map((id) => window.veraDesktop.setSessionArchived(id, true))), [keptId, vanishedId]);
+    if (archived.some((result) => !result.ok)) throw new Error("Could not set up the empty Work recipient list.");
+    await work.getByText("No open sessions to message.", { exact: true }).waitFor({ timeout: LONG_TIMEOUT });
+    if (!(await workSend.isDisabled())) throw new Error("Work enabled Send with no recipients.");
+    await workToggle.click();
+    await workForm.waitFor({ state: "detached" });
+    const unarchived = await page.evaluate(async (ids) => Promise.all(ids.map((id) => window.veraDesktop.setSessionArchived(id, false))), [keptId, vanishedId]);
+    if (unarchived.some((result) => !result.ok)) throw new Error("Could not restore Work recipients.");
+    await until("Work message all to be available again", () => workToggle.isEnabled());
+    await workToggle.click();
+    if (await workDraft.inputValue() !== "Keep this draft") throw new Error("Closing with no recipients discarded the Work draft.");
+    await workForm.getByRole("button", { name: "Cancel" }).click();
+    await openFromSidebar(keptId);
 
     await page.locator(".context-pill .pill-label").waitFor();
 

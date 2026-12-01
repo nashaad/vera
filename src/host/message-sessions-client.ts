@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { connectHost } from "./connection.ts";
-import type { MessageSessionResult, MessageSessionsRequest } from "./protocol.ts";
+import type { MessageSessionResult, MessageSessionsOrigin, MessageSessionsRequest } from "./protocol.ts";
 
 export async function messageSessionsThroughHost(
     socketPath: string,
     sessionIds: readonly string[],
     text: string,
+    origin: MessageSessionsOrigin,
 ): Promise<readonly MessageSessionResult[]> {
     const request: MessageSessionsRequest = {
-        type: "message_sessions", request_id: randomUUID(), session_ids: sessionIds, text,
+        type: "message_sessions", request_id: randomUUID(), session_ids: sessionIds, text, origin,
     };
     const connection = await connectHost({ socketPath });
     try {
@@ -36,7 +37,7 @@ export function parseMessageSessionsResponse(
         if (typeof item !== "object" || item === null || Array.isArray(item)) return undefined;
         const row = item as Record<string, unknown>;
         if (typeof row.session_id !== "string" || !remaining.delete(row.session_id)) return undefined;
-        if (row.outcome === "queued" || row.outcome === "idle" || row.outcome === "not_found") {
+        if (row.outcome === "queued" || row.outcome === "not_open" || row.outcome === "not_found") {
             results.push({ session_id: row.session_id, outcome: row.outcome });
         } else if (row.outcome === "failed"
             && (row.reason === "queue_full" || row.reason === "blocked" || row.reason === "unavailable")

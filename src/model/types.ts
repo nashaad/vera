@@ -51,6 +51,7 @@ export interface UserMessage {
     readonly role: "user";
     readonly content: readonly UserContent[];
     readonly internal?: boolean;
+    readonly approvalUserText?: string;
     readonly contextSource?: "session_start" | HookContextPhase;
     /** The extension whose hook added this context, when one is known. */
     readonly hookSource?: string;

@@ -124,6 +124,26 @@ test("query total and cursor paging operate on the filtered recent listing", () 
     expect(second.next_cursor).toBeUndefined();
 });
 
+test("live filtering precedes recent ordering and paging", () => {
+    const rows = [
+        ...Array.from({ length: 60 }, (_, index) => agent(`parked-${index}`, "2026-11-29T00:00:00.000Z")),
+        { ...agent("live-old", "2026-11-01T00:00:00.000Z"), live: true, title: "Match" },
+        { ...agent("live-new", "2026-11-02T00:00:00.000Z"), live: true, title: "Match" },
+        { ...agent("live-other", "2026-11-03T00:00:00.000Z"), live: true, title: "Other" },
+    ];
+    const ordinary = pageSessionListing(rows, { order: "recent", limit: 50 });
+    expect(ordinary.agents.some((row) => row.id === "live-old")).toBe(false);
+    expect(pageSessionListing(rows, { order: "recent", limit: 50, live: false })).toEqual(ordinary);
+    const first = pageSessionListing(rows, { live: true, query: "match", order: "recent", limit: 1 });
+    expect(first.agents.map((row) => row.id)).toEqual(["live-new"]);
+    expect(first.total).toBe(2);
+    expect(first.next_cursor).toBe("live-new");
+    const second = pageSessionListing(rows, { live: true, query: "match", order: "recent", limit: 1, cursor: first.next_cursor });
+    expect(second.agents.map((row) => row.id)).toEqual(["live-old"]);
+    expect(second.total).toBe(2);
+    expect(second.next_cursor).toBeUndefined();
+});
+
 test("recent order keeps paging stable across the whole listing", () => {
     const listing = [
         agent("c", "2026-08-20T12:00:00.000Z"),

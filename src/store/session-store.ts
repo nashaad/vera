@@ -43,6 +43,7 @@ import {
     type ModelTurnSettings,
 } from "../engine/model-settings.ts";
 import { isLegacyUnscopedGrant, migratePermissionGrant } from "../engine/permission-compat.ts";
+import { isDeliveryFacts, type DeliveryFacts } from "../engine/notice-facts.ts";
 import {
     isApprovalMode,
     isPermissionGrant,
@@ -159,6 +160,10 @@ export interface PendingDelivery {
     /** Set when an extension sent it, so a client shows its text without agent wording. */
     readonly sourceKind?: "extension";
     readonly peer?: PeerDeliveryFacts;
+    readonly facts?: DeliveryFacts;
+    readonly modelEnvelope?: { readonly prefix: string; readonly suffix: string };
+    readonly reviewAsUser?: true;
+    readonly deliverDuringTurn?: true;
 }
 
 // Set on a peer message delivered whole; older peer deliveries are only a notice and lack it.
@@ -2512,6 +2517,7 @@ export class SessionStore {
         if (typeof delivery.content !== "string") {
             throw new Error("delivery content must be a string");
         }
+        if (!isDeliveryMetadata(delivery)) throw new Error("Invalid delivery metadata");
         const sourceAgentId = nonEmpty(
             delivery.sourceAgentId,
             "delivery source agent ID",
@@ -2523,6 +2529,7 @@ export class SessionStore {
                 || existing.content !== delivery.content
                 || (existing.kind ?? "completion") !== kind
                 || existing.sourceKind !== delivery.sourceKind
+                || JSON.stringify(deliveryMetadata(existing)) !== JSON.stringify(deliveryMetadata(delivery))
                 || JSON.stringify(existing.peer)
                     !== JSON.stringify(delivery.peer === undefined ? undefined : peerDeliveryFacts(delivery.peer))
             ) {
@@ -2538,6 +2545,7 @@ export class SessionStore {
             ...(kind === "completion" ? {} : { kind }),
             ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
             ...(delivery.peer === undefined ? {} : { peer: peerDeliveryFacts(delivery.peer) }),
+            ...deliveryMetadata(delivery),
             timestamp: this.now().toISOString(),
         };
         await this.appendRecord(entry);
@@ -4594,6 +4602,7 @@ function parseDeliveryEntry(
         )
         || (value.sourceKind !== undefined && value.sourceKind !== "extension")
         || (value.peer !== undefined && (value.kind !== "peer" || !isPeerDeliveryFacts(value.peer)))
+        || !isDeliveryMetadata(value)
         || typeof value.timestamp !== "string"
     ) {
         throw invalidSession(
@@ -4602,6 +4611,26 @@ function parseDeliveryEntry(
         );
     }
     return value as unknown as SessionDeliveryEntry;
+}
+
+function isDeliveryMetadata(value: Record<string, unknown> | PendingDelivery): boolean {
+    const facts = value.facts;
+    const envelope = value.modelEnvelope;
+    return (facts === undefined || isDeliveryFacts(facts))
+        && (envelope === undefined || (isRecord(envelope) && typeof envelope.prefix === "string" && typeof envelope.suffix === "string"))
+        && (value.reviewAsUser === undefined || value.reviewAsUser === true)
+        && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true);
+}
+
+function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "reviewAsUser" | "deliverDuringTurn"> {
+    return {
+        ...(value.facts === undefined ? {} : { facts: Object.fromEntries(
+            Object.entries(value.facts).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
+        ) }),
+        ...(value.modelEnvelope === undefined ? {} : { modelEnvelope: { prefix: value.modelEnvelope.prefix, suffix: value.modelEnvelope.suffix } }),
+        ...(value.reviewAsUser === true ? { reviewAsUser: true } : {}),
+        ...(value.deliverDuringTurn === true ? { deliverDuringTurn: true } : {}),
+    };
 }
 
 function isPeerDeliveryFacts(value: unknown): value is PeerDeliveryFacts {
@@ -5231,6 +5260,7 @@ function isModelMessage(value: unknown): value is ModelMessage {
                         || message.contextSource === "turn_ending")))
             && (message.internal === undefined
                 || typeof message.internal === "boolean")
+            && (message.approvalUserText === undefined || typeof message.approvalUserText === "string")
             && (message.compactionBarrier === undefined
                 || typeof message.compactionBarrier === "boolean")
             && (message.arrivedDuringTurn === undefined

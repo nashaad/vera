@@ -125,15 +125,23 @@ window.
   under its root's folder, even when a child has another folder. Each row keeps
   its own status and details. Click a row to open its conversation. An older host
   that does not provide the extra details still shows Work without them.
-  Message all opens a text box that sends one message to the top-level sessions
-  in the window's session list that are running or waiting on you. It excludes
-  subagents, finished and idle sessions; a session that becomes idle before
-  delivery is not started. With no eligible sessions, the button is disabled and
-  says why. After delivery, `Sent to N sessions` counts accepted messages. If any
-  could not be accepted, a line opens to their names and reasons. If the host
-  needs a restart to support Message all, the box says so. If delivery cannot be
-  confirmed, check the sessions before sending again; Vera does not retry
-  automatically.
+  Message all opens a text box below the subtitle. Cancel, Escape in the form,
+  or the Message all button closes it and keeps the draft, except while sending.
+  It sends to live, non-archived, top-level interactive conversations, including
+  idle ones, but excludes conversations explicitly known to have no user message.
+  Parked sessions and subagents do not receive it. The sending session is included
+  only when eligible. An idle recipient starts a turn. The recipient count covers
+  the host's full paged list and refreshes as session rows change; before it loads,
+  the button is disabled without a no-sessions reason. With no eligible sessions,
+  it says why. The list is read again before sending; if it cannot be read,
+  nothing is sent and the draft stays. Vera stores the text in each recipient's
+  inbox without an admission prompt, including when detached, and it survives a
+  host restart. Automatic approval review treats it as your request. A delivery
+  card shows the text and its source, with a link only to another source chat.
+  After sending, `Sent to N sessions` counts accepted messages; a line opens to
+  any failures and their reasons. If the host needs a restart to support Message
+  all, the form says so. If delivery cannot be confirmed, check the sessions
+  before sending again; Vera does not retry automatically.
 - A workspace page opens when you click a folder's title in the Sessions view. It
   shows the folder's path, its git branch and the machine, a New chat here
   button that opens New Chat in that folder, and Show in Finder (Open folder on
@@ -823,6 +831,14 @@ the full value. The branch is read from the folder's `.git` without
 running git; a detached checkout shows the short commit id. The bar has a round
 `+` button at the left that attaches files and the send button at the right.
 
+On New Chat or in a session, begin a message with the exact prefix `@all ` to
+send its text as Work's Message all. The prefix is removed, and the composer
+shows the recipient count once it loads and refreshes it as session rows change.
+On New Chat, this does not create a chat or leave the page. Broadcasts need text
+and cannot include staged files, images, page captures or review comments; the
+composer keeps the draft and asks you to remove them first. See Work above for
+recipients, delivery and results.
+
 In a session:
 
 - Enter sends the message and Shift+Enter adds a line. The box is disabled
@@ -834,16 +850,6 @@ In a session:
   placeholder says `Queue a message for when this turn ends`. A strip above the
   composer shows how many messages are queued and the first one, with a button
   that releases the oldest.
-- Begin a message with the exact prefix `@all ` to send its text to the same
-  running or waiting top-level sessions as Work's Message all. The composer
-  shows the number of recipients while the prefix is present. The prefix is
-  removed. The open session is included only while it is running or waiting.
-  Broadcasts contain text only: if files, images, page captures or review
-  comments are staged, the message and chips stay in place and the composer
-  asks you to remove them first. The composer reports the number accepted and
-  lets you expand any failures. If the host needs a restart it says so. If
-  delivery is unconfirmed, check the sessions before sending again; Vera does
-  not retry automatically.
 - With the box empty: Escape releases the oldest queued message, Enter releases
   all of them, and Up takes the newest one back out of the queue into the box
   to edit. Releasing a message ends the running turn so the message goes next.
@@ -884,9 +890,9 @@ time New Chat opens. The chip says `No folder` until you pick one, and New chat
 here on a folder page or a workspace row starts with that folder picked. Returning
 to a New Chat page through Back or Forward restores the folder picked on that
 page while the window remains open.
-Sending with no folder starts a chat: a session with no outside working
+Sending an ordinary message with no folder starts a chat: a session with no outside working
 folder, whose files the host keeps in a folder of its own under the home.
-Sending with a folder creates a session in that folder. Either way the session
+Sending an ordinary message with a folder creates a session there. Either way the session
 starts with the host's default settings, the approval mode, agent, model and
 effort chosen on the bar's pills, opens its page, and sends the message as soon
 as the page is attached and, when another agent was picked, the session has

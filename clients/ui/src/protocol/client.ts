@@ -28,6 +28,7 @@ export interface ListAgentsOptions {
     readonly limit?: number;
     readonly order?: "id" | "recent";
     readonly cursor?: string;
+    readonly live?: boolean;
 }
 
 const MAX_FRAME_BYTES = 1_048_576;
@@ -86,7 +87,7 @@ export class HostProtocolClient {
         return new Promise((resolve, reject) => {
             const start = (): void => {
                 this.listAgentsBusy = true;
-                const { limit = 50, order, cursor, query } = options;
+                const { limit = 50, order, cursor, query, live } = options;
                 void this.request<AgentListFacts>(
                     {
                         type: "list_agents",
@@ -94,6 +95,7 @@ export class HostProtocolClient {
                         ...(query === undefined ? {} : { query }),
                         ...(order === undefined ? {} : { order }),
                         ...(cursor === undefined ? {} : { cursor }),
+                        ...(live === undefined ? {} : { live }),
                     },
                     "agent_list",
                     isAgentList,

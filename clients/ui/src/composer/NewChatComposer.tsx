@@ -6,6 +6,7 @@ import { useRouter } from "../pages/router.tsx";
 import { MAX_FOLDER_CHECKS, type CreateSessionResult, type DesktopBridge } from "../protocol/bridge.ts";
 import { readNotesOffer } from "../state/notesOffer.ts";
 import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
+import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
 import type { NewChatComposerProps } from "./Composer.tsx";
 import { ComposerBox } from "./ComposerBox.tsx";
@@ -26,6 +27,7 @@ import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { enterAction, FOLDER_MENU_LIMIT, folderChoices, sessionTitle } from "./rules.ts";
 import { useBranch } from "./useBranch.ts";
 import { useFiles } from "./useFiles.ts";
+import { useMessageAll } from "./useMessageAll.ts";
 import { useExistingFolders } from "./useExistingFolders.ts";
 import { useNewSessionAgents } from "./useNewSessionAgents.ts";
 import { addDraftImages, type DraftImage } from "./useImages.ts";
@@ -34,7 +36,7 @@ const CREATE_FAILED = "Vera could not create the session.";
 const NO_FILES = "Could not attach this file.";
 
 export function NewChatComposer({ bridge, folder: startFolder, active = true, captureOwner, draftRoute }: NewChatComposerProps) {
-    const { connection } = useViewEnvironment();
+    const { connection, listAgents } = useViewEnvironment();
     const { navigate, route } = useRouter();
     const rows = connection.sessionRows ?? [];
     const existing = useExistingFolders(bridge, active ? folderChoices(rows, MAX_FOLDER_CHECKS).map((choice) => choice.folder) : []);
@@ -56,6 +58,11 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     // What a slash command said; the typed text stays or clears as that command needs.
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
+    const setBroadcastNotice = useCallback((message: string | undefined) => {
+        setProblem(undefined);
+        setNotice(message);
+    }, []);
+    const messageAll = useMessageAll({ bridge, listAgents, rows: connection.sessionRows, active: active && connection.phase === "attached", origin: { type: "new_chat" }, text, setText, setNotice: setBroadcastNotice, setBusy });
     const empty = appendPageCaptureText(text.trim(), captures).trim().length === 0;
     const branch = useBranch(active ? bridge : undefined, folder);
     const { controls: models, draft } = useDraftModels(bridge, folder, active && connection.phase === "attached", !busy && active);
@@ -132,7 +139,8 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     }, []);
 
     async function startSession(content: string, slashCommand = false): Promise<void> {
-        if (busy || checkingFiles) return;
+        if (busy || checkingFiles || messageAll.isSending()) return;
+        messageAll.clearReport();
         setNotice(undefined);
         setBusy(true);
         setProblem(undefined);
@@ -177,6 +185,11 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     }
 
     const submit = async (): Promise<void> => {
+        if (busy || messageAll.isSending()) return;
+        if (messageAll.isBroadcast) {
+            await messageAll.submit({ files: files.length, images: imageRef.current.length, pageCaptures: capturesRef.current.length, reviewComments: 0, preparingFiles: checkingFiles });
+            return;
+        }
         const content = text.trim();
         if (appendPageCaptureText(content, capturesRef.current).trim().length === 0 || busy || checkingFiles) return;
         if (content.length > 0 && slash.runLine(content)) return;
@@ -251,6 +264,8 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             </div>}
             {problem === undefined ? null : <p className="composer-notice" data-tone="danger" role="alert">{problem}</p>}
             {notice === undefined ? null : <p className="composer-notice" role="status">{notice}</p>}
+            {messageAll.hint === undefined ? null : <p className="composer-notice">{messageAll.hint}</p>}
+            {messageAll.report === undefined ? null : <MessageAllSummary report={messageAll.report} />}
             <ComposerBox
                 text={text}
                 onText={setText}
@@ -260,7 +275,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 slash={slash.view}
                 onBlur={slash.onBlur}
                 buttonMode="send"
-                buttonEnabled={!empty && !busy && !checkingFiles}
+                buttonEnabled={!empty && !busy && (messageAll.isBroadcast || !checkingFiles)}
                 onPress={() => void submit()}
                 onFiles={addFiles}
                 onPaths={(paths) => void addPaths(paths)}

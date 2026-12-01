@@ -157,7 +157,6 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
             : host.handlers.trashSession(id),
         reserveTrash: async (ids, rootId, registeredIds, reservedIds) => lifecycle.reserveDistributedTrash(host.registry, ids, rootId, registeredIds, reservedIds),
         async quiesceClose(ids) {
-            if (ids.some((id) => lifecycle.hasActiveAdmission(host.registry, id))) throw new Error("Session is busy");
             return ids.flatMap((id) => {
                 const entry = host.registry.agents.get(id);
                 if (entry === undefined) return [];
@@ -180,7 +179,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         async forgetClose(tickets) {
             for (const ticket of tickets) closing.delete(ticket.token);
         },
-        canClose: async (id) => !host.registry.trashingIds.has(id) && !lifecycle.hasActiveAdmission(host.registry, id),
+        canClose: async (id) => !host.registry.trashingIds.has(id),
         recordClosedMembers: (closed) => host.handlers.recordClosedMembers(closed),
         async moveTrashArtifact(plan) {
             try {
@@ -245,42 +244,6 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
             reason,
             isStopCause(stopCause) ? stopCause : undefined,
         ),
-        async queueWhileActive(id, text) {
-            if (host.registry.activeAdmissions.has(id) || host.registry.trashingIds.has(id) || host.registry.startingIds.has(id)) return "busy";
-            const entry = host.registry.agents.get(id);
-            if (entry === undefined) return "missing";
-            const protectedIds = [id];
-            let parent = entry.parentId;
-            while (parent !== undefined && !protectedIds.includes(parent)) {
-                protectedIds.push(parent);
-                parent = host.registry.agents.get(parent)?.parentId;
-            }
-            if (protectedIds.some((member) => host.registry.trashingIds.has(member) || host.registry.startingIds.has(member))) return "busy";
-            if (entry.blockHeld?.() === true) return "blocked";
-            if (entry.agent.closed || entry.agent.failed || entry.failure !== undefined) return "failed";
-            const worker = entry.worker;
-            const inbound = entry.inbound;
-            if (worker === undefined && inbound === undefined) return "idle";
-            host.registry.activeAdmissions.set(id, protectedIds);
-            const request = Promise.resolve().then(() => worker !== undefined
-                ? worker.queueWhileActive(text, 1024)
-                : inbound!.queueWhileActive({ type: "prompt", content: text }, 1024)).finally(() => {
-                if (host.registry.activeAdmissions.get(id) === protectedIds) {
-                    host.registry.activeAdmissions.delete(id);
-                }
-            });
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            try {
-                return await Promise.race([
-                    request,
-                    new Promise<never>((_, reject) => {
-                        timer = setTimeout(() => reject(new Error("Active queue admission unconfirmed")), 2_000);
-                    }),
-                ]);
-            } finally {
-                if (timer !== undefined) clearTimeout(timer);
-            }
-        },
         offerWrapUp: async (id, text, transcript) => {
             const entry = host.registry.agents.get(id);
             if (entry?.blockHeld?.() === true) return false;

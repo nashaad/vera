@@ -7,7 +7,7 @@ import { openSubagents } from "../subagents/open.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { useActiveSession } from "./activeSession.ts";
-import { deliverySender } from "./deliverySource.ts";
+import { deliverySender, messageAllTitle } from "./deliverySource.ts";
 import type { DeliveryBlock, NoticeBlock, SubstitutionBlock } from "./model.ts";
 import { SessionIconView } from "./SessionIcon.tsx";
 
@@ -38,31 +38,46 @@ export function NoticeRow({ block }: { readonly block: NoticeBlock }) {
     );
 }
 
+export function DeliveryText({ text }: { readonly text: string }) {
+    const [showAll, setShowAll] = useState(false);
+    const lines = text.split("\n");
+    const collapsed = !showAll && lines.length > PREVIEW_LINES;
+    return (
+        <>
+            <div className="inbox-text">{collapsed ? lines.slice(0, PREVIEW_LINES).join("\n") : text}</div>
+            {lines.length > PREVIEW_LINES ? (
+                <button type="button" className="inbox-toggle" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                    {showAll ? "Show less" : "Show all"}
+                    {showAll ? <ChevronDownIcon className="inbox-chev" /> : <ChevronRightIcon className="inbox-chev" />}
+                </button>
+            ) : null}
+        </>
+    );
+}
+
 export function DeliveryRow({ block }: { readonly block: DeliveryBlock }) {
     const { connection } = useViewEnvironment();
     const router = useRouter();
     const workbench = useWorkbench();
     const openSession = useActiveSession()?.agentId;
-    const [showAll, setShowAll] = useState(false);
-    const row = block.fromExtension ? undefined : connection.sessionRows?.find((candidate) => candidate.id === block.sourceAgentId);
+    const originId = block.messageAll?.origin === "session" ? block.messageAll.sessionId : undefined;
+    const row = block.messageAll === undefined && !block.fromExtension
+        ? connection.sessionRows?.find((candidate) => candidate.id === block.sourceAgentId)
+        : originId === undefined ? undefined : connection.sessionRows?.find((candidate) => candidate.id === originId);
     const sender = deliverySender(block, row?.name);
-    const lines = block.text.split("\n");
-    const collapsed = !showAll && lines.length > PREVIEW_LINES;
-    const text = collapsed ? lines.slice(0, PREVIEW_LINES).join("\n") : block.text;
     return (
         <div className="inbox-banner" data-kind={block.deliveryKind}>
             <InboxIcon className="inbox-icon" />
             <div className="inbox-body">
-                <div className="inbox-title">{row?.parentId === undefined ? null : <SessionIconView sessionId={row.id} subagent />} {sender} has something for you</div>
-                <div className="inbox-text">{text}</div>
-                {lines.length > PREVIEW_LINES ? (
-                    <button type="button" className="inbox-toggle" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-                        {showAll ? "Show less" : "Show all"}
-                        {showAll ? <ChevronDownIcon className="inbox-chev" /> : <ChevronRightIcon className="inbox-chev" />}
-                    </button>
-                ) : null}
+                <div className="inbox-title">{block.messageAll === undefined ? <>{row?.parentId === undefined ? null : <SessionIconView sessionId={row.id} subagent />} {sender} has something for you</> : messageAllTitle(block.messageAll, openSession)}</div>
+                <DeliveryText text={block.text} />
             </div>
-            {row === undefined ? null : (
+            {block.messageAll !== undefined ? originId === undefined || originId === openSession ? null : (
+                <button type="button" className="inbox-open" onClick={() => router.navigate({
+                    kind: "session", agentId: originId, title: block.messageAll!.from,
+                    ...(row === undefined ? {} : sessionPlace(row.workspace, row.chat)),
+                })}>Open it</button>
+            ) : row === undefined ? null : (
                 <button
                     type="button"
                     className="inbox-open"

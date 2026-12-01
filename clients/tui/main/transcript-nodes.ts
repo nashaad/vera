@@ -278,7 +278,8 @@ export function updateTranscriptEntryNode(rt: TuiRuntime,
     }
     if (
         (entry.kind === "notice"
-            || entry.kind === "inbox")
+            || entry.kind === "inbox"
+            || (entry.kind === "notification" && entry.delivery?.messageAll === true))
         && existing instanceof TextRenderable
     ) {
         setTextContent(existing, renderTuiEntry(entry));

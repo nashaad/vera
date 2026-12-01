@@ -93,6 +93,7 @@ function delivery(blocks: readonly Block[], message: DeliveryMessage): Block {
         deliveryKind: sent.deliveryKind,
         text: sent.content,
         fromExtension: sent.fromExtension,
+        ...(sent.messageAll === undefined ? {} : { messageAll: sent.messageAll }),
     };
 }
 

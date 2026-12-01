@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { isNoticeFacts } from "../../src/engine/notice-facts.ts";
+import { isDeliveryFacts, isNoticeFacts } from "../../src/engine/notice-facts.ts";
 
 test("notice facts accept finite numbers, booleans and short single-line strings", () => {
     expect(isNoticeFacts({ calls: 3, warm: true, model: "faux/test", ratio: 0.5 })).toBe(true);
@@ -24,6 +24,13 @@ test("notice facts reject non-finite numbers, long strings, and control characte
     expect(isNoticeFacts({ text: "a".repeat(201) })).toBe(false);
     expect(isNoticeFacts({ text: "first\nsecond" })).toBe(false);
     expect(isNoticeFacts({ text: "tab\there" })).toBe(false);
+});
+
+test("delivery facts keep bounded strings including controls", () => {
+    expect(isDeliveryFacts({ name: "a".repeat(256), title: "Crow\nChart", active: true, count: 1 })).toBe(true);
+    expect(isDeliveryFacts({ name: "a".repeat(257) })).toBe(false);
+    expect(isDeliveryFacts({ nested: { value: 1 } })).toBe(false);
+    expect(isDeliveryFacts({ value: Infinity })).toBe(false);
 });
 
 test("notice facts cap the entry count and the key shape", () => {

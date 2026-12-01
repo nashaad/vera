@@ -12,6 +12,34 @@ function finished() {
 }
 const delivery = (id: string): TranscriptEntry => ({ kind: "delivery", id: `row-${id}`, deliveryId: id, sourceAgentId: "crow", deliveryKind: "attention", content: "Arrr, the map is ready" });
 
+test("message all uses its origin and preserves exact text live and in history", () => {
+    const content = "  Hoist the sails\n\nArrr, the map is ready  \n";
+    const cases = [
+        { facts: { type: "message_all", origin: "session", from: "Crow", session_id: "self" }, label: "Sent to all" },
+        { facts: { type: "message_all", origin: "session", from: "Lookout", session_id: "other" }, label: "From Lookout, sent to all" },
+        { facts: { type: "message_all", origin: "work", from: "ignored" }, label: "From Work, sent to all" },
+        { facts: { type: "message_all", origin: "new_chat", from: "ignored" }, label: "From New Chat, sent to all" },
+    ] as const;
+    for (const { facts, label } of cases) {
+        const initial = { ...finished(), sessionId: "self" };
+        const update = { type: "task_notification", deliveryId: "all", sourceAgentId: "crow", kind: "attention", content, facts, seq: 1 } as AgentUpdate;
+        expect(isLateSubagentUpdate(initial, update)).toBe(false);
+        const live = applyAgentUpdate(initial, update);
+        expect(live.lateSubagentUpdates).toBeUndefined();
+        expect(live.entries.at(-1)?.text).toBe(`${label}\n${content}`);
+        const row = { kind: "delivery", id: "row-all", deliveryId: "all", sourceAgentId: "crow", deliveryKind: "attention", content, facts } as TranscriptEntry;
+        const history = applyAgentUpdate({ ...createTuiState(), sessionId: "self" }, { type: "history", entries: [row], seq: 1 });
+        expect(history.entries.at(-1)?.text).toBe(`${label}\n${content}`);
+        const paged = applyHistoryPage(applyAgentUpdate({ ...createTuiState(), sessionId: "self" }, { type: "history", entries: [{ kind: "user", id: "new", text: "Ahoy" }], page: { pageVersion: 1, hasMore: true, olderBefore: "new" }, seq: 1 }), { before: "new", entries: [row], page: { pageVersion: 1, hasMore: false } });
+        expect(paged.entries.find((entry) => entry.kind === "notification")?.text).toBe(`${label}\n${content}`);
+    }
+});
+
+test("ordinary peer delivery remains unchanged", () => {
+    const state = applyAgentUpdate(createTuiState(), notice("peer", "peer"));
+    expect(state.entries.at(-1)?.text).toBe("Message from crow");
+});
+
 test("before reply and during a turn are not late", () => {
     let state = applyAgentUpdate(createTuiState(), { type: "status", state: "idle", seq: 1 });
     expect(isLateSubagentUpdate(state, notice("one"))).toBe(false);

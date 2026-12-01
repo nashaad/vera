@@ -25,7 +25,6 @@ import type { EngineCommand } from "../../engine/timeline-control.ts";
 import type { EngineEvent, ModelRequestEvent } from "../../engine/events.ts";
 import type { ModelReasoningEffort, StopCause } from "../../model/types.ts";
 import type { SessionStore } from "../../store/session-store.ts";
-import type { ActiveQueueResult } from "../message-sessions.ts";
 import { sessionRecordForWire } from "../../store/session-record-projection.ts";
 import type { RegisteredTool, RegisteredToolDefinition } from "../../tools/types.ts";
 import type { ToolRuntime } from "../../tools/runtime.ts";
@@ -94,7 +93,6 @@ export interface WorkerHandle {
     // Resolves true only when the worker halted and cleared the halt before the timeout.
     cutWait(reason: string, timeoutMs: number, stopCause?: StopCause): Promise<boolean>;
     offerTurnMessage?(message: { readonly text: string; readonly transcript: string }, timeoutMs: number): Promise<boolean>;
-    queueWhileActive(content: string, limit: number): Promise<Exclude<ActiveQueueResult, "missing">>;
     kill(): void;
 }
 
@@ -287,7 +285,6 @@ export async function startWorker(
         onBlockAck: (ack) => settleBlockAck(ack),
     });
 
-    let activeQueueAdmission = false;
     let finishing = false;
     const finish = async (result: WorkerOutcome): Promise<void> => {
         if (finishing) return;
@@ -366,7 +363,7 @@ export async function startWorker(
     return {
         pid,
         get reportedFailure() { return typeof reported === "string"; },
-        get hasUnsettledObservations() { return activeQueueAdmission || tracker?.hasUnsettledObservations === true; },
+        get hasUnsettledObservations() { return tracker?.hasUnsettledObservations === true; },
         ...(supervisor === undefined ? {} : { supervisor }),
         server,
         send: (command_: EngineCommand) => server.sendCommand(command_),
@@ -390,19 +387,6 @@ export async function startWorker(
         cutWait: (reason: string, timeoutMs: number, stopCause?: StopCause) =>
             askCut(reason, timeoutMs, stopCause),
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs),
-        async queueWhileActive(content, limit) {
-            if (activeQueueAdmission) return "busy";
-            activeQueueAdmission = true;
-            try {
-                const reply = await pipe.request({ method: "session.queueWhileActive", content, limit });
-                if (reply !== "queued" && reply !== "idle" && reply !== "blocked" && reply !== "queue_full" && reply !== "failed") {
-                    throw new Error("Invalid active queue acknowledgment");
-                }
-                return reply;
-            } finally {
-                activeQueueAdmission = false;
-            }
-        },
         kill(): void {
             supervisor?.killNow();
             if (process.platform === "win32") {

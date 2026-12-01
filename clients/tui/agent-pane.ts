@@ -48,6 +48,7 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
 
     constructor(options: TuiAgentPaneOptions<Client>) {
         this.client = options.client;
+        this.state.state = { ...this.state.state, sessionId: options.client.agentId };
         this.onUpdate = options.onUpdate;
         this.onFailure = options.onFailure;
         this.renderNotice = options.renderNotice;

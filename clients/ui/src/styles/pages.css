@@ -112,6 +112,7 @@
 
 .page-head .page-title {
     flex: 1 1 auto;
+    min-width: 0;
 }
 
 .page-title-icon {
@@ -185,6 +186,7 @@
     display: flex;
     align-items: center;
     gap: calc(var(--vera-space) * 1.5);
+    margin-bottom: calc(var(--vera-space) * 4);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size);
 }
@@ -321,17 +323,6 @@
 }
 
 /* shared page parts: toolbars, filter pills, list rows, stats */
-
-.page-head {
-    display: flex;
-    gap: calc(var(--vera-space) * 3);
-    align-items: flex-start;
-}
-
-.page-head .page-title {
-    flex: 1 1 auto;
-    min-width: 0;
-}
 
 .toolbar {
     display: flex;

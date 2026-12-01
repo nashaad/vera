@@ -16,6 +16,7 @@ export interface SessionJsonFields {
     readonly headId?: string | null;
     readonly role?: string;
     readonly internal?: boolean;
+    readonly approvalUserTextValid?: boolean;
     readonly exitCode?: number;
     readonly contextSource?: string;
     readonly arrivedDuringTurn?: boolean;
@@ -49,7 +50,7 @@ const ROOT_KEYS = [
     "type", "id", "parentId", "timestamp", "boundaryMessageId", "firstRetainedMessageId", "afterMessageId",
     "userMessageId", "previousHeadId", "headId", "queuedPromptId", "deliveryId", "crashCut", "message", "billed", "contextRecipe", "unsentPrompts",
 ] as const;
-const MESSAGE_KEYS = ["role", "internal", "exitCode", "contextSource", "arrivedDuringTurn", "compactionBarrier", "durationMs", "stopReason", "source", "usage", "turnTiming"] as const;
+const MESSAGE_KEYS = ["role", "internal", "approvalUserText", "exitCode", "contextSource", "arrivedDuringTurn", "compactionBarrier", "durationMs", "stopReason", "source", "usage", "turnTiming"] as const;
 const SOURCE_KEYS = ["provider", "model", "api"] as const;
 const USAGE_KEYS = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteInputTokens", "reasoningTokens", "totalTokens", "cost"] as const;
 const BILLED_KEYS = ["provider", "model", "usage"] as const;
@@ -217,6 +218,7 @@ export class SessionFieldScanner {
         for (const key of SOURCE_KEYS) this.message[key] = undefined;
         for (const key of USAGE_KEYS) this.message[key] = undefined;
         this.message.turnTimingPresent = undefined;
+        this.message.approvalUserTextValid = undefined;
         return parseFields(bytes, "record", false, true, this.root, start, end, this.message, true, skipIds, this.sourceStrings);
     }
 }
@@ -323,6 +325,8 @@ function parseFields(
             fields.compact = true;
         } else if (key === "unsentPrompts" && level === "record") {
             fields.unsentPromptsPresent = true;
+        } else if (key === "approvalUserText" && level === "message") {
+            fields.approvalUserTextValid = bytes[start] === 34;
         } else if (key === "turnTiming" && level === "message") {
             fields.turnTimingPresent = true;
         } else if (skipTimestamp && key === "timestamp" && level === "record") {

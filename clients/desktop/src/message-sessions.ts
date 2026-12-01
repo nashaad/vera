@@ -4,6 +4,7 @@ import {
     MESSAGE_SESSIONS_MAX_IDS,
     MESSAGE_SESSIONS_MAX_TEXT_BYTES,
     type MessageSessionResult,
+    type MessageSessionsOrigin,
     type MessageSessionsResult,
 } from "../../ui/src/protocol/message-sessions.ts";
 
@@ -11,7 +12,7 @@ const BATCH_SIZE = 100;
 const MAX_ID_CHARS = 256;
 const MAX_FRAME_BYTES = 1_048_576;
 const TIMEOUT_MS = 10_000;
-const CAPABILITY = "host.message-sessions.v1";
+const CAPABILITY = "host.message-sessions.v2";
 const UNCONFIRMED: MessageSessionsResult = { ok: false, kind: "unconfirmed", reason: "The host did not confirm delivery. Some sessions may have received the message." };
 
 export type Exchange = (request: Record<string, unknown>) => Promise<unknown>;
@@ -23,8 +24,18 @@ export function messageSessionsArguments(ids: unknown, text: unknown): ids is st
         && typeof text === "string" && text.trim().length > 0 && Buffer.byteLength(text, "utf8") <= MESSAGE_SESSIONS_MAX_TEXT_BYTES;
 }
 
-export async function messageSessions(exchange: Exchange, ids: readonly string[], text: string): Promise<MessageSessionsResult> {
-    if (!messageSessionsArguments(ids, text)) return { ok: false, kind: "unconfirmed", reason: "The message or session list is invalid." };
+export function messageSessionsOrigin(value: unknown): value is MessageSessionsOrigin {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const origin = value as Record<string, unknown>;
+    if (origin.type === "session") {
+        return Object.keys(origin).length === 2 && typeof origin.session_id === "string"
+            && origin.session_id.length > 0 && origin.session_id.length <= MAX_ID_CHARS;
+    }
+    return (origin.type === "work" || origin.type === "new_chat") && Object.keys(origin).length === 1;
+}
+
+export async function messageSessions(exchange: Exchange, ids: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult> {
+    if (!messageSessionsArguments(ids, text) || !messageSessionsOrigin(origin)) return { ok: false, kind: "unconfirmed", reason: "The message or session list is invalid." };
     try {
         const identity = await exchange({ type: "host_identity" });
         if (!isIdentity(identity)) return UNCONFIRMED;
@@ -35,7 +46,7 @@ export async function messageSessions(exchange: Exchange, ids: readonly string[]
         for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
             const batch = ids.slice(offset, offset + BATCH_SIZE);
             const requestId = randomUUID();
-            const reply = await exchange({ type: "message_sessions", request_id: requestId, session_ids: batch, text });
+            const reply = await exchange({ type: "message_sessions", request_id: requestId, session_ids: batch, text, origin });
             const parsed = parseResults(reply, requestId, batch);
             if (parsed === undefined) return UNCONFIRMED;
             results.push(...parsed);
@@ -65,7 +76,7 @@ function parseResults(value: unknown, requestId: string, ids: readonly string[])
         if (typeof item !== "object" || item === null) return undefined;
         const result = item as Record<string, unknown>;
         if (typeof result.session_id !== "string" || !remaining.delete(result.session_id)) return undefined;
-        if (result.outcome === "queued" || result.outcome === "idle" || result.outcome === "not_found") {
+        if (result.outcome === "queued" || result.outcome === "not_open" || result.outcome === "not_found") {
             parsed.push({ session_id: result.session_id, outcome: result.outcome });
         } else if (result.outcome === "failed" && (result.reason === "queue_full" || result.reason === "blocked" || result.reason === "unavailable") && typeof result.detail === "string" && result.detail.trim().length > 0 && result.detail.length <= 500) {
             parsed.push({ session_id: result.session_id, outcome: "failed", reason: result.reason, detail: result.detail });
