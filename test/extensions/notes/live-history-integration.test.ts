@@ -71,7 +71,7 @@ async function withPage(
             save: async (id: string, baseRev: number, value: string, updates?: readonly NoteConflictUpdate[]) => db.save({ id, baseRev, text: value, author: "person", conflictUpdates: updates }),
             conflicts: async (id: string) => ({ conflicts: db.conflicts(id, { state: "open" }).conflicts, next_before: null }),
             resolve: async (conflict: number, choice: ConflictChoice, text?: string) => db.resolve({ conflict, choice, text, author: "person" }),
-            rename: async (id: string, title: string) => db.rename(id, title),
+            rename: async (id: string, title: string) => { db.rename(id, title); return {}; },
             history: async (id: string, before?: number) => {
                 const page = db.history(id, { before });
                 return { revisions: page.revisions, next_before: page.nextBefore };

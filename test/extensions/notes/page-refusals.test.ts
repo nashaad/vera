@@ -45,8 +45,8 @@ test("@core Notes routes classify real store refusals across the page boundary",
         await check("head", { id: 42 }, 400, "invalid id");
         await check("read", { id: "absent" }, 404, "Notes request failed.");
         await check("rename", { id: "absent", title: "Lost" }, 404, "note not found");
-        const created = await (await post("create", { title: "Map", text: "North" })).json() as { id: string; headRev: number };
-        expect(created.headRev).toBe(1);
+        const created = await (await post("create", { title: "Map", text: "North" })).json() as { id: string };
+        expect(await (await post("head", { id: created.id })).json()).toMatchObject({ rev: 1 });
         await check("revision", { id: created.id, rev: 3 }, 404, "invalid note revision");
         await check("save", { id: created.id, base_rev: 4, text: "South" }, 409, "invalid base revision");
         await check("create", { title: "Large", text: "x".repeat(1024 * 1024 + 1) }, 413,

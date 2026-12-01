@@ -64,7 +64,7 @@ test("this page's rename shows its stored title without replacing newer typing",
     const api = {
         backlinks: async () => ({ backlinks: [], next_cursor: null }),
         rename: (id: string, title: string) => new Promise(resolve => {
-            pending.push(() => resolve(store.rename(id, title)));
+            pending.push(() => { store.rename(id, title); resolve({}); });
         }),
     } as unknown as NotesApi;
     const note = new NoteView(api, original.id, { rev: 1, title: "Chart", text: "crow" }, () => {}, new FakeDesktop());
@@ -143,7 +143,11 @@ test("refused New note and row navigation repeat the oversized save reason", asy
                 return Response.json({ error: (error as Error).message }, { status: 400 });
             }
         }
-        if (name === "create") { creates++; return Response.json(store.create({ title: body.title, text: body.text, author: "person" })); }
+        if (name === "create") {
+            creates++;
+            const created = store.create({ title: body.title, text: body.text, author: "person" });
+            return Response.json({ id: created.id });
+        }
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
         if (name === "editor-default") return Response.json({ editor: null });

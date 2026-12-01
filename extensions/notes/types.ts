@@ -15,6 +15,10 @@ export interface NoteDocument extends NoteSummary {
     readonly text: string;
 }
 
+export interface NoteCreateResult {
+    readonly id: string;
+}
+
 export interface NoteRevision {
     readonly doc: string;
     readonly rev: number;

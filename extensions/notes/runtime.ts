@@ -109,13 +109,13 @@ export function openNotes(profile: string): NotesRuntime {
     });
     register("create", (payload, context) => {
         const input = record(payload);
-        return store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) }) as unknown as JsonValue;
+        const created = store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) });
+        return { id: created.id };
     });
     register("rename", (payload) => {
         const input = record(payload);
-        const note = store.rename(stringField(input, "id"), stringField(input, "title"));
-        if (note === undefined) throw new NoteNotFoundError();
-        return note as unknown as JsonValue;
+        if (store.rename(stringField(input, "id"), stringField(input, "title")) === undefined) throw new NoteNotFoundError();
+        return {};
     });
     register("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
     register("resolve-link", (payload): JsonValue => {
