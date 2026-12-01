@@ -25,7 +25,7 @@ import { headingLine } from "./heading.ts";
 import { NoteLinks, type OpenLink } from "./links.ts";
 import { imageEmbed, imageResolver } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
-import { PollLoop, type PollLoopOptions } from "./poll-loop.ts";
+import { PollLoop, type PollLoopOptions, type PollRequest } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged } from "./remote-marks.ts";
 import { applyPatch, SaveLoop, type SaveStatus } from "./save-loop.ts";
 import { sourceChangeSet } from "./source-change-set.ts";
@@ -420,7 +420,7 @@ export class NoteView {
         });
         this.poller = new PollLoop({
             ...options.pollTiming,
-            poll: () => this.poll(),
+            poll: request => this.poll(request),
             isSaving: () => this.busy || this.saver.isSaving() || this.conflicts.isPaused() || this.recovering,
             isVisible: () => this.isVisible(),
             subscribeVisibility: (listener) => {
@@ -965,7 +965,7 @@ export class NoteView {
         this.status.classList.add("notes-error");
     }
 
-    private async poll(): Promise<void> {
+    private async poll(request: PollRequest): Promise<void> {
         if (this.recoveryFailed !== undefined) {
             await this.recoverStored(this.recoveryFailed);
             return;
@@ -973,7 +973,7 @@ export class NoteView {
         const base = this.saver.snapshot();
         const epoch = this.conflictEpoch;
         const titleEpoch = this.titleEpoch;
-        const head = await this.api.head(this.id);
+        const head = await request(() => this.api.head(this.id));
         this.receiveTitle(head.title, titleEpoch);
         if (!this.canApply(base.rev) || this.conflictEpoch !== epoch) return;
         if (this.rows.size > 0 && head.conflict_version !== this.observedConflictVersion) {
@@ -991,7 +991,7 @@ export class NoteView {
             this.clearLiveError();
             return;
         }
-        const changes = await this.api.changes(this.id, base.rev);
+        const changes = await request(() => this.api.changes(this.id, base.rev));
         if (!this.canApply(base.rev)) return;
         const text = "text" in changes ? changes.text : applyPatch(base.text, changes.patch);
         if (this.conflicts.project(this.buffer.getText()) !== base.text || this.pendingConflictUpdates().length > 0) {

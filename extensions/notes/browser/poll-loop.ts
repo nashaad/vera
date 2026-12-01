@@ -1,8 +1,10 @@
 import { NotesOfflineError } from "./api.ts";
 import { subscribeReconnect } from "./reconnect-events.ts";
 
+export type PollRequest = <T>(request: () => Promise<T>) => Promise<T>;
+
 export interface PollLoopOptions {
-    readonly poll: () => Promise<void>;
+    readonly poll: (request: PollRequest) => Promise<void>;
     readonly isSaving: () => boolean;
     readonly isVisible: () => boolean;
     readonly subscribeVisibility: (callback: () => void) => () => void;
@@ -13,6 +15,8 @@ export interface PollLoopOptions {
 }
 
 const POLL_INTERVAL_MS = 1000;
+
+class PollCancelled extends Error {}
 
 export class PollLoop {
     private readonly now: () => number;
@@ -28,6 +32,8 @@ export class PollLoop {
     private offline = false;
     private retryOnSettlement = false;
     private generation = 0;
+    private readonly requests: number[] = [];
+    private budgetWait: { timer: ReturnType<typeof setTimeout>; resume: () => void } | undefined;
     private readonly reconnect = () => {
         if (!this.active || !this.options.isVisible()) return;
         if (this.polling) {
@@ -66,12 +72,14 @@ export class PollLoop {
         this.unsubscribeReconnect = undefined;
         this.nextPoll = 0;
         this.cancelTimer();
+        this.cancelBudgetWait();
         this.unsubscribe?.();
         this.unsubscribe = undefined;
     }
 
     visibilityChanged(): void {
         this.cancelTimer();
+        if (!this.options.isVisible()) this.cancelBudgetWait();
         this.reconnect();
         this.schedule();
     }
@@ -80,6 +88,33 @@ export class PollLoop {
         if (this.timer === undefined) return;
         this.clearTimer(this.timer);
         this.timer = undefined;
+    }
+
+    private cancelBudgetWait(): void {
+        if (this.budgetWait === undefined) return;
+        this.clearTimer(this.budgetWait.timer);
+        const resume = this.budgetWait.resume;
+        this.budgetWait = undefined;
+        resume();
+    }
+
+    private async request<T>(generation: number, send: () => Promise<T>): Promise<T> {
+        while (this.active && generation === this.generation && this.options.isVisible() && !this.options.isSaving()) {
+            const now = this.now();
+            while (this.requests.length > 0 && this.requests[0]! <= now - POLL_INTERVAL_MS) this.requests.shift();
+            if (this.requests.length < 2) {
+                this.requests.push(now);
+                return send();
+            }
+            await new Promise<void>((resolve) => {
+                const timer = this.setTimer(() => {
+                    this.budgetWait = undefined;
+                    resolve();
+                }, this.requests[0]! + POLL_INTERVAL_MS - now);
+                this.budgetWait = { timer, resume: resolve };
+            });
+        }
+        throw new PollCancelled();
     }
 
     private schedule(): void {
@@ -102,13 +137,13 @@ export class PollLoop {
         const generation = this.generation;
         this.nextPoll = this.now() + POLL_INTERVAL_MS;
         try {
-            await this.options.poll();
+            await this.options.poll(send => this.request(generation, send));
             if (generation === this.generation) {
                 this.offline = false;
                 this.retryDelay = POLL_INTERVAL_MS;
             }
         } catch (error) {
-            if (generation === this.generation) {
+            if (generation === this.generation && !(error instanceof PollCancelled)) {
                 if (error instanceof NotesOfflineError) {
                     this.offline = true;
                     this.nextPoll = this.now() + this.retryDelay;
