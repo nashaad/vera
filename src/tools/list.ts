@@ -61,7 +61,7 @@ export const listTool: RegisteredTool = {
         const descends = listPatternDescends(pattern);
         const toolOptions = descends ? context.toolOptions : {};
         const planned = descends
-            ? await waitForSearchSkips(targetPath, searchFoldersFromOptions(toolOptions), signal, undefined, !recursive)
+            ? await waitForSearchSkips(targetPath, searchFoldersFromOptions(toolOptions), signal, undefined, true)
             : { kind: "resolved" as const, skips: { paths: [] } };
         if (planned.kind !== "resolved") {
             return { kind: "output", output: "Listing stopped.", isError: true };

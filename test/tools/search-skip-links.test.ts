@@ -128,3 +128,49 @@ test.skipIf(process.platform === "win32")("@core nonrecursive linked parent keep
         await rm(root, { recursive: true, force: true });
     }
 });
+
+const SKIP_NOTICE = "Some folders were skipped. Set search.skip_folders in config.json to change this, or name a folder's path to search it.";
+
+async function withFixture(run: (root: string, runtime: ToolRuntime) => Promise<void>): Promise<void> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "crow-skip-links-")));
+    const runtime = new ToolRuntime(root);
+    runtime.readToolOptions = () => ({ searchSkipFolders: [join(root, "excluded")] });
+    try {
+        await mkdir(join(root, "src"));
+        await mkdir(join(root, "docs"));
+        await mkdir(join(root, "excluded/nested"), { recursive: true });
+        await writeFile(join(root, "docs/crow.md"), "pirate crow\n");
+        await writeFile(join(root, "excluded/nested/secret.md"), "pirate crow\n");
+        await symlink("../docs", join(root, "src/link2"), "dir");
+        await symlink("../excluded", join(root, "src/blocked"), "dir");
+        await symlink("../excluded/nested", join(root, "src/blocked-nested"), "dir");
+        await run(root, runtime);
+    } finally {
+        await runtime.close();
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+async function listRecursive(root: string, runtime: ToolRuntime, glob: string): Promise<string> {
+    const result = await listTool.execute({ path: root, recursive: true, glob }, runtime, new AbortController().signal);
+    expect(result.kind).toBe("output");
+    if (result.kind !== "output") throw new Error("Expected output");
+    expect(result.isError).toBe(false);
+    return result.output;
+}
+
+test.skipIf(process.platform === "win32")("@core recursive list follows named folder links outside configured skips", async () => {
+    await withFixture(async (root, runtime) => {
+        for (const glob of ["src/link2/*", "*/link2/*"]) {
+            expect(await listRecursive(root, runtime, glob)).toBe(`${join(root, "src/link2/crow.md")}\n${SKIP_NOTICE}`);
+        }
+    });
+});
+
+test.skipIf(process.platform === "win32")("@core recursive list does not follow links into configured skips", async () => {
+    await withFixture(async (root, runtime) => {
+        for (const glob of ["src/blocked/nested/*", "src/blocked-nested/*", "*/blocked-nested/*"]) {
+            expect(await listRecursive(root, runtime, glob)).toBe(`(no entries)\n${SKIP_NOTICE}`);
+        }
+    });
+});

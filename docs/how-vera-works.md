@@ -66,10 +66,10 @@ Documents, Desktop, Downloads, the rest of Pictures, Music and Movies, and
 OneDrive are not in the defaults. The rule applies to the configured paths,
 not to other folders with the same name. Hidden-file searches and glob filters
 do not bring skipped folders back into a broad search. When a skipped folder is
-below the listed folder, a descending non-recursive glob checks symlink targets
-against the skip list before opening them. When no skipped folder is below the
-listed folder, the normal scan applies, including following an explicitly
-named symlink into a skipped folder.
+below the listed folder, a descending `list` glob checks symlink targets against
+the skip list before opening them. When no skipped folder is below the listed
+folder, the normal scan applies, including following an explicitly named
+symlink into a skipped folder.
 
 If Vera cannot resolve an entry, it skips any known paths for that entry below
 the search root. It cannot skip an unknown target reached through another path.
