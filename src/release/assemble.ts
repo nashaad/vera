@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
 import { packedAnnexRoot } from "./layout.ts";
+import { verifyArcRuntime } from "./verify.ts";
 import { writeSelfContainedWrappers } from "./wrappers.ts";
 
 // Desktop and the shared UI install their own dependencies and stay out of the
@@ -21,6 +22,11 @@ const RUNTIME_ENTRIES = [
     "bunfig.toml",
 ] as const;
 
+const ARC_RUNTIME_ENTRIES = [
+    "packages/arc/src",
+    "packages/arc/package.json",
+] as const;
+
 export async function assembleRunnableRelease(
     releaseRoot: string,
     sourceRoot: string,
@@ -36,6 +42,13 @@ export async function assembleRunnableRelease(
     copyRuntimeEntries(releaseRoot, sourceRoot, platform);
     // docs/site is the website build project, not reading material.
     rmSync(join(releaseRoot, "docs", "site"), { recursive: true, force: true });
+    for (const entry of ARC_RUNTIME_ENTRIES) {
+        const from = join(sourceRoot, entry);
+        if (!existsSync(from)) throw new Error(`release runtime is missing ${from}`);
+        if (platform === "win32") copyWindowsInto(from, join(releaseRoot, entry));
+        else copyInto(from, join(releaseRoot, entry));
+    }
+    verifyArcRuntime(releaseRoot);
     const modules = join(sourceRoot, "node_modules");
     if (!existsSync(modules)) {
         throw new Error(

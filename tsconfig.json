@@ -34,6 +34,7 @@
   "include": [
     "index.ts",
     "src/**/*.ts",
+    "packages/**/*.ts",
     "python/**/*.ts",
     "clients/tui/**/*.ts",
     "examples/sdk-reviewer/**/*.ts",

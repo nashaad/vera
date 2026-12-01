@@ -259,6 +259,11 @@ const ROUTINE_RULES: readonly PermissionRule[] = [
         then: "allow",
     },
     {
+        name: "routine.data_read",
+        when: { operation: "data.read" },
+        then: "allow",
+    },
+    {
         name: "routine.extension_storage_read",
         when: { operation: "extension.storage.read" },
         then: "allow",
@@ -333,6 +338,11 @@ const READONLY_RULES: readonly PermissionRule[] = [
     {
         name: "readonly.process_read",
         when: { operation: "process.read" },
+        then: "allow",
+    },
+    {
+        name: "readonly.data_read",
+        when: { operation: "data.read" },
         then: "allow",
     },
     {

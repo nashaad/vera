@@ -1,0 +1,924 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Window } from "happy-dom";
+import { act, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Root } from "react-dom/client";
+
+import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
+import { createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
+import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
+import { useArcPageVisibility } from "../../clients/ui/src/pages/arc/live-controls.tsx";
+import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
+import type { Route } from "../../clients/ui/src/pages/routes.ts";
+import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
+import type { DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
+import { openArcStore, runArcOperation } from "../../packages/arc/src/index.ts";
+import type { ArcOperationPorts } from "../../packages/arc/src/index.ts";
+
+let cleanup: (() => Promise<void>) | undefined;
+
+afterEach(async () => {
+    await cleanup?.();
+    cleanup = undefined;
+});
+
+async function setup(unavailable = false, initiallyConnected = true, pendingStatus = false, starting = false) {
+    const dir = mkdtempSync(join(tmpdir(), "arc-live-shell-"));
+    const store = openArcStore({ path: join(dir, "store.sqlite"), account: "crow", place: "ship" });
+    const ports: ArcOperationPorts = { store: () => unavailable ? null : store, identity: () => ({ account: "crow", place: "ship" }) };
+    let connected = initiallyConnected;
+    const listeners = new Set<(event: DesktopEvent) => void>();
+    const calls: Array<{ name: string; params: unknown }> = [];
+    const arc = (async (name: string, params: unknown) => {
+        calls.push({ name, params });
+        if (name === "status" && pendingStatus) return new Promise<never>(() => {});
+        if (!connected) return { ok: false, code: "transport", message: "The host is not running." };
+        const result = runArcOperation(ports, name, params);
+        if (result && typeof result === "object" && "code" in result && "message" in result) {
+            return { ok: false, ...result };
+        }
+        return { ok: true, result };
+    }) as DesktopBridge["arc"];
+    const source = createArcSource({ arc });
+    const window = new Window({ url: "https://example.test/" });
+    const previous = new Map<string, PropertyDescriptor | undefined>();
+    const globals: Record<string, unknown> = {
+        window, document: window.document, navigator: window.navigator,
+        HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event,
+        MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
+        requestAnimationFrame: window.requestAnimationFrame.bind(window),
+        cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+        getComputedStyle: window.getComputedStyle.bind(window),
+        IntersectionObserver: undefined, ResizeObserver: undefined,
+    };
+    for (const [key, value] of Object.entries(globals)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    Object.defineProperty(window, "veraDesktop", { value: {
+        arc,
+        getWindowShown: () => true,
+        onEvent: (listener: (event: DesktopEvent) => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    } });
+    window.HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 500, width: 1000, height: 500, toJSON: () => ({}) });
+    const container = window.document.createElement("div");
+    window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const root: Root = createRoot(container as unknown as HTMLElement);
+    const opened: string[] = [];
+    const render = async (route: Route) => {
+        await act(async () => {
+            root.render(<ViewEnvContext.Provider value={starting ? { connection: { phase: "starting" } } as never : null}>
+                <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
+                    <ArcShellPage route={route} onOpenTask={(id) => opened.push(id)} />
+                </ArcSourcesProvider>
+            </ViewEnvContext.Provider>);
+        });
+        await settle();
+    };
+    async function settle() {
+        for (let i = 0; i < 8; i++) {
+            await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+        }
+    }
+    cleanup = async () => {
+        await act(async () => { root.unmount(); });
+        await window.happyDOM.close();
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+        for (const [key, descriptor] of previous) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else Reflect.deleteProperty(globalThis, key);
+        }
+    };
+    const connect = () => {
+        connected = true;
+        const event: DesktopEvent = { type: "ready", pid: 1, socketPath: "test", buildId: null, home: dir };
+        for (const listener of listeners) listener(event);
+    };
+    const disconnect = () => {
+        connected = false;
+        const event: DesktopEvent = { type: "disconnected", reason: "The host is not running." };
+        for (const listener of listeners) listener(event);
+    };
+    const renderNodes = async (nodes: ReactNode) => {
+        await act(async () => { root.render(nodes); });
+    };
+    const clear = async () => { await renderNodes(null); };
+    return { store, source, window, container, render, renderNodes, clear, settle, opened, connect, disconnect, calls, listeners };
+}
+
+test("Arc page mounts release their event listeners", async () => {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Raven voyage" });
+    ctx.store.createEpic({ project: project.key, name: "Chart waters" });
+    const task = ctx.store.createTask({ title: "Chart the shoals", project: project.key });
+    const routes = [
+        { kind: "arcTasks" },
+        { kind: "arcProjects" },
+        { kind: "arcTodos" },
+        { kind: "arcTask", taskId: task.id },
+    ] as const;
+    const counts: number[] = [];
+    for (let index = 0; index < 20; index += 1) {
+        await ctx.render(routes[index % routes.length]!);
+        counts.push(ctx.listeners.size);
+        await ctx.clear();
+        expect(ctx.listeners.size).toBe(0);
+    }
+    expect(counts).toEqual(Array.from({ length: 20 }, (_, index) => [2, 2, 1, 2][index % 4]));
+});
+
+test("Arc visibility consumers share events until the last unmount", async () => {
+    const ctx = await setup();
+    function Consumer({ name }: { name: string }) {
+        const source = useArcPageVisibility();
+        return source ? <Snapshot name={name} source={source} /> : null;
+    }
+    function Snapshot({ name, source }: { name: string; source: NonNullable<ReturnType<typeof useArcPageVisibility>> }) {
+        const visible = useSyncExternalStore(source.subscribe, source.getSnapshot);
+        return <span data-name={name}>{String(visible)}</span>;
+    }
+    await ctx.renderNodes(<><Consumer name="first" /><Consumer name="second" /></>);
+    expect(ctx.listeners.size).toBe(1);
+    await act(async () => {
+        for (const listener of ctx.listeners) listener({ type: "window_shown", shown: false });
+    });
+    expect(ctx.container.textContent).toBe("falsefalse");
+    await ctx.renderNodes(<Consumer name="second" />);
+    expect(ctx.listeners.size).toBe(1);
+    await act(async () => {
+        for (const listener of ctx.listeners) listener({ type: "window_shown", shown: true });
+    });
+    expect(ctx.container.textContent).toBe("true");
+    await ctx.clear();
+    expect(ctx.listeners.size).toBe(0);
+});
+
+test("live shell renders real task, filter, project, todo and detail data", async () => {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Raven voyage" });
+    const task = ctx.store.createTask({ title: "Chart the shoals", body: "Beware the reef", project: project.key, status: "ready" });
+    ctx.store.createTask({ title: "Mend the sails", status: "draft" });
+    ctx.store.createTodo({ title: "Polish the compass" });
+    const filter = ctx.store.createSavedFilter({ name: "Ready", filter: { status: "ready" }, view: { layout: "list", groupBy: "status", order: "priority", properties: ["id"] } });
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+    expect(ctx.container.textContent).toContain("Mend the sails");
+    await ctx.render({ kind: "arcTasks", savedFilterId: filter.id });
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+    expect(ctx.container.textContent).not.toContain("Mend the sails");
+    await ctx.render({ kind: "arcProjects" });
+    expect(ctx.container.querySelector('[data-arc-project]')?.textContent).toContain("Raven voyage");
+    await ctx.render({ kind: "arcTodos" });
+    expect(ctx.container.textContent).toContain("Polish the compass");
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+    expect(ctx.container.textContent).toContain("Beware the reef");
+});
+
+test("@core live task and todo rows omit unset priority badges", async () => {
+    const ctx = await setup();
+    const taskRows = [ctx.store.createTask({ title: "Unprioritized task", status: "ready" })];
+    const todoRows = [ctx.store.createTodo({ title: "Unprioritized todo" })];
+    for (const priority of [1, 2, 3, 4]) {
+        taskRows.push(ctx.store.createTask({ title: `Priority ${priority} task`, status: "ready", priority }));
+        todoRows.push(ctx.store.createTodo({ title: `Priority ${priority} todo`, priority }));
+    }
+    const expectTaskBadges = () => {
+        for (const [priority, task] of taskRows.entries()) {
+            const row = ctx.container.querySelector(`[data-arc-task="${task.id}"]`);
+            expect(row).not.toBeNull();
+            if (ctx.container.querySelector('[aria-label="Board"]')) {
+                expect(row?.querySelector('.arc-status[aria-label="Ready"]')).not.toBeNull();
+            } else {
+                expect(row?.querySelector(".arc-task-status")?.textContent).toBe("Ready");
+            }
+            const priorityBadges = Array.from(row?.querySelectorAll(".badge") ?? [])
+                .map((badge) => badge.textContent)
+                .filter((text) => /^P\d+$/.test(text ?? ""));
+            expect(priorityBadges).toEqual(priority === 0 ? [] : [`P${priority}`]);
+        }
+    };
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.querySelector('[aria-label="Tasks pages"]')).toBeNull();
+    expect(ctx.container.querySelector(".arc-group-summary .arc-group-chevron")).not.toBeNull();
+    expectTaskBadges();
+    const filter = ctx.container.querySelector('button[aria-label="Priority"]') as HTMLButtonElement;
+    await act(async () => { filter.click(); });
+    const priorityChoice = Array.from(ctx.container.querySelectorAll('[role="menuitemradio"]')).find((item) => item.textContent === "P2 or higher") as HTMLButtonElement;
+    await act(async () => { priorityChoice.click(); });
+    await ctx.settle();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[0]!.id}"]`)).toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[1]!.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[2]!.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[3]!.id}"]`)).toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[4]!.id}"]`)).toBeNull();
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
+        layout: "board", groupBy: "status", order: "priority", properties: ["priority"],
+    }));
+    await ctx.render({ kind: "arcProjects" });
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.querySelector('[aria-label="Board"]')).not.toBeNull();
+    expectTaskBadges();
+    expect(ctx.container.querySelector('[aria-label="Board"] .arc-board-pagination')).toBeNull();
+    ctx.window.localStorage.setItem("vera.arc.display.todos", JSON.stringify({
+        layout: "list", groupBy: "status", order: "priority", properties: ["priority"],
+    }));
+    await ctx.render({ kind: "arcTodos" });
+    for (const [priority, todo] of todoRows.entries()) {
+        const row = ctx.container.querySelector(`[data-arc-todo="${todo.id}"]`);
+        expect(row).not.toBeNull();
+        const badge = row?.querySelector(".badge");
+        if (priority === 0) expect(badge).toBeNull();
+        else expect(badge?.textContent).toBe(`P${priority}`);
+    }
+    await ctx.render({ kind: "arcTask", taskId: taskRows[0]!.id });
+    const priority = ctx.container.querySelector('button[aria-label="Priority"]') as HTMLButtonElement;
+    expect(priority.textContent).toBe("No priority");
+    await act(async () => { priority.click(); });
+    expect(ctx.container.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("No priority");
+    await act(async () => { priority.click(); });
+    await ctx.render({ kind: "arcTask", taskId: taskRows[2]!.id });
+    const setPriority = ctx.container.querySelector('button[aria-label="Priority"]') as HTMLButtonElement;
+    expect(setPriority.textContent).toBe("P2");
+    await act(async () => { setPriority.click(); });
+    expect(ctx.container.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("P2");
+});
+
+test("@core live metadata filters use the store and unavailable sessions stay silent", async () => {
+    const ctx = await setup();
+    const mine = ctx.store.createTask({ title: "My finding", status: "ready" });
+    ctx.store.addComment(mine.id, { body: "A finding", commentKind: "finding" });
+    ctx.store.recordSession(mine.id, "recorded-session");
+    ctx.store.createTask({ title: "Session-created task", status: "ready" }, { author: { kind: "session", sessionId: "worker" } });
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
+        layout: "list", groupBy: "status", order: "priority", properties: ["sessions"],
+    }));
+    await ctx.render({ kind: "arcTasks" });
+    for (const message of ["Comment kinds not loaded.", "Sessions not loaded.", "Stale status not loaded.", "Files not loaded.", "Creator not loaded."]) {
+        expect(ctx.container.textContent).not.toContain(message);
+    }
+    const session = ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement | null;
+    expect(session?.disabled).toBe(true);
+    const stale = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Stale");
+    expect(stale?.disabled).toBe(true);
+    const row = ctx.container.querySelector(`[data-arc-task="${mine.id}"]`);
+    expect(row?.querySelector(".arc-sessions")).toBeNull();
+    expect(row?.textContent).not.toContain("Sessions");
+    expect(ctx.calls.some((call) => call.name === "list_task_sessions")).toBe(false);
+
+    const comment = ctx.container.querySelector('button[aria-label="Comment kind"]') as HTMLButtonElement;
+    expect(comment.disabled).toBe(false);
+    await act(async () => { comment.click(); });
+    const finding = Array.from(ctx.container.querySelectorAll('[role="menuitemradio"]')).find((item) => item.textContent === "Finding") as HTMLButtonElement;
+    await act(async () => { finding.click(); });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("My finding");
+    expect(ctx.container.textContent).not.toContain("Session-created task");
+    expect(ctx.calls.some((call) => call.name === "list_tasks" && (call.params as { options: { commentKind?: string } }).options.commentKind === "finding")).toBe(true);
+
+    const clear = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Clear");
+    if (!clear) throw new Error("Clear button not found");
+    await act(async () => { clear.click(); });
+    await ctx.settle();
+    const createdByMe = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Created by me");
+    if (!createdByMe) throw new Error("Created by me button not found");
+    expect(createdByMe.disabled).toBe(false);
+    await act(async () => { createdByMe.click(); });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("My finding");
+    expect(ctx.container.textContent).not.toContain("Session-created task");
+    expect(ctx.calls.some((call) => call.name === "list_tasks" && (call.params as { options: { createdByMe?: boolean } }).options.createdByMe === true)).toBe(true);
+
+    const savedStale = ctx.store.createSavedFilter({
+        name: "Old work", filter: { staleAfterMs: 600_000 },
+        view: { layout: "list", groupBy: "status", order: "priority", properties: [] },
+    });
+    await ctx.render({ kind: "arcTasks", savedFilterId: savedStale.id });
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent)
+        .toBe("This saved filter contains criteria or display settings that this page cannot use.");
+    const saved = ctx.store.createSavedFilter({
+        name: "Recorded session", filter: { session: "recorded-session" },
+        view: { layout: "list", groupBy: "status", order: "priority", properties: ["sessions"] },
+    });
+    await ctx.render({ kind: "arcTasks", savedFilterId: saved.id });
+    expect(ctx.container.textContent).toContain("My finding");
+    expect(ctx.container.textContent).not.toContain("Session-created task");
+    const savedSession = ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement;
+    expect(savedSession.disabled).toBe(true);
+    expect(savedSession.textContent).toBe("recorded-session");
+    expect(ctx.calls.some((call) => call.name === "list_tasks" && (call.params as { options: { session?: string } }).options.session === "recorded-session")).toBe(true);
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
+        layout: "board", groupBy: "status", order: "priority", properties: ["sessions"],
+    }));
+    await ctx.render({ kind: "arcProjects" });
+    await ctx.render({ kind: "arcTasks" });
+    const boardRow = ctx.container.querySelector(`[data-arc-task="${mine.id}"]`);
+    expect(boardRow).not.toBeNull();
+    expect(boardRow?.textContent).not.toContain("Sessions");
+    expect(boardRow?.querySelector(".arc-sessions")).toBeNull();
+    expect((ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(ctx.calls.some((call) => call.name === "list_task_sessions")).toBe(false);
+});
+
+test("desktop Display choice menus keep the parent open and restore focus", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", status: "ready" });
+    await ctx.render({ kind: "arcTasks" });
+    const display = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Display")!;
+    await act(async () => { display.click(); });
+    const dialog = ctx.container.querySelector('[role="dialog"][aria-label="Display settings"]') as HTMLElement;
+    const grouping = dialog.querySelector('button[aria-label="Group by"]') as HTMLButtonElement;
+    await act(async () => { grouping.click(); });
+    const menu = dialog.querySelector('[role="menu"][aria-label="Group by choices"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(ctx.window.document.activeElement?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+        ctx.window.document.activeElement?.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+    });
+    expect(dialog.querySelector('[role="menu"]')).toBeNull();
+    expect(ctx.container.contains(dialog)).toBe(true);
+    expect(ctx.window.document.activeElement).toBe(grouping);
+    await act(async () => {
+        grouping.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+    });
+    expect(ctx.container.querySelector('[role="dialog"][aria-label="Display settings"]')).toBeNull();
+    expect(ctx.window.document.activeElement).toBe(display);
+});
+
+test("project-grouped task board labels groups with project names", async () => {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Raven voyage" });
+    const task = ctx.store.createTask({ title: "Chart the shoals", project: project.key, status: "ready" });
+    ctx.store.createTask({ title: "Polish the telescope" });
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({ layout: "board", groupBy: "project", order: "priority", properties: [] }));
+    await ctx.render({ kind: "arcTasks" });
+    const board = ctx.container.querySelector('[aria-label="Board"]');
+    expect(board?.textContent).toContain("Chart the shoals");
+    expect(board?.querySelector(`[data-arc-task="${task.id}"] .arc-task-status`)?.textContent).toBe("Ready");
+    const headings = Array.from(board?.querySelectorAll(".arc-board-heading") ?? []).map((item) => item.textContent);
+    expect(headings.some((item) => item?.includes("Raven voyage"))).toBe(true);
+    expect(headings.some((item) => item?.includes("Personal"))).toBe(true);
+});
+
+test("epic task filter, field and board use real store membership", async () => {
+    const ctx = await setup();
+    const firstProject = ctx.store.createProject({ name: "North voyage" });
+    const secondProject = ctx.store.createProject({ name: "South voyage" });
+    const first = ctx.store.createEpic({ name: "Chart waters", project: firstProject.key });
+    const second = ctx.store.createEpic({ name: "Chart waters", project: secondProject.key });
+    const task = ctx.store.createTask({ title: "Northern chart", epic: first.key });
+    const subtask = ctx.store.createTask({ title: "Sound the shallows", parent: task.id });
+    const other = ctx.store.createTask({ title: "Southern chart", epic: second.key });
+    const unassigned = ctx.store.createTask({ title: "Clean the telescope" });
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.querySelector(`[data-arc-task="${task.id}"]`)?.textContent).toContain("Chart waters");
+    const openPicker = async () => {
+        const trigger = ctx.container.querySelector('button[aria-label="Epic"]') as HTMLButtonElement;
+        await act(async () => { trigger.click(); });
+        await ctx.settle();
+    };
+    const choose = async (label: string) => {
+        const choice = Array.from(ctx.container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
+            .find((button) => button.textContent === label);
+        expect(choice).toBeDefined();
+        await act(async () => { choice!.click(); });
+        await ctx.settle();
+    };
+    expect(ctx.calls.some((call) => call.name === "list_epics")).toBe(false);
+    await openPicker();
+    expect(ctx.container.querySelector('[role="menu"][aria-label="Epic choices"]')?.textContent).toContain("Chart waters (North voyage)");
+    expect(ctx.container.querySelector('[role="menu"][aria-label="Epic choices"]')?.textContent).toContain("Chart waters (South voyage)");
+    expect(ctx.container.querySelector('button[aria-label="Previous epic choices"]')).toBeNull();
+    expect(ctx.container.querySelector('button[aria-label="Next epic choices"]')).toBeNull();
+    await choose("Chart waters (North voyage)");
+    expect(ctx.container.querySelector(`[data-arc-task="${task.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${subtask.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${other.id}"]`)).toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${unassigned.id}"]`)).toBeNull();
+    await openPicker();
+    await choose("No epic");
+    expect(ctx.container.querySelector(`[data-arc-task="${unassigned.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${task.id}"]`)).toBeNull();
+
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
+        layout: "board", groupBy: "epic", order: "priority", properties: ["project"],
+    }));
+    await ctx.render({ kind: "arcProjects" });
+    await ctx.render({ kind: "arcTasks" });
+    const board = ctx.container.querySelector('[aria-label="Board"]');
+    const headings = Array.from(board?.querySelectorAll(".arc-board-heading") ?? []).map((item) => item.textContent);
+    expect(headings.filter((heading) => heading?.includes("Chart waters"))).toHaveLength(2);
+    expect(headings.some((heading) => heading?.includes("No epic"))).toBe(true);
+    expect(board?.querySelector(`[data-arc-task="${task.id}"]`)?.textContent).toContain("Chart waters");
+    expect(ctx.calls.some((call) => call.name === "count_tasks" && (call.params as { groupBy: string }).groupBy === "epic")).toBe(true);
+
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    expect(ctx.container.querySelector('button[aria-label="Epic"]')?.textContent).toBe("Chart waters");
+    await openPicker();
+    await choose("Chart waters (South voyage)");
+    expect(ctx.store.getTask(task.id)).toMatchObject({ epic: second.key, project: secondProject.key });
+    expect(ctx.store.getTask(subtask.id)).toMatchObject({ epic: second.key, project: secondProject.key });
+    await ctx.render({ kind: "arcTask", taskId: subtask.id });
+    expect(ctx.container.querySelector('button[aria-label="Epic"]')).toBeNull();
+    expect((ctx.container.querySelector('button[aria-label="Project"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(ctx.container.textContent).toContain("Chart waters");
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    await openPicker();
+    await choose("No epic");
+    expect(ctx.store.getTask(task.id)?.epic).toBeNull();
+    expect(ctx.store.getTask(subtask.id)?.epic).toBeNull();
+});
+
+test("epic filter pages through choices without losing its selection", async () => {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Long voyage" });
+    const epics = Array.from({ length: 55 }, (_, index) => ctx.store.createEpic({
+        project: project.key,
+        name: `Chart ${String(index).padStart(2, "0")}`,
+    }));
+    await ctx.render({ kind: "arcTasks" });
+    const trigger = ctx.container.querySelector('button[aria-label="Epic"]') as HTMLButtonElement;
+    const open = async () => { await act(async () => { trigger.click(); }); await ctx.settle(); };
+    const choose = async (label: string) => {
+        const choice = Array.from(ctx.container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
+            .find((button) => button.textContent === label);
+        expect(choice).toBeDefined();
+        await act(async () => { choice!.click(); });
+        await ctx.settle();
+    };
+    await open();
+    expect((ctx.container.querySelector('button[aria-label="Previous epic choices"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((ctx.container.querySelector('button[aria-label="Next epic choices"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(ctx.container.textContent).toContain("Chart 54 (Long voyage)");
+    expect(ctx.container.textContent).not.toContain("Chart 00 (Long voyage)");
+    await choose("Chart 54 (Long voyage)");
+    expect(trigger.textContent).toBe("Chart 54 (Long voyage)");
+    await open();
+    await act(async () => { (ctx.container.querySelector('button[aria-label="Next epic choices"]') as HTMLButtonElement).click(); });
+    await ctx.settle();
+    expect(trigger.textContent).toBe("Chart 54 (Long voyage)");
+    expect(ctx.container.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("Chart 54 (Long voyage)");
+    expect(ctx.container.textContent).toContain("Chart 00 (Long voyage)");
+    expect((ctx.container.querySelector('button[aria-label="Previous epic choices"]') as HTMLButtonElement).disabled).toBe(false);
+    expect((ctx.container.querySelector('button[aria-label="Next epic choices"]') as HTMLButtonElement).disabled).toBe(true);
+    await choose("Chart 00 (Long voyage)");
+    expect(trigger.textContent).toBe("Chart 00 (Long voyage)");
+    await open();
+    await act(async () => { (ctx.container.querySelector('button[aria-label="Previous epic choices"]') as HTMLButtonElement).click(); });
+    await ctx.settle();
+    expect(ctx.container.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("Chart 00 (Long voyage)");
+    expect(ctx.container.textContent).toContain("Chart 54 (Long voyage)");
+    const menu = ctx.container.querySelector('[role="menu"][aria-label="Epic choices"]') as HTMLElement;
+    const choices = Array.from(menu.querySelectorAll('[role="menuitemradio"]'));
+    const lastChoice = choices.at(-1) as HTMLElement;
+    await act(async () => { lastChoice.focus(); });
+    await act(async () => { lastChoice.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as Event); });
+    expect(["Previous epic choices", "Next epic choices"]).toContain(ctx.window.document.activeElement?.getAttribute("aria-label"));
+    for (let index = 0; index < 2 && ctx.window.document.activeElement?.textContent !== "All epics"; index++) {
+        await act(async () => { ctx.window.document.activeElement?.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as Event); });
+    }
+    expect(ctx.window.document.activeElement?.textContent).toBe("All epics");
+    await act(async () => { menu.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event); });
+    expect(ctx.container.querySelector('[role="menu"][aria-label="Epic choices"]')).toBeNull();
+    expect(ctx.window.document.activeElement).toBe(trigger);
+    expect(epics).toHaveLength(55);
+});
+
+test("board refresh retains the column when its label changes", async () => {
+    let label: string | null = "Raven voyage";
+    const board = new ArcBoardController({
+        filter: {},
+        count: async () => ({ groups: [{ key: 1, count: 1, label }], nextCursor: null }),
+        list: async () => ({ items: [], nextCursor: null }),
+        groupQuery: (_, key: number) => key,
+        samePage: () => true,
+        sameError: Object.is,
+        visibility: { isVisible: () => true, subscribe: () => () => {} },
+    });
+    try {
+        board.start();
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+        board.setVisible([1], { key: 1 });
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+        const first = board.getState().columns[0];
+        expect(first?.controller).not.toBeNull();
+        expect(first?.label).toBe("Raven voyage");
+        label = "Raven return";
+        board.refreshNow();
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+        expect(board.getState().columns[0]?.label).toBe("Raven return");
+        expect(board.getState().columns[0]?.controller).toBe(first?.controller);
+        label = null;
+        board.refreshNow();
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+        expect(board.getState().columns[0]?.label).toBeNull();
+    } finally {
+        board.dispose();
+    }
+});
+
+test("creation forms update the task list, project board and todos", async () => {
+    const ctx = await setup();
+    await ctx.render({ kind: "arcTasks" });
+    const click = async (label: string) => {
+        const button = Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label);
+        if (!button) throw new Error(`Button not found: ${label}`);
+        await act(async () => { button.click(); });
+        await ctx.settle();
+    };
+    const submit = async (label: string, value: string) => {
+        const input = ctx.container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement | null;
+        if (!input) throw new Error(`Input not found: ${label}`);
+        await act(async () => {
+            const setter = Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set;
+            setter?.call(input, value);
+            input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+        });
+        const form = input.closest("form");
+        if (!form) throw new Error("Form not found");
+        await act(async () => { form.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event); });
+        await ctx.settle();
+    };
+    await click("New task");
+    await submit("Task title", "Raise the anchor");
+    expect(ctx.opened).toHaveLength(1);
+    expect(ctx.container.textContent).toContain("Raise the anchor");
+    await ctx.render({ kind: "arcProjects" });
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.textContent).toContain("Raise the anchor");
+    await ctx.render({ kind: "arcProjects" });
+    await click("New project");
+    await submit("Project name", "Northward voyage");
+    expect(ctx.container.querySelector('[data-arc-project]')?.textContent).toContain("Northward voyage");
+    await ctx.render({ kind: "arcTodos" });
+    await submit("Add a todo", "Check the compass");
+    expect(ctx.container.textContent).toContain("Check the compass");
+    await ctx.render({ kind: "arcTasks" });
+    await ctx.render({ kind: "arcTodos" });
+    expect(ctx.container.textContent).toContain("Check the compass");
+});
+
+test("an uncertain task creation refresh reports progress and the loaded results", async () => {
+    const ctx = await setup();
+    ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({ layout: "list", groupBy: "status", order: "priority", properties: [] }));
+    ctx.source.taskCreate.createTask = async (input) => {
+        ctx.store.createTask(input);
+        return { ok: false, code: "transport", message: "Disconnected" };
+    };
+    await ctx.render({ kind: "arcTasks" });
+    const create = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "New task")!;
+    await act(async () => { create.click(); });
+    const input = ctx.container.querySelector('input[aria-label="Task title"]') as HTMLInputElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, "Maybe created");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+        input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("may have been created");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const load = ctx.source.loadTasks;
+    ctx.source.loadTasks = async (request) => { await gate; return load(request); };
+    const refresh = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Refresh")!;
+    await act(async () => { refresh.click(); });
+    expect(ctx.container.textContent).toContain("Refreshing...");
+    expect(refresh.disabled).toBe(true);
+    await act(async () => { release(); });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("Tasks found on this page: 1.");
+    expect(input.value).toBe("Maybe created");
+});
+
+test("an uncertain project creation refresh reports progress and the loaded results", async () => {
+    const ctx = await setup();
+    ctx.window.localStorage.setItem("vera.arc.display.projects", JSON.stringify({ layout: "list", groupBy: "status", order: "priority", properties: [] }));
+    ctx.source.projectCreate.createProject = async (input) => {
+        ctx.store.createProject(input);
+        return { ok: false, code: "transport", message: "Disconnected" };
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let block = false;
+    const load = ctx.source.loadProjects;
+    ctx.source.loadProjects = async (request) => { if (block) await gate; return load(request); };
+    await ctx.render({ kind: "arcProjects" });
+    const create = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "New project")!;
+    await act(async () => { create.click(); });
+    const input = ctx.container.querySelector('input[aria-label="Project name"]') as HTMLInputElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, "Maybe created");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+        input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("may have been created");
+    block = true;
+    const refresh = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Refresh")!;
+    await act(async () => { refresh.click(); });
+    expect(ctx.container.textContent).toContain("Refreshing...");
+    expect(refresh.disabled).toBe(true);
+    await act(async () => { release(); });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("Projects found on this page: 2.");
+    expect(input.value).toBe("Maybe created");
+});
+
+test("a duplicate project name stays in the form with a specific alert", async () => {
+    const ctx = await setup();
+    ctx.store.createProject({ name: "Northward voyage" });
+    await ctx.render({ kind: "arcProjects" });
+    const newProject = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "New project")!;
+    await act(async () => { newProject.click(); });
+    const input = ctx.container.querySelector('input[aria-label="Project name"]') as HTMLInputElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, "Northward voyage");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => { input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event); });
+    await ctx.settle();
+    expect(input.value).toBe("Northward voyage");
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent).toContain('A project named "Northward voyage" already exists.');
+});
+
+test("pending status retains each route's loading text", async () => {
+    const ctx = await setup(false, true, true);
+    const routes = [
+        { route: { kind: "arcTasks" }, heading: "Tasks", message: "Tasks not loaded." },
+        { route: { kind: "arcTasks", savedFilterId: 1 }, heading: "Tasks", message: "Loading saved filter..." },
+        { route: { kind: "arcProjects" }, heading: "Projects", message: "Projects not loaded." },
+        { route: { kind: "arcTodos" }, heading: "Todos", message: "Todos not loaded." },
+        { route: { kind: "arcTask", taskId: "ship-1" }, heading: "Task", message: "Task data is not loaded." },
+    ] as const;
+    for (const { route, heading, message } of routes) {
+        await ctx.render(route);
+        expect(ctx.container.querySelector("h1")?.textContent).toBe(heading);
+        expect(ctx.container.querySelector('[role="status"]')?.textContent).toBe(message);
+    }
+});
+
+test("a starting host does not show a premature unavailable error", async () => {
+    const ctx = await setup(false, false, false, true);
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.textContent).toContain("Starting the host...");
+    expect(ctx.container.textContent).not.toContain("The host is not running.");
+});
+
+test("unavailable status shows its reason once on each route", async () => {
+    const ctx = await setup(true);
+    for (const route of [
+        { kind: "arcTasks" },
+        { kind: "arcTasks", savedFilterId: 1 },
+        { kind: "arcProjects" },
+        { kind: "arcTodos" },
+        { kind: "arcTask", taskId: "ship-1" },
+    ] as const) {
+        await ctx.render(route);
+        expect(ctx.container.textContent?.match(/Arc store is unavailable/g)).toHaveLength(1);
+    }
+});
+
+test("an unsaved task draft survives a host disconnect and reconnect", async () => {
+    const ctx = await setup();
+    const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement | null;
+    if (!input) throw new Error("Task body not found");
+    await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set;
+        setter?.call(input, "Unsaved draft");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    expect(ctx.container.textContent).toContain("Unsaved changes");
+    await act(async () => { ctx.disconnect(); });
+    expect(ctx.container.textContent).toContain("The host is not running.");
+    expect(input.closest("[hidden]")).not.toBeNull();
+    await act(async () => { ctx.connect(); });
+    await ctx.settle();
+    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBe(input);
+    expect(input.value).toBe("Unsaved draft");
+    expect(input.closest("[hidden]")).toBeNull();
+});
+
+async function expectEpicDraftSurvives(layout: "list" | "board", mode: "create" | "rename") {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Raven voyage" });
+    const epic = ctx.store.createEpic({ project: project.key, name: "Chart waters" });
+    ctx.window.localStorage.setItem("vera.arc.display.projects", JSON.stringify({ layout, groupBy: "status", order: "priority", properties: [] }));
+    await ctx.render({ kind: "arcProjects" });
+    const card = ctx.container.querySelector(`[data-arc-project="${project.key}"]`)!;
+    const epics = Array.from(card.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Epics")!;
+    await act(async () => { epics.click(); });
+    await ctx.settle();
+    const opener = mode === "create"
+        ? Array.from(card.querySelectorAll("button")).find((button) => button.textContent?.trim() === "New epic")!
+        : card.querySelector<HTMLButtonElement>(`[data-arc-epic="${epic.key}"] [data-arc-epic-action="rename"]`)!;
+    await act(async () => { opener.click(); });
+    const input = card.querySelector('input[aria-label="Epic name"]') as HTMLInputElement;
+    const rect = ctx.window.HTMLElement.prototype.getBoundingClientRect;
+    ctx.window.HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this.closest("[hidden]")) return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
+        return rect.call(this);
+    };
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, "Voyage draft");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+        ctx.disconnect();
+    });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("The host is not running.");
+    expect(epics.getAttribute("aria-expanded")).toBe("true");
+    expect(input.closest("[hidden]")).not.toBeNull();
+    expect(input.value).toBe("Voyage draft");
+    const board = ctx.container.querySelector(".arc-board");
+    if (board) {
+        await act(async () => { board.dispatchEvent(new ctx.window.Event("scroll")); });
+        await ctx.settle();
+    }
+    await act(async () => { ctx.connect(); });
+    if (board) {
+        await act(async () => { board.dispatchEvent(new ctx.window.Event("scroll")); });
+    }
+    await ctx.settle();
+    expect(epics.getAttribute("aria-expanded")).toBe("true");
+    expect(ctx.container.querySelector('input[aria-label="Epic name"]')).toBe(input);
+    expect(input.closest("[hidden]")).toBeNull();
+    expect(input.value).toBe("Voyage draft");
+}
+
+for (const layout of ["list", "board"] as const) {
+    for (const mode of ["create", "rename"] as const) {
+        test(`an epic ${mode} draft survives a host reconnect in the project ${layout}`, async () => {
+            await expectEpicDraftSurvives(layout, mode);
+        });
+    }
+}
+
+test("projects and todos reload when the host reconnects", async () => {
+    const ctx = await setup();
+    ctx.window.localStorage.setItem("vera.arc.display.projects", JSON.stringify({ layout: "list", groupBy: "status", order: "priority", properties: [] }));
+    for (const kind of ["arcProjects", "arcTodos"] as const) {
+        await ctx.render({ kind });
+        await act(async () => { ctx.disconnect(); });
+        if (kind === "arcProjects") ctx.store.createProject({ name: "New on reconnect" });
+        else ctx.store.createTodo({ title: "New todo on reconnect" });
+        await act(async () => { ctx.connect(); });
+        await ctx.settle();
+        expect(ctx.container.textContent).toContain(kind === "arcProjects" ? "New on reconnect" : "New todo on reconnect");
+    }
+});
+
+test("body conflict shows one warning and archive protects the draft", async () => {
+    const ctx = await setup();
+    const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    ctx.store.updateTask(task.id, { body: "Changed elsewhere" });
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label)!;
+    await act(async () => { button("Save").click(); });
+    await ctx.settle();
+    expect(ctx.container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(input.value).toBe("My draft");
+    const trigger = ctx.container.querySelector('button[aria-label="Task menu"]') as HTMLButtonElement;
+    const openTaskMenu = async () => {
+        await act(async () => { trigger.click(); });
+    };
+    const archive = () => Array.from(ctx.window.document.querySelectorAll('[role="menuitem"]'))
+        .find((item) => item.textContent?.trim() === "Archive") as HTMLElement;
+    await openTaskMenu();
+    const menu = ctx.window.document.querySelector('[role="menu"]') as HTMLElement;
+    expect(menu.className).toBe("menu");
+    expect(ctx.window.document.activeElement).toBe(menu);
+    expect(menu.querySelector('[role="menuitem"][data-focused="true"]')?.textContent).toBe("Copy ID");
+    await act(async () => { menu.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(menu.querySelector('[role="menuitem"][data-focused="true"]')?.textContent).toBe("Archive");
+    await act(async () => { menu.dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(ctx.window.document.activeElement).toBe(trigger);
+    await openTaskMenu();
+    await act(async () => { archive().click(); });
+    expect(ctx.store.getTask(task.id)?.archivedAt).toBeNull();
+    expect(ctx.container.textContent).toContain("Keep editing");
+    await act(async () => { button("Keep editing").click(); });
+    expect(input.value).toBe("My draft");
+    await openTaskMenu();
+    await act(async () => { archive().click(); });
+    await act(async () => { button("Discard changes").click(); });
+    await ctx.settle();
+    expect(ctx.store.getTask(task.id)?.archivedAt).not.toBeNull();
+});
+
+test("a failed body conflict reload shows one error and keeps the draft visible", async () => {
+    const ctx = await setup();
+    const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    ctx.store.updateTask(task.id, { body: "Changed elsewhere" });
+    ctx.source.getTask = async () => { throw new Error("Read unavailable"); };
+    const save = Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === "Save")!;
+    await act(async () => { save.click(); });
+    await ctx.settle();
+    expect(ctx.container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(ctx.container.textContent).toContain("latest version could not be loaded");
+    expect(input.value).toBe("My draft");
+    expect(input.closest("[hidden]")).toBeNull();
+});
+
+test("task text filters query after typing pauses", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", topic: "sailing" });
+    await ctx.render({ kind: "arcTasks" });
+    const calls = () => ctx.calls.filter((call) => call.name === "list_tasks").length;
+    const before = calls();
+    for (const [label, value] of [["Search tasks", "Chart"], ["Topic", "sailing"]]) {
+        const input = ctx.container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")?.set?.call(input, value);
+            input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
+        });
+    }
+    expect(calls()).toBe(before);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    await ctx.settle();
+    expect(calls()).toBe(before + 1);
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+});
+
+test("new task creation and cancellation preserve appropriate focus", async () => {
+    const ctx = await setup();
+    let finish!: () => void;
+    const source = {
+        ...ctx.source,
+        taskCreate: {
+            ...ctx.source.taskCreate,
+            createTask: async () => new Promise<{ ok: true; result: ReturnType<typeof ctx.store.createTask> }>((resolve) => {
+                finish = () => resolve({ ok: true, result: ctx.store.createTask({ title: "Chart the shoals" }) });
+            }),
+        },
+    };
+    function Harness() {
+        const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
+        return <><button type="button">Outside Arc</button><ArcSourcesProvider sources={{ arc: source }}>
+            <ArcShellPage route={route} onOpenTask={(id) => setRoute({ kind: "arcTask", taskId: id })} />
+        </ArcSourcesProvider><button type="button" onClick={() => setRoute({ kind: "arcTasks" })}>Back to tasks</button></>;
+    }
+    await ctx.renderNodes(<Harness />);
+    await ctx.settle();
+    const button = (label: string) => [...ctx.container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+    const start = async () => {
+        await act(async () => { button("New task").click(); });
+        const input = ctx.container.querySelector('input[aria-label="Task title"]')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Chart the shoals");
+            input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+            input.focus();
+            input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {});
+    };
+    await act(async () => { button("New task").click(); });
+    await act(async () => { button("Cancel").focus(); button("Cancel").click(); });
+    expect(ctx.window.document.activeElement).toBe(button("New task"));
+    await start();
+    await act(async () => { finish(); });
+    await ctx.settle();
+    expect(ctx.window.document.activeElement).toBe(ctx.container.querySelector("main"));
+    await act(async () => { button("Back to tasks").click(); });
+    await ctx.settle();
+    await start();
+    const outside = button("Outside Arc");
+    await act(async () => { outside.focus(); });
+    await act(async () => { finish(); });
+    await ctx.settle();
+    expect(ctx.window.document.activeElement).toBe(outside);
+    await act(async () => { button("Back to tasks").click(); });
+    await ctx.settle();
+    await act(async () => { outside.focus(); (ctx.container.querySelector("[data-arc-task]") as HTMLButtonElement).click(); });
+    await ctx.settle();
+    expect(ctx.window.document.activeElement).toBe(outside);
+});
+
+test("the shell recovers when the host attaches after its first status request", async () => {
+    const ctx = await setup(false, false);
+    ctx.store.createTask({ title: "Chart the shoals" });
+    await ctx.render({ kind: "arcTasks" });
+    expect(ctx.container.textContent).toContain("The host is not running.");
+    await act(async () => { ctx.connect(); });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+    expect(ctx.container.textContent).not.toContain("The host is not running.");
+});

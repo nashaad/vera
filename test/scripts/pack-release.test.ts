@@ -32,7 +32,7 @@ import {
     VERA_PRODUCT_VERSION,
     type ReleaseManifest,
 } from "../../src/release/manifest.ts";
-import { digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
+import { ARC_RUNTIME_FILES, digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
 import {
     buildThenSwap,
     packRelease,
@@ -192,6 +192,7 @@ function scaffoldReleaseSource(): string {
         "src/host/worker/entry.ts",
         "src/host/worker-supervisor.ts",
         "docs/index.md",
+        ...ARC_RUNTIME_FILES,
         "index.ts",
         "package.json",
         "tsconfig.json",

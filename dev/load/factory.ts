@@ -7,6 +7,7 @@ import { measureProjectedRequest } from "../../src/engine/context-measurement.ts
 import type { PromptContribution } from "../../src/engine/prompt-contributions.ts";
 import { emptyUsage, type AssistantMessage, type ModelTool } from "../../src/model/types.ts";
 import { includedExtensionIds } from "../../src/extensions/included.ts";
+import { cloneVeraHome } from "../../src/host/home-clone.ts";
 import { assertTrialHome, command, random } from "./common.ts";
 
 export const FACTORY_VERSION = 4;
@@ -157,10 +158,13 @@ export async function buildFactory(options: FactoryOptions): Promise<FactoryMani
     return manifest;
 }
 
-export async function cloneFactory(factory: string, run: string): Promise<void> {
-    if (process.platform !== "darwin") throw new Error("Factory clones require macOS cp -c");
-    await command(["/bin/cp", "-cR", join(factory, "home"), join(run, "home")]);
-    await command(["/bin/cp", "-cR", join(factory, "workspace"), join(run, "workspace")]);
+export async function cloneFactory(factory: string, run: string, copyTree?: (source: string, destination: string) => Promise<void>): Promise<void> {
+    if (process.platform !== "darwin" && copyTree === undefined) throw new Error("Factory clones require macOS cp -c");
+    await cloneVeraHome({ sourceHome: join(factory, "home"), destinationHome: join(run, "home"), copyTree });
+    const source = join(factory, "workspace");
+    const destination = join(run, "workspace");
+    if (copyTree) await copyTree(source, destination);
+    else await command(["/bin/cp", "-cR", source, destination]);
 }
 
 export async function configureHome(home: string, port: number, extensions: "included" | "none", workers?: number): Promise<void> {

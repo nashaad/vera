@@ -6,12 +6,13 @@ import { PAGE_COMMANDS } from "../commands/page-commands.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { FLAG_KEYS, type DesktopFlags, type FlagKey } from "./desktopFlags.ts";
 
-// What the window has seen so far. Each field only turns on, so a part that appeared stays until the window closes.
+// Window evidence accumulates, except fields describing the current session or host.
 export interface SurfaceEvidence {
     // The most sessions the host has listed.
     readonly sessions: number;
     // The host has attached, so Plugins can read what a new chat loads.
     readonly hostReady: boolean;
+    readonly arcAvailable: boolean;
     // The open session has made changes, shown a checklist, reported context use, or has a files folder.
     readonly review: boolean;
     readonly plan: boolean;
@@ -27,6 +28,7 @@ export interface SurfaceEvidence {
 export const NO_EVIDENCE: SurfaceEvidence = {
     sessions: 0,
     hostReady: false,
+    arcAvailable: false,
     review: false,
     plan: false,
     files: false,
@@ -45,6 +47,7 @@ const AUTO_CONDITIONS: Readonly<Partial<Record<FlagKey, (evidence: SurfaceEviden
     search: (evidence) => evidence.sessions >= 1,
     work: (evidence) => evidence.sessions >= 2,
     customize: (evidence) => evidence.hostReady,
+    arc: (evidence) => evidence.arcAvailable,
     review: (evidence) => evidence.review,
     changes: (evidence) => evidence.files,
     plan: (evidence) => evidence.plan,

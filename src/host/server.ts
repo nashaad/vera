@@ -1,3 +1,5 @@
+import { isArcRequest } from "./arc-wire.ts";
+import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
@@ -30,8 +32,9 @@ import {
 import {
     HOST_MIN_COMPATIBLE_PROTOCOL_VERSION,
     HOST_PROTOCOL_VERSION,
+    INVALID_ARC_ENVELOPE,
     parseAttachedClientMessage,
-    parseHostRequest,
+    parseHostRequestFrame,
     requestHostIdentity,
     type HostIdentity,
     type HostRequester,
@@ -175,6 +178,7 @@ export interface RestartRecordsPort {
 type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" }>;
 
 function isHostOnlyRequest(request: HostRequest): boolean {
+    if (isArcRequest(request)) return true;
     switch (request.type) {
         case "message_sessions":
         case "create_agent":
@@ -228,6 +232,9 @@ function isHostOnlyRequest(request: HostRequest): boolean {
 }
 
 export interface StartHostServerOptions {
+    readonly arcOwner?: HostArcOwner;
+    readonly readSessionTitles?: import("./session-titles.ts").SessionTitleLookup;
+    readonly readSessionWorkspace?: import("./session-workspaces.ts").SessionWorkspaceLookup;
     readonly messageSessions?: (sessionIds: readonly string[], text: string) => Promise<readonly MessageSessionResult[]>;
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
@@ -530,9 +537,9 @@ async function startListener(
         await pauseLockRestoration();
         let idle = false;
         try {
-            idle = activeAttachments === 0
+            idle = activeAttachments === 0 && activeServerOperations === 0
                 && await (options.canShutdown?.() ?? true)
-                && activeAttachments === 0;
+                && activeAttachments === 0 && activeServerOperations === 0;
         } catch {
             idle = false;
         }
@@ -703,6 +710,9 @@ async function startListener(
             resolveHostLimits(options.limits),
             options.subscribeSessionShow,
             options.scratchDirectory ?? sessionScratchDir,
+            options.arcOwner,
+            options.readSessionTitles,
+            options.readSessionWorkspace,
         );
     });
     let ownedSocketStat: Stats | undefined;
@@ -1043,6 +1053,9 @@ function receiveConnection(
     limits: HostLimits,
     subscribeSessionShow: SessionShowHub["subscribe"] | undefined,
     scratchDirectory: (sessionId: string) => string,
+    arcOwner: HostArcOwner | undefined,
+    readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
+    readSessionWorkspace: import("./session-workspaces.ts").SessionWorkspaceLookup | undefined,
 ): void {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1513,7 +1526,12 @@ function receiveConnection(
     }
 
     async function receiveInitialRequest(line: string): Promise<void> {
-        const request = parseHostRequest(line);
+        const request = parseHostRequestFrame(line);
+        if (request === INVALID_ARC_ENVELOPE) {
+            await send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
         if (request?.type === "attach"
             && request.requested_capabilities?.includes(HOST_CAPABILITY_AGENT_HISTORY_PAGING) !== true) {
             clearDeadline();
@@ -1532,6 +1550,21 @@ function receiveConnection(
             socket.once("close", () => controller.abort());
             void forwardHostRequest(request, send, controller.signal)
                 .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request !== undefined && isArcRequest(request) && arcOwner !== undefined) {
+            clearDeadline();
+            if (isShutdownFenced()) { socket.destroy(); return; }
+            const operationClosed = request.type === "arc_status" ? undefined : operationOpened();
+            try {
+                const response = await executeHostArc(arcOwner, request, () => socket.destroyed, readSessionTitles, readSessionWorkspace);
+                if (response !== undefined && !socket.destroyed) await send(response);
+                if (!socket.destroyed) socket.end();
+            } catch {
+                socket.destroy();
+            } finally {
+                operationClosed?.();
+            }
             return;
         }
         if ((request?.type === "attach" || request?.type === "branch_agent")

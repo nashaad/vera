@@ -1,0 +1,9 @@
+{
+    "name": "@vera/arc",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./due": "./src/due.ts"
+    }
+}

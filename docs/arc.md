@@ -1,0 +1,398 @@
+---
+title: "Arc"
+description: "Manage tasks, todos, projects and epics with Vera."
+---
+
+# Arc
+
+Arc keeps tasks, todos, projects and epics in the current Vera home's store. Arc tasks
+are user tasks, separate from a session's scratch checklist.
+
+Projects group tasks. An epic is a body of work expected to finish within one
+project. A task belongs to a project and can also belong to one epic. A sub-task
+is a task under another task, one level deep; it inherits its parent's project
+and epic. A todo is a one-line item outside projects.
+
+Every store has a Personal project. Tasks created without a project go there;
+Personal cannot be renamed, completed or archived. When the store is migrated,
+projectless top-level tasks move to Personal and every sub-task moves to its
+parent's project. An existing project named Personal is adopted, restored if
+archived and moved to in progress if completed.
+
+## Sessions
+
+Resident-host sessions can find and read Arc user tasks and their comments,
+create and update tasks, change their state, add comments and record work on a
+task. They can filter tasks by epic, assign or clear an epic on a top-level
+task, and move a task to `needs_breakdown` or publish it
+again. Assigning an epic moves a task to that epic's project; a sub-task
+inherits its parent's epic. These tools use the current home's store, not the
+session's scratch checklist. An agent's tool restrictions still apply. `vera -p`
+and in-process `Vera.create()` do not provide these tools.
+
+Task lists return the most recently updated tasks first. A new top-level task
+without an explicit project or epic belongs to Personal; new tasks start as
+`draft` and `publish` makes them `ready`. Priority 1 is highest, 5 is lowest,
+and 0 means no priority. Tool replies are JSON with snake_case fields, such as
+`short_id`, `project_name` and `body_version`. If a body version is stale,
+read the current `body_version` before retrying the update. With session tools,
+`base_version` accompanies only a replacement body, comments cannot be empty,
+and due timestamps require a time zone. Set `topic` to `null` in a session tool
+update to clear it. A task list's parent reference must identify a task, not a
+todo. Pass an epic number as a number, not a numeric name string.
+
+An asynchronous subagent uses its own session ID as author, linked session and
+creator, never its parent's. A synchronous subagent uses the host-known resident
+parent's session ID. If a session is not active or assigned to its worker, the
+call is refused; a subagent can return the refusal to its parent. A call from an
+external worker can wait briefly for its session to open and be assigned; if it
+cannot be verified, the call is refused without writing.
+
+The included `vera.arc` extension is on by default. Use `/extension disable
+vera.arc` or the toggle in `/extensions` to turn it off for the home; use
+`/extension enable vera.arc` to turn it back on. Restart the host to apply the
+change. When disabled, its tools are not offered to sessions.
+
+Listing tasks, reading a task and reading its comments run without asking in
+ask, auto and readonly. The other Arc tools ask in ask, go to review in auto and
+are refused in readonly by default; approving one for the chat does not approve
+the others. A successful write is linked to its session as described above. If
+the write succeeds but its session link fails, the result says so; check the
+task before retrying the write.
+
+## Desktop
+
+The desktop's Tasks, Projects, Todos, saved filters and task pages show the
+connected host's Arc store. Create tasks and projects from their pages. New task
+focuses the title field; New project focuses the name field. Tasks and projects
+can be viewed as a list or board, with Back and Next controls for
+list pages. Filter tasks by epic, comment kind or for tasks created by the user;
+the task board can also group by epic. Task rows and cards show the epic name,
+and a top-level task's page can assign or clear its epic. Sub-tasks show their
+inherited epic. Expand Epics under a project to create, rename, complete, reopen,
+archive or unarchive its epics and see their task progress. Show archived includes
+archived epics in the paged list; it starts off and is not saved. An archived
+epic shows its progress and offers Unarchive. Changing Show archived
+starts at the first page. Rename and confirmation controls appear beneath their
+epic; Cancel returns focus to the control that opened them. After an archive,
+if Show archived is off, focus moves to the next epic, or the previous epic if
+there is no next one, or New epic if none remain. With Show archived on, focus
+returns to the archived row if it remains on the current page, otherwise to
+New epic. After an unarchive, focus moves to the epic's first
+control. Personal has no project rename, complete or archive controls. Task
+board cards show the title above their metadata. Task list rows and board cards
+outside a status group show the status as text beside
+its marker. Back and Next are hidden when a task list or board column has only
+one page. Priority 0 means no priority and has no badge. Task filters, task-page fields and comment kinds, the New task form's
+Project and Priority fields, Stored on for Todos and Projects, and Display choices
+open menus. Use the arrow keys, Home and End to move through menu items, and
+Enter or Space to choose. Escape closes the menu and returns focus to its button;
+Tab closes it and continues to the next control. When paging through epic
+choices, focus moves to All epics in a filter or No epic on a task. When paging
+through projects in New task, focus moves to None. Board column headings take
+keyboard focus and bring the whole column into view when it fits. Tab enters its
+cards after they load; Shift-Tab waits for the preceding column's cards when
+needed. If a focused column disappears, focus moves to the next heading or, if
+there is none, the previous heading. Search and
+quick-add show the current theme's focus ring. The Session and Stale filters are
+unavailable. Search and Topic update after typing pauses. Search matches task
+titles, bodies and comment text, as well as topic, assignee, project, identifiers
+and comment kind. The task title remains a visually hidden heading while it is
+edited. Escape closes the task title form and returns focus to the title. If a task body has
+unsaved changes, archiving asks whether to discard the draft.
+
+The title bar shows the task title, or its short ID while the task loads. Task
+history and Activity show relative times; hover a time to see its full local
+date and time. The Tasks, Todos and Projects sidebar entries use distinct icons.
+A loaded list with only one page does not show Back and Next buttons.
+
+On a task page, use Session to start a session on This Mac, or choose Another
+folder from its menu. This Mac uses the folder of the task's most recently
+recorded session, or the most recent session recorded on a task in its current
+project when it has none. Archived tasks count. If there is no candidate, or
+if the selected session or its folder is missing, choose a folder in the picker.
+Another folder opens the picker directly. Canceling the picker leaves the task
+page unchanged. A lookup error is shown and no session is started.
+
+If a comment, todo or epic creation has an unknown outcome, the desktop keeps
+the draft and requires a successful refresh before another add. Check the
+refreshed list before retrying. Todo quick-add clears a title when its save
+starts. Enter during a save requests one further submission; pressing it again
+while that submission is pending has no additional effect. After success, the
+field's current text is submitted if it is not empty. If a save fails or has an
+unknown outcome, the pending submission is dropped. Text in the field stays there;
+if the field is empty, the failed title returns to it. Otherwise the message
+names the title whose save failed. After a focused todo checkbox is toggled,
+success moves focus to the next checkbox, then the previous one, then Add a todo.
+A failed toggle returns focus to the same checkbox. Neither takes focus back if
+it moved during the request. If an epic rename, completion, reopening, archive
+or unarchive has an unknown outcome, refresh the epic before retrying. A failed
+refresh keeps the outcome unresolved. If a task or project creation outcome is
+unknown, its form keeps the draft and offers Refresh, with progress and the number found
+in the loaded page or groups. A duplicate project or epic name is identified in
+the form. Copy ID shows confirmation; adding an existing visible dependency says
+it is already present. After removing a dependency, focus goes to the next Remove
+button, then the previous one, then the dependency ID field. A failed removal
+returns focus to its button unless focus moved during the request. Projects and
+todos reload after the host reconnects.
+An open epic draft remains in the project list or board across a disconnect and
+reconnect while that project remains loaded. If a focused epic editor or
+confirmation disappears because its epic or project was archived elsewhere,
+the Projects heading takes focus and identifies the archived record unless focus
+moved during the check. A Complete confirmation also closes with a notice if the
+epic was completed elsewhere. Project target dates are calendar dates and do not shift
+with the time zone.
+
+If the task body has unsaved changes, the desktop warns before creating the
+session, after the folder picker when one is needed. The warning keeps Tab
+inside it; Escape or Keep editing returns to the task body when available. A new
+session opens with
+an editable draft, `Work on Arc task <full ID>: <title>.`, and sends no message
+automatically. If the title ends in `.`, `?` or `!`, no extra period is added.
+The session is linked to the task before it opens. If linking fails, the task
+page shows the error with Retry link and Open session; Retry link uses the same
+session. If the creation response is lost, the outcome is unknown and the
+desktop does not automatically create another session.
+
+## Commands
+
+Use the singular noun `task`, `todo`, `project` or `epic` with `vera arc`. Each offers
+`list`, `show`, `new`, `edit`, `done` and `archive`. An epic also offers `unarchive`:
+
+```text
+vera arc project new "Crow's voyage"
+vera arc epic new "Find the treasure" --project "Crow's voyage"
+vera arc task new "Chart the route" --epic "Find the treasure" --priority 2
+vera arc task list --project "Crow's voyage"
+vera arc task show mbp-1
+vera arc task edit mbp-1 --body "Check the tides" --due-at 2026-12-01
+vera arc task publish mbp-1
+vera arc task start mbp-1
+vera arc task done mbp-1
+vera arc task archive mbp-1
+```
+
+A project is addressed by its name, including a name made only of digits.
+Task `done` is a lifecycle transition. Todo `done` sets it to `done`, and
+project or epic `done` sets it to `completed`. Task, todo, project and epic
+lists exclude archived items unless `--include-archived` is supplied. Use
+`vera arc epic unarchive REF` to unarchive an epic without changing its status,
+and `vera arc epic edit REF --status in_progress` to reopen a completed epic.
+An epic reference is its numeric key or exact name. If a name matches more than
+one epic, use a key from the reported matches. Epic names are unique within a
+project, and an epic has a brief, status and optional target date. Use `epic
+list --project NAME`, `epic show REF`, `epic edit REF` and `epic progress REF...`
+to inspect and manage epics. Setting a task's `--epic` also sets its project;
+changing its project away from that epic removes the task from the epic.
+Use `--clear-epic` to remove its epic. A sub-task's project and epic cannot be
+set directly. Giving a task a parent moves it to the parent's project and
+removes its own epic. To move a sub-task to another project, move its parent
+or first make the sub-task top-level. Moving a parent moves its sub-tasks in
+the same transaction.
+
+Lists return one page. `--limit` selects the page size and `--cursor` resumes
+from a previous page. The default is 50 items and the maximum is 200. Use
+`--json` for machine-readable output. `--include-archived`, `--status` and
+`--order` filter or order a list. Orders are `recently_updated`, `newest` and
+`oldest`; task and todo lists also accept `priority` and `due`.
+
+Task lists also accept `--project`, `--clear-project`, `--epic` and
+`--clear-epic` to filter by project or epic. Todos are outside projects and
+epics, so those filters do not apply to todo lists or counts. Task and todo
+lists also accept `--parent`, `--kind`, `--q`, `--topic`, `--assignee`,
+`--comment-kind`, `--max-priority` and `--stale-after-ms`. Search with `--q`
+matches title, body and comment text, as well as topic, assignee, project,
+identifiers and comment kind. Use `--clear-parent`
+or `--clear-assignee` to filter for an empty value. When editing a nullable
+field, use its `--clear-` flag to clear it; leaving the flag out preserves the
+value. Do not combine a field flag with its matching `--clear-` flag. Field flags
+use hyphens, for example `--created-session` and `--target-date`.
+
+Pass a flag value as `--body TEXT` or `--body=TEXT`. Use the equals form for a
+value beginning with two dashes, for example `--body=--draft`. The values `-h`
+and `--help` also need the equals form, such as `--body=-h` or `--body=--help`;
+otherwise they show help. Use `--` before positional text beginning with
+dashes, and place any flags before `--`, for example
+`vera arc task new --json -- --draft`. Repeated flags name the flag; flags
+that take no value reject an equals sign and value.
+
+Plain output escapes control characters and Unicode characters U+2028 to
+U+202E and U+2066 to U+2069 in fields, and keeps each list item on one line.
+Zero-width characters are preserved, and backslashes are left as-is after any
+JSON serialization. Task and todo bodies, project and epic briefs, and comment
+text retain newlines and tabs in detail output; other controls are escaped.
+Nested values in detail output are serialized as compact JSON before escaping.
+`--json` retains the original values.
+
+For task and todo creation or editing, `--due-at` accepts a local date
+(`2026-12-01`), a local date and time (`"2026-12-01 14:30"`), an ISO date-time,
+or a relative value such as `tomorrow`, `monday`, `next week` or `"in 2 hours"`.
+A date-time with an offset uses that offset. Dates and date-times without an
+offset use the machine's time zone; a date without a time is due at 23:59:59.
+Relative days, weeks and years keep the local clock time; hours and minutes
+measure elapsed time. If a local time is skipped when clocks move forward, it
+moves forward by the same amount; a repeated local time uses its first occurrence.
+A due instant must fall within years 0000 through 9999 in UTC; an earlier or
+later instant reports the corresponding limit. Existing records with earlier
+stored due instants remain readable and editable. A year with five or more
+digits cannot start with zero. Use `--clear-due-at`, an empty value, `none` or
+`clear` to remove a due date.
+Project `--target-date` is unchanged.
+
+Titles, project names and epic names are limited to 500 Unicode characters.
+Topics, assignees and created sessions are limited to 200 Unicode characters. A task
+or todo body is limited to 256 KiB of UTF-8, and a project brief to 64 KiB.
+
+Run `vera arc --help` or help after a command for its usage and manual page.
+`-h` is an alias for `--help`.
+
+## Task work
+
+Use `task publish`, `breakdown`, `start`, `review`, `done`, `fail`, `release`, `block` and
+`unblock` followed by a task reference to move it through its lifecycle.
+`start` refuses a task with unfinished dependencies. `fail`, `block` and
+`unblock` accept `--reason TEXT`. `task ready` lists ready tasks without
+unfinished dependencies. To correct a status without a transition, use
+`task edit REF --status STATUS`. A task too large to start can move from
+`draft`, `ready` or `in_progress` to `needs_breakdown` with `task breakdown REF`.
+Use `task publish REF` to return it to `ready`. It is not returned as ready work,
+and it can be archived.
+
+`task comment add REF TEXT [--kind KIND]` adds a comment. Kinds are `decided`,
+`accepted`, `sent_back`, `finding` and `status`. `--entry-kind close` records
+a close entry without changing task status and cannot be combined with a comment
+kind. `task comment list REF` reads entries; `--kind` filters comment kinds and
+`--entry-kind` filters `comment`, `close`, `block`, `unblock` or `edit` entries.
+
+`task dependency add REF DEP` makes REF depend on DEP; `remove` removes that
+edge. `task dependency list REF` lists its dependencies, and `task dependent
+list REF` lists tasks that depend on it. Both include archived tasks unless
+`--exclude-archived` is supplied.
+
+`task history list REF` lists body versions, and `task history show REF VERSION`
+reads a version. `task history restore REF VERSION` writes that version as the
+current body, refusing a concurrent body change. Saving an unchanged body does
+not add a version or edit comment. `task edit REF --body TEXT --base-version
+VERSION` likewise refuses to overwrite a different body version.
+`task sessions REF` lists sessions linked to the task.
+
+`task count --group-by status|project|epic|place`, `todo count --group-by
+status|place` and `project count --group-by status` count matching items. They
+accept the corresponding list filters and return one page of groups. Project
+counts exclude archived projects unless `--include-archived` is supplied.
+`project progress NAME...` and `epic progress REF...` return computed progress.
+Epic progress counts unarchived tasks and sub-tasks, including total, done, open
+and blocked, and reports the percentage done. Failed tasks count in total but
+not open; blocked tasks count as open.
+
+## Events and saved filters
+
+`event list` reads events in sequence order. It accepts `--task REF`, `--topic
+TEXT` and a comma-separated `--kind KINDS`. Use either `--after-sequence N` or
+`--cursor CURSOR`, not both, to continue a list.
+
+`filter list` and `filter show ID` read saved task filters. A name is required
+and is limited to 256 UTF-8 bytes. Create one with a name, criteria and view,
+for example:
+
+```text
+vera arc filter new "Ready" --filter '{"status":"ready"}' --view '{"layout":"list","groupBy":null,"order":"recently_updated","properties":[]}'
+vera arc filter run 1
+```
+
+On the desktop, a null grouping uses the Tasks default and `recently_updated`
+uses the Updated order. Escape closes the Save filter form and returns to Save;
+a successful save focuses the new filter in the sidebar if focus is still in the
+form. More saved filters takes focus when opened, Escape closes it and returns
+to More, and Tab closes it when focus moves outside and continues normally.
+Selecting a filter deleted elsewhere removes its row and reports that it was not
+found. Deleting the open saved filter returns to Tasks.
+
+`filter edit ID --name NAME --filter JSON --view JSON` replaces the name,
+criteria and view. A concurrent edit can overwrite another edit. `filter
+delete ID` removes the saved filter. `filter run ID` lists matching tasks and
+accepts `--limit` and `--cursor` to select a page.
+
+## Wait for an event
+
+`vera arc wait` returns the next matching event, not the completion of a task.
+It accepts `--task REF`, `--topic TEXT`, comma-separated `--kind KINDS` and
+`--exclude-session ID`. The last option excludes events whose recorded author
+is that session; a task-session link alone does not identify an event's author.
+Without `--since`, wait starts after the current event tail. It prints one JSON
+line containing `event` and `cursor` and exits with status 0. Pass that cursor
+as `--since CURSOR` to resume after the event.
+
+`--timeout SECONDS` limits the wait after Vera selects a host; zero, the
+default, waits indefinitely. On timeout after a cursor is established, wait
+prints `event: null`, the current `cursor` and `timed_out: true` as JSON, and
+exits with status 2. An invalid request, an initial connection or tail-pin
+failure, or an operation error exits with status 1. Transient connection
+failures after the cursor is established retry from that position.
+
+A wait cursor belongs to the account and place that produced it. It is not an
+`event list` page cursor or a cursor from the standalone Arc program. The CLI
+does not save it for you.
+
+## Place and identifiers
+
+`vera arc status` shows the store status, including when the store
+is unavailable, with the store's reason. If a previously created store file is
+missing, Arc creates an empty store and records the time. The host logs the
+replacement, `vera arc status` shows its time in plain output and JSON, and Arc
+commands that receive a result print one warning to standard error for that
+host run. The desktop Arc pages show a notice for the host run; dismissing it
+hides it until the window reloads. Arc does not restore the missing store
+automatically. If a connection is still using the old store, opening can fail;
+Arc does not record or warn about a replacement until it opens. Other Arc
+commands report that the store is unavailable without repeating that reason. If
+the store is read-only, make it writable and restart the host. If a store file
+was moved, replaced or deleted and an operation reports a disk I/O error,
+restart the host; otherwise check the disk. `vera arc place` shows the account
+and place. The account starts from the normalized operating system user name.
+The place starts from the device model: MacBook Pro is `mbp`, MacBook Air is
+`mba`, Mac mini is `mini`, Mac Studio is `studio`, and iMac is `imac`. For
+another device, the first word of its name is normalized to form the place.
+
+Before the store contains any task, todo, epic, project other than Personal, or alias, choose a different
+place with `vera arc place set <name>`. A place name starts with a lowercase
+letter and contains at most 16 lowercase letters or digits. Once any of those
+records exists, the place cannot be changed.
+
+A full identifier has the form `account/place/number`, for example
+`crow/mbp/12`. Its short form is `mbp-12`. Old task identifiers imported from
+an Arc database remain aliases.
+
+## Import an Arc database
+
+Run `vera arc import <file>` with the path to an existing Arc SQLite database.
+A relative path is resolved from the current directory. Use a consistent
+snapshot or stop writes to the source while the import starts. Vera stages a
+copy of the database and any existing write-ahead log beside its destination
+store, without writing to the source or creating source sidecars. If Vera detects
+a change to the database or write-ahead log while copying, it refuses the import;
+retry with a consistent snapshot. The staged files are removed after import.
+Work issues become tasks and todo issues become todos. Projectless tasks go to
+Personal; todos remain outside projects. A source project with the exact name
+of an existing project, including Personal, uses that project. Old task IDs
+remain aliases. Dependencies, supported board entries as comments, eligible
+body history and mappable saved filters also import. Filters with unsupported
+paths or criteria are skipped; mappable todo filters and issue filters without
+a type can import. Old events are not copied; Vera creates an import-authored
+create event when one is missing.
+
+The result reports imported and skipped counts and skip reasons for projects,
+tasks, todos, dependencies, comments, body versions, body-history tasks, saved
+filters and events. Body-history counts are per task and body-version counts
+are per source version. Synthetic current body versions are not included in the
+body-version count. Event counts cover generated create events.
+
+A destination binds to one source identity. Importing that source again does
+not duplicate records or overwrite local task edits, and may add related records
+that were missing before. An invalid or unreadable source or conflicting alias
+refuses the import without partial changes. An unreadable source reports its
+path. If the connection drops during an import, the outcome may be unknown;
+check the store before retrying.
+
+Each Vera home has its own Arc store. A trial home has a separate store and
+does not copy the daily home's Arc database or its store record.

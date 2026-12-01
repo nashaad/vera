@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { DEFAULT_DESKTOP_FLAGS, FlagsStore, MAX_FLAGS_BYTES, flagsPath, readFlags } from "../../clients/desktop/src/desktop-flags.ts";
+import { NO_EVIDENCE, resolveVisibility } from "../../clients/ui/src/state/surfaces.ts";
+import { choicesFor, rowsIn } from "../../clients/ui/src/pages/settings/show.ts";
 import {
     FLAG_KEYS,
     FLAG_SPECS,
@@ -34,7 +36,7 @@ function writeFlags(home: string, text: string): string {
 
 test("@core every optional part has one flag, and core parts have none", () => {
     expect([...FLAG_KEYS].sort()).toEqual([
-        "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics",
+        "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics",
         "doctor", "extensions", "failures", "files", "nudges", "output", "plan", "review", "search", "showReasoning",
         "tour", "work",
     ]);
@@ -47,7 +49,7 @@ test("@core packaged defaults hide the developer group and keep shipped behavior
     for (const spec of FLAG_SPECS.filter((entry) => entry.group === "developer")) expect(packaged[spec.key]).toBe("off");
     expect(packaged.showReasoning).toBe("off");
     expect(packaged.browser).toBe("on");
-    for (const key of ["search", "work", "customize", "review", "changes", "plan", "files", "output", "contextPill", "doctor"] as const) {
+    for (const key of ["search", "work", "customize", "arc", "review", "changes", "plan", "files", "output", "contextPill", "doctor"] as const) {
         expect(packaged[key]).toBe("auto");
     }
 });
@@ -85,6 +87,16 @@ test("@core auto on a part with no auto condition reads as the build default", (
 test("@core a bad, misspelled or unknown entry never changes the other flags", () => {
     const flags = parseFlags({ work: "off", plan: "maybe", reveiw: "off", files: 3, extra: "on" });
     expect(flags).toEqual({ ...DEFAULT_DESKTOP_FLAGS, work: "off" });
+});
+
+test("Arc offers Auto, On and Off and Auto stays hidden without a source", () => {
+    expect(rowsIn("window").find((row) => row.key === "arc")?.name).toBe("Arc");
+    expect(choicesFor(flagSpec("arc"))).toEqual(["auto", "on", "off"]);
+    for (const choice of ["auto", "on", "off"] as const) {
+        const flags = parseFlags({ arc: choice });
+        expect(resolveVisibility(flags, { ...NO_EVIDENCE, hostReady: true, sessions: 3 }).arc).toBe(choice === "on");
+        expect(parseFlagPatch({ arc: choice })).toEqual({ arc: choice });
+    }
 });
 
 test("a flag spec is found by key", () => {
@@ -153,7 +165,8 @@ test("@core saving writes only what was chosen, keeps keys it does not know, and
 test("a saved choice survives a new store on the same file, in either build", () => {
     const home = trialHome();
     const path = flagsPath(home);
-    new FlagsStore(path, false).update({ tour: "off" });
+    new FlagsStore(path, false).update({ tour: "off", arc: "on" });
+    expect(new FlagsStore(path, true).read().arc).toBe("on");
     expect(new FlagsStore(path, false).read().tour).toBe("off");
     expect(new FlagsStore(path, true).read().tour).toBe("off");
     expect(new FlagsStore(path, false).read().devices).toBe("on");

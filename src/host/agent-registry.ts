@@ -888,9 +888,6 @@ export class AgentRegistry {
     ): Promise<ResidentAgent> {
         const identity = await this.bindSessionIdentity(store);
         const startupProfile = store.header.contextAssemblyMode ?? "default";
-        const extensionTools = startupProfile === "default"
-            ? [...(this.options.extensionTools ?? [])]
-            : [];
         const registry = this;
         const disabledPromptContributions = () =>
             disabledContributionsForProfile(
@@ -1035,6 +1032,12 @@ export class AgentRegistry {
         };
         this.agents.set(agent.id, entry);
         this.notifyRosterChanged();
+        const extensionTools = startupProfile === "default"
+            ? this.options.extensionToolsForSession?.(
+                agent.id,
+                () => this.agents.get(agent.id) === entry && !agent.closed && !agent.failed,
+            ) ?? [...(this.options.extensionTools ?? [])]
+            : [];
         const trustNotices = this.options.trustNotices;
         if (trustNotices !== undefined && kind === "interactive" && startupProfile === "default") {
             events.subscribe(trustNoticeSubscriber({

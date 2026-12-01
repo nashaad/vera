@@ -17,6 +17,7 @@ import type { SessionSearchQuery, SessionSearchResults, SessionSearchShard } fro
 import type { SessionOwner } from "./roster.ts";
 import type { ClosedMember } from "../agent-registry/support.ts";
 import type { TrashReservation, TrashRestartPlan } from "../agent-registry/trash.ts";
+import type { IndexedSessionWorkspace } from "../session-workspaces.ts";
 import type { ActiveQueueResult } from "../message-sessions.ts";
 
 export interface RoutedSession {
@@ -78,6 +79,7 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     resume(path: string, options?: SessionResumeOptions): Promise<RoutedSession>;
     release(id: string): Promise<readonly string[] | undefined>;
     list(): Promise<readonly RegisteredAgentSummary[]>;
+    indexedWorkspace(id: string): Promise<IndexedSessionWorkspace | null>;
     workRows(ids: readonly string[]): Promise<Readonly<Record<string, import("../protocol.ts").WorkRowFacts>>>;
     rememberStored(summary: RegisteredAgentSummary): Promise<void>;
     forgetStored(id: string): Promise<void>;

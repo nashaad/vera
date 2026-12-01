@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { TitleBar } from "../components/TitleBar.tsx";
 import { MainPage } from "../pages/MainPage.tsx";
+import { ArcTaskTitleContext, arcTaskTitleFallback } from "../pages/arc/task/ArcTaskTitleContext.ts";
 import { useRouter } from "../pages/router.tsx";
 import { routeTitle, sameRoute } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
@@ -43,6 +44,11 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const { route } = useRouter();
     const showRightPane = route.kind !== "settings";
     const active = useActiveSession();
+    const [arcTitle, setArcTitle] = useState<{ taskId: string; title: string }>();
+    const updateArcTitle = useCallback((taskId: string, title: string) => setArcTitle({ taskId, title }), []);
+    const arcFallback = route.kind === "arcTask" ? arcTaskTitleFallback(route.taskId) : "";
+    const arcTaskId = route.kind === "arcTask" ? route.taskId : undefined;
+    useLayoutEffect(() => setArcTitle(undefined), [arcTaskId]);
     useWindowFillEscape();
     const previousPage = useRef(route);
     useLayoutEffect(() => {
@@ -54,7 +60,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
         previousPage.current = route;
     }, [route]);
     return (
-        <div className="workbench">
+        <ArcTaskTitleContext.Provider value={updateArcTitle}><div className="workbench">
             {sidebar ? (
                 <>
                     <LocationPane location="sidebar" />
@@ -65,7 +71,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
             )}
             <div className="stage" style={{ minWidth: MAIN_MIN_WIDTH }}>
                 <TitleBar
-                    title={routeTitle(route, active)}
+                    title={route.kind === "arcTask" ? (arcTitle?.taskId === route.taskId ? arcTitle.title : arcFallback) : routeTitle(route, active)}
                     sidebarShown={sidebar}
                     showRightPaneToggle={showRightPane}
                     {...(onTitleBarHeight === undefined ? {} : { onHeight: onTitleBarHeight })}
@@ -94,6 +100,6 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                     <LocationPane location="rightPane" />
                 </div>
             ) : null}
-        </div>
+        </div></ArcTaskTitleContext.Provider>
     );
 }

@@ -48,6 +48,7 @@ your first conversation.
 
 ## Work in a project
 
+- [Tasks, todos and projects with Arc](arc.md)
 - [Switch and search conversations](session-switching.md)
 - [Conversations](screen.md)
 - [Desktop app](desktop.md)

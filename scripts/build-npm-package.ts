@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
@@ -24,6 +24,8 @@ const RUNTIME_ENTRIES = [
     "config",
     "extensions",
     "src",
+    "packages/arc/src",
+    "packages/arc/package.json",
     "index.ts",
     "tsconfig.json",
     "bunfig.toml",
@@ -106,7 +108,9 @@ try {
         const source = join(sourceRoot, entry);
         if (!existsSync(source)) fail(`runtime entry is missing: ${entry}`);
         rejectSymlinks(source);
-        cpSync(source, join(stage, entry), { recursive: true, errorOnExist: true });
+        const destination = join(stage, entry);
+        mkdirSync(dirname(destination), { recursive: true });
+        cpSync(source, destination, { recursive: true, errorOnExist: true });
     }
 
     const launcher = join(sourceRoot, "scripts", "npm-launcher.sh");

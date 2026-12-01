@@ -1,9 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { registerLayoutCommands } from "../commands/layout-commands.ts";
 import { registerNavigationCommands } from "../commands/navigation-commands.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import type { CommandRegistry } from "../commands/registry.ts";
+import { ArcDraftWarning } from "./arc/ArcDraftWarning.tsx";
+import { discardArcDraft } from "./arc/draft-guard.ts";
+import { arcNavigationNeedsWarning } from "./arc/guard-navigation.ts";
 import {
     canGoBack,
     canGoForward,
@@ -16,6 +19,7 @@ import {
     serializeSessionRoute,
     SESSION_ROUTE_STORAGE_KEY,
     type Route,
+    type RouterAction,
     type SessionRoute,
 } from "./routes.ts";
 
@@ -69,9 +73,23 @@ export function RouterProvider({ commands, layoutDispatch, children }: RouterPro
         return initialRouterState(route);
     });
     const routeRef = useRef(currentRoute(state));
+    const stateRef = useRef(state);
+    const [pending, setPending] = useState<RouterAction | undefined>();
     routeRef.current = currentRoute(state);
+    stateRef.current = state;
+    const apply = useCallback((action: RouterAction) => {
+        if (action.type === "navigate") restoredSessionId.current = undefined;
+        dispatch(action);
+    }, []);
+    const navigate = useCallback((action: RouterAction) => {
+        if (arcNavigationNeedsWarning(stateRef.current, action)) {
+            setPending(action);
+            return;
+        }
+        apply(action);
+    }, [apply]);
     useEffect(() => registerLayoutCommands(commands, layoutDispatch, undefined, () => routeRef.current.kind !== "settings"), [commands, layoutDispatch]);
-    useEffect(() => registerNavigationCommands(commands, dispatch), [commands]);
+    useEffect(() => registerNavigationCommands(commands, navigate), [commands, navigate]);
     useEffect(() => {
         const route = currentRoute(state);
         writeStoredSessionRoute(route);
@@ -90,11 +108,15 @@ export function RouterProvider({ commands, layoutDispatch, children }: RouterPro
         canBack: canGoBack(state),
         canForward: canGoForward(state),
         lastSession: lastSession(state),
-        navigate: (route) => {
-            restoredSessionId.current = undefined;
-            dispatch({ type: "navigate", route });
-        },
+        navigate: (route) => navigate({ type: "navigate", route }),
         missingRestoredSession,
-    }), [state, missingRestoredSession]);
-    return <RouterContext.Provider value={router}>{children}</RouterContext.Provider>;
+    }), [state, missingRestoredSession, navigate]);
+    return <RouterContext.Provider value={router}>
+        {children}
+        {pending === undefined ? null : <ArcDraftWarning title="Leave task?" onCancel={() => setPending(undefined)} onDiscard={() => {
+            if (!discardArcDraft()) return;
+            setPending(undefined);
+            apply(pending);
+        }} />}
+    </RouterContext.Provider>;
 }

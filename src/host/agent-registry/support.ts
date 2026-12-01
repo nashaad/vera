@@ -431,6 +431,10 @@ export interface AgentRegistryOptions {
     readonly updateApprovalDefault?: (mode: ApprovalMode) => unknown;
     readonly trashSessionArtifacts?: (artifacts: SessionArtifacts) => Promise<void>;
     readonly extensionTools?: readonly RegisteredTool[];
+    readonly extensionToolsForSession?: (
+        sessionId: string,
+        isActive: () => boolean,
+    ) => readonly RegisteredTool[];
     readonly trustNotices?: {
         readonly tools: ReadonlyMap<string, string>;
         readonly store: TrustNoticeStore;

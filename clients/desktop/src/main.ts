@@ -104,6 +104,8 @@ import { measureStorage, previewStorageCleanup, runStorageCleanup } from "./stor
 import { isStorageAgeDays, isStorageCleanupArea } from "../../ui/src/protocol/storage.ts";
 import { readFolderCustomizations } from "./customization-requests.ts";
 import { searchArgument, searchSessions } from "./search-requests.ts";
+import { callArc } from "./arc-requests.ts";
+import { isArcArgument } from "./arc-ipc.ts";
 import { prepareSkillsFolder } from "./skills-folder.ts";
 import { moveSessionToFolder } from "./session-move.ts";
 import { SessionPanes } from "./session-panes.ts";
@@ -980,6 +982,13 @@ ipcMain.handle(CHANNELS.sessionsSearch, (event, request: unknown) => {
     const parsed = searchArgument(request);
     if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "That search could not be sent." };
     return searchSessions(hostSocketPath, parsed);
+});
+ipcMain.handle(CHANNELS.arc, async (event, name: unknown, params: unknown) => {
+    const argument = { name, params };
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !isArcArgument(argument)) {
+        return { ok: false, code: "invalid_request", message: "Invalid Arc request" };
+    }
+    return callArc(hostSocketPath, argument.name, argument.params);
 });
 ipcMain.handle(CHANNELS.folderReveal, async (event, folder: unknown): Promise<boolean> => {
     if (!fromWindow(event) || typeof folder !== "string" || !isAbsolute(folder)) return false;

@@ -4,8 +4,9 @@ import type { ExtensionRegisteredTool, ExtensionRegistry } from "../../extension
 import { ToolRuntime } from "../../tools/runtime.ts";
 import type { RegisteredTool, ToolExecutionResult } from "../../tools/types.ts";
 import type { ControlChannel } from "./control.ts";
+import { arcSessionUnavailable } from "../arc-session-tools.ts";
 
-export const HOST_EXTENSION_IDS: ReadonlySet<string> = new Set(["vera.mcp", "vera.builtin-browser"]);
+export const HOST_EXTENSION_IDS: ReadonlySet<string> = new Set(["vera.mcp", "vera.builtin-browser", "vera.arc"]);
 
 export interface CatalogTool {
     readonly extensionId: string;
@@ -66,18 +67,22 @@ export function remoteExtensions(peer: ControlChannel, catalog: ExtensionCatalog
             extensionId,
             tool: {
                 ...tool,
-                execute: (input, context, signal) => {
+                execute: async (input, context, signal) => {
                     const toolOptions = context.toolOptions;
-                    return peer.request<ToolExecutionResult>(
+                    const requestContext = {
+                        workspace: context.workspace,
+                        isSubagent: context.isSubagent,
+                        ...(toolOptions === undefined ? {} : { toolOptions }),
+                        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+                    };
+                    const result = await peer.request<ToolExecutionResult & { ownershipRefused?: true }>(
                         "extension.executeTool",
-                        [tool.definition.name, input, {
-                            workspace: context.workspace,
-                            isSubagent: context.isSubagent,
-                            ...(toolOptions === undefined ? {} : { toolOptions }),
-                            ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-                        }],
+                        [tool.definition.name, input, requestContext],
                         signal,
                     );
+                    if (!("ownershipRefused" in result)) return result;
+                    const { ownershipRefused: _ignored, ...safeResult } = result;
+                    return safeResult;
                 },
             },
         })),
@@ -92,6 +97,33 @@ export function orderByExtension<T>(
     const positions = new Map(order.map((id, index) => [id, index]));
     return [...values].sort((left, right) =>
         (positions.get(owner(left)) ?? order.length) - (positions.get(owner(right)) ?? order.length));
+}
+
+export async function serveWorkerExtensionRequest(
+    registry: ExtensionRegistry,
+    method: string,
+    args: readonly unknown[],
+    signal: AbortSignal,
+    ownsSession: (id: string) => boolean | Promise<boolean>,
+): Promise<unknown> {
+    const arcTool = method === "extension.executeTool" && registry.toolsByExtension().some(({ extensionId, tool }) =>
+        extensionId === "vera.arc" && tool.definition.name === args[0]);
+    if (arcTool) {
+        const context = args[2];
+        if (!record(context) || typeof context.workspace !== "string" || typeof context.isSubagent !== "boolean"
+            || (context.sessionId !== undefined && typeof context.sessionId !== "string")) {
+            throw new Error("Invalid extension tool request");
+        }
+        if (typeof context.sessionId !== "string" || !await ownsSession(context.sessionId)) {
+            return arcSessionUnavailable();
+        }
+        return await serveExtensionRequest(registry, method, [args[0], args[1], {
+            workspace: context.workspace,
+            isSubagent: context.isSubagent,
+            sessionId: context.sessionId,
+        }], signal);
+    }
+    return serveExtensionRequest(registry, method, args, signal);
 }
 
 export async function serveExtensionRequest(

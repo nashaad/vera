@@ -800,6 +800,9 @@ async function activateExtension(
     let activationCompletion: Promise<unknown> | undefined;
     let activationSettled = false;
     const api: VeraExtensionApi = Object.freeze({
+        ...(loaded.manifest.id === "vera.arc" && isShippedDirectory(loaded.directory)
+            ? { arc: Object.freeze({ execute: host.arcTool.bind(host) }) }
+            : {}),
         config: structuredClone(config),
         storage: extensionStorage(loaded.manifest.id, storageRoots),
         annex: Object.freeze({

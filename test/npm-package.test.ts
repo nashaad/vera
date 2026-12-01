@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
     cpSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -51,7 +52,7 @@ test("npm package contains only the curated runtime and release metadata", () =>
         const sourceRoot = resolve(import.meta.dir, "..");
         const stagedSource = join(root, "source");
         for (const entry of [
-            "clients", "config", "extensions", "src", "scripts/npm-launcher.sh",
+            "clients", "config", "extensions", "src", "packages/arc", "scripts/npm-launcher.sh",
             "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
         ]) {
             cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
@@ -59,6 +60,8 @@ test("npm package contains only the curated runtime and release metadata", () =>
                 filter: (path) => basename(path) !== "node_modules",
             });
         }
+        mkdirSync(join(stagedSource, "packages", "other"), { recursive: true });
+        writeFileSync(join(stagedSource, "packages", "other", "index.ts"), "export {};\n");
         const built = run(["bun", builder, "1.2.3", root], {
             env: {
                 ...process.env,
@@ -66,7 +69,9 @@ test("npm package contains only the curated runtime and release metadata", () =>
                 VERA_NPM_SHRINKWRAP_SOURCE: shrinkwrap,
             },
         });
-        expect(built.exitCode).toBe(0);
+        if (built.exitCode !== 0) {
+            throw new Error(`npm package build failed: ${built.stderr?.toString() ?? ""}`);
+        }
         const archive = built.stdout?.toString().trim() ?? "";
         expect(archive).toEndWith("nashaad-vera-1.2.3.tgz");
 
@@ -75,6 +80,13 @@ test("npm package contains only the curated runtime and release metadata", () =>
         const entries = (listing.stdout?.toString() ?? "").split("\n").filter(Boolean);
         expect(entries).toContain("package/bin/vera");
         expect(entries).toContain("package/clients/cli/main.ts");
+        expect(entries).toContain("package/packages/arc/package.json");
+        expect(entries).toContain("package/packages/arc/src/index.ts");
+        expect(entries).toContain("package/packages/arc/src/due.ts");
+        expect(entries.some((entry) => entry.startsWith("package/packages/arc/test/"))).toBe(false);
+        expect(entries.filter((entry) => entry.startsWith("package/packages/"))
+            .every((entry) => entry === "package/packages/arc/package.json" || entry.startsWith("package/packages/arc/src/")))
+            .toBe(true);
         expect(entries).toContain("package/extensions/mcp/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/search.ts");
@@ -111,6 +123,22 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(validated.exitCode).toBe(0);
         expect(JSON.parse(validated.stdout?.toString() ?? "{}").name)
             .toBe("@nashaad/vera");
+
+        const otherPackage = join(packageRoot, "packages", "other");
+        mkdirSync(otherPackage);
+        writeFileSync(join(otherPackage, "index.ts"), "export {};\n");
+        const altered = join(root, "altered.tgz");
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const unexpected = run(["bun", validator, altered, "1.2.3"]);
+        expect(unexpected.exitCode).not.toBe(0);
+        expect(unexpected.stderr?.toString()).toContain("unexpected package entry");
+        rmSync(otherPackage, { recursive: true });
+
+        rmSync(join(packageRoot, "packages", "arc", "src", "index.ts"));
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const missing = run(["bun", validator, altered, "1.2.3"]);
+        expect(missing.exitCode).not.toBe(0);
+        expect(missing.stderr?.toString()).toContain("missing runtime file: packages/arc/src/index.ts");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

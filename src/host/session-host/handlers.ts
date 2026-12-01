@@ -1,4 +1,6 @@
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
+import { titlesFromSessionIndex } from "../session-titles.ts";
+import { workspaceFromSessionIndex, type IndexedSessionWorkspace } from "../session-workspaces.ts";
 import { WorkRowBranchCache } from "../work-row-branch.ts";
 import type { HostLog } from "../host-log.ts";
 import type { SessionEndReason } from "../../sdk/hooks.ts";
@@ -65,6 +67,8 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "readNewSessionAgents"
     | "readFolderCustomizations"
     | "listAgents"
+    | "readSessionTitles"
+    | "readSessionWorkspace"
     | "readWorkRows"
     | "readSessionFacts"
     | "listBackgroundAgents"
@@ -101,6 +105,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     readonly resumeAgentReserved: (sessionPath: string, ownershipTransfer?: boolean) => Promise<ResidentAgent>;
     readonly findAgentReserved: (agentId: string) => Promise<ResidentAgent | undefined>;
     readonly storedSessionPath: (agentId: string) => Promise<string | undefined>;
+    readonly indexedWorkspace: (agentId: string) => Promise<IndexedSessionWorkspace | null>;
     readonly renameSessionReserved: (agentId: string, name: string | null) => Promise<RenameSessionOutcome>;
     readonly setSessionArchivedReserved: (agentId: string, archived: boolean) => Promise<"updated" | "not_found" | "failed">;
     readonly moveSessionReserved: (agentId: string, request: MoveSessionInput) => Promise<MoveSessionOutcome>;
@@ -311,6 +316,9 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             registry.listNewSessionAgents(workspace),
         readFolderCustomizations: (workspace) =>
             registry.listFolderCustomizations(workspace),
+        readSessionTitles: (ids) => titlesFromSessionIndex(ids, registry, storedSessionIndex, storedSessions),
+        indexedWorkspace: (id) => workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions),
+        readSessionWorkspace: async (id) => (await workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions))?.workspace ?? null,
         listAgents: async () => mergeStoredAndResidentAgents(
             await storedSessions,
             registry.list(),

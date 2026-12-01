@@ -25,6 +25,7 @@ const ALLOWED_ROOTS = new Set([
     "index.ts",
     "npm-shrinkwrap.json",
     "package.json",
+    "packages",
     "src",
     "tsconfig.json",
 ]);
@@ -66,6 +67,14 @@ for (const entry of entries) {
     const root = relative.split("/", 1)[0]!;
     if (!ALLOWED_ROOTS.has(root)) fail(`unexpected package root: ${root}`);
     if (relative.split("/").includes("..")) fail(`unsafe package path: ${entry}`);
+    if (root === "packages") {
+        const parts = relative.split("/").filter(Boolean);
+        if (parts.length > 1 && parts[1] !== "arc") fail(`unexpected package entry: ${relative}`);
+        if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json") {
+            fail(`unexpected Arc package entry: ${relative}`);
+        }
+        if (parts[2] === "package.json" && parts.length > 3) fail(`unexpected Arc package entry: ${relative}`);
+    }
 }
 
 const detailLines = run(["tar", "-tvzf", archive]).split("\n").filter(Boolean);
@@ -79,6 +88,22 @@ try {
     run(["tar", "-xzf", archive, "-C", temporary]);
     const root = join(temporary, "package");
     rejectSymlinks(root);
+    for (const path of [
+        "packages/arc/package.json",
+        "packages/arc/src/index.ts",
+        "packages/arc/src/due.ts",
+        "packages/arc/src/operation-names.ts",
+        "packages/arc/src/operations.ts",
+        "packages/arc/src/value-validation.ts",
+    ]) {
+        let stat: ReturnType<typeof statSync>;
+        try {
+            stat = statSync(join(root, path));
+        } catch {
+            fail(`missing runtime file: ${path}`);
+        }
+        if (!stat.isFile()) fail(`runtime entry is not a file: ${path}`);
+    }
 
     const metadata = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
         name?: string;

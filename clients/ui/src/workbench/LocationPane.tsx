@@ -1,6 +1,7 @@
 import { HeaderToggle } from "../components/HeaderToggle.tsx";
 import { LOCATION_SIZES, LOCATION_TITLES, type LocationId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { useArcSources } from "../pages/arc/sources.tsx";
 import { useWorkbench } from "./context.tsx";
 import { canDropInLocation, draggedContainer, useDrag, useDropTarget } from "./drag.tsx";
 import { SidebarFoot } from "./SidebarFoot.tsx";
@@ -20,6 +21,7 @@ export interface LocationPaneProps {
 // tabs above the panel, and in the right pane's top row the pane's own tabs, the "+" and the toggle.
 export function LocationPane({ location }: LocationPaneProps) {
     const { layout, dispatch } = useWorkbench();
+    const { savedFilters } = useArcSources();
     const resolved = layout.locations[location];
     const active = resolved.active;
     const { payload } = useDrag();
@@ -83,7 +85,7 @@ export function LocationPane({ location }: LocationPaneProps) {
             {location === "sidebar" ? (
                 <>
                     <SidebarTop />
-                    <SidebarNav />
+                    <SidebarNav savedFilterSource={savedFilters} />
                     {sidebarSwitcher ? <Switcher location="sidebar" variant="nav" /> : null}
                 </>
             ) : null}

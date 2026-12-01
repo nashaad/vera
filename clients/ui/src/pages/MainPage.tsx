@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { draftCaptureOwner, subscribeDraftCaptureOwner } from "../composer/draft-capture-owner.ts";
+import { ArcShellPage } from "./arc/ArcShellPage.tsx";
+import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
@@ -33,7 +35,13 @@ export function MainPage({ route, platform }: MainPageProps) {
 }
 
 function OtherPage({ route }: { readonly route: Exclude<Route, { readonly kind: "home" }> }) {
+    const { navigate } = useRouter();
     switch (route.kind) {
+        case "arcTasks":
+        case "arcTask":
+        case "arcTodos":
+        case "arcProjects":
+            return <ArcShellPage route={route} onOpenTask={(taskId: string) => navigate({ kind: "arcTask", taskId })} />;
         case "work":
             return <WorkPage />;
         case "session":
