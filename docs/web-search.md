@@ -32,6 +32,13 @@ You can also reach these settings through `/extensions`, then
 `vera.web-search`, then **Search providers**. Changes apply to the next search
 without restarting Vera.
 
+In the desktop app the same screen is **Settings**, then **Search providers**.
+It lists the connected services in fallback order with whether each is enabled
+and where its key comes from, and has **Connect**, **Set key**, **Remove key**,
+**Move up**, **Move down**, **Enable**, **Disable** and **Remove**. Key entry is
+masked there too. The desktop and the terminal read and write the same files,
+so a change made in one shows in the other the next time that screen opens.
+
 ## Set the search order
 
 Vera tries enabled providers from top to bottom. Open a provider's actions

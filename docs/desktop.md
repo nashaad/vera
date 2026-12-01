@@ -251,6 +251,18 @@ window.
     terminal, `vera -p` and the web client never offer notes.
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
+  - Search providers lists the web search services Vera tries, in fallback
+    order, or says none are connected. Each row shows Enabled or Disabled,
+    where its key comes from (Saved key, Environment with the variable's name,
+    Key missing, or No key required) and its fallback position. Connect adds
+    Brave, Exa, or a provider an extension loads, and asks for the key in a
+    masked field when the provider needs one and has none. Set key and Remove
+    key change the saved key, Move up and Move down change the order, Enable
+    and Disable turn a provider on or off, Verify runs one small real search
+    and may incur service charges, and Remove takes a built-in provider off the
+    list while keeping its key. The section writes the same files as the
+    terminal's `/search-providers`, so either client shows the other's changes;
+    see Search the web.
   - Workspaces lists the folders of the listed sessions, leaving out chats, the most recently
     active first, each with its path, session count and last activity, and Open,
     New chat here and Show in Finder.
