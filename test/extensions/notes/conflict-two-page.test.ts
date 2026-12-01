@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
+import { redo, undo } from "@codemirror/commands";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesApiError, type LeavingSave, type NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { placeConflict } from "../../../extensions/notes/browser/conflict-placement.ts";
+import { UntrackedConflictError } from "../../../extensions/notes/browser/conflict-buffer.ts";
+import { prepareConflictSave } from "../../../extensions/notes/browser/conflict-save.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import type { ConflictChoice, NoteConflictUpdate, NoteSaveEditor, SaveNoteResult } from "../../../extensions/notes/types.ts";
@@ -47,6 +50,7 @@ interface Page {
     updates: NoteConflictUpdate[][];
     results: SaveNoteResult[];
     gate: (() => Promise<void>) | undefined;
+    replyGate: (() => Promise<void>) | undefined;
     resolveGate: (() => Promise<void>) | undefined;
     resolveError: string | undefined;
     readError: string | undefined;
@@ -74,6 +78,7 @@ async function withPages(run: (context: {
             if (updates.length > 0 && page.gate) await page.gate();
             const result = request();
             page.results.push(result);
+            if (page.replyGate) await page.replyGate();
             return result;
         };
         const api = {
@@ -555,3 +560,299 @@ test("rejected in-flight conflict update preserves later words", async () => {
         release?.();
     }
 });
+
+test("@core save rebasing keeps insertions outside new CRLF and surrogate pairs", () => {
+    for (const { base, saved, from, expected } of [
+        { base: "one\ntwo", saved: "one\r\ntwo", from: 3, expected: "one!\r\ntwo" },
+        { base: "one\ntwo", saved: "one\r\ntwo", from: 4, expected: "one\r\n!two" },
+        { base: "a🦉b", saved: "a🦜b", from: 1, expected: "a!🦜b" },
+        { base: "a🦉b", saved: "a🦜b", from: 3, expected: "a🦜!b" },
+    ]) {
+        const current = base.slice(0, from) + "!" + base.slice(from);
+        const result = prepareConflictSave(base, saved, current, { text: base, conflicts: [] }, [], { from, to: from, insert: "!" });
+        expect(result).toEqual({ text: expected, conflicts: [] });
+    }
+});
+
+test("@core save rebasing rejects ambiguous insertions inside text pairs", () => {
+    for (const { base, saved, from } of [
+        { base: "a🦉b", saved: "a🦜b", from: 2 },
+        { base: "one\r\ntwo", saved: "one\ntwo", from: 4 },
+    ]) {
+        const current = base.slice(0, from) + "!" + base.slice(from);
+        expect(() => prepareConflictSave(base, saved, current, { text: base, conflicts: [] }, [], { from, to: from, insert: "!" }))
+            .toThrow(UntrackedConflictError);
+    }
+});
+
+test("@core a CRLF conflict save keeps an in-flight insertion undoable", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPages(async ({ store, id, a, b, reopen }) => {
+            const paragraph = "Para6 the crow keeps watch number 6.";
+            const base = `Before\r\n\r\n${paragraph}\r\n\r\ncontested\r\n\r\nAfter\r\n`;
+            store.save({ id, baseRev: store.read(id)!.headRev, text: base, author: "person" });
+            reopen(a);
+            reopen(b);
+            await settle();
+            replace(a, paragraph, `${paragraph} b6z `);
+            replace(a, "contested", "head");
+            expect(await a.note.flush()).toBe(true);
+            replace(b, "contested", "draft");
+            b.replyGate = () => gate;
+            const saving = b.note.flush();
+            await settle();
+            expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+            const start = b.editor.state.doc.toString().indexOf(paragraph);
+            expect(start).toBeGreaterThanOrEqual(0);
+            b.editor.dispatch({ changes: { from: start + paragraph.length, insert: " d13z " } });
+            b.replyGate = undefined;
+            release!();
+            expect(await saving).toBe(true);
+            await settle();
+            const visible = b.editor.state.doc.toString();
+            expect(visible).toContain("b6z");
+            expect(visible).toContain("d13z");
+            expect(undo(b.editor)).toBe(true);
+            expect(b.editor.state.doc.toString()).not.toContain("d13z");
+            expect(b.editor.state.doc.toString()).toContain("b6z");
+            expect(redo(b.editor)).toBe(true);
+            expect(b.editor.state.doc.toString()).toBe(visible);
+            expect(await b.note.flush()).toBe(true);
+            const stored = store.read(id)!.text;
+            expect(stored).toContain("b6z");
+            expect(stored).toContain("d13z");
+            expect(stored.replace(/\r\n/g, "")).not.toContain("\n");
+            await choose(b, "Use mine");
+            expect(store.read(id)!.text).toContain("d13z");
+            expect(store.read(id)!.text).toContain("b6z");
+        });
+    } finally {
+        release?.();
+    }
+});
+
+test("an insertion inside remotely replaced text pauses with a copyable draft", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPages(async ({ store, id, a, b }) => {
+            replace(a, "crow", "Before\n\ncrow\n\nSpacer\n\ncontested\n\nAfter");
+            expect(await a.note.flush()).toBe(true);
+            await b.clock.tick();
+            replace(a, "crow", "parrot");
+            replace(a, "contested", "head");
+            expect(await a.note.flush()).toBe(true);
+            replace(b, "contested", "draft");
+            b.replyGate = () => gate;
+            const saving = b.note.flush();
+            await settle();
+            expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+            const offset = b.editor.state.doc.toString().indexOf("crow") + 2;
+            expect(offset).toBeGreaterThan(1);
+            b.editor.dispatch({ changes: { from: offset, insert: "!" } });
+            const draft = b.editor.state.doc.toString();
+            b.replyGate = undefined;
+            release!();
+            expect(await saving).toBe(false);
+            await settle();
+            expect(b.note.element.querySelector(".notes-status")?.textContent).toBe("Saving and live updates paused. Copy your draft before reopening this note.");
+            expect(b.editor.state.doc.toString()).toBe(draft);
+            expect(store.read(id)!.text).toContain("parrot");
+            b.editor.focus();
+            b.editor.dispatch({ selection: { anchor: 0, head: b.editor.state.doc.length } });
+            await settle();
+            expect(b.note.contextItem()?.text).toBe(draft);
+            let copied = "";
+            const event = new Event("copy", { bubbles: true, cancelable: true });
+            Object.defineProperty(event, "clipboardData", { value: {
+                clearData() {},
+                setData(type: string, text: string) { if (type === "text/plain") copied = text; },
+            } });
+            b.editor.contentDOM.dispatchEvent(event);
+            expect(copied).toBe(draft);
+        });
+    } finally {
+        release?.();
+    }
+});
+
+test("@core splitting a paragraph during a conflicting save keeps a remote paragraph outside the split", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        await withPages(async ({ store, id, a, b }) => {
+            const paragraph = " d1z Para12 the crow keeps watch number 12.";
+            replace(a, "crow", `Before\n\n${paragraph}\n\nSpacer\n\ncontested\n\nAfter`);
+            expect(await a.note.flush()).toBe(true);
+            await b.clock.tick();
+            replace(a, paragraph, `${paragraph}\n\n b7z `);
+            replace(a, "contested", "head");
+            expect(await a.note.flush()).toBe(true);
+            replace(b, "contested", "draft");
+            b.replyGate = () => gate;
+            const saving = b.note.flush();
+            await settle();
+            expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+            const offset = b.editor.state.doc.toString().indexOf("keeps") + 1;
+            expect(offset).toBeGreaterThanOrEqual(0);
+            b.editor.dispatch({ changes: { from: offset, insert: "\n\n" } });
+            b.replyGate = undefined;
+            release!();
+            expect(await saving).toBe(true);
+            await settle();
+            const expected = " d1z Para12 the crow k\n\neeps watch number 12.\n\n b7z ";
+            expect(b.editor.state.doc.toString()).toContain(expected);
+            expect(store.read(id)!.text).toContain(expected);
+            expect(boxes(b)).toBe(1);
+            await choose(b, "Use mine");
+            expect(store.read(id)!.text).toContain(expected);
+        });
+    } finally {
+        release?.();
+    }
+});
+
+for (const choice of ["Keep theirs", "Use mine"] as const) {
+    test(`@core typing inside a new conflict saves its draft before ${choice}`, async () => {
+        let release: (() => void) | undefined;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        try {
+            await withPages(async ({ store, id, a, b, reopen }) => {
+                replace(a, "crow", "Before\n\ncontested\n\nAfter");
+                expect(await a.note.flush()).toBe(true);
+                await b.clock.tick();
+                replace(a, "Before", "Before remote");
+                replace(a, "contested", "head");
+                expect(await a.note.flush()).toBe(true);
+                replace(b, "contested", "draft");
+                b.replyGate = () => gate;
+                const saving = b.note.flush();
+                await settle();
+                expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+                const offset = b.editor.state.doc.toString().indexOf("draft") + 2;
+                expect(offset).toBeGreaterThan(1);
+                b.editor.dispatch({ changes: { from: offset, insert: "++" } });
+                b.replyGate = undefined;
+                release!();
+                expect(await saving).toBe(true);
+                await settle();
+                expect(boxes(b)).toBe(1);
+                expect(b.editor.state.doc.toString()).toContain("dr++aft");
+                expect(store.conflicts(id, { state: "open" }).conflicts[0]?.mine).toBe("dr++aft");
+                await choose(b, choice);
+                const resolved = store.read(id)!.text;
+                expect(resolved).toContain(choice === "Use mine" ? "dr++aft" : "head");
+                expect(resolved).toContain("Before remote");
+                reopen(b);
+                expect(b.editor.state.doc.toString()).toBe(resolved);
+            });
+        } finally {
+            release?.();
+        }
+    });
+}
+
+for (const boundary of ["start", "end"] as const) {
+    for (const choice of ["Keep theirs", "Use mine"] as const) {
+        test(`@core text inserted at a new conflict ${boundary} stays outside it after ${choice}`, async () => {
+            let release: (() => void) | undefined;
+            const gate = new Promise<void>(resolve => { release = resolve; });
+            try {
+                await withPages(async ({ store, id, a, b, reopen }) => {
+                    replace(a, "crow", "Before\n\ncontested\n\nAfter");
+                    expect(await a.note.flush()).toBe(true);
+                    await b.clock.tick();
+                    replace(a, "Before", "Before remote");
+                    replace(a, "contested", "head");
+                    expect(await a.note.flush()).toBe(true);
+                    replace(b, "contested", "draft");
+                    b.replyGate = () => gate;
+                    const saving = b.note.flush();
+                    await settle();
+                    expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+                    const start = b.editor.state.doc.toString().indexOf("draft");
+                    expect(start).toBeGreaterThanOrEqual(0);
+                    const offset = boundary === "start" ? start : start + "draft\n".length;
+                    const insertion = boundary === "start" ? "outside before\n\n" : "\noutside after\n";
+                    const marker = boundary === "start" ? "outside before" : "outside after";
+                    b.editor.dispatch({ changes: { from: offset, insert: insertion } });
+                    b.replyGate = undefined;
+                    release!();
+                    expect(await saving).toBe(true);
+                    await settle();
+                    expect(boxes(b)).toBe(1);
+                    expect(b.editor.state.doc.toString()).toContain(marker);
+                    expect(store.read(id)!.text).toContain(marker);
+                    expect(store.conflicts(id, { state: "open" }).conflicts[0]?.mine).toBe("draft");
+                    await choose(b, choice);
+                    const resolved = store.read(id)!.text;
+                    expect(resolved).toContain(marker);
+                    expect(resolved.match(/outside (before|after)/g)).toHaveLength(1);
+                    expect(resolved).toContain(choice === "Use mine" ? "draft" : "head");
+                    reopen(b);
+                    expect(b.editor.state.doc.toString()).toBe(resolved);
+                });
+            } finally {
+                release?.();
+            }
+        });
+
+        test(`@core typing at paragraph ${boundary} while a conflicting save returns preserves both edits and ${choice}`, async () => {
+            let release: (() => void) | undefined;
+            const gate = new Promise<void>(resolve => { release = resolve; });
+            try {
+                await withPages(async ({ store, id, a, b, reopen }) => {
+                    const paragraph = "Para6 the crow keeps watch number 6.";
+                    replace(a, "crow", `Before\n\n${paragraph}\n\ncontested\n\nAfter`);
+                    expect(await a.note.flush()).toBe(true);
+                    await b.clock.tick();
+                    replace(a, paragraph, `${paragraph} b6z `);
+                    replace(a, "contested", "head");
+                    expect(await a.note.flush()).toBe(true);
+                    replace(b, "contested", "draft");
+                    b.replyGate = () => gate;
+                    const saving = b.note.flush();
+                    await settle();
+                    expect(b.results.at(-1)?.conflicts).toHaveLength(1);
+                    const start = b.editor.state.doc.toString().indexOf(paragraph);
+                    expect(start).toBeGreaterThanOrEqual(0);
+                    b.editor.dispatch({ changes: { from: start + (boundary === "start" ? 0 : paragraph.length), insert: " d13z " } });
+                    b.replyGate = undefined;
+                    release!();
+                    expect(await saving).toBe(true);
+                    await settle();
+                    const visible = b.editor.state.doc.toString();
+                    expect(visible).toContain("d13z");
+                    expect(visible).toContain("b6z");
+                    expect(visible.match(/d13z/g)).toHaveLength(1);
+                    expect(visible.match(/b6z/g)).toHaveLength(1);
+                    expect(boxes(b)).toBe(1);
+                    expect(undo(b.editor)).toBe(true);
+                    expect(b.editor.state.doc.toString()).not.toContain("d13z");
+                    expect(b.editor.state.doc.toString()).toContain("b6z");
+                    expect(redo(b.editor)).toBe(true);
+                    expect(b.editor.state.doc.toString()).toBe(visible);
+                    expect(await b.note.flush()).toBe(true);
+                    const stored = store.read(id)!.text;
+                    expect(stored).toContain("d13z");
+                    expect(stored).toContain("b6z");
+                    expect(stored.match(/d13z/g)).toHaveLength(1);
+                    expect(stored.match(/b6z/g)).toHaveLength(1);
+                    expect(store.conflicts(id, { state: "open" }).conflicts[0]?.mine).toBe("draft");
+                    await choose(b, choice);
+                    expect(boxes(b)).toBe(0);
+                    const resolved = store.read(id)!.text;
+                    expect(resolved).toContain("d13z");
+                    expect(resolved).toContain("b6z");
+                    expect(resolved).toContain(choice === "Use mine" ? "draft" : "head");
+                    reopen(b);
+                    expect(b.editor.state.doc.toString()).toBe(resolved);
+                });
+            } finally {
+                release?.();
+            }
+        });
+    }
+}

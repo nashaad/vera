@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
+import { noteChanges, refineNoteChanges } from "../../../extensions/notes/changes.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -106,6 +107,52 @@ test("@core CRLF conflict mapping reads source ranges", () => {
         expect(conflicts.project(buffer.getText())).toBe("first\r\ntheirs\r\nlast");
         expect(conflicts.list(buffer.sourceText())[0]!.mine).toBe("mi!ne\r\n");
         expect(buffer.documentOffset(conflicts.list(buffer.sourceText())[0]!.from)).toBe(6);
+    } finally {
+        buffer.destroy();
+        restore();
+    }
+});
+
+test("in-flight insertions retain CRLF source offsets and reject multiple changes", () => {
+    const restore = installDOM();
+    const buffer = new EditorBuffer(document.body, "one\r\ntwo", () => {}, undefined, [], { source: true });
+    try {
+        buffer.beginSave();
+        buffer.view.dispatch({ changes: { from: 5, insert: "!" } });
+        buffer.view.dispatch({ changes: { from: 6, insert: "\r\n" } });
+        expect(buffer.getText()).toBe("one\r\nt!\r\nwo");
+        expect(buffer.insertionDuringSave()).toEqual({ from: 6, to: 6, insert: "!\r\n" });
+        buffer.view.dispatch({ changes: { from: 0, insert: "other" } });
+        expect(buffer.insertionDuringSave()).toBeUndefined();
+        buffer.endSave();
+        expect(buffer.insertionDuringSave()).toBeUndefined();
+    } finally {
+        buffer.destroy();
+        restore();
+    }
+});
+
+test("@core refined remote changes preserve CRLF source and emoji in the editor", () => {
+    const restore = installDOM();
+    const original = "first\r\nmiddle\r\n🦉 crow\r\nlast\r\n";
+    const buffer = new EditorBuffer(document.body, original, () => {}, undefined, [], { source: true });
+    try {
+        const last = buffer.view.state.doc.line(4);
+        buffer.view.dispatch({ changes: { from: last.to, insert: "!" } });
+        const before = buffer.getText();
+        const after = "first\nmiddle\r\n🦜 crow\r\nlast!\r\n";
+        const emoji = "first\r\nmiddle\r\n".length;
+        const changes = refineNoteChanges(before, noteChanges(before, after));
+        expect(changes).toEqual([
+            { from: 5, to: 7, insert: "\n" },
+            { from: emoji, to: emoji + 2, insert: "🦜" },
+        ]);
+        buffer.applyRemote(changes);
+        expect(buffer.getText()).toBe(after);
+        expect(undo(buffer.view)).toBe(true);
+        expect(buffer.getText()).toBe(after.replace("last!", "last"));
+        expect(redo(buffer.view)).toBe(true);
+        expect(buffer.getText()).toBe(after);
     } finally {
         buffer.destroy();
         restore();
