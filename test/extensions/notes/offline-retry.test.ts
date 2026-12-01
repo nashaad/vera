@@ -48,7 +48,7 @@ test("@core offline polls back off to a cap and reset on success", async () => {
     const calls: number[] = [];
     let offline = true;
     const poll = new PollLoop({
-        poll: async () => { calls.push(clock.now); if (offline) throw new NotesOfflineError(); },
+        poll: request => request(async () => { calls.push(clock.now); if (offline) throw new NotesOfflineError(); }),
         isSaving: () => false, isVisible: () => true, subscribeVisibility: () => () => {},
         now: () => clock.now, setTimer: clock.set, clearTimer: clock.clear,
     });

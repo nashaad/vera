@@ -21,18 +21,17 @@ class Clock {
 
     async advance(milliseconds: number): Promise<void> {
         const end = this.time + milliseconds;
+        for (let index = 0; index < 20; index++) await Promise.resolve();
         while (true) {
             const next = [...this.timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
             if (!next || next[1].at > end) break;
             this.time = next[1].at;
             this.timers.delete(next[0]);
             next[1].callback();
-            await Promise.resolve();
-            await Promise.resolve();
+            for (let index = 0; index < 20; index++) await Promise.resolve();
         }
         this.time = end;
-        await Promise.resolve();
-        await Promise.resolve();
+        for (let index = 0; index < 20; index++) await Promise.resolve();
     }
 }
 
@@ -43,7 +42,7 @@ function setup(poll?: () => Promise<void>, onError?: (error: unknown) => void) {
     let saving = false;
     let listener: (() => void) | undefined;
     const loop = new PollLoop({
-        poll: poll ?? (async () => { calls.push(clock.time); }),
+        poll: request => request(poll ?? (async () => { calls.push(clock.time); })),
         isSaving: () => saving,
         isVisible: () => visible,
         subscribeVisibility: callback => {
@@ -118,7 +117,9 @@ describe("PollLoop", () => {
             expect(count).toBe(3);
             win.dispatchEvent(new Event("online"));
             win.dispatchEvent(new Event("focus"));
-            await s.clock.advance(0);
+            await s.clock.advance(899);
+            expect(count).toBe(3);
+            await s.clock.advance(1);
             expect(count).toBe(4);
             s.loop.stop();
             win.dispatchEvent(new Event("focus"));
@@ -126,6 +127,153 @@ describe("PollLoop", () => {
             expect(count).toBe(4);
         } finally {
             s.loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("@core coalesces consecutive reconnect events after failed immediate retries", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        const calls: number[] = [];
+        const s = setup(async () => { calls.push(s.clock.time); throw new NotesOfflineError(); });
+        try {
+            s.loop.start();
+            await s.clock.advance(1000);
+            win.dispatchEvent(new Event("online"));
+            await s.clock.advance(0);
+            expect(calls).toEqual([1000, 1000]);
+            win.dispatchEvent(new Event("focus"));
+            s.visible(true);
+            await s.clock.advance(999);
+            expect(calls).toEqual([1000, 1000]);
+            await s.clock.advance(1);
+            expect(calls).toEqual([1000, 1000, 2000]);
+        } finally {
+            s.loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("@core a recovered head waits for changes only when the request budget is full", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        const clock = new Clock();
+        const calls: string[] = [];
+        let offline = true;
+        const loop = new PollLoop({
+            poll: async request => {
+                await request(async () => {
+                    calls.push(`head ${clock.time}`);
+                    if (offline) throw new NotesOfflineError();
+                });
+                await request(async () => { calls.push(`changes ${clock.time}`); });
+            },
+            isSaving: () => false,
+            isVisible: () => true,
+            subscribeVisibility: () => () => {},
+            now: () => clock.time,
+            setTimer: clock.setTimer,
+            clearTimer: clock.clearTimer,
+        });
+        try {
+            loop.start();
+            await clock.advance(1000);
+            offline = false;
+            win.dispatchEvent(new Event("online"));
+            win.dispatchEvent(new Event("focus"));
+            await clock.advance(0);
+            expect(calls).toEqual(["head 1000", "head 1000"]);
+            await clock.advance(999);
+            expect(calls).toEqual(["head 1000", "head 1000"]);
+            await clock.advance(1);
+            expect(calls).toEqual(["head 1000", "head 1000", "changes 2000"]);
+        } finally {
+            loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("@core a failed changes request consumes the same budget as head", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        const clock = new Clock();
+        const calls: string[] = [];
+        const loop = new PollLoop({
+            poll: async request => {
+                await request(async () => { calls.push(`head ${clock.time}`); });
+                await request(async () => { calls.push(`changes ${clock.time}`); throw new NotesOfflineError(); });
+            },
+            isSaving: () => false,
+            isVisible: () => true,
+            subscribeVisibility: () => () => {},
+            now: () => clock.time,
+            setTimer: clock.setTimer,
+            clearTimer: clock.clearTimer,
+        });
+        try {
+            loop.start();
+            await clock.advance(1000);
+            win.dispatchEvent(new Event("online"));
+            win.dispatchEvent(new Event("focus"));
+            await clock.advance(999);
+            expect(calls).toEqual(["head 1000", "changes 1000"]);
+            await clock.advance(1);
+            expect(calls).toEqual(["head 1000", "changes 1000", "head 2000", "changes 2000"]);
+        } finally {
+            loop.stop();
+            if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
+    test("@core hiding or stopping cancels a request waiting for the budget", async () => {
+        const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const win = new EventTarget();
+        Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+        const clock = new Clock();
+        const calls: number[] = [];
+        let visible = true;
+        let listener: (() => void) | undefined;
+        const loop = new PollLoop({
+            poll: async request => {
+                await request(async () => { calls.push(clock.time); throw new NotesOfflineError(); });
+            },
+            isSaving: () => false,
+            isVisible: () => visible,
+            subscribeVisibility: callback => { listener = callback; return () => { listener = undefined; }; },
+            now: () => clock.time,
+            setTimer: clock.setTimer,
+            clearTimer: clock.clearTimer,
+        });
+        try {
+            loop.start();
+            await clock.advance(1000);
+            win.dispatchEvent(new Event("online"));
+            await clock.advance(0);
+            win.dispatchEvent(new Event("focus"));
+            await clock.advance(0);
+            expect(calls).toEqual([1000, 1000]);
+            visible = false;
+            listener?.();
+            await clock.advance(3000);
+            expect(calls).toEqual([1000, 1000]);
+            expect(clock.count).toBe(0);
+            visible = true;
+            listener?.();
+            await clock.advance(0);
+            expect(calls).toEqual([1000, 1000, 4000]);
+            win.dispatchEvent(new Event("focus"));
+            await clock.advance(0);
+            win.dispatchEvent(new Event("online"));
+            await clock.advance(0);
+            loop.stop();
+            await clock.advance(3000);
+            expect(calls).toEqual([1000, 1000, 4000, 4000]);
+            expect(clock.count).toBe(0);
+        } finally {
+            loop.stop();
             if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow); else Reflect.deleteProperty(globalThis, "window");
         }
     });
