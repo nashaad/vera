@@ -40,6 +40,11 @@ import type {
     SessionPane,
 } from "../../ui/src/protocol/bridge.ts";
 import type { UpdateAction, UpdateState } from "../../ui/src/protocol/updates.ts";
+import type {
+    SearchProviderAction,
+    SearchProvidersResult,
+    SearchProviderVerifyResult,
+} from "../../ui/src/protocol/search-providers.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
 import type { CatalogListResult, CatalogPreviewResult } from "../../ui/src/protocol/extension-catalog.ts";
@@ -239,6 +244,12 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.newSessionAgents, workspace)) as NewSessionAgentsResult,
     readFolderCustomizations: async (workspace: string | undefined) =>
         (await ipcRenderer.invoke(CHANNELS.folderCustomizations, workspace)) as FolderCustomizationsResult,
+    readSearchProviders: async () =>
+        (await ipcRenderer.invoke(CHANNELS.searchProvidersRead)) as SearchProvidersResult,
+    changeSearchProviders: async (action: SearchProviderAction) =>
+        (await ipcRenderer.invoke(CHANNELS.searchProvidersChange, action)) as SearchProvidersResult,
+    verifySearchProvider: async (id: string) =>
+        (await ipcRenderer.invoke(CHANNELS.searchProviderVerify, id)) as SearchProviderVerifyResult,
     readAnnexPages: async () => (await ipcRenderer.invoke(CHANNELS.annexPages)) as AnnexPagesResult,
     openAnnexPage: async (path: string) => (await ipcRenderer.invoke(CHANNELS.annexOpen, path)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>

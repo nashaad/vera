@@ -28,6 +28,21 @@ import type {
     StoragePreviewed,
 } from "./storage.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../../shared/git-wire.ts";
+import type {
+    SearchProviderAction,
+    SearchProvidersResult,
+    SearchProviderVerifyResult,
+} from "./search-providers.ts";
+
+export type {
+    SearchProviderAction,
+    SearchProviderChoice,
+    SearchProviderKeySource,
+    SearchProviderRow,
+    SearchProvidersResult,
+    SearchProvidersState,
+    SearchProviderVerifyResult,
+} from "./search-providers.ts";
 
 export type { DesktopArcOperation } from "./arc-operations.ts";
 export type DesktopArcResult<N extends DesktopArcOperation> =
@@ -535,6 +550,12 @@ export interface DesktopBridge {
     saveFlags(patch: FlagPatch): Promise<DesktopFlags | undefined>;
     // Tells the shell which commands the window has taken out of its menus.
     reportHiddenCommands(ids: readonly string[]): void;
+    // The web search providers in fallback order with their key source, and the ones not connected yet.
+    readSearchProviders(): Promise<SearchProvidersResult>;
+    // Connects, removes, reorders, enables or disables a provider, or sets or removes its key. Answers the new list.
+    changeSearchProviders(action: SearchProviderAction): Promise<SearchProvidersResult>;
+    // Runs one small real search through the host, which can incur service charges. Answers how many results came back.
+    verifySearchProvider(id: string): Promise<SearchProviderVerifyResult>;
     getWindowShown(): boolean | undefined;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
 }

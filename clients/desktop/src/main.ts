@@ -122,6 +122,7 @@ import { parseCommandReply, type CommandReply, type CommandTask } from "./extens
 import { ThemeService } from "./theme-service.ts";
 import { themesDirectory } from "./theme-store.ts";
 import { parseWindowBackground } from "./window-background.ts";
+import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const localPreviews = new LocalPreviewScopes();
@@ -717,6 +718,11 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerSearchProviderHandlers({
+    home: () => selectedVeraHome(),
+    socketPath: () => hostSocketPath,
+    fromWindow,
+});
 ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
     const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
