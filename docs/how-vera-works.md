@@ -45,6 +45,11 @@ partial and asks for a narrower path; if it collected nothing, it reports an
 error. When a search encounters errors, it keeps any matches and reports a
 bounded summary of the errors.
 
+A descending `list` skips folders below the listed path that it cannot read
+because access is denied, returns the other entries, and ends with `Some folders
+could not be read and were skipped.` The line does not name the folders. An
+unreadable listed folder itself is still an error.
+
 ### Folders skipped by file search
 
 When `grep` or a `list` pattern searches below a parent of a skipped folder,
