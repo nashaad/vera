@@ -94,6 +94,9 @@ test("@core page retry preserves offline overlap and an existing conflict after 
     await withPage(async ({ store, id, note, editor, reopen, intercept }) => {
         store.save({ id, baseRev: 1, text: "raven\n\nship sails toward island\n", author: "other" });
         store.save({ id, baseRev: 1, text: "pirate\n\nship sails toward island\n", author: "person" });
+        const initialRows = store.conflicts(id, { state: "open" }).conflicts;
+        expect(initialRows).toHaveLength(1);
+        const existingConflictId = initialRows[0]!.id;
         const page = await reopen();
         expect(page.note.element.querySelectorAll(".notes-conflict-box")).toHaveLength(1);
         expect(page.note.element.querySelector(".notes-conflict-box")!.textContent).toContain("pirate");
@@ -108,12 +111,18 @@ test("@core page retry preserves offline overlap and an existing conflict after 
         const head = store.read(id)!;
         store.save({ id, baseRev: head.headRev, text: head.text.replace("island", "harbor"), author: "other" });
         const retried = await page.note.flush();
-        expect({ retried, status: page.note.element.querySelector(".notes-status")?.textContent }).toEqual({ retried: true, status: "Saved" });
+        expect({ retried, status: page.note.element.querySelector(".notes-status")?.textContent }).toEqual({ retried: true, status: "Saved. 2 conflicts open." });
         const rows = store.conflicts(id, { state: "open" }).conflicts;
+        expect(rows).toHaveLength(2);
+        const existingConflict = rows.find(row => row.id === existingConflictId);
+        const overlapConflict = rows.find(row => row.id !== existingConflictId);
+        expect(existingConflict?.mine).toContain("pirate");
+        expect(existingConflict?.kept).toContain("raven");
+        expect(overlapConflict?.mine).toContain("lagoon");
+        expect(overlapConflict?.kept).toContain("harbor");
         const durable = [store.read(id)!.text, ...rows.flatMap(row => [row.mine, row.kept])].join("\n");
         expect(durable).toContain("harbor");
         expect(durable).toContain("lagoon");
-        expect(rows.some(row => row.mine.includes("pirate"))).toBe(true);
         const returned = await reopen();
         expect(returned.note.element.textContent).toContain("pirate");
         expect(returned.note.element.querySelectorAll(".notes-conflict-box").length).toBeGreaterThanOrEqual(1);
