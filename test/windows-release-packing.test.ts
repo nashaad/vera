@@ -52,6 +52,8 @@ describe("Windows release packing", () => {
                 "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
             ]) writeFileSync(join(source, name), "fixture");
             writeFileSync(join(source, "src", "sdk", "index.ts"), "sdk");
+            mkdirSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin"), { recursive: true });
+            writeFileSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin", "rg.exe"), "rg");
             writeFileSync(join(source, "node_modules", "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
             const bun = join(root, "bun.exe");
             writeFileSync(bun, "runtime");
@@ -65,6 +67,7 @@ describe("Windows release packing", () => {
             expect(existsSync(join(release, "node_modules", "@opentui", "core-darwin-arm64"))).toBe(false);
             expect(existsSync(join(release, "node_modules", "@img", "sharp-win32-x64"))).toBe(true);
             expect(existsSync(join(release, "node_modules", "@img", "sharp-linux-x64"))).toBe(false);
+            expect(readFileSync(join(release, "node_modules", "@vscode", "ripgrep-win32-x64", "bin", "rg.exe"), "utf8")).toBe("rg");
             expect(readFileSync(join(release, "node_modules", "vera", "sdk", "index.ts"), "utf8")).toBe("sdk");
             expect(existsSync(join(release, "clients", "desktop"))).toBe(false);
             expect(existsSync(join(release, "vera"))).toBe(false);
@@ -75,4 +78,48 @@ describe("Windows release packing", () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+
+    test("fails a Windows release whose source has no bundled ripgrep", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-win-rg-"));
+        try {
+            const { source, release, bun } = windowsFixture(root, "x64");
+            rmSync(join(source, "node_modules", "@vscode"), { recursive: true });
+            await expect(assembleRunnableRelease(release, source, "win32", bun, "x64"))
+                .rejects.toThrow("no Windows ripgrep package for x64");
+            mkdirSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin"), { recursive: true });
+            await expect(assembleRunnableRelease(release, source, "win32", bun, "x64"))
+                .rejects.toThrow("no Windows ripgrep package for x64");
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test("ships the bundled ripgrep for arm64", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-win-rg-"));
+        try {
+            const { source, release, bun } = windowsFixture(root, "arm64");
+            await assembleRunnableRelease(release, source, "win32", bun, "arm64");
+            expect(readFileSync(join(release, "node_modules", "@vscode", "ripgrep-win32-arm64", "bin", "rg.exe"), "utf8")).toBe("rg");
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
 });
+
+function windowsFixture(root: string, arch: "x64" | "arm64"): { source: string; release: string; bun: string } {
+    const source = join(root, "source");
+    const release = join(root, "release");
+    const modules = join(source, "node_modules");
+    for (const name of ["source/clients/cli", "source/config", "source/docs", "source/extensions", "source/packages/arc/src", "source/src/sdk", "release/annex"]) {
+        mkdirSync(join(root, name), { recursive: true });
+    }
+    for (const name of ["index.ts", "package.json", "tsconfig.json", "bunfig.toml", ...ARC_RUNTIME_FILES]) writeFileSync(join(source, name), "fixture");
+    mkdirSync(join(modules, "@opentui", "core"), { recursive: true });
+    writeFileSync(join(modules, "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
+    mkdirSync(join(modules, "@opentui", `core-win32-${arch}`), { recursive: true });
+    mkdirSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin"), { recursive: true });
+    writeFileSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin", "rg.exe"), "rg");
+    const bun = join(root, "bun.exe");
+    writeFileSync(bun, "runtime");
+    return { source, release, bun };
+}

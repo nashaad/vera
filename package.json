@@ -70,5 +70,9 @@
     "unpdf": "^1.8.0",
     "web-tree-sitter": "0.25.10",
     "yaml": "^2.8.1"
+  },
+  "optionalDependencies": {
+    "@vscode/ripgrep-win32-arm64": "1.18.0",
+    "@vscode/ripgrep-win32-x64": "1.18.0"
   }
 }
