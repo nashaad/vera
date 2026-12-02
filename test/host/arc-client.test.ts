@@ -22,6 +22,7 @@ async function withHost(
     respond: Respond,
     run: (socketPath: string, requests: Request[]) => Promise<void>,
     identity: Record<string, unknown> = {},
+    onIdentity: () => void = () => {},
 ): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), "arc-client-"));
     const path = join(root, "host.sock");
@@ -35,6 +36,7 @@ async function withHost(
             if (newline < 0) return;
             const request = JSON.parse(buffer.slice(0, newline)) as Request;
             if (request.type === "host_identity") {
+                onIdentity();
                 socket.end(`${JSON.stringify({ type: "host_identity", pid: 1, started_at: "2026-01-01T00:00:00.000Z", capabilities, ...identity })}\n`);
                 return;
             }
@@ -73,6 +75,51 @@ socketTest("@core arc client discovers support before sending requests", async (
         await expect(client.listTasks()).rejects.toMatchObject({ name: "ArcHostError", code: "unavailable" });
         expect(requests).toEqual([]);
     });
+});
+
+socketTest("@core arc client reuses supplied capabilities for every operation", async () => {
+    let identities = 0;
+    await withHost(["arc.v1"], (request) => ({
+        type: "arc_result", operation: request.type, request_id: request.request_id,
+        result: request.type === "arc_status" ? { state: "ready", account: "crow", place: "mbp" } : { items: [], nextCursor: null },
+    }), async (path, requests) => {
+        const client = createArcHostClient(path, { initialCapabilities: ["arc.v1"] });
+        expect(await client.status()).toEqual({ state: "ready", account: "crow", place: "mbp" });
+        expect(await client.listTasks()).toEqual({ items: [], nextCursor: null });
+        expect(requests.map((request) => request.type)).toEqual(["arc_status", "arc_list_tasks"]);
+        expect(identities).toBe(0);
+    }, {}, () => { identities++; });
+});
+
+socketTest("@core arc client treats supplied absent capabilities as unsupported without probing", async () => {
+    let identities = 0;
+    await withHost(["arc.v1"], () => { throw new Error("unexpected arc request"); }, async (path, requests) => {
+        const client = createArcHostClient(path, { initialCapabilities: null });
+        expect(await client.status()).toEqual({ state: "unavailable", reason: "This Vera host does not support arc." });
+        await expect(client.listTasks()).rejects.toEqual(new ArcHostError("unavailable", "This Vera host does not support arc."));
+        expect(requests).toEqual([]);
+        expect(identities).toBe(0);
+    }, {}, () => { identities++; });
+});
+
+socketTest("@core arc client reports a missing post-identity socket without retrying", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arc-client-"));
+    try {
+        const client = createArcHostClient(join(root, "missing.sock"), { initialCapabilities: ["arc.v1"] });
+        await expect(client.status()).rejects.toMatchObject({ name: "ArcTransportError", message: "The host connection was lost or returned an invalid response." });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+socketTest("@core arc client reports an unsupported replacement response without retrying", async () => {
+    let identities = 0;
+    await withHost(["arc.v1"], () => ({ type: "error", message: "Unknown command" }), async (path, requests) => {
+        const client = createArcHostClient(path, { initialCapabilities: ["arc.v1"] });
+        await expect(client.status()).rejects.toEqual(new ArcProtocolError("Invalid arc response identity"));
+        expect(requests.map((request) => request.type)).toEqual(["arc_status"]);
+        expect(identities).toBe(0);
+    }, {}, () => { identities++; });
 });
 
 socketTest("@core arc client rejects invalid identities and ignores malformed capabilities", async () => {

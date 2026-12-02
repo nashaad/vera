@@ -22,7 +22,9 @@ import {
     assertMatchingHostBuild,
     createHostLockfile,
     defaultHostSocketPath,
+    readVerifiedHostLock,
     type HostLockRecord,
+    type VerifiedHostLock,
 } from "../../src/host/lockfile.ts";
 import {
     hostHomeProblem,
@@ -72,6 +74,8 @@ export type FindOrStartHostOptions = Omit<
     EnsureResidentHostOptions,
     "startHost"
 > & {
+    readonly dispatchedHost?: VerifiedHostLock;
+    readonly onVerifiedHost?: (host: VerifiedHostLock | undefined) => void;
     // How the startup check reports; the default draws the box on stderr when something was not ok.
     readonly boot?: {
         readonly full?: boolean;
@@ -90,7 +94,7 @@ const desktopBootSource = createDesktopBootSource();
 export async function findOrStartResidentHost(
     findOptions: FindOrStartHostOptions = {},
 ): Promise<HostLockRecord> {
-    const { boot, ...options } = findOptions;
+    const { boot, dispatchedHost, onVerifiedHost, ...options } = findOptions;
     const requester = options.requester ?? cliHostRequester("startup");
     const home = selectedVeraHome();
     // No host can exist at either fault, and every step below would fail on it with a bare errno.
@@ -104,13 +108,16 @@ export async function findOrStartResidentHost(
         if (pool) pooledHomes.add(home);
         else pooledHomes.delete(home);
     };
+    let lastVerified: VerifiedHostLock | undefined;
+    const readWithIdentity = async (): Promise<VerifiedHostLock | undefined> => {
+        lastVerified = await readVerifiedHostLock(baseLockfile);
+        remember(lastVerified?.record);
+        return lastVerified;
+    };
     const lockfile = {
         publish: () => baseLockfile.publish(),
-        read: async () => {
-            const record = await baseLockfile.read();
-            remember(record);
-            return record;
-        },
+        read: async () => (await readWithIdentity())?.record,
+        readWithIdentity,
         ...(baseLockfile.diagnose === undefined ? {} : {
             diagnose: async () => {
                 const diagnosis = await baseLockfile.diagnose!();
@@ -119,11 +126,20 @@ export async function findOrStartResidentHost(
             },
         }),
     };
-    const dispatched = await dispatchToHostRelease({
-        inspectHost: async () => (await lockfile.read())?.build_id,
-    });
-    if (dispatched !== undefined) {
-        process.exit(dispatched);
+    let published = options.replaceExisting === true ? undefined : dispatchedHost;
+    if (published === undefined) {
+        const dispatched = await dispatchToHostRelease({
+            inspectHost: async () => {
+                published = await readWithIdentity();
+                return published?.record.build_id;
+            },
+        });
+        if (dispatched !== undefined) {
+            process.exit(dispatched);
+        }
+    } else {
+        lastVerified = published;
+        remember(published.record);
     }
     let releaseRoot: string | undefined;
     let launchedHostRunning: (() => boolean) | undefined;
@@ -133,7 +149,12 @@ export async function findOrStartResidentHost(
         return record;
     };
     const host = await bootResidentHost({
-        hostPublished: async () => (await lockfile.read()) !== undefined,
+        hostPublished: async () => {
+            if (published === undefined) return lockfile.read();
+            const record = published.record;
+            published = undefined;
+            return record;
+        },
         hostAnswer: () => requestHostIdentity(defaultHostSocketPath(home)),
         inspect: () => inspectHome(),
         adopt: async () => {
@@ -167,13 +188,14 @@ export async function findOrStartResidentHost(
         recover: () => recoverHome(requester),
         launchedHostRunning: () => launchedHostRunning?.(),
         readPublishedHost,
-        start: async (mode) => {
+        start: async (mode, initialHost) => {
             launchedHostRunning = undefined;
             const source = await desktopBootSource(home, requester.client_kind, process.env);
             return startNamingCause(() => ensureResidentHost({
                 ...options,
                 requester,
                 lockfile,
+                initialHost,
                 startHost: () => spawnDetachedResidentHost(pool, mode, releaseRoot, source, (running) => { launchedHostRunning = running; }),
             }));
         },
@@ -198,6 +220,7 @@ export async function findOrStartResidentHost(
         exclusive: (run) => withBootLock(run, boot?.onWaiting),
     });
     remember(host);
+    onVerifiedHost?.(lastVerified?.record === host ? lastVerified : undefined);
     return host;
 }
 
