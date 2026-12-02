@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+    chmodSync,
     cpSync,
     mkdirSync,
     mkdtempSync,
@@ -52,12 +53,12 @@ test("npm package contains only the curated runtime and release metadata", () =>
         const sourceRoot = resolve(import.meta.dir, "..");
         const stagedSource = join(root, "source");
         for (const entry of [
-            "clients", "config", "extensions", "src", "packages/arc", "scripts/npm-launcher.sh",
+            "clients", "config", "extensions", "src", "go", "packages/arc", "scripts/npm-launcher.sh",
             "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
         ]) {
             cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
                 recursive: true,
-                filter: (path) => basename(path) !== "node_modules",
+                filter: (path) => basename(path) !== "node_modules" && path !== join(sourceRoot, "go", "bin"),
             });
         }
         mkdirSync(join(stagedSource, "packages", "other"), { recursive: true });
@@ -79,6 +80,11 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(listing.exitCode).toBe(0);
         const entries = (listing.stdout?.toString() ?? "").split("\n").filter(Boolean);
         expect(entries).toContain("package/bin/vera");
+        for (const platform of ["darwin", "linux"]) {
+            for (const arch of ["arm64", "x64"]) {
+                expect(entries).toContain(`package/go/bin/${platform}-${arch}/vera-sidecar-guard`);
+            }
+        }
         expect(entries).toContain("package/clients/cli/main.ts");
         expect(entries).toContain("package/packages/arc/package.json");
         expect(entries).toContain("package/packages/arc/src/index.ts");
@@ -134,6 +140,15 @@ test("npm package contains only the curated runtime and release metadata", () =>
         expect(unexpected.stderr?.toString()).toContain("unexpected package entry");
         rmSync(otherPackage, { recursive: true });
 
+        rmSync(join(packageRoot, "go", "bin", "darwin-arm64", "vera-sidecar-guard"));
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const missingGuard = run(["bun", validator, altered, "1.2.3"]);
+        expect(missingGuard.exitCode).not.toBe(0);
+        expect(missingGuard.stderr?.toString()).toContain("missing runtime file: go/bin/darwin-arm64/vera-sidecar-guard");
+
+        const placeholder = join(packageRoot, "go", "bin", "darwin-arm64", "vera-sidecar-guard");
+        writeFileSync(placeholder, "placeholder");
+        chmodSync(placeholder, 0o755);
         rmSync(join(packageRoot, "packages", "arc", "src", "index.ts"));
         expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
         const missing = run(["bun", validator, altered, "1.2.3"]);

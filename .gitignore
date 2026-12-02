@@ -161,3 +161,6 @@ __pycache__/
 
 # Built bun child for the Python wheel
 python/vera/_bun/
+
+# Built sidecar guards
+go/bin/

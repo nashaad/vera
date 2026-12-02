@@ -427,6 +427,53 @@ The result's `outcome` is `answered` with the reply in `text`, `failed` with
 an `error`, `cancelled` when your signal aborted, or `timed_out`. A
 conversation that is not open, or a bad request, rejects instead.
 
+## Run a sidecar
+
+An extension can declare a process for the resident host to run and supervise.
+Add `sidecars` under `contributes` in `vera.extension.json`:
+
+```json
+{
+    "id": "acme.lookout",
+    "version": "1.0.0",
+    "sdk": "1",
+    "entrypoint": "./extension.ts",
+    "capabilities": [],
+    "contributes": {
+        "sidecars": [
+            {
+                "id": "lookout",
+                "command": ["sh", "lookout.sh"],
+                "env": { "LOOKOUT_INTERVAL": "60" },
+                "restart": true
+            }
+        ]
+    }
+}
+```
+
+The extension still needs an entrypoint exporting `activate`, even if it is
+empty. Each sidecar has a unique local `id` and a non-empty `command` array:
+the executable followed by its arguments. Optional `cwd` selects its working
+directory, resolved relative to the extension directory; without it, the
+extension directory is used. Optional `env` adds string values to the host's
+environment or overrides them. The host sets `VERA_SOCKET` to its socket,
+overriding any value in `env`.
+
+The host starts enabled extensions' sidecars at startup, independently of
+client connections. It appends their standard output and standard error to
+sidecar logs under the host log directory. `restart` defaults to `true`: the
+host retries an exited sidecar with backoff and quarantines repeated failures.
+Set it to `false` to prevent a restart during that host's lifetime. A sidecar
+and its child processes stop when the host stops, including when the host exits
+unexpectedly. A later host start starts the declared sidecar again. On Unix,
+a sidecar terminated by a signal is reported with exit code 128 plus the
+signal number.
+
+Release packages include the sidecar guard. In a source checkout, install Go
+and run `bun scripts/build-sidecar-guard.ts` from the checkout before starting
+its host. If the guard is missing, the host does not start the sidecar.
+
 ## Watch a folder
 
 An extension can ask the host to watch a folder and put a note in the inbox
