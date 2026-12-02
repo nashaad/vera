@@ -54,9 +54,11 @@ vera.arc` or the toggle in `/extensions` to turn it off for the home; use
 change. When disabled, its tools are not offered to sessions.
 
 Listing tasks, reading a task and reading its comments run without asking in
-ask, auto and readonly. The other Arc tools ask in ask, go to review in auto and
-are refused in readonly by default; approving one for the chat does not approve
-the others. A successful write is linked to its session as described above. If
+ask, auto and readonly. The other Arc tools, including publishing a task and
+recording a session, run without classifier review in auto, ask in ask and are
+refused in readonly by default. Approving one tool for the chat or always does
+not approve the others. A home deny or ask rule can still stop or ask about a
+call in auto. A successful write is linked to its session as described above. If
 the write succeeds but its session link fails, the result says so; check the
 task before retrying the write.
 

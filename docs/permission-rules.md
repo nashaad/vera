@@ -17,7 +17,7 @@ write and which hosts they reach. See [Sandboxed commands](sandbox.md).
 |---|---|---|
 | `readonly` | Reads, including shell commands that only read such as `cat` or `git log`, `ask_user`, reading process output, functions an SDK program gave its agent | Refused |
 | `ask` | Reads, writes inside the workspace, `git commit`, web searches and page fetches, subagent messages, extensions writing their own data, functions an SDK program gave its agent | Asks you |
-| `auto` | Same as `ask` | Goes to the classifier |
+| `auto` | Same as `ask`, plus Arc task writes | Goes to the classifier |
 | `full_access` | Everything except the recursive `rm` cases below | Refused |
 
 Shell commands that only look run without review in readonly, ask, and auto.
@@ -354,13 +354,17 @@ A `when` must name at least one field, and every field it names must match.
 anywhere needs a `reviewer_profile` naming an entry in `reviewer_profiles`.
 
 Operations you can name: `agent.close`, `agent.inbox`, `agent.message`,
-`agent.roster`, `agent.spawn`, `data.read`, `extension.storage.read`,
+`agent.roster`, `agent.spawn`, `data.read`, `data.write`, `extension.storage.read`,
 `extension.storage.write`, `function.call`, `git.clone`, `git.commit`, `git.fetch`,
 `git.ls_remote`, `git.pull`, `git.push`, `git.remote_update`, `memory.write`,
 `process.kill`, `process.read`, `web.download`, `web.fetch`, `web.search`.
 
 `data.read` covers reads of structured data Vera keeps, such as Arc tasks; ask,
-auto and readonly run them without asking by default.
+auto and readonly run them without asking by default. `data.write` covers Arc
+writes, including publishing a task and recording a session. Auto runs them
+without review, ask asks, and readonly refuses them by default. A saved approval
+for one of these tools does not approve another. A home deny or ask rule can
+still stop or ask about a call in auto.
 
 An extension tool that writes only the extension's own data can declare
 `permissionOperation: "extension.storage.write"`. Ask and auto run it without

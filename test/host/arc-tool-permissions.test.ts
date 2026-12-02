@@ -26,7 +26,7 @@ function decide(mode: string, registered: RegisteredTool, grants: Parameters<typ
 }
 
 describe("structured data tool permissions", () => {
-    test("task reads use data.read and other Arc tools use per-tool permissions", async () => {
+    test("@core task reads and writes use their data operations in every mode", async () => {
         const extensions = includedExtensionConfigs([]).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
         const registry = await startExtensionRegistry({ extensions });
         try {
@@ -51,22 +51,49 @@ describe("structured data tool permissions", () => {
                     }
                     continue;
                 }
-                expect(registered.permissionOperation).toBeUndefined();
-                expect(decide("ask", registered).behavior).toBe("ask");
-                expect(decide("readonly", registered).behavior).toBe("deny");
-                expect(decide("auto", registered).behavior).toBe("review");
+                expect(registered.permissionOperation).toBe("data.write");
+                const unclassified = { ...registered, permissionOperation: undefined };
+                const ask = decide("ask", registered);
+                expect(ask.behavior).toBe("ask");
+                expect(ask.reason).toBe(decide("ask", unclassified).reason);
+                const before = decide("readonly", unclassified);
+                const after = decide("readonly", registered);
+                expect(after.behavior).toBe(before.behavior);
+                expect(after.reason).toBe(before.reason);
+                expect(after).toMatchObject({ behavior: "deny", source: "mode", actions: [{ rule: "readonly.default" }] });
+                expect(decide("auto", registered)).toMatchObject({
+                    behavior: "allow", actions: [{ rule: "routine.data_write" }],
+                });
                 const proposal = permissionGrantProposals(decide("ask", registered))[0]!;
-                expect(proposal.when).toEqual({ tool: registered.definition.name, verb: "unknown" });
+                expect(proposal.when).toEqual({ operation: "data.write", tool: registered.definition.name });
                 const grants = [{ ...proposal, id: "grant" }];
                 expect(decide("ask", registered, grants).behavior).toBe("allow");
                 expect(decide("auto", registered, grants).behavior).toBe("allow");
                 expect(decide("readonly", registered, grants).behavior).toBe("deny");
-                for (const other of tools.filter((entry) => entry !== registered && entry.permissionOperation === undefined)) {
+                for (const other of tools.filter((entry) => entry !== registered && entry.permissionOperation === "data.write")) {
                     expect(decide("ask", other, grants).behavior).toBe("ask");
-                    expect(decide("auto", other, grants).behavior).toBe("review");
+                    expect(decide("auto", other, grants).behavior).toBe("allow");
                     expect(decide("readonly", other, grants).behavior).toBe("deny");
                 }
             }
+            const create = tools.find((entry) => entry.definition.name === "arc_task_create")!;
+            const transition = tools.find((entry) => entry.definition.name === "arc_task_transition")!;
+            const grant = { ...permissionGrantProposals(decide("ask", create))[0]!, id: "create-grant" };
+            const publish = { id: "publish", name: "arc_task_transition", input: { ref: "crow-1", transition: "publish" } };
+            expect(decideToolPermission("ask", publish, "/workspace", [grant], {
+                homeDirectory: "/home/test", extensionTools: [transition],
+            }).behavior).toBe("ask");
+            expect(decideToolPermission("auto", publish, "/workspace", [], {
+                homeDirectory: "/home/test", extensionTools: [transition],
+            })).toMatchObject({ behavior: "allow", actions: [{ rule: "routine.data_write" }] });
+            const readonlyPublish = decideToolPermission("readonly", publish, "/workspace", [grant], {
+                homeDirectory: "/home/test", extensionTools: [transition],
+            });
+            const readonlyBefore = decideToolPermission("readonly", publish, "/workspace", [], {
+                homeDirectory: "/home/test", extensionTools: [{ ...transition, permissionOperation: undefined }],
+            });
+            expect(readonlyPublish.behavior).toBe(readonlyBefore.behavior);
+            expect(readonlyPublish.reason).toBe(readonlyBefore.reason);
         } finally {
             await registry.close();
         }
@@ -75,11 +102,13 @@ describe("structured data tool permissions", () => {
     test("pool catalog and per-turn boundary retain permission metadata", () => {
         const read = tool("help_guide", "extension.storage.read");
         const arcRead = tool("arc_task_list", "data.read");
+        const arcWrite = tool("arc_task_create", "data.write");
         const registry = {
             extensionIds: () => ["vera.mcp", "vera.arc"],
             toolsByExtension: () => [
                 { extensionId: "vera.mcp", tool: read },
                 { extensionId: "vera.arc", tool: arcRead },
+                { extensionId: "vera.arc", tool: arcWrite },
             ],
             commands: () => [],
         } as unknown as ExtensionRegistry;
@@ -87,12 +116,15 @@ describe("structured data tool permissions", () => {
         const pooledTools = remoteExtensions({} as ControlChannel, catalog).tools.map((entry) => entry.tool);
         const pooled = pooledTools[0]!;
         const pooledArcRead = pooledTools[1]!;
+        const pooledArcWrite = pooledTools[2]!;
+        expect(pooledArcWrite.permissionOperation).toBe("data.write");
+        expect(decide("auto", pooledArcWrite)).toMatchObject({ behavior: "allow", actions: [{ rule: "routine.data_write" }] });
         expect(pooled.permissionOperation).toBe("extension.storage.read");
         expect(decide("readonly", pooled).behavior).toBe("allow");
         expect(pooledArcRead.permissionOperation).toBe("data.read");
         expect(decide("readonly", pooledArcRead).behavior).toBe("allow");
 
-        const definitions = JSON.parse(JSON.stringify([workerToolDefinition(pooled), workerToolDefinition(tool("arc_task_create")), workerToolDefinition(pooledArcRead)]));
+        const definitions = JSON.parse(JSON.stringify([workerToolDefinition(pooled), workerToolDefinition(pooledArcWrite), workerToolDefinition(pooledArcRead)]));
         const options = {
             pipe: { notify() {}, request() {} },
             session: { path: "/nonexistent-session", header: { type: "session", version: 1, id: "test", timestamp: "2026-01-01", cwd: "/workspace" }, lineCount: 1 },
@@ -105,7 +137,10 @@ describe("structured data tool permissions", () => {
         const tools = createRemoteHostBoundary(options).boundary.owned.extensionTools!;
         expect(tools[0]!.permissionOperation).toBe("extension.storage.read");
         expect(decide("readonly", tools[0]!).behavior).toBe("allow");
+        expect(tools[1]!.permissionOperation).toBe("data.write");
         expect(decide("readonly", tools[1]!).behavior).toBe("deny");
+        expect(decide("ask", tools[1]!).behavior).toBe("ask");
+        expect(decide("auto", tools[1]!)).toMatchObject({ behavior: "allow", actions: [{ rule: "routine.data_write" }] });
         expect(tools[2]!.permissionOperation).toBe("data.read");
         expect(decide("readonly", tools[2]!).behavior).toBe("allow");
     });

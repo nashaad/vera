@@ -62,6 +62,28 @@ describe("approvalHeadline", () => {
         expect(approvalHeadline(ask({ grants: [{ operation: "custom.thing" }] }))?.question).toBe("Allow custom.thing?");
     });
 
+    test("@core tool-scoped operations preserve the corresponding tool fallback", () => {
+        for (const operation of ["custom.thing", "web.fetch"]) {
+            for (const tool of ["custom", "bash", "builtin_browser_eval"]) {
+                const input = ask({ tool, shell: tool === "bash", input: { url: "https://example.com/a" } });
+                expect(approvalHeadline({ ...input, grants: [{ operation, tool }] }))
+                    .toEqual(approvalHeadline({ ...input, grants: [{ tool, verb: "unknown" }] }));
+            }
+        }
+    });
+
+    test("@core tool-scoped operations retain path and executable wording", () => {
+        for (const grant of [
+            { tool: "write", verb: "write", path: "/tmp/plunder.md" },
+            { tool: "bash", verb: "unknown", executable: "curl" },
+        ]) {
+            for (const operation of ["web.fetch", "crow.shout"]) {
+                expect(approvalHeadline(ask({ grants: [{ ...grant, operation }] })))
+                    .toEqual(approvalHeadline(ask({ grants: [grant] })));
+            }
+        }
+    });
+
     test("a command Vera cannot describe shows the command", () => {
         expect(approvalHeadline(ask({ grants: [{ tool: "bash", executable: "curl" }] })))
             .toEqual({ question: "Run curl?", commandOpen: true });
