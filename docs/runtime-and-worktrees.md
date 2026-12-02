@@ -280,9 +280,12 @@ then uses the host it started.
 `check` lines as each check finishes, `question` lines that expect one line on
 stdin (`yes`, `no`, or `{"answer": true}`), a `waiting` line when another boot
 holds the lock, and a final `ready` line with the host PID, socket path, build
-and annex URL, or a `failed` line with the message. A closed stdin answers yes
-except for `stop_answering_host`, which asks whether to stop an answering host
-and requires an explicit yes.
+and annex URL, or a `failed` line with the message. If stdin closes while
+`restart_running_host`, `stop_answering_host`, or `stash_runtime` is open, the
+answer is no. `stop_answering_host` requires an explicit yes; a blank or
+unrecognized answer is no. If stdin closes while `keep_fresh_runtime` is open,
+Vera keeps the fresh host and the stash. An explicit no to that question stops
+the fresh host and restores the earlier runtime.
 
 ## Reset a home that `vera host stop` cannot reach
 

@@ -50,16 +50,18 @@ test("a folder without a stash record is never restored", () => {
     }
 });
 
-test("a GUI answer reads yes, no, JSON, or a closed stdin as yes", () => {
+test("@core a GUI answer reads yes, no, JSON, or a closed stdin as no", () => {
     expect(parseBootAnswer("no")).toBe(false);
     expect(parseBootAnswer("N")).toBe(false);
     expect(parseBootAnswer("yes")).toBe(true);
     expect(parseBootAnswer("{\"answer\":false}")).toBe(false);
     expect(parseBootAnswer("true")).toBe(true);
-    expect(parseBootAnswer(undefined)).toBe(true);
+    expect(parseBootAnswer("")).toBe(true);
+    expect(parseBootAnswer("unexpected")).toBe(true);
+    expect(parseBootAnswer(undefined)).toBe(false);
 });
 
-test("an answering host requires an explicit yes when boot input closes", () => {
+test("@core an answering host requires an explicit yes when boot input closes", () => {
     expect(parseBootAnswer(undefined, true)).toBe(false);
     expect(parseBootAnswer("", true)).toBe(false);
     expect(parseBootAnswer("unexpected", true)).toBe(false);
