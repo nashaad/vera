@@ -9,6 +9,9 @@ import {
     createHostLockfile,
     HostBuildMismatchError,
     HostLockUnreadableError,
+    readVerifiedHostLock,
+    type HostLockfile,
+    type VerifiedHostLock,
 } from "../host/lockfile.ts";
 import {
     defaultInstallPrefix,
@@ -30,6 +33,8 @@ export interface DispatchOptions {
     readonly env?: NodeJS.ProcessEnv;
     readonly clientBuildId?: string;
     readonly inspectHost?: () => Promise<string | undefined>;
+    readonly lockfile?: HostLockfile;
+    readonly onHost?: (host: VerifiedHostLock | undefined) => void;
     readonly exec?: (
         clientPath: string,
         argv: readonly string[],
@@ -50,7 +55,11 @@ async function resolve(
     const env = options.env ?? process.env;
     const prefix = options.prefix ?? runningInstallPrefix() ?? defaultInstallPrefix();
     const clientBuildId = options.clientBuildId ?? thisProcessBuildId();
-    const inspect = options.inspectHost ?? inspectLiveHostBuild;
+    const inspect = options.inspectHost ?? (async () => {
+        const host = await inspectLiveHost(process.platform, selectedVeraHome(), options.lockfile);
+        options.onHost?.(host);
+        return host?.record.build_id;
+    });
     const exec = options.exec ?? execRetainedClient;
     const argv = options.argv ?? process.argv.slice(2);
 
@@ -122,10 +131,13 @@ export function retainedClientPath(
 // A damaged lock names no build, so nothing is dispatched. It must not throw
 // here: this runs before 'vera host stop' and 'vera doctor', which handle the lock.
 export async function inspectLiveHostBuild(platform: NodeJS.Platform = process.platform, home = selectedVeraHome()): Promise<string | undefined> {
+    return (await inspectLiveHost(platform, home))?.record.build_id;
+}
+
+async function inspectLiveHost(platform: NodeJS.Platform, home: string, lockfile?: HostLockfile): Promise<VerifiedHostLock | undefined> {
     if (platform === "win32" && existingWindowsPipeName(home, "host") === undefined) return undefined;
     try {
-        const record = await createHostLockfile().read();
-        return record?.build_id;
+        return await readVerifiedHostLock(lockfile ?? createHostLockfile());
     } catch (error) {
         if (error instanceof HostLockUnreadableError) return undefined;
         throw error;

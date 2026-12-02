@@ -47,6 +47,8 @@ import {
     HostUnresponsiveError,
     assertMatchingHostBuild,
     type HostLockRecord,
+    type HostLockfile,
+    type VerifiedHostLock,
 } from "../../src/host/lockfile.ts";
 import {
     forceStopResidentHost,
@@ -140,6 +142,9 @@ interface PoolAddOptions {
     readonly onStep?: (step: PoolAdmissionStep) => void;
 }
 import type { TuiStartOptions, TuiStartTarget } from "../tui/main.ts";
+import type { FindOrStartHostOptions } from "../host/launch.ts";
+
+type CliHostLaunch = Pick<FindOrStartHostOptions, "dispatchedHost" | "lockfile">;
 import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } from "./help.ts";
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
@@ -402,6 +407,7 @@ export interface CliDependencies {
     readonly extensionManager?: Partial<ExtensionManagerOperations>;
     readonly pluginManager?: Partial<PluginManagerOperations>;
     readonly version?: string;
+    readonly hostLockfile?: HostLockfile;
     readonly dispatchToHostRelease?: (
         argv: readonly string[],
     ) => Promise<number | undefined>;
@@ -446,7 +452,7 @@ export async function runCli(
             : `vera: ${rootFlag} can only be used when starting a new session.\n`);
         return 1;
     }
-    const tuiOptions: TuiStartOptions = {
+    let tuiOptions: TuiStartOptions = {
         confirmBusyUpgrade: assumeYes ? () => true : confirmBusyHostUpgrade,
     };
 
@@ -525,11 +531,22 @@ export async function runCli(
     // The dispatch below reads the host lock, which fails with a bare ENOTDIR when the home is a file.
     const unusableHome = hostHomeProblem();
     if (unusableHome !== undefined) throw unusableHome;
+    let dispatchedHost: VerifiedHostLock | undefined;
     const dispatched = await (dependencies.dispatchToHostRelease
-        ?? ((argv: readonly string[]) => dispatchToHostRelease({ argv })))(originalArgs);
+        ?? ((argv: readonly string[]) => dispatchToHostRelease({
+            argv,
+            lockfile: dependencies.hostLockfile,
+            onHost: (host) => { dispatchedHost = host; },
+        })))(originalArgs);
     if (dispatched !== undefined) {
         return dispatched;
     }
+    const hostLaunch: CliHostLaunch = { dispatchedHost, lockfile: dependencies.hostLockfile };
+    tuiOptions = {
+        ...tuiOptions,
+        ...(dispatchedHost === undefined ? {} : { dispatchedHost }),
+        ...(dependencies.hostLockfile === undefined ? {} : { hostLockfile: dependencies.hostLockfile }),
+    };
 
     if (args.length === 0) {
         await runTui(rootFlag === undefined
@@ -734,7 +751,7 @@ export async function runCli(
         && (args.length === 1 || (args.length === 2 && args[1] === "--all"))
     ) {
         const all = args.length === 2;
-        const listing = await (dependencies.listImportableSessions ?? listImportableSessionsFromCli)(
+        const listing = await (dependencies.listImportableSessions ?? ((workspace) => listImportableSessionsFromCli(workspace, hostLaunch)))(
             all ? undefined : process.cwd(),
         );
         if (listing === undefined) {
@@ -751,7 +768,7 @@ export async function runCli(
         && typeof args[1] === "string"
         && args[1].length > 0
     ) {
-        const outcome = await (dependencies.importSession ?? importSessionFromCli)(
+        const outcome = await (dependencies.importSession ?? ((path) => importSessionFromCli(path, hostLaunch)))(
             args[1],
         );
         if (outcome.status === "rejected") {
@@ -868,7 +885,8 @@ export async function runCli(
             errorOutput.write(renderCliUsage());
             return 1;
         }
-        await (dependencies.runStdio ?? runStdioProcess)(target);
+        if (dependencies.runStdio !== undefined) await dependencies.runStdio(target);
+        else await runStdioProcess(target, hostLaunch);
         return 0;
     }
 
@@ -1051,13 +1069,13 @@ export async function runCli(
     }
 
     if (args[0] === "arc") {
-        return runArcCli(args.slice(1), dependencies.arcClient ?? arcClientOnResidentHost, output, errorOutput);
+        return runArcCli(args.slice(1), dependencies.arcClient ?? ((onStoreRecreated) => arcClientOnResidentHost(onStoreRecreated, hostLaunch)), output, errorOutput);
     }
 
     if (args[0] === "schedule") {
         const code = await runScheduleCli(
             args.slice(1),
-            dependencies.scheduleOperation ?? scheduleOperationOnResidentHost,
+            dependencies.scheduleOperation ?? ((operation) => scheduleOperationOnResidentHost(operation, hostLaunch)),
             output,
         );
         if (code !== 0) errorOutput.write(renderCliUsage());
@@ -1250,7 +1268,7 @@ export async function runCli(
     }
 
     if (args[0] === "boot" && args.slice(1).every((flag) => flag === "--json")) {
-        return runBoot(args.includes("--json"), output, errorOutput);
+        return runBoot(args.includes("--json"), output, errorOutput, hostLaunch);
     }
 
     if (
@@ -1434,32 +1452,38 @@ export async function runHostlessPrint(request: {
     };
 }
 
-async function arcClientOnResidentHost(onStoreRecreated?: () => void): Promise<ArcHostClient> {
+async function arcClientOnResidentHost(onStoreRecreated: (() => void) | undefined, launch: CliHostLaunch): Promise<ArcHostClient> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
     const { createArcHostClient } = await import("../../src/host/arc-client.ts");
-    const host = await findOrStartResidentHost();
-    return createArcHostClient(host.socket_path, { onStoreRecreated });
+    let verified: VerifiedHostLock | undefined;
+    const host = await findOrStartResidentHost({ ...launch, onVerifiedHost: (value) => { verified = value; } });
+    return createArcHostClient(host.socket_path, {
+        onStoreRecreated,
+        initialCapabilities: verified?.identity === undefined ? undefined : verified.identity.capabilities ?? null,
+    });
 }
 
 async function scheduleOperationOnResidentHost(
     operation: ScheduleOperation,
+    launch: CliHostLaunch,
 ): Promise<Record<string, unknown>> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return runScheduleOperationThroughHost(host.socket_path, operation);
 }
 
-async function importSessionFromCli(path: string): Promise<SessionImportOutcome> {
+async function importSessionFromCli(path: string, launch: CliHostLaunch): Promise<SessionImportOutcome> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return importSessionThroughHost(host.socket_path, path);
 }
 
 async function listImportableSessionsFromCli(
     workspace: string | undefined,
+    launch: CliHostLaunch,
 ): Promise<ImportableSessionListing | undefined> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return listImportableSessionsThroughHost(host.socket_path, workspace);
 }
 
@@ -2482,6 +2506,7 @@ async function runBoot(
     json: boolean,
     output: { write(text: string): unknown },
     errorOutput: { write(text: string): unknown },
+    launch: CliHostLaunch,
 ): Promise<number> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
     const { renderBootBox } = await import("../../src/host/boot.ts");
@@ -2497,6 +2522,7 @@ async function runBoot(
     };
     try {
         const host = await findOrStartResidentHost({
+            ...launch,
             requester: cliHostRequester("boot"),
             boot: json
                 ? {
