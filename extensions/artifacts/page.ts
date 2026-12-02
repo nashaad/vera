@@ -47,6 +47,11 @@ interface ArtifactListing {
     readonly limit: number;
 }
 
+interface SessionTabs {
+    readonly artifacts: readonly { readonly name: string; readonly title: string }[];
+    readonly total: number;
+}
+
 interface Draft {
     readonly quote: string;
     readonly index: number;
@@ -75,20 +80,38 @@ const ICON_SEND = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="
 
 export function mount(root: HTMLElement, context: Context): () => void {
     installStyle();
-    const params = new URLSearchParams(window.location.search);
-    const session = params.get("session");
-    const artifact = params.get("artifact");
-    const view = session === null || artifact === null
-        ? new ArtifactList(root, context)
-        : new ArtifactView(root, context, session, artifact);
-    view.start();
-    return () => view.stop();
+    let view: ArtifactList | ArtifactView | undefined;
+    const show = (): void => {
+        view?.stop();
+        root.replaceChildren();
+        const params = new URLSearchParams(window.location.search);
+        const session = params.get("session");
+        const artifact = params.get("artifact");
+        view = session === null || artifact === null
+            ? new ArtifactList(root, context)
+            : new ArtifactView(root, context, session, artifact, navigate);
+        view.start();
+    };
+    const navigate = (name: string): void => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("artifact", name);
+        window.history.pushState(null, "", url);
+        show();
+    };
+    window.addEventListener("popstate", show);
+    show();
+    return () => {
+        window.removeEventListener("popstate", show);
+        view?.stop();
+        root.replaceChildren();
+    };
 }
 
 class ArtifactList {
     private timer: ReturnType<typeof setInterval> | undefined;
     private version = "";
     private shown = PAGE_SIZE;
+    private stopped = false;
 
     constructor(private readonly root: HTMLElement, private readonly context: Context) {}
 
@@ -98,6 +121,7 @@ class ArtifactList {
     }
 
     stop(): void {
+        this.stopped = true;
         clearInterval(this.timer);
     }
 
@@ -106,6 +130,7 @@ class ArtifactList {
         const response = await fetch(`${this.context.api}artifacts?limit=${this.shown}`);
         if (!response.ok) return;
         const body = await response.json() as ArtifactListing;
+        if (this.stopped) return;
         const version = JSON.stringify(body);
         if (version === this.version) return;
         this.version = version;
@@ -163,6 +188,9 @@ class ArtifactList {
 class ArtifactView {
     private timer: ReturnType<typeof setInterval> | undefined;
     private state: ArtifactState | undefined;
+    private tabs: SessionTabs | undefined;
+    private tabsTimer: ReturnType<typeof setInterval> | undefined;
+    private stopped = false;
     private readonly drafts = new Map<string, Draft>();
     private readonly expanded = new Set<string>();
     // Why a comment the user asked to send did not reach the session. Kept until reload.
@@ -171,6 +199,8 @@ class ArtifactView {
     private mode: CommentMode = readMode();
     private menuOpen = false;
     private shownBlocks: string | undefined;
+    private renderedTabs: string | undefined;
+    private revealedSelectedTab = false;
     private readonly closeMenu = (event: Event): void => {
         if (!this.menuOpen) return;
         if (event instanceof KeyboardEvent && event.key !== "Escape") return;
@@ -198,11 +228,14 @@ class ArtifactView {
         private readonly context: Context,
         private readonly session: string,
         private readonly artifact: string,
+        private readonly navigate: (name: string) => void,
     ) {}
 
     start(): void {
         void this.refresh(true);
+        void this.refreshTabs();
         this.timer = setInterval(() => void this.refresh(), POLL_MS);
+        this.tabsTimer = setInterval(() => void this.refreshTabs(), POLL_MS * 3);
         document.addEventListener("mousedown", this.closeMenu);
         document.addEventListener("keydown", this.closeMenu);
         document.addEventListener("visibilitychange", this.onVisible);
@@ -210,11 +243,27 @@ class ArtifactView {
     }
 
     stop(): void {
+        this.stopped = true;
         clearInterval(this.timer);
+        clearInterval(this.tabsTimer);
         document.removeEventListener("mousedown", this.closeMenu);
         document.removeEventListener("keydown", this.closeMenu);
         document.removeEventListener("visibilitychange", this.onVisible);
         window.removeEventListener("message", this.onEmbedHeight);
+    }
+
+    private async refreshTabs(): Promise<void> {
+        if (document.hidden) return;
+        try {
+            const response = await fetch(`${this.context.api}session-tabs?session=${encodeURIComponent(this.session)}&artifact=${encodeURIComponent(this.artifact)}`);
+            if (!response.ok) return;
+            const tabs = await response.json() as SessionTabs;
+            if (this.stopped || JSON.stringify(tabs) === JSON.stringify(this.tabs)) return;
+            this.tabs = tabs;
+            this.render();
+        } catch {
+            // Keep the last tab list while the annex is unavailable.
+        }
     }
 
     private async refresh(force = false): Promise<void> {
@@ -224,12 +273,13 @@ class ArtifactView {
             const response = await fetch(`${this.context.api}artifact?${query}`);
             if (!response.ok) throw new Error(String(response.status));
             const next = await response.json() as ArtifactState;
+            if (this.stopped) return;
             const recovered = this.failed;
             this.failed = false;
             if (!force && !recovered && next.version === this.state?.version) return;
             this.state = next;
         } catch {
-            if (this.failed) return;
+            if (this.stopped || this.failed) return;
             this.failed = true;
         }
         this.render();
@@ -254,32 +304,107 @@ class ArtifactView {
     }
 
     private render(): void {
+        if (this.stopped) return;
         const focus = captureFocus();
         const state = this.state;
         const wrapClass = `artifacts artifacts-artifact${this.mode === "hidden" ? " artifacts-no-margin" : ""}`;
         const shown = state?.exists === true ? blocksKey(state.blocks) : undefined;
-        const current = this.root.querySelector<HTMLElement>(":scope > .artifacts-artifact");
-        const body = current?.querySelector<HTMLElement>(":scope > .artifacts-body");
-        if (state !== undefined && shown !== undefined && shown === this.shownBlocks && current && body) {
+        let current = this.root.querySelector<HTMLElement>(":scope > .artifacts-artifact");
+        if (current === null) {
+            current = el("div", wrapClass);
+            current.append(this.header(state));
+            this.root.replaceChildren(current);
+        } else {
             current.className = wrapClass;
             current.querySelector(":scope > .artifacts-head")?.replaceWith(this.header(state));
+        }
+        this.updateTabStrip(current);
+        const body = current.querySelector<HTMLElement>(":scope > .artifacts-body");
+        if (state !== undefined && shown !== undefined && shown === this.shownBlocks && body) {
             this.patchDocument(body, state);
-            restoreFocus(this.root, focus);
-            return;
-        }
-        this.shownBlocks = shown;
-        this.root.replaceChildren();
-        const wrap = el("div", wrapClass);
-        wrap.append(this.header(state));
-        if (state === undefined) {
-            wrap.append(el("p", "artifacts-empty", this.failed ? "Cannot reach the annex." : "Loading..."));
-        } else if (!state.exists) {
-            wrap.append(el("p", "artifacts-empty", `No artifact named ${this.artifact} yet. It appears here as soon as the agent writes it.`));
         } else {
-            wrap.append(this.document(state));
+            this.shownBlocks = shown;
+            const content = state === undefined
+                ? el("p", "artifacts-empty", this.failed ? "Cannot reach the annex." : "Loading...")
+                : !state.exists
+                    ? el("p", "artifacts-empty", `No artifact named ${this.artifact} yet. It appears here as soon as the agent writes it.`)
+                    : this.document(state);
+            const previous = current.children[2];
+            if (previous) previous.replaceWith(content);
+            else current.append(content);
         }
-        this.root.append(wrap);
         restoreFocus(this.root, focus);
+    }
+
+    private updateTabStrip(current: HTMLElement): void {
+        const previous = current.querySelector<HTMLElement>(":scope > .artifacts-tabs-wrap");
+        const version = JSON.stringify(this.tabs);
+        if (previous && version === this.renderedTabs) return;
+        const oldStrip = previous?.querySelector<HTMLElement>(".artifacts-tabs");
+        const active = document.activeElement;
+        const focusedName = active instanceof HTMLElement && oldStrip?.contains(active) ? active.dataset.artifact : undefined;
+        const strip = this.tabStrip();
+        if (previous) previous.replaceWith(strip);
+        else current.querySelector(":scope > .artifacts-head")?.after(strip);
+        this.renderedTabs = version;
+        const newStrip = strip.querySelector<HTMLElement>(".artifacts-tabs");
+        if (newStrip && oldStrip) newStrip.scrollLeft = oldStrip.scrollLeft;
+        if (focusedName !== undefined && newStrip) {
+            const tabs = Array.from(newStrip.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const focused = tabs.find((tab) => tab.dataset.artifact === focusedName);
+            if (focused) {
+                tabs.forEach((tab) => { tab.tabIndex = tab === focused ? 0 : -1; });
+                focused.focus({ preventScroll: true });
+            }
+        }
+        if (!this.revealedSelectedTab && newStrip) {
+            const selected = newStrip.querySelector<HTMLElement>('[aria-selected="true"]');
+            if (selected) {
+                const bounds = newStrip.getBoundingClientRect();
+                const tabBounds = selected.getBoundingClientRect();
+                const left = bounds.left + newStrip.clientLeft;
+                const right = left + newStrip.clientWidth;
+                const clippedLeft = tabBounds.left < left;
+                const clippedRight = tabBounds.right > right;
+                if (clippedLeft !== clippedRight) {
+                    const alignLeft = tabBounds.width <= newStrip.clientWidth ? clippedLeft : clippedRight;
+                    newStrip.scrollLeft += alignLeft ? tabBounds.left - left : tabBounds.right - right;
+                }
+                this.revealedSelectedTab = true;
+            }
+        }
+    }
+
+    private tabStrip(): HTMLElement {
+        const wrap = el("div", "artifacts-tabs-wrap");
+        if (this.tabs === undefined || this.tabs.total < 2) return wrap;
+        const strip = el("div", "artifacts-tabs");
+        strip.setAttribute("role", "tablist");
+        strip.setAttribute("aria-label", "Session artifacts");
+        for (const tab of this.tabs.artifacts) {
+            const node = el("button", "artifacts-tab", tab.title) as HTMLButtonElement;
+            node.type = "button";
+            node.title = tab.title;
+            node.dataset.artifact = tab.name;
+            node.setAttribute("role", "tab");
+            node.setAttribute("aria-selected", String(tab.name === this.artifact));
+            node.tabIndex = tab.name === this.artifact ? 0 : -1;
+            node.onclick = () => { if (tab.name !== this.artifact) this.navigate(tab.name); };
+            node.onkeydown = (event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                const buttons = Array.from(strip.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                const next = (buttons.indexOf(node) + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+                buttons.forEach((button, index) => { button.tabIndex = index === next ? 0 : -1; });
+                buttons[next]?.focus();
+            };
+            strip.append(node);
+        }
+        wrap.append(strip);
+        if (this.tabs.total > this.tabs.artifacts.length) {
+            wrap.append(el("span", "artifacts-tabs-more", `${this.tabs.total - this.tabs.artifacts.length} more in the list`));
+        }
+        return wrap;
     }
 
     private header(state: ArtifactState | undefined): HTMLElement {
@@ -604,6 +729,7 @@ function blockClass(
     drafts: readonly (readonly [string, Draft])[],
 ): string {
     const classes = ["pb", `pb-${block.kind}`];
+    if (embedSource(block) !== undefined) classes.push("pb-wide");
     if (comments.some((comment) => comment.status === "open")) classes.push("pb-has-open");
     if (drafts.length > 0) classes.push("pb-active");
     return classes.join(" ");
@@ -662,7 +788,7 @@ function firstLine(text: string): string {
 }
 
 export function quoteLine(markdown: string): string {
-    // An embed has no text worth quoting, and its comments already sit beside it.
+    // An embed has no text worth quoting.
     if (embedSource({ kind: "code", text: markdown.trim(), html: "" }) !== undefined) return "";
     const lines = markdown.trim().split("\n");
     const code = /^(`{3,}|~{3,})/.test(lines[0] ?? "") ? lines.slice(1).join("\n") : markdown;
@@ -725,10 +851,18 @@ const PAGE_CSS = `
 .artifacts-row:hover { background: var(--fill); }
 .artifacts-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifacts-row-meta { color: var(--faint); font-size: 12px; white-space: nowrap; }
+.artifacts-tabs-wrap { min-width: 0; margin: 0 0 16px; }
+.artifacts-tabs { display: flex; max-width: 100%; overflow-x: auto; border-bottom: thin solid var(--vera-border); }
+.artifacts-tab { flex: 0 0 auto; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px 12px; color: var(--vera-text); border-bottom: 2px solid transparent; }
+.artifacts-tab[aria-selected="true"] { border-bottom-color: var(--vera-text); background: var(--vera-surface-selected); }
+.artifacts-tab:focus-visible { outline: 2px solid var(--vera-text); outline-offset: -2px; }
+.artifacts-tabs-more { color: var(--faint); font-size: 12px; }
 .artifacts-body { font-size: 14px; line-height: 1.6; }
 .pb { display: grid; grid-template-columns: minmax(0, 720px) 320px; column-gap: 36px; }
 .artifacts-no-margin .pb { grid-template-columns: minmax(0, 720px); justify-content: center; }
 .artifacts-no-margin .pb-margin { display: none; }
+.pb.pb-wide, .artifacts-no-margin .pb.pb-wide { grid-template-columns: minmax(0, 1fr); }
+.pb-wide .pb-margin { max-width: 720px; padding-left: 16px; }
 .pb-body { align-self: start; min-width: 0; padding: 2px 0 2px 14px; border-left: 2px solid transparent; }
 .pb-body img, .pb-body video { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: var(--radius); }
 .pb-body audio { display: block; width: 100%; max-width: 480px; margin: 8px 0; }
@@ -798,7 +932,7 @@ const PAGE_CSS = `
     .pb-margin:empty, .pb-margin:has(> .pb-add:only-child) { padding: 0; }
     .pb { position: relative; }
     .pb-body { margin-right: 34px; }
-    .artifacts-no-margin .pb-body { margin-right: 0; }
+    .pb-wide .pb-body, .artifacts-no-margin .pb-body { margin-right: 0; }
     .pb-add { position: absolute; top: 0; right: 0; opacity: 1; }
     .artifacts-meta > :last-child { display: none; }
 }
