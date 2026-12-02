@@ -235,7 +235,6 @@ export function StorageDialog({ bridge, home, onClose }: StorageDialogProps) {
                 name="storage"
                 wide
                 onClose={onClose}
-                onEscape={cleanupArea === undefined ? onClose : () => {}}
             >
                 <StorageBody
                     measurement={measurement}

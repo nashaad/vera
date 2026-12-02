@@ -1,88 +1,294 @@
 .background-tasks-pill {
     -webkit-app-region: no-drag;
-}
-
-.background-tasks-sheet {
-    width: 100%;
-    max-width: calc(var(--vera-space) * 155);
-}
-
-.background-task-group + .background-task-group {
-    margin-top: calc(var(--vera-space) * 3);
-}
-
-.background-task-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: inline-flex;
+    flex: 0 0 auto;
     gap: calc(var(--vera-space) * 1.5);
-    padding: 0;
-    margin: calc(var(--vera-space) * 1.5) 0 0;
-    list-style: none;
+    align-items: center;
+    height: calc(var(--vera-space) * 5.5);
+    padding: 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    font-variant-numeric: tabular-nums;
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
 }
 
-.background-task {
-    min-width: 0;
-    padding: calc(var(--vera-space) * 1.5);
-    border: thin solid var(--vera-border);
+.background-tasks-pill:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.background-tasks-age {
+    color: var(--vera-text-disabled);
+}
+
+.overlay-sheet.background-tasks-sheet {
+    width: min(calc(var(--vera-space) * 155), 92%);
+}
+
+.background-tasks-sheet .overlay-sheet-body {
+    gap: 0;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 4.5) calc(var(--vera-space) * 4.5);
+}
+
+/* Without this the cards shrink to fit the sheet instead of scrolling. */
+.background-tasks-sheet .overlay-sheet-body > * {
+    flex-shrink: 0;
+}
+
+.background-tasks-sheet .ghost-btn {
+    height: calc(var(--vera-space) * 6);
+    padding: 0 calc(var(--vera-space) * 2.25);
+    font-size: var(--vera-font-size-label);
     border-radius: var(--vera-radius);
 }
 
-.background-task-toggle {
+.background-tasks-section {
     display: flex;
-    gap: calc(var(--vera-space) * 1.5);
+    gap: calc(var(--vera-space) * 1.75);
     align-items: center;
     width: 100%;
-    padding: 0;
-    color: inherit;
+    padding: calc(var(--vera-space) * 3.5) calc(var(--vera-space) / 2) calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size);
     text-align: left;
     background: transparent;
     border: 0;
     cursor: pointer;
 }
 
-.background-task-toggle code {
-    flex: 1;
+.background-tasks-section:hover {
+    color: var(--vera-text);
+}
+
+.background-tasks-count,
+.background-tasks-empty {
+    color: var(--vera-text-disabled);
+}
+
+.background-tasks-empty {
+    margin: 0;
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) / 2) var(--vera-space);
+    font-size: var(--vera-font-size);
+}
+
+.background-tasks-more {
+    align-self: center;
+    margin-top: calc(var(--vera-space) * 2);
+}
+
+.background-task-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--vera-space) * 2);
+    padding: 0;
+    margin: var(--vera-space) 0 0;
+    list-style: none;
+}
+
+.background-task {
     min-width: 0;
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3.5);
     overflow: hidden;
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-lg);
+}
+
+.background-task[data-state="failed"] {
+    border-color: color-mix(in srgb, var(--vera-danger) 28%, var(--vera-border));
+}
+
+.background-task[data-state="running"],
+.background-task[data-open="true"] {
+    border-color: var(--vera-border-input);
+}
+
+.background-task > .subagent-error {
+    padding: 0 calc(var(--vera-space) * 3) calc(var(--vera-space) * 2);
+    margin: 0;
+}
+
+.background-task-row {
+    display: flex;
+    align-items: flex-start;
+}
+
+.background-task-row:hover {
+    background: var(--vera-surface-hover);
+}
+
+.background-task-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    gap: calc(var(--vera-space) * 2.75);
+    align-items: flex-start;
+    min-width: 0;
+    padding: calc(var(--vera-space) * 2.75) calc(var(--vera-space) * 3);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.background-task-glyph {
+    display: flex;
+    flex: 0 0 calc(var(--vera-space) * 4);
+    justify-content: center;
+    padding-top: calc(var(--vera-space) / 2);
+    color: var(--vera-text-disabled);
+}
+
+.background-task-glyph svg {
+    width: calc(var(--vera-space) * 3.75);
+    height: calc(var(--vera-space) * 3.75);
+}
+
+.background-task-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.background-task-command {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    color: var(--vera-text-muted);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-code);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.background-task[data-open="true"] .background-task-command {
+    -webkit-line-clamp: unset;
+    white-space: pre-wrap;
+}
+
+.background-task-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 1.5);
+    align-items: center;
+    margin-top: var(--vera-space);
+    color: color-mix(in srgb, var(--vera-text-muted) 75%, var(--vera-surface-raised));
+    font-size: var(--vera-font-size-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.background-task-meta > span + span::before {
+    content: "·";
+    margin-right: calc(var(--vera-space) * 1.5);
+    color: var(--vera-text-disabled);
+}
+
+.background-task-meta .background-task-clock {
+    color: var(--vera-link);
+}
+
+.background-task[data-state="completed"] .background-task-state {
+    color: var(--vera-text-muted);
+}
+
+.background-task[data-state="failed"] .background-task-state {
+    color: var(--vera-danger);
+}
+
+.background-task-chevron {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+    transition: transform var(--vera-motion);
+}
+
+.background-task-toggle .background-task-chevron {
+    margin-top: calc(var(--vera-space) * 0.75);
+    color: var(--vera-text-disabled);
+}
+
+[aria-expanded="true"] > .background-task-chevron {
+    transform: rotate(90deg);
+}
+
+.background-task-stop {
+    display: inline-flex;
+    flex: 0 0 calc(var(--vera-space) * 6);
+    align-items: center;
+    justify-content: center;
+    height: calc(var(--vera-space) * 6);
+    padding: 0;
+    margin: calc(var(--vera-space) * 3) calc(var(--vera-space) * 3) 0 0;
+    color: var(--vera-text-dim);
+    background: transparent;
+    border: thin solid var(--vera-border-input);
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.background-task-stop svg {
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+}
+
+.background-task-stop:hover:not(:disabled) {
+    color: var(--vera-text);
+    background: var(--vera-surface-selected);
+}
+
+.background-task-stop:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.background-task-output {
+    max-height: calc(var(--vera-space) * 57.5);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3);
+    margin: 0;
+    overflow: auto;
+    color: var(--vera-text-dim);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-code);
+    line-height: 1.62;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--vera-surface-code);
+    border-top: thin solid var(--vera-border);
+}
+
+.background-task-actions {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    padding: calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 3);
+    border-top: thin solid var(--vera-border);
+}
+
+.background-task-action-icon {
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
+}
+
+.background-task-workspace {
+    min-width: 0;
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--vera-text-disabled);
+    font-size: var(--vera-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.background-task-status,
-.background-task-meta {
-    color: var(--vera-text-dim);
-    font-size: var(--vera-font-size-label);
-}
-
-.background-task-status {
-    flex-shrink: 0;
-}
-
-.background-task-status[data-running="true"] {
-    color: var(--vera-badge-text);
-}
-
-.background-task-meta,
-.background-task-actions,
-.background-tasks-pages {
-    display: flex;
-    gap: calc(var(--vera-space) * 2);
-    align-items: center;
-    margin-top: var(--vera-space);
-}
-
-.background-tasks-pages {
-    justify-content: flex-end;
-    margin-top: calc(var(--vera-space) * 2);
-}
-
-.background-task-output {
-    max-height: calc(var(--vera-space) * 30);
-    overflow: auto;
-    padding: calc(var(--vera-space) * 1.5);
-    margin: calc(var(--vera-space) * 1.5) 0 0;
-    background: var(--vera-surface);
-    border-radius: var(--vera-radius);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+.background-tasks-pill:focus-visible,
+.background-tasks-section:focus-visible,
+.background-task-toggle:focus-visible,
+.background-task-stop:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / -2);
 }

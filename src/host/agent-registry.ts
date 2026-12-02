@@ -146,12 +146,14 @@ export class AgentRegistry {
         this.processRegistry = new ManagedProcessRegistry({
             ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
             ...options.processObservations,
-            onLiveCountChanged: (id, count) => {
+            onLiveCountChanged: (id, count, oldestStartedAt) => {
                 const entry = this.agents.get(id);
                 if (entry !== undefined) {
                     entry.backgroundCommandsChangedAt = Date.now();
                     if (count === 0) delete entry.backgroundCommands;
                     else entry.backgroundCommands = count;
+                    if (count === 0 || oldestStartedAt === undefined) delete entry.backgroundCommandsOldestStartedAt;
+                    else entry.backgroundCommandsOldestStartedAt = oldestStartedAt;
                 }
                 this.notifyRosterChanged();
             },

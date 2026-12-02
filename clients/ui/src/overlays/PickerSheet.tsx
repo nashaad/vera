@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { PaletteRow } from "./CommandPalette.tsx";
 import { rankItems, type PaletteItem, type RankedItem } from "./palette.ts";
+import { escapeTopSheet, useSheetLayer } from "./sheetStack.ts";
 import type { PickerRequest } from "./store.ts";
 
 const CUT_NOTE = "More items are available than this list shows.";
@@ -28,6 +29,7 @@ export interface PickerSheetProps {
 export function PickerSheet({ request, onClose }: PickerSheetProps) {
     const [query, setQuery] = useState("");
     const [active, setActive] = useState(0);
+    useSheetLayer({ close: onClose });
     const listRef = useRef<HTMLDivElement>(null);
     const items = useMemo(() => itemsOf(request), [request]);
     const ranked = useMemo(() => rankItems(items, query, items.length), [items, query]);
@@ -45,7 +47,7 @@ export function PickerSheet({ request, onClose }: PickerSheetProps) {
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === "Escape") {
             event.preventDefault();
-            onClose();
+            escapeTopSheet();
             return;
         }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {

@@ -32,6 +32,7 @@ export function CloseDirtyFilesSheet({ labels, busy, error, onSave, onDiscard, o
             Icon={WarningIcon}
             onClose={onCancel}
             name="close-dirty-files"
+            prompt
             foot={(
                 <>
                     <div className="session-sheet-foot-row">

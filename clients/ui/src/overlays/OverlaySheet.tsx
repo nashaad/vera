@@ -1,6 +1,7 @@
-import { useEffect, type ComponentType, type ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { XIcon } from "../components/Icons.tsx";
+import { useSheetLayer } from "./sheetStack.ts";
 
 export interface OverlaySheetProps {
     readonly title: ReactNode;
@@ -9,6 +10,8 @@ export interface OverlaySheetProps {
     readonly lead?: ReactNode;
     readonly onClose: () => void;
     readonly onEscape?: () => void;
+    // A sheet that asks for an answer: it stacks on the open sheet instead of replacing it.
+    readonly prompt?: boolean;
     readonly children: ReactNode;
     readonly head?: ReactNode;
     // Buttons for the bottom row; omitted sheets have no foot.
@@ -21,19 +24,14 @@ export interface OverlaySheetProps {
 }
 
 // The frame every window-wide sheet shares: scrim, head with a close button, body and an optional foot.
-export function OverlaySheet({ title, Icon, lead, onClose, onEscape, children, head, foot, wide = false, className, name }: OverlaySheetProps) {
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") (onEscape ?? onClose)();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose, onEscape]);
+export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = false, children, head, foot, wide = false, className, name }: OverlaySheetProps) {
+    useSheetLayer({ close: onClose, escape: onEscape, prompt });
 
     const titleId = `overlay-${name}-title`;
     return (
         <div
             className="sheet-scrim"
+            data-prompt={prompt || undefined}
             onClick={(event) => {
                 if (event.target === event.currentTarget) onClose();
             }}

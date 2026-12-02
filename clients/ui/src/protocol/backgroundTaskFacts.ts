@@ -11,6 +11,7 @@ export interface BackgroundTaskRow extends BackgroundTaskCursor {
     readonly exitCode?: number;
     readonly exitObservationFailed?: boolean;
     readonly terminationError?: string;
+    readonly stopped?: true;
     readonly sessionName?: string;
     readonly workspace: string;
     readonly chat?: true;
@@ -19,6 +20,7 @@ export interface BackgroundTaskRow extends BackgroundTaskCursor {
 export interface BackgroundTaskPage {
     readonly commands: readonly BackgroundTaskRow[];
     readonly runningCount: number;
+    readonly oldestRunningStartedAt?: number;
     readonly hasMore: boolean;
     readonly nextCursor?: BackgroundTaskCursor;
     readonly unavailable: number;
@@ -66,6 +68,7 @@ export function isBackgroundTaskResponse(value: unknown): value is BackgroundTas
     if (Array.isArray(result.commands)) {
         return result.commands.length <= 50 && typeof result.runningCount === "number" && Number.isSafeInteger(result.runningCount)
             && result.runningCount >= 0 && typeof result.hasMore === "boolean"
+            && optionalNumber(result.oldestRunningStartedAt)
             && typeof result.unavailable === "number" && Number.isSafeInteger(result.unavailable) && result.unavailable >= 0
             && (result.nextCursor === undefined || (object(result.nextCursor) && typeof result.nextCursor.sessionId === "string" && typeof result.nextCursor.processId === "string"))
             && (!result.hasMore || result.nextCursor !== undefined)
@@ -76,6 +79,7 @@ export function isBackgroundTaskResponse(value: unknown): value is BackgroundTas
                 && optionalNumber(row.finishedAt) && optionalNumber(row.exitCode)
                 && optionalString(row.sessionName) && optionalString(row.terminationError)
                 && (row.chat === undefined || row.chat === true)
+                && (row.stopped === undefined || row.stopped === true)
                 && (row.exitObservationFailed === undefined || typeof row.exitObservationFailed === "boolean"));
     }
     return typeof result.processId === "string" && typeof result.command === "string"

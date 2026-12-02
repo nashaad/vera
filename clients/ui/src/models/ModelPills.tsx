@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { PILL_DONE, usePillRequests } from "../composer/slash/pillRequests.ts";
+import { promptShown } from "../overlays/sheetStack.ts";
 import type { ModelControls } from "./controls.ts";
 import { EffortPill } from "./EffortPill.tsx";
 import { ModelPill } from "./ModelPill.tsx";
@@ -31,6 +32,7 @@ export function ModelPills({ controls }: ModelPillsProps) {
         return () => session?.removeEventListener(OPEN_MODEL_DEFAULTS_EVENT, openDefaults);
     }, []);
     usePillRequests("models", () => {
+        if (promptShown()) return PILL_DONE;
         if (controls.settings === undefined) return { done: false, message: "The models have not loaded yet" };
         setOnSubagentsChanged(undefined);
         setInitialTab("All models");

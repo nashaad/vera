@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 
 import { ArrowLeftIcon, LayersIcon, SearchIcon, XIcon } from "../../components/Icons.tsx";
 import { parseModelSettings, type ModelEntry } from "../../models/settings.ts";
+import { useSheetLayer } from "../../overlays/sheetStack.ts";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { KeyStep } from "./provider-wizard/KeyStep.tsx";
 import { loadProviderModels } from "./provider-wizard/load-models.ts";
@@ -69,11 +70,10 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
         sheet.current?.querySelector<HTMLElement>(selector)?.focus();
     }, [step, providersLoaded]);
 
-    useLayoutEffect(() => {
-        const onKey = (event: globalThis.KeyboardEvent): void => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
+    useSheetLayer({
+        close: onClose,
+        prompt: true,
+        escape: () => {
             if (busy) {
                 requestVersion.current += 1;
                 if (selected?.methods.includes("browser")) bridge?.cancelProviderSignIn();
@@ -81,10 +81,8 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
             }
             if (step === "provider") onClose();
             else { setError(undefined); setStep(step === "model" ? "key" : "provider"); }
-        };
-        window.addEventListener("keydown", onKey, true);
-        return () => window.removeEventListener("keydown", onKey, true);
-    }, [bridge, busy, onClose, selected, step]);
+        },
+    });
 
     useEffect(() => {
         let live = true;
@@ -270,7 +268,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
     if (!providersLoaded) return null;
 
     return (
-        <div className="provider-wizard-scrim">
+        <div className="provider-wizard-scrim" data-prompt="true">
             <div ref={sheet} className="provider-wizard-sheet" role="dialog" aria-modal="true" aria-label={step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`} onKeyDown={onSheetKeyDown}>
                 <header className="provider-wizard-head">
                     <button type="button" aria-label="Back" onClick={() => { if (step === "provider") onClose(); else goTo(step === "model" ? "key" : "provider"); }}><ArrowLeftIcon /></button>

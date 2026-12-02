@@ -33,7 +33,7 @@ import { trashAcrossOwners, type PreparedTrash } from "./trash.ts";
 import { closeAcrossOwners } from "./close.ts";
 import { recoveryFileStamp, sameRecoveryFile, type RecoveryFileStamp } from "./recovery-file.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
-import { BACKGROUND_COMMAND_PAGE_SIZE, compareBackgroundCommands, type BackgroundCommandPage, type BackgroundCommandRequest, type BackgroundCommandResult } from "../background-commands.ts";
+import { BACKGROUND_COMMAND_PAGE_SIZE, compareBackgroundCommands, oldestRunning, type BackgroundCommandPage, type BackgroundCommandRequest, type BackgroundCommandResult } from "../background-commands.ts";
 export type { RoutedSession, SessionEndpoint, SessionResumeOptions, SessionSnapshot } from "./session-endpoint.ts";
 
 export class SessionTransferReservationsChanged extends Error {}
@@ -1075,6 +1075,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return {
             commands: selected,
             runningCount: available.reduce((sum, page) => sum + page.runningCount, 0),
+            ...oldestRunning(available.map((page) => page.oldestRunningStartedAt)),
             hasMore: nextCursor !== undefined,
             ...(nextCursor === undefined ? {} : { nextCursor }),
             unavailable: pages.length - available.length + available.reduce((sum, page) => sum + page.unavailable, 0),

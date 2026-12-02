@@ -1,6 +1,5 @@
-import { useEffect } from "react";
-
 import { ClockIcon, XIcon } from "../components/Icons.tsx";
+import { useSheetLayer } from "../overlays/sheetStack.ts";
 import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { useRouter } from "../pages/router.tsx";
 import { sessionPlace } from "../pages/routes.ts";
@@ -17,19 +16,8 @@ export interface SheetProps {
     readonly onClose: () => void;
 }
 
-// Escape closes the sheet. The sheet is a dialog over the page, so the page never sees the key.
-export function useEscapeClose(onClose: () => void): void {
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
-}
-
-export function TasksSheet({ session, onClose }: SheetProps) {
-    useEscapeClose(onClose);
+export function SubagentsSheet({ session, onClose }: SheetProps) {
+    useSheetLayer({ close: onClose });
     return (
         <div
             className="sheet-scrim"
@@ -37,23 +25,16 @@ export function TasksSheet({ session, onClose }: SheetProps) {
                 if (event.target === event.currentTarget) onClose();
             }}
         >
-            <div className="sheet tasks-sheet" role="dialog" aria-modal="true" aria-label="Background tasks">
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Subagents">
                 <div className="sheet-head">
                     <ClockIcon className="tasks-head-icon" />
-                    <span className="sheet-title">Background tasks</span>
+                    <span className="sheet-title">Subagents</span>
                     <button type="button" className="sheet-x" onClick={onClose} aria-label="Close">
                         <XIcon />
                     </button>
                 </div>
                 <div className="sheet-body tasks-body">
-                    <section className="tasks-section" aria-labelledby="tasks-subagents-heading">
-                        <h3 id="tasks-subagents-heading" className="tasks-heading">Subagents</h3>
-                        <SubagentList session={session} onClose={onClose} />
-                    </section>
-                    <section className="tasks-section" aria-labelledby="tasks-shell-heading">
-                        <h3 id="tasks-shell-heading" className="tasks-heading">Shell processes</h3>
-                        <p className="view-empty">Use Tasks in the window title bar for shell commands.</p>
-                    </section>
+                    <SubagentList session={session} onClose={onClose} />
                 </div>
             </div>
         </div>

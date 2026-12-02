@@ -3,12 +3,12 @@ import { useViewEnvironment } from "../views/env.tsx";
 import type { ActiveSession } from "./activeSession.ts";
 import { runningChildCount } from "./subagents.ts";
 
-export interface TasksIndicatorProps {
+export interface SubagentsIndicatorProps {
     readonly session: ActiveSession;
     readonly onOpen: () => void;
 }
 
-export function TasksIndicator({ session, onOpen }: TasksIndicatorProps) {
+export function SubagentsIndicator({ session, onOpen }: SubagentsIndicatorProps) {
     const { connection } = useViewEnvironment();
     const count = runningChildCount(connection.sessionRows ?? [], session.agentId, session.watch.background);
     if (count === 0) return null;
@@ -16,8 +16,8 @@ export function TasksIndicator({ session, onOpen }: TasksIndicatorProps) {
         <button
             type="button"
             className="tasks-pill"
-            title="Background tasks"
-            aria-label={`${count} background ${count === 1 ? "task" : "tasks"} running`}
+            title="Subagents"
+            aria-label={`${count} ${count === 1 ? "subagent" : "subagents"} running`}
             onClick={onOpen}
         >
             <ClockIcon className="tasks-pill-icon" />
