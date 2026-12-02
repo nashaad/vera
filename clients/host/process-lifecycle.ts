@@ -1,6 +1,7 @@
 import { createHostLogger, type HostLog } from "../../src/host/host-log.ts";
 import type { HostIdentity } from "../../src/host/protocol.ts";
 import type { ResidentHost } from "../../src/host/runtime.ts";
+import { HostStartCancellation } from "../../src/release/host-start-cancellation.ts";
 
 // Keep under the SIGTERM grace in src/host/force-stop.ts, or an upgrade reports this host as still running.
 export const HOST_CLOSE_DEADLINE_MS = 2_500;
@@ -25,7 +26,7 @@ export interface ResidentHostProcessOptions {
     readonly log?: HostLog;
     readonly identity?: Pick<HostIdentity, "pid" | "started_at" | "build_id">;
     // Runs after a failed or clean close and before exit. A timed-out close skips it, since that host may still serve.
-    readonly afterClose?: () => Promise<void>;
+    readonly afterClose?: (cancellation: HostStartCancellation) => Promise<void>;
     readonly afterCloseDeadlineMs?: number;
 }
 
@@ -112,16 +113,26 @@ export async function runResidentHostProcess(
             && options.afterClose !== undefined) {
             let timer: ReturnType<typeof setTimeout> | undefined;
             const afterCloseMs = options.afterCloseDeadlineMs ?? AFTER_CLOSE_DEADLINE_MS;
+            const cancellation = new HostStartCancellation();
+            const timeout = new Error(
+                `The update hand-off did not finish within ${afterCloseMs} ms.`,
+            );
             try {
                 await Promise.race([
-                    options.afterClose(),
+                    options.afterClose(cancellation),
                     new Promise<never>((_resolve, reject) => {
-                        timer = setTimeout(() => reject(new Error(
-                            `The update hand-off did not finish within ${afterCloseMs} ms; exiting so the next vera can start a host.`,
-                        )), afterCloseMs);
+                        timer = setTimeout(() => reject(timeout), afterCloseMs);
                     }),
                 ]);
             } catch (error) {
+                if (error === timeout) {
+                    try {
+                        await cancellation.cancel(timeout);
+                    } catch (cleanupError) {
+                        exitCode = 1;
+                        process.stderr.write(`${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}\n`);
+                    }
+                }
                 process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
             } finally {
                 clearTimeout(timer);
