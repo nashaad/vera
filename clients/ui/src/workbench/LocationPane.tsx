@@ -1,8 +1,13 @@
+import type { Ref } from "react";
+
 import { HeaderToggle } from "../components/HeaderToggle.tsx";
 import { LOCATION_SIZES, LOCATION_TITLES, type LocationId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { useArcSources } from "../pages/arc/sources.tsx";
+import { SideContentMove } from "./ContentControls.tsx";
+import { contentElementId } from "./content-id.ts";
 import { useWorkbench } from "./context.tsx";
+import { isMovableContent } from "./state.ts";
 import { canDropInLocation, draggedContainer, useDrag, useDropTarget } from "./drag.tsx";
 import { SidebarFoot } from "./SidebarFoot.tsx";
 import { SidebarNav } from "./SidebarNav.tsx";
@@ -15,11 +20,12 @@ import { ViewStack } from "./ViewStack.tsx";
 
 export interface LocationPaneProps {
     readonly location: LocationId;
+    readonly bodyRef?: Ref<HTMLDivElement>;
 }
 
 // The pane for one location, with its container switcher: rows under the sidebar's top row,
 // tabs above the panel, and in the right pane's top row the pane's own tabs, the "+" and the toggle.
-export function LocationPane({ location }: LocationPaneProps) {
+export function LocationPane({ location, bodyRef }: LocationPaneProps) {
     const { layout, dispatch } = useWorkbench();
     const { savedFilters } = useArcSources();
     const resolved = layout.locations[location];
@@ -51,14 +57,16 @@ export function LocationPane({ location }: LocationPaneProps) {
 
     const body = (
         <div
+            ref={bodyRef}
             className="location-body"
+            aria-owns={location === "rightPane" ? resolved.tabs.filter((tab) => isMovableContent(tab.container.id)).map((tab) => contentElementId(tab.id)).join(" ") || undefined : undefined}
             data-drop={drop.over ? "over" : drop.active ? "available" : undefined}
             onDragOver={drop.props.onDragOver}
             onDragLeave={drop.props.onDragLeave}
             onDrop={drop.props.onDrop}
         >
             {location === "rightPane"
-                ? resolved.tabs.map((tab) => (
+                ? resolved.tabs.filter((tab) => !isMovableContent(tab.container.id)).map((tab) => (
                     <PaneTabContext.Provider key={tab.id} value={tab.id}>
                         <ViewStack container={tab.container} tab={tab.id} active={tab.id === resolved.activeTab?.id} />
                     </PaneTabContext.Provider>
@@ -95,6 +103,7 @@ export function LocationPane({ location }: LocationPaneProps) {
                     <Switcher location="rightPane" variant="pills" />
                     <PaneLauncher />
                     <span className="spacer" />
+                    <SideContentMove />
                     <HeaderToggle location="rightPane" />
                 </div>
             ) : null}

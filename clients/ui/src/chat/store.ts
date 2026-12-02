@@ -2,13 +2,13 @@ import { useSyncExternalStore } from "react";
 
 import { CHAT_PANE_LIMIT, chatPane, type ChatPane } from "../protocol/panes.ts";
 
-export type ChatKind = "help" | "sidekick";
+export type ChatKind = "help" | "sidekick" | "session";
 
 export interface ChatEntry {
     readonly kind: ChatKind;
     readonly agentId: string;
     // The watch pane this tab uses; no two open Chat tabs share one.
-    readonly pane: ChatPane;
+    readonly pane: "main" | ChatPane;
     // The tab's title until the session names itself.
     readonly title: string;
     readonly folder: string | undefined;
@@ -27,8 +27,8 @@ function set(next: ReadonlyMap<string, ChatEntry>): void {
     for (const listener of listeners) listener();
 }
 
-function freePane(): ChatPane | undefined {
-    const used = new Set([...entries.values()].map((entry) => entry.pane));
+function freePane(source: ReadonlyMap<string, ChatEntry> = entries): ChatPane | undefined {
+    const used = new Set([...source.values()].map((entry) => entry.pane));
     for (let slot = 0; slot < CHAT_PANE_LIMIT; slot += 1) {
         const pane = chatPane(slot);
         if (!used.has(pane)) return pane;
@@ -46,10 +46,23 @@ export const chatTabs = {
     get: (tab: string): ChatEntry | undefined => entries.get(tab),
     // Undefined when every pane is taken.
     add: (tab: string, seed: ChatSeed): ChatEntry | undefined => {
+        const existing = entries.get(tab);
+        if (existing !== undefined) return existing;
         const pane = freePane();
         if (pane === undefined) return undefined;
         const entry: ChatEntry = { ...seed, pane };
         set(new Map(entries).set(tab, entry));
+        return entry;
+    },
+    addCenter: (tab: string, seed: ChatSeed, placed?: ReadonlySet<string>): ChatEntry | undefined => {
+        const existing = entries.get(tab);
+        if (existing !== undefined) return existing;
+        const live = placed === undefined ? entries : new Map([...entries].filter(([id]) => placed.has(id)));
+        const mainUsed = [...live.values()].some((entry) => entry.pane === "main");
+        const pane = mainUsed ? freePane(live) : "main";
+        if (pane === undefined) return undefined;
+        const entry: ChatEntry = { ...seed, pane };
+        set(new Map(live).set(tab, entry));
         return entry;
     },
     // Points a tab at another session; its pane stays.
@@ -62,6 +75,12 @@ export const chatTabs = {
         if (!tabs.some((tab) => entries.has(tab))) return;
         const next = new Map(entries);
         for (const tab of tabs) next.delete(tab);
+        set(next);
+    },
+    dropIfSame: (tab: string, entry: ChatEntry): void => {
+        if (entries.get(tab) !== entry) return;
+        const next = new Map(entries);
+        next.delete(tab);
         set(next);
     },
     // The tab holding the sidekick of a session, if it has one open.

@@ -68,6 +68,7 @@ describe("the slash entries", () => {
         registerSessionCommands(registry);
         registerSessionWindowCommands(registry, {
             navigate: () => {},
+            leaveSession: () => {},
             parentRoute: () => undefined,
             bridge: () => undefined,
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),

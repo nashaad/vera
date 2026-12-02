@@ -1,3 +1,5 @@
+import { isAnnexPath } from "../browser/address.ts";
+import { pagePathOfKind } from "../pagepane/kinds.ts";
 import {
     clampSize,
     defaultLayout,
@@ -76,10 +78,30 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
     };
 }
 
+function isDurablePage(container: string): boolean {
+    const path = pagePathOfKind(container);
+    return path !== undefined && isAnnexPath(path) && !/[?#]/.test(path);
+}
+
 // What is written to disk: tabs of kinds that do not survive a restart are left out, and the pane's
 // active tab moves to a neighbour when it was one of them.
 export function forSave(state: LayoutState, transient: (container: string) => boolean): LayoutState {
-    return dropTabs(state, (tab) => transient(tab.container));
+    const withoutTransient = dropTabs(state, (tab) => transient(tab.container));
+    const center = withoutTransient.center;
+    if (center === undefined || (isDurablePage(center.container) && !transient(center.container))) {
+        return withoutTransient;
+    }
+    const { center: _transient, ...saved } = withoutTransient;
+    return saved;
+}
+
+function parseCenter(value: unknown, tabs: readonly PaneTab[]): PaneTab | undefined {
+    const saved = record(value);
+    const id = idOf(saved?.id);
+    const container = idOf(saved?.container);
+    if (id === undefined || container === undefined || !isDurablePage(container)) return undefined;
+    if (tabs.some((tab) => tab.id === id)) return undefined;
+    return { id, container };
 }
 
 // Returns undefined when the value is not a layout this build can read. Fields that are
@@ -135,6 +157,7 @@ export function parseLayout(value: unknown): LayoutState | undefined {
     }
 
     const { tabs, recentTabs, tabSeq, active } = parseTabs(source, locations.rightPane.active);
+    const center = parseCenter(source.center, tabs);
     const { active: _saved, ...rightPane } = locations.rightPane;
     locations.rightPane = active === undefined ? rightPane : { ...rightPane, active };
 
@@ -146,9 +169,10 @@ export function parseLayout(value: unknown): LayoutState | undefined {
         viewContainer,
         viewOrder,
         hiddenContainers: idList(source.hiddenContainers),
+        ...(center === undefined ? {} : { center }),
         tabs,
         recentTabs,
-        tabSeq,
+        tabSeq: Math.max(tabSeq, highestTabNumber(center === undefined ? [] : [center])),
         hiddenViews: idList(source.hiddenViews),
         collapsedViews: idList(source.collapsedViews),
         arcGroupCollapsed: source.arcGroupCollapsed === true,

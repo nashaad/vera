@@ -9,7 +9,7 @@ export function reloadPage(nativeFocused = false): void {
     }
     const focused = document.activeElement;
     const target = buttons.find((button) => button.closest(".browser, .file-preview")?.contains(focused))
-        ?? buttons.find((button) => button.closest('[data-location="rightPane"]') !== null)
+        ?? buttons.find((button) => button.closest('[data-location="rightPane"], [data-placement="rightPane"]') !== null)
         ?? buttons[0];
     target?.click();
 }

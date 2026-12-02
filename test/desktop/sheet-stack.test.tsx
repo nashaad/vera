@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, type ReactNode } from "react";
+import { act, useRef, useState, type ReactNode } from "react";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { Overlays } from "../../clients/ui/src/overlays/Overlays.tsx";
@@ -11,6 +11,17 @@ import { BackgroundTasks } from "../../clients/ui/src/session/BackgroundTasks.ts
 import { closeBackgroundTasks, openBackgroundTasks } from "../../clients/ui/src/session/backgroundTasksPanel.ts";
 import { QuitBackgroundCommandsSheet } from "../../clients/ui/src/session/QuitBackgroundCommandsSheet.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
+import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction } from "../../clients/ui/src/workbench/state.ts";
+
+function TestRouter({ commands, children }: { readonly commands: CommandRegistry; readonly children: ReactNode }) {
+    const [state, setState] = useState(initialWorkbenchState);
+    const current = useRef(state);
+    const propose = (action: WorkbenchAction) => reduceWorkbench(current.current, action, { containers: [], views: [] });
+    const dispatch = (action: WorkbenchAction) => { current.current = propose(action); setState(current.current); };
+    return <RouterProvider commands={commands} layoutDispatch={(action) => dispatch({ type: "layout", action })}
+        loaded workbench={state} restoredSessionId={undefined} dispatchWorkbench={dispatch}
+        getWorkbench={() => current.current} proposeWorkbench={propose}>{children}</RouterProvider>;
+}
 
 test("@core opening a sheet replaces the one already open", async () => {
     await withSheets(async ({ shown, run, escape }) => {
@@ -110,9 +121,9 @@ async function withSheets(body: (controls: SheetControls) => Promise<void>): Pro
             </div>
         );
         root.render(<ViewEnvContext.Provider value={environment}>
-            <RouterProvider commands={commands} layoutDispatch={() => {}}>
+            <TestRouter commands={commands}>
                 <BackgroundTasks /><Overlays commands={commands} />{prompt}
-            </RouterProvider>
+            </TestRouter>
         </ViewEnvContext.Provider>);
     };
     const run = async (action: () => void) => { await act(async () => { action(); }); };

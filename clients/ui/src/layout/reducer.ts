@@ -94,7 +94,7 @@ export function reduceLayout(
         case "resetContainer":
             return resetContainer(state, registry, action.container);
         case "resetLayout":
-            return defaultLayout();
+            return state.center === undefined ? defaultLayout() : { ...defaultLayout(), center: state.center, tabSeq: state.tabSeq };
     }
 }
 
@@ -155,7 +155,7 @@ function addTab(
     background = false,
 ): LayoutState {
     if (!canOpenTab(layout, containerId)) return state;
-    if (requested !== undefined && state.tabs.some((tab) => tab.id === requested)) return state;
+    if (requested !== undefined && (state.center?.id === requested || state.tabs.some((tab) => tab.id === requested))) return state;
     const fresh = nextTabId(state);
     const tab: PaneTab = { id: requested ?? fresh.id, container: containerId };
     const added = {

@@ -7,10 +7,14 @@ import { useRouter } from "../pages/router.tsx";
 import { routeTitle, sameRoute } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { LOCATION_SIZES, MAIN_MIN_WIDTH, type LocationId } from "../layout/model.ts";
+import { CenterContentStrip, ContentMoveCommands } from "./ContentControls.tsx";
+import { contentElementId } from "./content-id.ts";
 import { DropStrip } from "./DropStrip.tsx";
+import { LiveContent } from "./LiveContent.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { LocationPane } from "./LocationPane.tsx";
 import { Sash } from "./Sash.tsx";
+import { rightPaneAllowed } from "./state.ts";
 import { restoreWindowFill, useWindowFillEscape } from "./WindowFillButton.tsx";
 
 function SizedSash({ location, direction }: { readonly location: LocationId; readonly direction: 1 | -1 }) {
@@ -41,9 +45,12 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const sidebar = useIsShown("sidebar");
     const rightPane = useIsShown("rightPane");
     const panel = useIsShown("panel");
-    const { route } = useRouter();
-    const showRightPane = route.kind !== "settings";
+    const { route, workbench } = useRouter();
+    const showRightPane = rightPaneAllowed(workbench);
     const active = useActiveSession();
+    const [root, setRoot] = useState<HTMLDivElement | null>(null);
+    const [center, setCenter] = useState<HTMLElement | null>(null);
+    const [rightBody, setRightBody] = useState<HTMLDivElement | null>(null);
     const [arcTitle, setArcTitle] = useState<{ taskId: string; title: string }>();
     const updateArcTitle = useCallback((taskId: string, title: string) => setArcTitle({ taskId, title }), []);
     const arcFallback = route.kind === "arcTask" ? arcTaskTitleFallback(route.taskId) : "";
@@ -60,7 +67,8 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
         previousPage.current = route;
     }, [route]);
     return (
-        <ArcTaskTitleContext.Provider value={updateArcTitle}><div className="workbench">
+        <ArcTaskTitleContext.Provider value={updateArcTitle}><div className="workbench" ref={setRoot}>
+            <ContentMoveCommands />
             {sidebar ? (
                 <>
                     <LocationPane location="sidebar" />
@@ -79,8 +87,10 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                 {banner}
                 <div className="stage-body">
                     <div className="center" style={{ minWidth: MAIN_MIN_WIDTH }}>
-                        <main className="main" aria-label="Main" data-page={route.kind}>
-                            <MainPage route={route} platform={platform} />
+                        <CenterContentStrip />
+                        <main className="main" aria-label="Main" data-page={route.kind} ref={setCenter}
+                            aria-owns={workbench.layout.center === undefined ? undefined : contentElementId(workbench.layout.center.id)}>
+                            <MainPage route={route} platform={platform} renderContent={false} />
                         </main>
                         {panel ? (
                             <>
@@ -97,9 +107,10 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
             {rightPane ? (
                 <div className="right-pane-slot" hidden={!showRightPane}>
                     {showRightPane ? <SizedSash location="rightPane" direction={-1} /> : null}
-                    <LocationPane location="rightPane" />
+                    <LocationPane location="rightPane" bodyRef={setRightBody} />
                 </div>
             ) : null}
+            <LiveContent root={root} center={center} rightPane={rightBody} rightVisible={showRightPane} />
         </div></ArcTaskTitleContext.Provider>
     );
 }

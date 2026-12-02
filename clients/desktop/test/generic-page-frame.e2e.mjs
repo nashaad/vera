@@ -28,11 +28,11 @@ async function assertGenericPage(expectedLabel) {
     const tab = pane.locator('[data-tab][data-container="page.generic"][data-active="true"]');
     await tab.waitFor({ timeout: 15_000 });
     await until(`${expectedLabel} selected in the right pane`, async () => await tab.getAttribute("aria-label") === expectedLabel);
-    await pane.locator("iframe:visible").waitFor({ timeout: 15_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').waitFor({ timeout: 15_000 });
     if (await pane.locator('input[aria-label="Address"]:visible').count() !== 0) {
         throw new Error(`${expectedLabel} opened in the Browser instead of a PageFrame tab.`);
     }
-    await page.frameLocator('[data-location="rightPane"] iframe:visible').getByText("Crow page content").waitFor({ timeout: 30_000 });
+    await page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe:visible').getByText("Crow page content").waitFor({ timeout: 30_000 });
     const browserState = await page.evaluate(() => window.veraDesktop.browser("state"));
     if (browserState.tabs.length !== 0) throw new Error(`${expectedLabel} created a Browser tab.`);
     const externalOpens = await app.evaluate(() => globalThis.externalOpenRequests);
@@ -87,9 +87,9 @@ try {
     await pagesPicker.getByRole("textbox", { name: "Vera's Pages" }).fill("Plain page");
     await pagesPicker.locator(".palette-row", { hasText: "Plain page" }).click();
     await assertGenericPage("Plain page");
-    await pane.locator('[data-page-reload]').click();
-    await page.frameLocator('[data-location="rightPane"] iframe:visible').getByText("Crow page content").waitFor({ timeout: 30_000 });
-    await pane.getByRole("button", { name: "Open in your browser" }).click();
+    await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) [data-page-reload]').click();
+    await page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe:visible').getByText("Crow page content").waitFor({ timeout: 30_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden])').getByRole("button", { name: "Open in your browser" }).click();
     await until("explicit external page open", async () => (await app.evaluate(() => globalThis.externalOpenRequests)).length === 1);
     await app.evaluate(() => { globalThis.externalOpenRequests = []; });
 
@@ -109,7 +109,7 @@ try {
     await address.press("Enter");
     const unlisted = pane.locator('[data-tab][data-container="page.generic"][data-active="true"]');
     await until("unlisted page tab title", async () => await unlisted.getAttribute("aria-label") === "/unlisted?crow=1");
-    await pane.locator('iframe[title="/unlisted?crow=1"]').waitFor({ timeout: 15_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) iframe[title="/unlisted?crow=1"]').waitFor({ timeout: 15_000 });
     if (await app.evaluate(() => globalThis.externalOpenRequests.length) !== 0) throw new Error("An unlisted annex address requested an external open.");
 
     await pane.getByRole("tab", { name: "Browser" }).click();
@@ -117,7 +117,7 @@ try {
     await address.press("Enter");
     const listing = pane.locator('[data-tab][data-container="page.generic"][data-active="true"]');
     await until("annex page listing tab", async () => await listing.getAttribute("aria-label") === "/api/pages");
-    const listingBody = page.frameLocator('[data-location="rightPane"] iframe:visible').locator("body");
+    const listingBody = page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe:visible').locator("body");
     await until("annex page listing content", async () => (await listingBody.textContent())?.includes("test.pages") === true);
     const genericCount = await pane.locator('[data-tab][data-container="page.generic"]').count();
     await pane.getByRole("tab", { name: "Browser" }).click();

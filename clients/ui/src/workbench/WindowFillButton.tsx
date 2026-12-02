@@ -32,7 +32,8 @@ export function useWindowFillEscape(): void {
         const restoreOnEscape = (event: KeyboardEvent): void => {
             if (!filled || event.key !== "Escape") return;
             const pane = document.querySelector('[data-location="rightPane"]');
-            if (pane?.contains(document.activeElement)) setFilled(false);
+            const live = document.querySelector('[data-placement="rightPane"]:not([hidden])');
+            if (pane?.contains(document.activeElement) || live?.contains(document.activeElement)) setFilled(false);
         };
         document.addEventListener("keydown", restoreOnEscape);
         return () => document.removeEventListener("keydown", restoreOnEscape);

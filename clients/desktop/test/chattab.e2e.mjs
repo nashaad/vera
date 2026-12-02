@@ -26,7 +26,7 @@ let app;
 const pane = '[data-location="rightPane"]';
 const strip = `${pane} [data-switcher="rightPane"]`;
 const chatTabs = () => page.locator(`${strip} [data-tab][data-container="core.chat"]`);
-const activeBody = () => page.locator(`${pane} [data-tab-body]:not([hidden])`);
+const activeBody = () => page.locator(`.live-content-layer [data-placement="rightPane"][data-tab-body]:not([hidden])`);
 const savedLayout = () => {
     const path = join(trial.home, "machine", "desktop", "layout.json");
     return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
@@ -63,7 +63,7 @@ try {
     await attached(body);
     await body.locator(".composer-input").waitFor();
     if (await page.locator(".home-composer").count() !== 1) throw new Error("Help took over the main pane.");
-    if (await page.locator("main [data-session]").count() !== 0) throw new Error("A session opened in the main pane.");
+    if (await page.locator('.live-content-layer [data-placement="center"] [data-session]').count() !== 0) throw new Error("A session opened in the main pane.");
     if (!/Help/.test(await chatTabs().first().innerText())) throw new Error("The Chat tab is not titled Help.");
     if ((await body.locator(".session-page").getAttribute("data-pane")) === "main") throw new Error("The Chat tab reads the main pane.");
 
@@ -82,8 +82,11 @@ try {
     await page.locator('[data-pane-option="core.chat"]').click();
     await until("a second Chat tab", async () => (await chatTabs().count()) === 2);
     await attached(activeBody());
-    const ids = await page.locator(`${pane} [data-tab-body] [data-session]`).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-session")));
-    if (new Set(ids).size !== 2) throw new Error(`The two Chat tabs show ${ids.join()}.`);
+    const sessions = await page.locator('.live-content-layer [data-placement="rightPane"][data-container-body="core.chat"]').evaluateAll((nodes) =>
+        nodes.map((node) => [...node.querySelectorAll('.transcript-scroll[data-session]')].map((transcript) => transcript.getAttribute("data-session"))));
+    if (sessions.length !== 2 || sessions.some((ids) => ids.length !== 1 || !ids[0]) || new Set(sessions.map((ids) => ids[0])).size !== 2) {
+        throw new Error(`The two Chat tabs show ${JSON.stringify(sessions)}.`);
+    }
 
     // The command the Help menu runs opens a third.
     await press(app, "K", [MODIFIER]);
@@ -107,7 +110,24 @@ try {
         await help.click();
         await until("another Chat tab", async () => (await chatTabs().count()) === count + 1);
     }
-    const sessions = await page.locator(".app").getAttribute("data-sessions");
+    const bounds = await page.evaluate(() => {
+        const pane = document.querySelector('[data-location="rightPane"]');
+        const body = pane?.querySelector(".location-body");
+        const strip = pane?.querySelector('.switcher[data-variant="pills"]');
+        const live = document.querySelector('[data-placement="rightPane"]:not([hidden])');
+        if (!pane || !body || !strip || !live) return null;
+        return {
+            paneScroll: pane.scrollLeft,
+            stripOverflow: strip.scrollWidth > strip.clientWidth,
+            paneLeft: pane.getBoundingClientRect().left,
+            bodyLeft: body.getBoundingClientRect().left,
+            liveLeft: live.getBoundingClientRect().left,
+        };
+    });
+    if (!bounds || !bounds.stripOverflow || bounds.paneScroll !== 0 || Math.abs(bounds.bodyLeft - bounds.paneLeft) > 2 || Math.abs(bounds.liveLeft - bounds.bodyLeft) > 1) {
+        throw new Error(`The overflowing tab strip displaced the pane: ${JSON.stringify(bounds)}.`);
+    }
+    const sessionCount = await page.locator(".app").getAttribute("data-sessions");
     await help.click();
     await page.waitForSelector(`.toast-text:has-text("${FULL}")`, { timeout: 5_000 });
     if ((await chatTabs().count()) !== LIMIT) throw new Error("Help opened a tab past the limit.");
@@ -115,7 +135,7 @@ try {
     await page.locator("[data-pane-launcher]").click();
     if ((await page.locator('[data-pane-option="core.chat"]').getAttribute("aria-disabled")) !== "true") throw new Error("Help is offered past the Chat limit.");
     await page.keyboard.press("Escape");
-    if ((await page.locator(".app").getAttribute("data-sessions")) !== sessions) throw new Error("Help at the limit created a session.");
+    if ((await page.locator(".app").getAttribute("data-sessions")) !== sessionCount) throw new Error("Help at the limit created a session.");
 
     // The saved layout has no Chat tab, and a relaunch brings none back.
     await until("the layout on disk", async () => {

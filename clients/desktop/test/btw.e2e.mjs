@@ -52,7 +52,7 @@ let app;
 
 const pane = '[data-location="rightPane"]';
 const chatTabs = () => page.locator(`${pane} [data-switcher="rightPane"] [data-tab][data-container="core.chat"]`);
-const side = () => page.locator(`${pane} .chat-view[data-chat="sidekick"]`);
+const side = () => page.locator(`.live-content-layer [data-placement="rightPane"] .chat-view[data-chat="sidekick"]`);
 const processes = () => app.evaluate(({ app: electron }, service) => ({
     started: globalThis.utilityStarts[service] ?? 0,
     running: electron.getAppMetrics().filter((metric) => metric.name === service).length,
@@ -122,9 +122,9 @@ try {
     if (!sideRequest.text.includes(FIRST)) throw new Error("The question did not reach the sidekick.");
     if (!sideRequest.text.includes("Hello crow")) throw new Error("The sidekick did not inherit the conversation.");
     await until("the sidekick to report readonly", async () => (await side().locator(".approval-picker .pill-label").innerText()).toLowerCase().includes("read"));
-    if ((await page.locator(".approval-picker .pill-label").first().innerText()).toLowerCase().includes("read")) throw new Error("The main conversation is readonly.");
+    if ((await page.locator('.live-content-layer [data-placement="center"] .approval-picker .pill-label').innerText()).toLowerCase().includes("read")) throw new Error("The main conversation is readonly.");
     if (requests.filter((entry) => !entry.side).length !== mainRequests) throw new Error("/btw sent a request on the main conversation.");
-    const main = page.locator("main .transcript-scroll[data-session]");
+    const main = page.locator('.live-content-layer [data-placement="center"] .transcript-scroll[data-session]');
     if ((await main.innerText()).includes(FIRST)) throw new Error("The question shows in the main transcript.");
 
     const setTheme = async (theme) => {
@@ -143,8 +143,8 @@ try {
                 const box = element.getBoundingClientRect();
                 return { top: box.top, bottom: box.bottom, width: box.width };
             };
-            const main = "main .session-page .composer-wrap";
-            const side = '[data-location="rightPane"] .chat-view[data-chat="sidekick"] .composer-wrap';
+            const main = '.live-content-layer [data-placement="center"] .session-page .composer-wrap';
+            const side = '.live-content-layer [data-placement="rightPane"] .chat-view[data-chat="sidekick"] .composer-wrap';
             return {
                 mainChips: rect(`${main} .context-chips`),
                 sideChips: rect(`${side} .context-chips`),

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_TAB_LIMIT } from "../../clients/ui/src/chat/limits.ts";
 import { HELP_AGENT, HELP_TITLE, startHelpChat } from "../../clients/ui/src/chat/help.ts";
-import { CHAT_TABS_FULL, openChatTab, type ChatTabHost } from "../../clients/ui/src/chat/open.ts";
+import { CHAT_TABS_FULL, closeChatTab, openChatTab, showChatTab, type ChatTabHost } from "../../clients/ui/src/chat/open.ts";
 import { chatTabs, type ChatSeed } from "../../clients/ui/src/chat/store.ts";
 import { registerChatCommands, CHAT_COMMANDS } from "../../clients/ui/src/commands/chat-commands.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
@@ -142,6 +142,21 @@ describe("the Chat kind", () => {
         expect(chatTabs.get(tab ?? "")?.agentId).toBe("crow-1");
         expect(state().locations.rightPane.visible).toBe(true);
         expect(state().tabs.map((candidate) => candidate.id)).toEqual([tab ?? ""]);
+    });
+
+    test("@core showing or closing a centered Chat uses its center rather than opening a right tab", () => {
+        const { host, actions } = fakeHost();
+        let focused = 0;
+        let closed = 0;
+        const centered: ChatTabHost = { ...host, centerTab: "tab.center", focusCenter: () => { focused += 1; }, closeCenter: () => { closed += 1; } };
+        showChatTab(centered, "tab.center");
+        closeChatTab(centered, "tab.center");
+        expect(focused).toBe(1);
+        expect(closed).toBe(1);
+        expect(actions).toEqual([]);
+        showChatTab(centered, "tab.right");
+        closeChatTab(centered, "tab.right");
+        expect(actions).toEqual([{ type: "activateTab", tab: "tab.right" }, { type: "closeTab", tab: "tab.right" }]);
     });
 
     test("@core a Chat tab that does not fit opens nothing and leaves nothing in the store", () => {

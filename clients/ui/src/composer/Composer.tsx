@@ -12,6 +12,7 @@ export interface SessionComposerProps {
     readonly agentId: string;
     // The connection the session is watched on; the main pane unless a Chat tab shows it.
     readonly pane?: SessionPane;
+    readonly primary?: boolean;
     readonly watch: SessionWatch;
     readonly send: (line: string) => void;
     readonly folder: string | undefined;

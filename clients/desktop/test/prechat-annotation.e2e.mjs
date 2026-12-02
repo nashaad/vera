@@ -125,7 +125,7 @@ try {
     const images = user.content.filter((part) => part.type === 'image_url');
     if (images.length !== 2 || JSON.stringify(user.content).includes('A late crow') || !JSON.stringify(user.content).includes('Look at this crow')) throw new Error(`Unexpected first payload: ${JSON.stringify(user.content).slice(0, 1000)}`);
     await until('one session', async () => await page.locator('.app').getAttribute('data-sessions') === '1');
-    await until('late capture delivered', async () => await page.locator('main .page-capture-chip').count() === 1);
+    await until('late capture delivered', async () => await page.locator('.live-content-layer [data-placement="center"] .page-capture-chip').count() === 1);
     await page.getByRole('button', { name: 'New Chat', exact: true }).click();
     const secondComposer = page.locator('main .composer-input:visible');
     await secondComposer.fill('Another chat');
@@ -133,9 +133,9 @@ try {
     await until('second session', async () => await page.locator('.app').getAttribute('data-sessions') === '2');
     await add();
     await new Promise((resolve) => setTimeout(resolve, 500));
-    if (await page.locator('main .page-capture-chip').count() !== 0) throw new Error('Capture went to unrelated chat');
+    if (await page.locator('.live-content-layer [data-placement="center"] .page-capture-chip').count() !== 0) throw new Error('Capture went to unrelated chat');
     await page.locator(`.session-row[data-session="${firstId}"]`).click();
-    await page.locator('main .page-capture-chip').waitFor({ timeout: 15_000 });
+    await page.locator('.live-content-layer [data-placement="center"] .page-capture-chip').waitFor({ timeout: 15_000 });
     if (process.env.VERA_PRECHAT_PROOF) await page.screenshot({ path: `${process.env.VERA_PRECHAT_PROOF}-handoff.png` });
     await evaluate(`document.querySelector('[data-vera-annotation]').shadowRoot.querySelector('button[title="Close"]').click()`);
     await until('annotation closed', async () => await pointer.getAttribute('aria-pressed') === 'false');

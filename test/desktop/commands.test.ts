@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { LAYOUT_COMMANDS, registerLayoutCommands } from "../../clients/ui/src/commands/layout-commands.ts";
-import { containerMenu, switcherMenu, tabMenu, viewMenu, type MenuEntry } from "../../clients/ui/src/commands/menus.ts";
+import { containerMenu, MOVE_TAB_TO_CENTER, switcherMenu, tabMenu, viewMenu, type MenuEntry } from "../../clients/ui/src/commands/menus.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { registerThemeCommands, THEME_COMMANDS } from "../../clients/ui/src/commands/theme-commands.ts";
 import { defaultLayout, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
@@ -177,6 +177,14 @@ test("a right-pane tab's menu closes the tab, then offers its container's menu",
     expect(labels(menu)).toContain("Move to Panel");
     expect(labels(tabMenu(layout, "tab.2", "Docs page"))[0]).toBe("Close Docs page");
     expect(tabMenu(layout, "tab.9")).toEqual([]);
+});
+
+test("a movable tab menu offers a guarded move action", () => {
+    const state = reduceLayout(defaultLayout(), { type: "openTab", container: "c.vera" }, REGISTRY);
+    const layout = resolveLayout(state, REGISTRY);
+    expect(tabMenu(layout, "tab.1", "Vera", true)[0]).toMatchObject({ kind: "item", label: "Move to center", command: MOVE_TAB_TO_CENTER, args: { tab: "tab.1" }, disabled: false });
+    expect(tabMenu(layout, "tab.1", "Vera", false)[0]).toMatchObject({ disabled: true });
+    expect(labels(tabMenu(layout, "tab.1", "Vera"))).not.toContain("Move to center");
 });
 
 test("the right pane's switcher menu lists its containers, checked while shown", () => {

@@ -58,7 +58,7 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -121,7 +121,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         setPageCaptures((current) => current.filter((capture) => imageIds.has(capture.key)));
     }, [images]);
     useEffect(() => {
-        if (pane !== "main" || !captureReady) return undefined;
+        if (!primary || !captureReady) return undefined;
         return subscribePageCaptures(agentId, (capture) => {
             if (attachmentCount.current >= IMAGE_LIMIT) return;
             const [image] = add([capture.path]);
@@ -130,21 +130,22 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 setPageCaptures((current) => [...current, { key: image.requestId, number: image.number, capture }]);
             }
         });
-    }, [agentId, add, pane, captureReady]);
+    }, [agentId, add, primary, captureReady]);
     const ready = readyAttachments(images, watch.images);
     const models = useSessionModels(bridge, watch, send, folder);
     const slash = useSlashMenu({
         text,
         setText,
         session: { bridge, agentId, pane, send, attached, running, folder, chat },
+        primary,
         notify: setNotice,
     });
 
     useEffect(() => {
-        if (pane !== "main") return undefined;
+        if (!primary) return undefined;
         const timer = setTimeout(() => bridge.reportComposerDraft(agentId, text), DRAFT_REPORT_MS);
         return () => clearTimeout(timer);
-    }, [bridge, agentId, pane, text]);
+    }, [bridge, agentId, primary, text]);
 
     // A refusal of the last prompt sent from here gives the text back and says why.
     useEffect(() => {

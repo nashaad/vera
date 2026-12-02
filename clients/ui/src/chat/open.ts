@@ -13,6 +13,9 @@ export const CHAT_TABS_FULL = "Close a Chat tab to open another.";
 export interface ChatTabHost {
     readonly layout: ResolvedLayout;
     readonly dispatch: (action: LayoutAction) => void;
+    readonly centerTab?: string;
+    readonly focusCenter?: () => void;
+    readonly closeCenter?: () => void;
 }
 
 export function newChatTabId(): string {
@@ -34,9 +37,17 @@ export function openChatTab(host: ChatTabHost, seed: ChatSeed): string | undefin
 }
 
 export function showChatTab(host: ChatTabHost, tab: string): void {
+    if (host.centerTab === tab) {
+        host.focusCenter?.();
+        return;
+    }
     host.dispatch({ type: "activateTab", tab });
 }
 
 export function closeChatTab(host: ChatTabHost, tab: string): void {
+    if (host.centerTab === tab) {
+        host.closeCenter?.();
+        return;
+    }
     host.dispatch({ type: "closeTab", tab });
 }

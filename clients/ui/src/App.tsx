@@ -59,7 +59,7 @@ export function App() {
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
     const { annex, annexFailure, kinds: pageKinds } = useAnnexPanes(state.phase === "attached" ? state.ready : undefined);
-    const { loaded: layoutLoaded, layout, dispatch, run, commands } = useLayout(unavailable, pageKinds);
+    const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;
     const panelEmpty = layout.locations.panel.all.length === 0;
     const hidden = useMemo(
@@ -95,7 +95,7 @@ export function App() {
         <ArcSourcesProvider sources={arcSources}>
         <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
             <PageLinksProvider annex={annex} annexFailure={annexFailure}>
-            <RouterProvider commands={commands} layoutDispatch={dispatch}>
+            <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>
                 <div className="app" data-platform={platform} data-sessions={state.sessions}>

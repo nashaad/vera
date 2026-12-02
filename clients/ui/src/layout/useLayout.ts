@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { chatTabs } from "../chat/store.ts";
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
@@ -16,7 +17,10 @@ import { useImportedThemes } from "../theme/useImportedThemes.ts";
 import { defaultLayout, type LayoutState } from "./model.ts";
 import { createLayoutSaver } from "./persist.ts";
 import { forSave } from "./saved.ts";
-import { reduceLayout, type LayoutAction } from "./reducer.ts";
+import { type LayoutAction } from "./reducer.ts";
+import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
+import { readStoredSessionRoute } from "../pages/session-storage.ts";
+import { currentRoute } from "../pages/routes.ts";
 import { resolveLayout, type ResolvedLayout } from "./resolve.ts";
 
 const SAVE_DELAY_MS = 400;
@@ -30,6 +34,11 @@ export interface LayoutController {
     // False until the saved layout has been read; nothing is drawn or saved before then.
     readonly loaded: boolean;
     readonly layout: ResolvedLayout;
+    readonly workbench: WorkbenchState;
+    readonly restoredSessionId: string | undefined;
+    readonly dispatchWorkbench: (action: WorkbenchAction) => void;
+    readonly getWorkbench: () => WorkbenchState;
+    readonly proposeWorkbench: (action: WorkbenchAction) => WorkbenchState;
     readonly dispatch: (action: LayoutAction) => void;
     readonly run: (command: string, args?: unknown) => void;
     // Other parts of the window register their own commands here.
@@ -60,10 +69,12 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     }, [contributions, extraKinds]);
     // Set before paint so a pane that just turned off never draws once more.
     useLayoutEffect(() => contributions.setUnavailable(unavailable), [contributions, unavailable]);
-    const [state, setState] = useState<LayoutState>(defaultLayout);
+    const [state, setState] = useState<WorkbenchState>(() => initialWorkbenchState(defaultLayout()));
+    const stateRef = useRef(state);
+    const [restoredSessionId, setRestoredSessionId] = useState<string | undefined>();
     const [loaded, setLoaded] = useState(false);
     // The state that came from disk or the last save, so loading alone never writes.
-    const baseline = useRef<LayoutState>(state);
+    const baseline = useRef<LayoutState>(state.layout);
     // What was last written, so a change that saving leaves out, such as opening a Browser tab, writes nothing.
     const written = useRef<string | undefined>(undefined);
     const saver = useMemo(
@@ -77,22 +88,25 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         const read = bridge === undefined ? Promise.resolve(undefined) : bridge.loadLayout();
         read.catch(() => undefined).then((saved) => {
             if (cancelled) return;
-            if (saved !== undefined) {
-                baseline.current = saved;
-                written.current = JSON.stringify(saved);
-                setState(saved);
-            }
+            const session = readStoredSessionRoute();
+            const restored = initialWorkbenchState(saved ?? defaultLayout(), session, contributions.snapshot(), chatTabs.snapshot());
+            baseline.current = restored.layout;
+            if (saved !== undefined) written.current = JSON.stringify(saved);
+            stateRef.current = restored;
+            setState(restored);
+            const route = currentRoute(restored.router);
+            setRestoredSessionId(route.kind === "session" && route.agentId === session?.agentId ? route.agentId : undefined);
             setLoaded(true);
         });
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [contributions]);
 
     useEffect(() => {
-        if (!loaded || state === baseline.current) return;
-        baseline.current = state;
-        const toSave = forSave(state, (container) => contributions.keepsTabsOut(container));
+        if (!loaded || state.layout === baseline.current) return;
+        baseline.current = state.layout;
+        const toSave = forSave(state.layout, (container) => contributions.keepsTabsOut(container));
         const text = JSON.stringify(toSave);
         if (text === written.current) return;
         written.current = text;
@@ -117,11 +131,19 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         contributions.subscribe.bind(contributions),
         contributions.snapshot.bind(contributions),
     );
-    const layout = useMemo(() => resolveLayout(state, registry), [state, registry]);
+    const layout = useMemo(() => resolveLayout(state.layout, registry), [state.layout, registry]);
 
+    const getWorkbench = useCallback((): WorkbenchState => stateRef.current, []);
+    const proposeWorkbench = useCallback((action: WorkbenchAction): WorkbenchState =>
+        reduceWorkbench(stateRef.current, action, contributions.snapshot(), chatTabs.snapshot()), [contributions]);
+    const dispatchWorkbench = useCallback((action: WorkbenchAction): void => {
+        const next = proposeWorkbench(action);
+        stateRef.current = next;
+        setState(next);
+    }, [proposeWorkbench]);
     const dispatch = useCallback((action: LayoutAction): void => {
-        setState((current) => reduceLayout(current, action, contributions.snapshot()));
-    }, [contributions]);
+        dispatchWorkbench({ type: "layout", action });
+    }, [dispatchWorkbench]);
 
     const importedThemes = useImportedThemes();
     useEffect(() => registerThemeCommands(commands, switchTheme, importedThemes), [commands, importedThemes]);
@@ -146,5 +168,5 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         commands.execute(command, args);
     }, [commands]);
 
-    return { loaded, layout, dispatch, run, commands };
+    return { loaded, layout, workbench: state, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands };
 }

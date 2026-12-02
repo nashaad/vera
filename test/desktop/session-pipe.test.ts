@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { attachLine, SessionPipe } from "../../clients/desktop/src/session-pipe.ts";
+import { SessionPanes } from "../../clients/desktop/src/session-panes.ts";
 import type { DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 
 const cleanups: Array<() => void> = [];
@@ -326,6 +327,58 @@ test("@core the attached frame supplies the workspace only for its current watch
     expect(pipe.workspaceFor("agent-b")).toBeUndefined();
     pipe.unwatch();
     expect(pipe.workspaceFor("agent-b")).toBeUndefined();
+});
+
+test("@core workspace lookup uses only current main and chat attached watches", async () => {
+    const fake = serve();
+    const events: DesktopEvent[] = [];
+    const panes = new SessionPanes((event) => events.push(event), () => false);
+    cleanups.push(() => panes.close());
+    panes.connect(fake.path);
+    const main = panes.get("main")!;
+    const chat = panes.get("chat:2")!;
+    const other = panes.get("chat:3")!;
+    const subagent = panes.get("subagent")!;
+    expect(panes.get("chat:16")).toBeUndefined();
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+
+    subagent.watch("agent-a");
+    await until(() => fake.received.length === 1);
+    fake.sockets[0]!.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "/subagent" })}\n`);
+    await until(() => events.length === 1);
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+
+    main.watch("agent-a");
+    await until(() => fake.received.length === 2);
+    fake.sockets[1]!.write(`${JSON.stringify({ type: "attached", agent_id: "agent-b", workspace: "/wrong" })}\n`);
+    await until(() => events.length === 2);
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+
+    chat.watch("agent-a");
+    await until(() => fake.received.length === 3);
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+    fake.sockets[2]!.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "relative" })}\n`);
+    await until(() => events.length === 3);
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+
+    chat.watch("agent-a");
+    await until(() => fake.received.length === 4);
+    fake.sockets[3]!.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "/chat" })}\n`);
+    await until(() => panes.workspaceFor("agent-a") === "/chat");
+    expect(panes.workspaceFor("agent-b")).toBeUndefined();
+
+    other.watch("agent-a");
+    await until(() => fake.received.length === 5);
+    fake.sockets[4]!.write(`${JSON.stringify({ type: "attached", agent_id: "agent-a", workspace: "/other" })}\n`);
+    await until(() => events.length === 5);
+    expect(panes.workspaceFor("agent-a")).toBe("/chat");
+    chat.unwatch();
+    expect(panes.workspaceFor("agent-a")).toBe("/other");
+    other.watch("agent-b");
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
+    await until(() => fake.received.some((line) => JSON.parse(line).agent_id === "agent-b"));
+    panes.close();
+    expect(panes.workspaceFor("agent-a")).toBeUndefined();
 });
 
 test("a mismatched attached frame and a relative workspace are ignored", async () => {

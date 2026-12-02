@@ -212,9 +212,9 @@ export interface ApprovalAnswerContext {
     readonly modes?: readonly string[];
 }
 
-// Only the main pane's cards offer the switch to Approve for me; a Chat tab's cards leave the mode alone.
-export function paneAnswerContext(pane: SessionPane, approval: ApprovalState | undefined): ApprovalAnswerContext {
-    return approval === undefined || pane !== "main" ? {} : { mode: approval.mode, modes: approval.modes };
+// Only the primary session's cards offer the switch to Approve for me.
+export function paneAnswerContext(pane: SessionPane, approval: ApprovalState | undefined, primary = pane === "main"): ApprovalAnswerContext {
+    return approval === undefined || !primary ? {} : { mode: approval.mode, modes: approval.modes };
 }
 
 // The answers an approval offers, in order, from the shared module both clients read.

@@ -4,8 +4,10 @@ const TAB_ID = /^tab\.(\d+)$/;
 
 // The next generated tab id, and the sequence number that comes after it.
 export function nextTabId(state: LayoutState): { readonly id: string; readonly seq: number } {
-    let seq = state.tabSeq + 1;
-    while (state.tabs.some((tab) => tab.id === `tab.${seq}`)) seq += 1;
+    let seq = state.tabSeq < Number.MAX_SAFE_INTEGER ? state.tabSeq + 1 : 1;
+    while (state.center?.id === `tab.${seq}` || state.tabs.some((tab) => tab.id === `tab.${seq}`)) {
+        seq = seq < Number.MAX_SAFE_INTEGER ? seq + 1 : 1;
+    }
     return { id: `tab.${seq}`, seq };
 }
 
@@ -14,7 +16,9 @@ export function highestTabNumber(tabs: readonly PaneTab[]): number {
     let highest = 0;
     for (const tab of tabs) {
         const match = TAB_ID.exec(tab.id);
-        if (match !== null) highest = Math.max(highest, Number(match[1]));
+        if (match === null) continue;
+        const number = Number(match[1]);
+        if (Number.isSafeInteger(number)) highest = Math.max(highest, number);
     }
     return highest;
 }
