@@ -86,13 +86,17 @@
     transition: opacity var(--vera-motion), transform var(--vera-motion);
 }
 
-.view[data-collapsed="false"] .view-chevron {
+.view[data-collapsed="false"] .view-chevron,
+.nav-group-title[aria-expanded="true"] .view-chevron {
     transform: rotate(90deg);
 }
 
 .view[data-collapsed="true"] .view-chevron,
 .view-header:hover .view-chevron,
-.view-header:focus-within .view-chevron {
+.view-header:focus-within .view-chevron,
+.nav-group-title[aria-expanded="false"] .view-chevron,
+.nav-group-title:hover .view-chevron,
+.nav-group-title:focus .view-chevron {
     opacity: 1;
 }
 

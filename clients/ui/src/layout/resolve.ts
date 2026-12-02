@@ -47,6 +47,7 @@ export interface ResolvedLocation {
 }
 
 export interface ResolvedLayout {
+    readonly arcGroupCollapsed: boolean;
     readonly locations: Readonly<Record<LocationId, ResolvedLocation>>;
     readonly containers: readonly ResolvedContainer[];
     // Every tab in the layout, those of containers that are not shown included; the pane holds at most MAX_TABS.
@@ -173,7 +174,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             active: location === "rightPane" ? activeTab?.container : here.find((container) => container.id === saved.active) ?? here[0],
         };
     }
-    return { locations, containers: [...resolved.values()], tabTotal: state.tabs.length, recentTabs: state.recentTabs };
+    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], tabTotal: state.tabs.length, recentTabs: state.recentTabs };
 }
 
 export function findView(layout: ResolvedLayout, viewId: string): ResolvedView | undefined {
