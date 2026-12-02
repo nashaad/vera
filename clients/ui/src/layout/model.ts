@@ -89,6 +89,7 @@ export interface LayoutState {
     readonly tabSeq: number;
     readonly hiddenViews: readonly string[];
     readonly collapsedViews: readonly string[];
+    readonly arcGroupCollapsed: boolean;
     readonly generated: Readonly<Record<string, GeneratedContainer>>;
 }
 
@@ -110,6 +111,7 @@ export function defaultLayout(): LayoutState {
         tabSeq: 0,
         hiddenViews: [],
         collapsedViews: [],
+        arcGroupCollapsed: false,
         generated: {},
     };
 }

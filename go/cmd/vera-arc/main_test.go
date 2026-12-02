@@ -24,8 +24,15 @@ func TestWriteResult(t *testing.T) {
 		{failingWriter{n: 1}, handoff},
 		{failingWriter{n: 3}, 0},
 	} {
-		if got := writeResult(tc.writer, []byte("abc")); got != tc.want {
+		if got := writeResult(tc.writer, []byte("abc"), handoff); got != tc.want {
 			t.Errorf("writeResult = %d, want %d", got, tc.want)
+		}
+		after := tc.want
+		if after == handoff {
+			after = 1
+		}
+		if got := writeResult(tc.writer, []byte("abc"), 1); got != after {
+			t.Errorf("writeResult after a write = %d, want %d", got, after)
 		}
 	}
 }
@@ -41,8 +48,12 @@ func TestHandoff(t *testing.T) {
 	if alteredEnvironment([]string{"VERA_HOME=/tmp/test", "PATH=/usr/bin"}) {
 		t.Fatal("unrelated environment should not hand off")
 	}
-	var out bytes.Buffer
-	if got := run([]string{"arc", "task", "show", "--help"}, nil, "/does/not/exist", &out); got != handoff || out.Len() != 0 {
-		t.Fatalf("unsupported request = %d, %q", got, out.String())
+	for _, args := range [][]string{
+		{"arc", "task", "show", "--help"}, {"arc", "task", "new", "T"}, {"arc", "task", "done", "mbp-1"},
+	} {
+		var out, errOut bytes.Buffer
+		if got := run(args, nil, "/does/not/exist", &out, &errOut); got != handoff || out.Len() != 0 || errOut.Len() != 0 {
+			t.Fatalf("%q before discovery = %d, %q, %q", args, got, out.String(), errOut.String())
+		}
 	}
 }
