@@ -107,6 +107,7 @@ Use `vera arc status` to see the store status, `vera arc place` to see the accou
 Task and todo `--due-at` accepts local dates and times, ISO date-times and relative dates, and `--clear-due-at` removes a due date.
 Arc value flags also accept `--flag=value`, and `--` marks the start of positional text.
 Plain Arc output escapes control characters; `--json` keeps the original values.
+On macOS and Linux, an installed release answers common `vera arc` task and todo commands without starting the full CLI when its host is already running, with the same output; see `docs/arc.md`.
 Todo lists and counts do not accept project or epic filters because todos are outside projects and epics.
 Use `vera arc task` to transition a task, manage comments and dependencies, read or restore its body history, and list the sessions linked to it.
 Use `vera arc event list`, `filter`, `task count`, `todo count`, `project count` and `project progress` to inspect activity and saved task views.

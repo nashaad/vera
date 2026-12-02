@@ -245,6 +245,14 @@ Titles, project names and epic names are limited to 500 Unicode characters.
 Topics, assignees and created sessions are limited to 200 Unicode characters. A task
 or todo body is limited to 256 KiB of UTF-8, and a project brief to 64 KiB.
 
+On macOS and Linux, an installed release answers some commands without starting
+the full CLI when a host of the same build is already running: `task show`,
+`task ready`, task and todo `list`, task and todo `new`, `edit` and `archive`,
+todo `done`, the task lifecycle commands and `task comment add`. Output, error
+messages and exit codes are the same as the full CLI's. Help, a `--due-at`
+value, other commands, and any command when no such host is running use the
+full CLI, which starts the host when needed.
+
 Run `vera arc --help` or help after a command for its usage and manual page.
 `-h` is an alias for `--help`.
 

@@ -10,6 +10,88 @@ type Request struct {
 	Params map[string]any
 	JSON   bool
 	Detail bool
+	Write  bool
+}
+
+type flags struct {
+	values     map[string]any
+	positional []string
+	json       bool
+}
+
+var integerFields = map[string]bool{"limit": true, "maxPriority": true, "staleAfterMs": true, "priority": true, "baseVersion": true}
+
+func parseFlags(args []string, allowed map[string]string, clears map[string]bool) (flags, bool) {
+	f := flags{values: map[string]any{}}
+	end := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if end {
+			f.positional = append(f.positional, arg)
+			continue
+		}
+		if arg == "--" {
+			end = true
+			continue
+		}
+		if arg == "--json" {
+			if f.json {
+				return flags{}, false
+			}
+			f.json = true
+			continue
+		}
+		if !strings.HasPrefix(arg, "--") {
+			f.positional = append(f.positional, arg)
+			continue
+		}
+		flag, value, equal := strings.Cut(arg[2:], "=")
+		clear := strings.HasPrefix(flag, "clear-")
+		if clear {
+			flag = strings.TrimPrefix(flag, "clear-")
+		}
+		name, ok := allowed[flag]
+		if !ok || (clear && !clears[name]) {
+			return flags{}, false
+		}
+		if _, exists := f.values[name]; exists {
+			return flags{}, false
+		}
+		if clear || name == "includeArchived" {
+			if equal {
+				return flags{}, false
+			}
+			if clear {
+				f.values[name] = nil
+			} else {
+				f.values[name] = true
+			}
+			continue
+		}
+		if !equal {
+			i++
+			if i >= len(args) || strings.HasPrefix(args[i], "--") {
+				return flags{}, false
+			}
+			value = args[i]
+		}
+		if integerFields[name] {
+			n, ok := safeInteger(value, true)
+			if !ok {
+				return flags{}, false
+			}
+			f.values[name] = n
+		} else if name == "epic" {
+			if n, ok := safeInteger(value, false); ok {
+				f.values[name] = n
+			} else {
+				f.values[name] = value
+			}
+		} else {
+			f.values[name] = value
+		}
+	}
+	return f, true
 }
 
 func Parse(args []string) (Request, bool) {
@@ -44,78 +126,14 @@ func Parse(args []string) (Request, bool) {
 			clears[name] = true
 		}
 	default:
-		return request, false
+		return parseWrite(noun, action, args)
 	}
-	values := map[string]any{}
-	var positional []string
-	end := false
-	for i := 3; i < len(args); i++ {
-		arg := args[i]
-		if end {
-			positional = append(positional, arg)
-			continue
-		}
-		if arg == "--" {
-			end = true
-			continue
-		}
-		if arg == "--json" {
-			if request.JSON {
-				return Request{}, false
-			}
-			request.JSON = true
-			continue
-		}
-		if !strings.HasPrefix(arg, "--") {
-			positional = append(positional, arg)
-			continue
-		}
-		flag, value, equal := strings.Cut(arg[2:], "=")
-		clear := strings.HasPrefix(flag, "clear-")
-		if clear {
-			flag = strings.TrimPrefix(flag, "clear-")
-		}
-		name, ok := allowed[flag]
-		if !ok || (clear && !clears[name]) {
-			return Request{}, false
-		}
-		if _, exists := values[name]; exists {
-			return Request{}, false
-		}
-		if clear || name == "includeArchived" {
-			if equal {
-				return Request{}, false
-			}
-			if clear {
-				values[name] = nil
-			} else {
-				values[name] = true
-			}
-			continue
-		}
-		if !equal {
-			i++
-			if i >= len(args) || strings.HasPrefix(args[i], "--") {
-				return Request{}, false
-			}
-			value = args[i]
-		}
-		if name == "limit" || name == "maxPriority" || name == "staleAfterMs" {
-			n, ok := safeInteger(value, true)
-			if !ok {
-				return Request{}, false
-			}
-			values[name] = n
-		} else if name == "epic" {
-			if n, ok := safeInteger(value, false); ok {
-				values[name] = n
-			} else {
-				values[name] = value
-			}
-		} else {
-			values[name] = value
-		}
+	f, ok := parseFlags(args[3:], allowed, clears)
+	if !ok {
+		return Request{}, false
 	}
+	request.JSON = f.json
+	values, positional := f.values, f.positional
 	if noun == "todo" {
 		if _, ok := values["project"]; ok {
 			return Request{}, false
