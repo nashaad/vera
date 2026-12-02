@@ -2477,20 +2477,27 @@ if (import.meta.main) {
     await runCliEntrypoint();
 }
 
+interface BootCliDependencies {
+    readonly input?: NodeJS.ReadableStream;
+    readonly findOrStartHost?: typeof import("../host/launch.ts").findOrStartResidentHost;
+    readonly readAnnexUrl?: typeof import("../../src/annex/host-client.ts").readAnnexUrlThroughHost;
+}
+
 // Runs the startup check and starts the host. A GUI runs 'vera boot --json' first and draws the box from its lines.
-async function runBoot(
+export async function runBoot(
     json: boolean,
     output: { write(text: string): unknown },
     errorOutput: { write(text: string): unknown },
+    dependencies: BootCliDependencies = {},
 ): Promise<number> {
-    const { findOrStartResidentHost } = await import("../host/launch.ts");
+    const findOrStartResidentHost = dependencies.findOrStartHost ?? (await import("../host/launch.ts")).findOrStartResidentHost;
     const { renderBootBox } = await import("../../src/host/boot.ts");
     const line = (value: Record<string, unknown>): void => { output.write(`${JSON.stringify(value)}\n`); };
     let stdinLines: AsyncIterator<string> | undefined;
     const readStdinLine = async (): Promise<string | undefined> => {
         if (stdinLines === undefined) {
             const { createInterface } = await import("node:readline");
-            stdinLines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+            stdinLines = createInterface({ input: dependencies.input ?? process.stdin })[Symbol.asyncIterator]();
         }
         const next = await stdinLines.next();
         return next.done === true ? undefined : next.value;
@@ -2505,17 +2512,18 @@ async function runBoot(
                     onWaiting: (pid) => line({ type: "waiting", holder_pid: pid ?? null }),
                     render: () => {},
                     confirm: async (question) => {
-                        const stopAnsweringHost = question.id === "stop_answering_host";
                         line({ type: "question", id: question.id, text: question.text });
-                        return parseBootAnswer(await readStdinLine(), stopAnsweringHost);
+                        const answer = await readStdinLine();
+                        if (answer === undefined && question.id === "keep_fresh_runtime") return true;
+                        return parseBootAnswer(answer, question.id === "stop_answering_host");
                     },
                 }
                 : { full: true, render: (checks) => { output.write(renderBootBox(checks)); } },
         });
         if (json) {
             // A GUI outside the Linux side of WSL cannot open the socket, but can reach the annex over localhost.
-            const { readAnnexUrlThroughHost } = await import("../../src/annex/host-client.ts");
-            const annex = await readAnnexUrlThroughHost(host.socket_path).catch(() => undefined);
+            const readAnnexUrl = dependencies.readAnnexUrl ?? (await import("../../src/annex/host-client.ts")).readAnnexUrlThroughHost;
+            const annex = await readAnnexUrl(host.socket_path).catch(() => undefined);
             line({
                 type: "ready", pid: host.pid, socket_path: host.socket_path, build_id: host.build_id ?? null,
                 annex_url: annex !== undefined && "url" in annex ? annex.url : null,
@@ -2534,7 +2542,7 @@ async function runBoot(
 
 // A GUI answers a question with one line: yes, no, or {"answer": true|false}.
 export function parseBootAnswer(text: string | undefined, requireYes = false): boolean {
-    if (text === undefined) return !requireYes;
+    if (text === undefined) return false;
     const trimmed = text.trim();
     try {
         const value = JSON.parse(trimmed) as unknown;
