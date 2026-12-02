@@ -526,4 +526,44 @@ body .reading .warning::before,body .md-editor .cm-line.note-warning-title::befo
 body .reading blockquote.note-callout,body .md-editor .cm-line:is(.obs-callout-title,.obs-callout-body){background:linear-gradient(to right,color-mix(in srgb,var(--tone) 30%,var(--paper)) 34px,color-mix(in srgb,var(--tone) 10%,var(--paper)) 34px);border:0;padding-inline:46px 14px;position:relative;color:var(--ink)}
 .reading .note-callout{padding-block:10px;border-radius:6px}.note-callout .warning-label{display:block}.obs-callout-title{padding-top:8px;border-radius:6px 6px 0 0}.obs-callout-body:not(:has(+.obs-callout-body)){padding-bottom:10px;border-radius:0 0 6px 6px}
 .obs-callout-title::before,.note-callout::before{content:"ⓘ";position:absolute;left:9px;color:var(--tone)}[data-kind=warning]:is(.obs-callout-title,.note-callout)::before{content:"⚠"}
-</style><style></style><style>.cm-editor>.insert-only{position:absolute;width:23px;padding:0;color:var(--vera-text-muted);background:transparent;font:20px/24px system-ui}.selecting-note-text .insert-only{pointer-events:none}</style><style>.cm-editor>.insert-only{top:0;transition:transform 320ms ease}@media(prefers-reduced-motion:reduce){.cm-editor>.insert-only{transition:none}}</style><script type="module" src="__EDITOR_BUNDLE__"></script>
+</style><style></style><style>.cm-editor>.insert-only{position:absolute;width:23px;padding:0;color:var(--vera-text-muted);background:transparent;font:20px/24px system-ui}.selecting-note-text .insert-only{pointer-events:none}</style><style>.cm-editor>.insert-only{top:0;transition:transform 320ms ease}@media(prefers-reduced-motion:reduce){.cm-editor>.insert-only{transition:none}}</style><style>
+@keyframes applied-sweep{from{background-position:100% 50%}to{background-position:0% 50%}}
+.applied-shine{color:transparent;background:linear-gradient(105deg,var(--vera-text-muted) 36%,var(--vera-text) 48%,var(--vera-accent) 51%,var(--vera-text-muted) 64%);background-size:260% 100%;background-clip:text;animation:applied-sweep 700ms ease-out 1}
+@media(prefers-reduced-motion:reduce){.applied-shine{animation:none;background:none;color:var(--vera-text)}}
+</style><style>
+body .md-editor .cm-content .cm-line:is(.obs-callout-title,.obs-callout-body),body article.reading blockquote.note-callout{padding-inline:50px 14px!important;border-inline-start:0!important}
+body .md-editor .cm-line.obs-callout-title::before,.reading .note-callout::before{content:var(--callout-icon,"ⓘ");width:34px;left:0;text-align:center;color:var(--tone);font:600 16px/1.6 system-ui}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=note]){--tone:var(--vera-link);--callout-icon:"✎"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=abstract],[data-kind=summary],[data-kind=tldr]){--tone:var(--vera-accent);--callout-icon:"≡"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=info]){--tone:var(--vera-link);--callout-icon:"ⓘ"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=todo]){--tone:var(--vera-link);--callout-icon:"☐"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=tip],[data-kind=hint],[data-kind=important]){--tone:var(--vera-accent);--callout-icon:"✧"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=success],[data-kind=check],[data-kind=done]){--tone:var(--vera-success);--callout-icon:"✓"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=question],[data-kind=help],[data-kind=faq]){--tone:var(--vera-warning);--callout-icon:"?"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=warning],[data-kind=caution],[data-kind=attention]){--tone:var(--vera-warning);--callout-icon:"⚠"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=failure],[data-kind=fail],[data-kind=missing]){--tone:var(--vera-danger);--callout-icon:"×"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=danger],[data-kind=error]){--tone:var(--vera-danger);--callout-icon:"!"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=bug]){--tone:var(--vera-danger);--callout-icon:"⚙"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=example]){--tone:var(--vera-accent);--callout-icon:"☷"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=quote],[data-kind=cite]){--tone:var(--vera-text-muted);--callout-icon:"❝"}
+</style><style>
+body .reading .note-callout,body .reading blockquote.note-callout,body .md-editor .cm-content .cm-line:is(.obs-callout-title,.obs-callout-body){background:color-mix(in srgb,var(--tone) 10%,var(--paper));border:none!important;padding-inline:18px!important}
+body .reading .note-callout{margin:.7em 0;padding-block:13px;border-radius:9px;white-space:normal}
+body .reading .note-callout::before{content:none}
+body .reading .note-callout>.warning-label,body .reading .note-callout summary,.md-editor .cm-content .obs-callout-title{color:var(--tone);font-weight:650}
+body .reading .note-callout summary{display:flex;align-items:center;gap:.5em;width:fit-content;cursor:pointer;list-style:none}
+.note-callout summary::-webkit-details-marker{display:none}
+.note-callout summary::after{content:"";width:.42em;height:.42em;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.note-callout[open]>summary::after{transform:rotate(45deg)}
+body .reading .note-callout .warning-label::before,body .md-editor .cm-line.obs-callout-title::before{content:var(--callout-icon,"ⓘ");position:static;display:inline-block;width:auto;margin-right:.5em;font:600 1em/1 system-ui;color:var(--tone)}
+body .reading .note-callout>p{margin:.65em 0 0}
+body .md-editor .cm-line.obs-callout-title{padding-top:12px;border-radius:9px 9px 0 0}
+body .md-editor .cm-line.obs-callout-title+.obs-callout-body{padding-top:5px}
+body .md-editor .cm-line.obs-callout-body:not(:has(+.obs-callout-body)){padding-bottom:12px}
+</style><style>
+body .md-editor .cm-content,body article.reading{font-size:1rem;line-height:1.6;font-weight:400}
+.md-editor .cm-md-h1,body article.reading h1{font-size:2.15rem;font-weight:700;line-height:1.18}
+.md-editor .cm-md-h2,body article.reading h2{font-size:1.52rem;font-weight:650;line-height:1.28}
+.md-editor .cm-md-h3,body article.reading h3{font-size:1.22rem;font-weight:600}
+.reading pre,.md-editor .cm-md-codeblock{font-size:.92em}
+</style><script type="module" src="__EDITOR_BUNDLE__"></script>

@@ -1,3 +1,4 @@
+import {renderNote} from './note-render';
 import {ChangeMarker} from './markers';
 import {hunks, inspectDraft} from './incoming';
 export const tableReview = Facet.define();
@@ -5,11 +6,17 @@ import {syntaxTree} from '@codemirror/language';
 import {Facet, StateField, RangeSetBuilder} from '@codemirror/state';
 import {Decoration,WidgetType,EditorView} from '@codemirror/view';
 class Grid extends WidgetType {
- constructor(readonly rows:{text:string,pos:number}[][]){super()}
+ constructor(readonly source:string,readonly rows:{text:string,pos:number}[][]){super()}
  toDOM(view:EditorView){
-  const wrap=document.createElement('div'), table=document.createElement('table');wrap.className='notes-table';wrap.append(table);
-  const width=Math.max(...this.rows.map(r=>r.length));
-  this.rows.forEach((row,i)=>{const tr=table.insertRow();for(let j=0;j<width;j++){const cell=document.createElement(i?'td':'th');tr.append(cell);const item=row[j];cell.textContent=item?.text||'';if(item?.markers)for(const marker of item.markers){const dot=marker.toDOM(view);dot.classList.add('cell-marker');cell.append(dot)}if(item)cell.onmousedown=e=>{if(e.target.closest('.cell-marker'))return;e.preventDefault();view.dispatch({selection:{anchor:item.pos}});view.focus()}}});return wrap
+  const wrap=document.createElement('div');wrap.className='notes-table';wrap.innerHTML=renderNote(this.source);
+  const table=wrap.querySelector('table');
+  if(!table)return wrap;
+  Array.from(table.rows).forEach((row,i)=>Array.from(row.cells).forEach((cell,j)=>{
+    const item=this.rows[i]?.[j];if(!item)return;
+    for(const marker of item.markers){const dot=marker.toDOM(view);dot.classList.add('cell-marker');cell.append(dot)}
+    cell.onmousedown=e=>{if(e.target.closest('a,.cell-marker'))return;e.preventDefault();view.dispatch({selection:{anchor:item.pos}});view.focus()};
+  }));
+  return wrap
  }
 }
 function grids(state){const ranges=new RangeSetBuilder();
@@ -29,5 +36,5 @@ syntaxTree(state).iterate({enter(n){if(n.name!=='Table')return;
  function cell(end){const v=raw.slice(start,end);cells.push({markers:pending.filter(entry=>entry.at>=row.from+start&&entry.at<=row.from+end).map(entry=>entry.marker),text:v.trim().replace(/\\\|/g,'|'),pos:row.from+start+(v.search(/\S/) < 0?0:v.search(/\S/))})}
  for(let k=start;k<raw.length;k++){if(raw[k]==='\\'){k++;continue}if(raw[k]==='|'){cell(k);start=k+1}}
  if(start<raw.length&&raw.slice(start).trim()||!raw.trimEnd().endsWith('|'))cell(raw.length);
- rows.push(cells)}if(rows.length)ranges.add(n.from,n.to,Decoration.replace({block:true,widget:new Grid(rows)}));return false}});return ranges.finish()}
+ rows.push(cells)}if(rows.length)ranges.add(n.from,n.to,Decoration.replace({block:true,widget:new Grid(state.sliceDoc(n.from,n.to),rows)}));return false}});return ranges.finish()}
 export const tableGrid=StateField.define({create:grids,update:(old,tr)=>tr.docChanged||tr.selection||tr.reconfigured?grids(tr.state):old,provide:f=>EditorView.decorations.from(f)});

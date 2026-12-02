@@ -1,3 +1,4 @@
+import {renderNote} from './note-render';
 import {Decoration,EditorView,WidgetType} from "@codemirror/view";
 import {StateField} from "@codemirror/state";
 import {syntaxTree} from "@codemirror/language";
@@ -7,6 +8,21 @@ class CalloutLabel extends WidgetType {
     eq(other:CalloutLabel){return other.label===this.label}
     toDOM(){const label=document.createElement("strong");label.textContent=this.label;return label}
     ignoreEvent(){return false}
+}
+
+class FoldableCallout extends WidgetType {
+    constructor(readonly source:string,readonly start:number){super()}
+    eq(other:FoldableCallout){return other.source===this.source&&other.start===this.start}
+    toDOM(view:EditorView){
+        const wrapper=document.createElement("div");
+        wrapper.className="reading";
+        wrapper.innerHTML=renderNote(this.source);
+        wrapper.ondblclick=e=>{
+            if((e.target as Element).closest("summary,a"))return;
+            view.dispatch({selection:{anchor:this.start}});view.focus();
+        };
+        return wrapper;
+    }
 }
 
 export function headings(text:string){
@@ -32,6 +48,15 @@ function build(state){
         const active=caret.from<=line.to&&caret.to>=line.from;
         function code(at){for(let node=tree.resolveInner(at,1);node;node=node.parent)if(["FencedCode","CodeBlock","InlineCode"].includes(node.name))return true;return false}
         const title=line.text.match(/^>\s*\[!(\w[\w-]*)\]/);
+        if(title && /^[+-]/.test(line.text.slice(title[0].length)) && !code(line.from)){
+            let last=n;
+            while(last<state.doc.lines && /^>/.test(state.doc.line(last+1).text))last++;
+            const end=state.doc.line(last).to;
+            if(caret.to<line.from || caret.from>end){
+                marks.push(Decoration.replace({block:true,widget:new FoldableCallout(state.doc.sliceString(line.from,end),line.from)}).range(line.from,end));
+                n=last;callout="";continue;
+            }
+        }
         if(title)callout=/^col(?:-md)?$/i.test(title[1])?"":title[1].toLowerCase();
         else if(!line.text.startsWith(">"))callout="";
         if(callout && !code(line.from)){

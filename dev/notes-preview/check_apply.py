@@ -12,6 +12,22 @@ with tempfile.TemporaryDirectory() as folder:
             def save(text):
                 state=page.request.get(url+"state").json()
                 assert page.request.post(url+"save",headers={"Origin":url.rstrip("/")},data={"baseRev":state["headRev"],"text":text}).ok
+            save("Toast 1\nCount 4")
+            page.reload()
+            save("Toast 2\nCount 5")
+            page.get_by_text("View change",exact=True).click()
+            cards=page.locator("dialog .change-card")
+            cards.first.get_by_role("button",name="Apply to draft").click()
+            cards.first.get_by_text("Applied to draft",exact=True).wait_for()
+            assert cards.first.locator(".applied-shine").evaluate("el=>getComputedStyle(el).animationName")== "applied-sweep"
+            assert cards.last.locator(".applied-shine").count()==0
+            assert cards.last.get_by_role("button",name="Apply to draft").is_visible()
+            lines=page.locator(".cm-line").all_text_contents()
+            assert "Toast 2" in lines and "Count 4" in lines,lines
+            cards.last.get_by_role("button",name="Apply to draft").click()
+            cards.last.locator(".applied-shine").wait_for()
+            page.wait_for_selector("dialog",state="hidden")
+            assert "Count 5" in page.locator(".cm-line").all_text_contents()
             original="Launch Friday with toast 1\nCount 4\n\nLocal paragraph"
             save(original)
             page.reload()

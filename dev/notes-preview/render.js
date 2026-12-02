@@ -13,6 +13,16 @@ import DOMPurify from 'dompurify';
 const md=new MarkdownIt({html:false,linkify:true,typographer:true,highlight:(text,lang)=>hljs.getLanguage(lang)?hljs.highlight(text,{language:lang}).value:''});
 for(const plugin of [emoji,sub,sup,ins,mark,footnote,defs,abbr])md.use(plugin);
 md.use(container,'warning');
+md.inline.ruler.before('image','wiki_image',(state,silent)=>{
+ const match=/^!\[\[([^|\]\n]+?\.(?:png|jpe?g|gif|webp))(?:\|(\d+))?\]\]/i.exec(state.src.slice(state.pos));
+ if(!match || !md.validateLink(match[1]))return false;
+ if(!silent){
+    const token=state.push("image","img",0);
+    token.attrSet("src",match[1]);token.attrSet("alt",match[1]);token.content=match[1];token.children=[];
+    if(match[2])token.attrSet("width",match[2]);
+ }
+ state.pos+=match[0].length;return true;
+});
 md.inline.ruler.before('link','wiki',(state,silent)=>{
  const m=/^\[\[([^\[\]#|\n]+)(?:\|([^\]\n]+))?\]\]/.exec(state.src.slice(state.pos));if(!m)return false;
  if(!silent){const t=state.push('link_open','a',1);t.attrSet('href','/follow?title='+encodeURIComponent(m[1]));const body=state.push('text','',0);body.content=m[2]||m[1];state.push('link_close','a',-1)}state.pos+=m[0].length;return true;

@@ -138,6 +138,7 @@ function finishReview(latest) {
     setNotice(draft===latest.text ? "Saved" : "Draft up to date");
     return true;
 }
+const [shining,setShining]=useState<Set<string>>(()=>new Set());
 async function accept(group: Edit[]) {
     lock(true);
     try {
@@ -154,9 +155,21 @@ async function accept(group: Edit[]) {
             changes.push({from:result.from,to:result.to,insert:edit.insert});
         }
         view.dispatch({changes});
-        inspect(false);
-        if (!finishReview(latest)) setNotice("Note changed");
-        requestAnimationFrame(()=>view.focus());
+        if(details && changes.length){
+            const id=JSON.stringify([latest.headRev,group]);
+            setShining(previous=>new Set([...previous,id]));
+            setTimeout(()=>{
+                setShining(previous=>{const next=new Set(previous);next.delete(id);return next});
+                if(snapshot.version===latest.version && finishReview(latest))view.focus();
+            },matchMedia("(prefers-reduced-motion: reduce)").matches?150:750);
+            return;
+        }
+        const finished=finishReview(latest);
+        if (!finished) {
+            setNotice("Note changed");
+            refreshReview(tick=>tick+1);
+        }
+        if (finished || !details) requestAnimationFrame(()=>view.focus());
     } catch(e) {setNotice(e.message)} finally {lock(false)}
 }
 React.useEffect(()=>{
@@ -171,7 +184,7 @@ return <><header>Notes<button aria-label="Note menu" onClick={()=>show(!menu)}>Â
     return <section className="change-card" key={group[0].from}>
         {before&&<pre className="previous"><span aria-hidden="true">âˆ’</span><code>{before}</code></pre>}
         {after&&<pre className="incoming"><span aria-hidden="true">+</span><code>{after}</code></pre>}
-        {!snapshot.conflicts.length&&<footer>{overlap?<div>Your draft also changed here{states.map((r,i)=>r.state==="overlap"&&<code key={i}>{r.local.insert||"(deleted)"}</code>)}</div>:applied?"Applied to draft":<button disabled={pending} onClick={()=>accept(group)}>Apply to draft</button>}</footer>}
+        {!snapshot.conflicts.length&&<footer>{overlap?<div>Your draft also changed here{states.map((r,i)=>r.state==="overlap"&&<code key={i}>{r.local.insert||"(deleted)"}</code>)}</div>:applied?<span className={shining.has(JSON.stringify([snapshot.headRev,group]))?"applied-shine":undefined}>Applied to draft</span>:<button disabled={pending} onClick={()=>accept(group)}>Apply to draft</button>}</footer>}
     </section>
 })}</div>{snapshot.conflicts.map(c=><section key={c.id}><p>Your submitted edit: {c.mine}</p>{c.suggested&&<button onClick={()=>resolve(c,'suggested')}>Use {c.suggested}</button>}<button onClick={()=>resolve(c,'theirs')}>Keep saved</button><button onClick={()=>resolve(c,'mine')}>Use my edit</button></section>)}</dialog>}{hist&&<dialog open><button onClick={()=>list(false)}>Close</button><h2>History</h2>{rows.map(v=><p key={v.rev}>Revision {v.rev}</p>)}</dialog>}</>}
 createRoot(document.getElementById('app')).render(<App/>)
