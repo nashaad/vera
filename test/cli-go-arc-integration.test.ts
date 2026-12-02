@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { print } from "../clients/cli/arc.ts";
 import { runCli } from "../clients/cli/main.ts";
 import { createArcHostClient } from "../src/host/arc-client.ts";
 import { requestHostIdentity } from "../src/host/protocol.ts";
@@ -138,10 +139,39 @@ test.skipIf(process.platform === "win32")("@core Go Arc matches the TypeScript c
         expect(warningStatus).toBe(0);
         expect(warning).toBe("vera arc: The Arc store was missing and a new empty store was created.\n");
         injectRecreated = false;
-        for (const args of [["task", "show", "missing-999999"], ["task", "new", "x"], ["task", "list", "--unknown"], ["task", "list", "--help"], ["task", "list", "--limit", "nope"]]) {
+        for (const args of [["task", "show", "missing-999999"], ["task", "new", "x", "--due-at", "tomorrow"], ["task", "list", "--unknown"], ["task", "list", "--help"], ["task", "list", "--limit", "nope"]]) {
             expect(await go(args)).toEqual({ out: "", err: "", code: handoff });
         }
         expect(await go(["task", "list"], join(root, "absent"))).toEqual({ out: "", err: "", code: handoff });
+        const printed = (value: unknown, detail = false) => {
+            let text = "";
+            print({ write(chunk: string) { text += chunk; } }, value, false, detail);
+            return text;
+        };
+        const created = await go(["task", "new", "Go write", "--body", "First", "--priority", "2", "--project", "123"]);
+        const shortId = created.out.split("\t")[0]!;
+        expect(created).toEqual({ out: printed(await client.getTask(shortId)), err: "", code: 0 });
+        const edited = await go(["task", "edit", shortId, "--body", "Second", "--base-version", "1"]);
+        expect(edited).toEqual({ out: printed(await client.getTask(shortId)), err: "", code: 0 });
+        expect((await client.getTask(shortId))).toMatchObject({ body: "Second", bodyVersion: 2, priority: 2 });
+        for (const args of [["task", "edit", shortId, "--body", "Stale", "--base-version", "1"], ["task", "start", "missing-999999"], ["task", "start", shortId], ["todo", "done", "missing-999999"]]) {
+            const expected = await ts(args);
+            expect(expected.code, JSON.stringify(args)).toBe(1);
+            expect(await go(args), JSON.stringify(args)).toEqual(expected);
+        }
+        const published = await go(["task", "publish", shortId]);
+        expect(published).toEqual({ out: printed(await client.getTask(shortId), true), err: "", code: 0 });
+        expect((await client.getTask(shortId))?.status).toBe("ready");
+        const commented = await go(["task", "comment", "add", shortId, "Go comment", "--kind", "finding", "--json"]);
+        expect(commented.code, commented.err).toBe(0);
+        const comments = await client.listComments(shortId, {});
+        expect(JSON.parse(commented.out)).toEqual(comments.items.at(-1));
+        expect(comments.items.at(-1)).toMatchObject({ body: "Go comment", commentKind: "finding" });
+        expect((await go(["task", "archive", shortId])).code).toBe(0);
+        expect((await client.getTask(shortId))?.archivedAt).toBeTruthy();
+        const todo = (await go(["todo", "new", "Go todo"])).out.split("\t")[0]!;
+        expect(await go(["todo", "done", todo])).toEqual({ out: printed(await client.getTodo(todo)), err: "", code: 0 });
+        expect((await client.getTodo(todo))?.status).toBe("done");
         for (const key of ["VERA_DEV_INSTANCE", "VERA_TEST_ARC", "BUN_OPTIONS", "NODE_OPTIONS"]) {
             expect(await go(["task", "list"], home, { [key]: "set" })).toEqual({ out: "", err: "", code: handoff });
         }

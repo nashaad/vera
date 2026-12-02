@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -135,15 +137,60 @@ func requestID() (string, error) {
 	return string(text[:]), nil
 }
 
-func (h *Host) Request(operation string, params map[string]any) (json.RawMessage, error) {
+var ErrNotSent = errors.New("request not sent")
+
+// Failure is an outcome after the request was written; Message is the TypeScript client's error text.
+type Failure struct {
+	Message string
+}
+
+func (f *Failure) Error() string { return f.Message }
+
+const (
+	transportFailure = "The host connection was lost or returned an invalid response."
+	invalidJSON      = "Invalid arc response JSON"
+	invalidIdentity  = "Invalid arc response identity"
+	invalidResponse  = "Invalid arc response"
+)
+
+type Reply struct {
+	Result         json.RawMessage
+	StoreRecreated bool
+}
+
+func failureCode(raw json.RawMessage) bool {
+	code, ok := stringValue(raw)
+	switch code {
+	case "invalid_request", "not_found", "conflict", "too_large", "unavailable", "result_too_large":
+		return ok
+	}
+	return false
+}
+
+func reason(raw json.RawMessage) (string, bool) {
+	message, ok := stringValue(raw)
+	if !ok || strings.TrimFunc(message, jsSpace) == "" {
+		return "", false
+	}
+	units := 0
+	for _, r := range message {
+		units++
+		if r > 0xffff {
+			units++
+		}
+	}
+	return message, units <= 1024
+}
+
+func (h *Host) Request(operation string, params map[string]any, valid func(json.RawMessage) bool) (Reply, error) {
 	conn, err := net.DialTimeout("unix", h.socket, connectBudget)
 	if err != nil {
-		return nil, err
+		return Reply{}, ErrNotSent
 	}
 	defer conn.Close()
 	id, err := requestID()
 	if err != nil {
-		return nil, err
+		return Reply{}, ErrNotSent
 	}
 	message := make(map[string]any, len(params)+2)
 	for key, value := range params {
@@ -152,28 +199,40 @@ func (h *Host) Request(operation string, params map[string]any) (json.RawMessage
 	message["type"] = "arc_" + operation
 	message["request_id"] = id
 	frame, err := json.Marshal(message)
-	if err != nil {
-		return nil, err
+	if err != nil || len(frame)+1 > frameLimit {
+		return Reply{}, ErrNotSent
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(responseBudget)); err != nil {
-		return nil, err
+		return Reply{}, ErrNotSent
 	}
 	if _, err := conn.Write(append(frame, '\n')); err != nil {
-		return nil, err
+		return Reply{}, &Failure{transportFailure}
 	}
 	line, err := readFrame(conn, frameLimit, responseBudget)
-	if err != nil || !utf8.Valid(line) {
-		return nil, errInvalid
+	if err != nil {
+		return Reply{}, &Failure{transportFailure}
 	}
-	var reply struct {
-		Type           string          `json:"type"`
-		RequestID      string          `json:"request_id"`
-		Operation      string          `json:"operation"`
-		Result         json.RawMessage `json:"result"`
-		StoreRecreated json.RawMessage `json:"storeRecreated"`
+	if !utf8.Valid(line) || !json.Valid(line) {
+		return Reply{}, &Failure{invalidJSON}
 	}
-	if json.Unmarshal(line, &reply) != nil || reply.Type != "arc_result" || reply.RequestID != id || reply.Operation != "arc_"+operation || len(reply.Result) == 0 || bytes.Equal(reply.Result, []byte("null")) || len(reply.StoreRecreated) != 0 {
-		return nil, errInvalid
+	var reply map[string]json.RawMessage
+	if json.Unmarshal(line, &reply) != nil || reply == nil {
+		return Reply{}, &Failure{invalidIdentity}
 	}
-	return reply.Result, nil
+	requestID, _ := stringValue(reply["request_id"])
+	replyOperation, _ := stringValue(reply["operation"])
+	if requestID != id || replyOperation != "arc_"+operation {
+		return Reply{}, &Failure{invalidIdentity}
+	}
+	kind, _ := stringValue(reply["type"])
+	if kind == "arc_failed" && failureCode(reply["code"]) {
+		if message, ok := reason(reply["message"]); ok {
+			return Reply{}, &Failure{message}
+		}
+	}
+	recreated, hasRecreated := reply["storeRecreated"]
+	if kind != "arc_result" || !valid(reply["result"]) || (hasRecreated && string(recreated) != "true") {
+		return Reply{}, &Failure{invalidResponse}
+	}
+	return Reply{Result: reply["result"], StoreRecreated: hasRecreated}, nil
 }
