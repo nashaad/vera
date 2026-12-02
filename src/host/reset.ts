@@ -56,7 +56,6 @@ export interface ResetDependencies {
     readonly killPolls?: number;
     readonly gracefulDeadlineMs?: number;
     readonly pollMs?: number;
-    readonly isAncestor?: Parameters<typeof stoppableResetCandidates>[1];
 }
 
 export const GRACEFUL_STOP_DEADLINE_MS = 30_000;
@@ -69,7 +68,6 @@ const ROLE_LABEL: Record<ResetCandidate["role"], string> = {
     worker: "session process",
     annex: "annex",
     supervisor: "supervisor",
-    watchdog: "watchdog",
     client: "client",
 };
 
@@ -83,7 +81,7 @@ const PROOF_LABEL: Record<ResetCandidate["proof"], string> = {
 export async function runHostReset(options: ResetOptions, dependencies: ResetDependencies): Promise<number> {
     const { system, output, errorOutput } = dependencies;
     const discovery = await discoverResetProcesses(system, { home: options.home, platform: dependencies.platform, pipeOccupied: dependencies.pipeOccupied });
-    const stoppable = stoppableResetCandidates(discovery.candidates, dependencies.isAncestor);
+    const stoppable = stoppableResetCandidates(discovery.candidates);
     if (stoppable.length === 0 && discovery.candidates.length === 0 && discovery.records.length === 0
         && discovery.lock.state === "absent" && discovery.unproven.length === 0 && !hasStaleRuntimeFiles(discovery)) {
         if ((dependencies.platform ?? process.platform) === "win32" && !await windowsResetPipesClear(discovery, dependencies)) return 1;
@@ -143,12 +141,7 @@ function renderPlan(discovery: ResetDiscovery, stoppable: readonly ResetCandidat
         lines.push(`Found ${discovery.candidates.length} Vera process${discovery.candidates.length === 1 ? "" : "es"} for this home:`);
         for (const candidate of discovery.candidates) {
             const build = candidate.build === undefined ? "" : `, build ${candidate.build}`;
-            let note = "";
-            if (!stoppable.includes(candidate)) {
-                note = candidate.role === "watchdog"
-                    ? " (watchdog of an attached TUI, left running)"
-                    : " (attached client, left running)";
-            }
+            const note = stoppable.includes(candidate) ? "" : " (attached client, left running)";
             lines.push(`  ${ROLE_LABEL[candidate.role]} PID ${candidate.pid}, started ${new Date(candidate.startedAt).toISOString()}${build}${note}`);
             lines.push(`    proof: ${PROOF_LABEL[candidate.proof]}`);
         }

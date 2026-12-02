@@ -62,7 +62,7 @@ export interface BootHostIdentity {
 
 export interface BootDependencies {
     // Cheap test for a published, live host; when true the full inspection is skipped.
-    hostPublished?(): Promise<boolean>;
+    hostPublished?(): Promise<boolean | HostLockRecord | undefined>;
     hostAnswer(): Promise<BootHostIdentity | undefined>;
     inspect(): Promise<BootInspection>;
     now?(): number;
@@ -70,7 +70,7 @@ export interface BootDependencies {
     adopt?(): Promise<HostLockRecord | undefined>;
     // Backs up records, stops this home's leftover processes and clears stale runtime files.
     recover(): Promise<RecoveryResult>;
-    start(mode: HostMode): Promise<HostLockRecord>;
+    start(mode: HostMode, published?: HostLockRecord): Promise<HostLockRecord>;
     launchedHostRunning?(): boolean | undefined;
     readPublishedHost?(): Promise<HostLockRecord | undefined>;
     // Moves current to the last known good release; returns its build or undefined when there is none.
@@ -118,9 +118,11 @@ export async function bootResidentHost(deps: BootDependencies): Promise<HostLock
 }
 
 async function publishedHost(deps: BootDependencies): Promise<HostLockRecord | undefined> {
-    if (deps.hostPublished === undefined || !await deps.hostPublished().catch(() => false)) return undefined;
+    if (deps.hostPublished === undefined) return undefined;
+    const published = await deps.hostPublished().catch(() => undefined);
+    if (!published) return undefined;
     try {
-        return await deps.start("default");
+        return await deps.start("default", typeof published === "object" ? published : undefined);
     } catch (error) {
         if (isDiscoveryRefusal(error)) throw error;
         return undefined;

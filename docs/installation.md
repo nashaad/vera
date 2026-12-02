@@ -6,8 +6,8 @@ description: "Install Vera from a release download or a checkout."
 # Installation and upgrades
 
 Install Vera from a release download, which needs nothing else installed, or
-from its source checkout using Bun. The desktop app requires an installed
-`vera` command and does not install it on launch.
+from its source checkout. The desktop app requires an installed `vera` command
+and does not install it on launch.
 
 ## Install a release
 
@@ -87,7 +87,9 @@ installer exits with status 1.
 
 ## Install from a checkout
 
-From the checkout's root directory:
+On macOS and Linux, installing a release from a checkout requires Go 1.24 or
+later as well as Bun. A downloaded release does not require Go. From the
+checkout's root directory:
 
 ```sh
 bun install

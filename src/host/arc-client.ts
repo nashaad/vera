@@ -99,6 +99,7 @@ interface ArcClientOptions extends ArcRequestOptions {
     readonly responseTimeoutMs?: number;
     readonly importTimeoutMs?: number;
     readonly onStoreRecreated?: () => void;
+    readonly initialCapabilities?: readonly string[] | null;
 }
 
 type Validator<T> = (value: unknown) => value is T;
@@ -112,7 +113,9 @@ export async function requestArcOperation<N extends ArcHostOperationName>(
     const valid = validators[name];
     if (valid === undefined) throw new ArcHostError("invalid_request", "Unsupported arc operation");
     const unsupported = "This Vera host does not support arc.";
-    const capabilities = await requestArcHostCapabilities(socketPath, options.signal);
+    const capabilities = options.initialCapabilities === undefined
+        ? await requestArcHostCapabilities(socketPath, options.signal)
+        : options.initialCapabilities;
     if (options.signal?.aborted) throw new ArcTransportError("The host request was aborted.", options.signal.reason);
     if (capabilities === undefined) throw new ArcTransportError("The Vera host is not answering.", undefined);
     if (capabilities?.includes(HOST_CAPABILITY_ARC) !== true) {

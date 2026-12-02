@@ -232,7 +232,7 @@ disable-model-invocation: true
                 placement: 'home',
                 summary: 'Registrations of running Vera processes.',
                 loads: 'Read by the host and `vera prune`.',
-                detail: 'Hosts, clients, workers, supervisors, and the local helper register here. Watchdogs from older TUIs may also appear. Shell commands and tool subprocesses do not.',
+                detail: 'Hosts, clients, workers, supervisors, and the local helper register here. Shell commands and tool subprocesses do not.',
                 documentedIn: 'runtime-and-worktrees',
             },
         ],

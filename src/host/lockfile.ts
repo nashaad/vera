@@ -43,10 +43,22 @@ export interface HostLockRecord {
     readonly start_stamp?: string;
 }
 
+export interface VerifiedHostLock {
+    readonly record: HostLockRecord;
+    readonly identity?: HostIdentity;
+}
+
 export interface HostLockfile {
     publish(): Promise<HostLockRecord>;
     read(): Promise<HostLockRecord | undefined>;
+    readWithIdentity?(): Promise<VerifiedHostLock | undefined>;
     diagnose?(): Promise<HostLockDiagnosis>;
+}
+
+export async function readVerifiedHostLock(lockfile: HostLockfile): Promise<VerifiedHostLock | undefined> {
+    if (lockfile.readWithIdentity !== undefined) return lockfile.readWithIdentity();
+    const record = await lockfile.read();
+    return record === undefined ? undefined : { record };
 }
 
 export interface HostLockDiagnosis {
@@ -230,10 +242,17 @@ export function createHostLockfile(
             return diagnosis.wedged === true ? undefined : diagnosis.record;
         },
 
+        async readWithIdentity(): Promise<VerifiedHostLock | undefined> {
+            let identity: HostIdentity | undefined;
+            const diagnosis = await diagnose((answer) => { identity = answer; });
+            if (diagnosis.wedged === true || diagnosis.record === undefined || identity === undefined) return undefined;
+            return { record: diagnosis.record, identity };
+        },
+
         diagnose,
     };
 
-    async function diagnose(): Promise<HostLockDiagnosis> {
+    async function diagnose(onIdentity?: (identity: HostIdentity) => void): Promise<HostLockDiagnosis> {
         const serialized = await readLockSource(path);
         if (serialized === undefined) {
             return {};
@@ -275,6 +294,7 @@ export function createHostLockfile(
                 socketPath,
             );
         }
+        onIdentity?.(identity);
         // The answering host supplies the start time the file lacks.
         return startTimeUnreadable
             ? { record: { ...record, started_at: identity.started_at } }

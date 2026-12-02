@@ -82,8 +82,25 @@ export async function assembleRunnableRelease(
         return;
     }
     symlinkSync("../../src/sdk", join(sdkPackage, "sdk"));
+    buildArcClient(releaseRoot, sourceRoot, platform, arch);
     await bundleRelease(releaseRoot, sourceRoot);
     writeSelfContainedWrappers(releaseRoot);
+}
+
+export function buildArcClient(releaseRoot: string, sourceRoot: string, platform: NodeJS.Platform, arch: string): void {
+    const goarch = arch === "x64" ? "amd64" : arch;
+    if ((platform !== "darwin" && platform !== "linux") || (goarch !== "amd64" && goarch !== "arm64")) {
+        throw new Error(`Unsupported vera-arc target: ${platform}/${arch}`);
+    }
+    const go = Bun.which("go");
+    if (!go) throw new Error("Go 1.24 or newer is required to pack vera-arc; install Go and retry.");
+    const result = Bun.spawnSync([go, "build", "-trimpath", "-ldflags=-s -w", "-o", join(releaseRoot, "vera-arc"), "./cmd/vera-arc"], {
+        cwd: join(sourceRoot, "go"),
+        env: { ...process.env, CGO_ENABLED: "0", GOOS: platform, GOARCH: goarch },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    if (result.exitCode !== 0) throw new Error(`Failed to build vera-arc: ${result.stderr.toString().trim()}`);
 }
 
 export function copyRuntimeEntries(

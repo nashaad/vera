@@ -18,7 +18,6 @@ export const LIVE_PROCESS_ARGV0 = {
     tui: "vera-tui",
     worker: "vera-worker",
     supervisor: "vera-supervisor",
-    watchdog: "vera-watchdog",
     annex: "vera-annex",
 } as const;
 
@@ -31,6 +30,10 @@ export interface LiveProcessRecord {
     readonly started_at: string;
     readonly runtime_dir: string;
     readonly client_instance_id?: string;
+}
+
+interface StoredLiveProcessRecord extends Omit<LiveProcessRecord, "kind"> {
+    readonly kind: string;
 }
 
 export const LIVE_PROCESS_SCHEMA_VERSION = 1 as const;
@@ -138,12 +141,13 @@ export function listLiveProcessesIn(
     for (const name of names) {
         if (!/^\d+\.json$/.test(name)) continue;
         const path = join(directory, name);
-        const record = readLiveProcessFile(path);
+        const record = readStoredLiveProcessFile(path);
         if (record === undefined || name !== `${record.pid}.json`) continue;
         if (!processIsAlive(record.pid)) {
             dropLiveProcessIn(veraHome, record.pid);
             continue;
         }
+        if (!isKnownLiveProcessRecord(record)) continue;
         // Prune and dev-sweep signal what this lists. An unreadable start time
         // is neither listed nor dropped: the record may still be a live process.
         const identity = checkRecordIdentity(record, readStartedAt);
@@ -335,6 +339,11 @@ export function skippedProcessLine(
 }
 
 export function readLiveProcessFile(path: string): LiveProcessRecord | undefined {
+    const record = readStoredLiveProcessFile(path);
+    return record !== undefined && isKnownLiveProcessRecord(record) ? record : undefined;
+}
+
+function readStoredLiveProcessFile(path: string): StoredLiveProcessRecord | undefined {
     let text: string;
     try {
         const fd = openSync(path, "r");
@@ -356,10 +365,10 @@ export function readLiveProcessFile(path: string): LiveProcessRecord | undefined
         return undefined;
     }
     if (typeof value !== "object" || value === null) return undefined;
-    const record = value as Partial<LiveProcessRecord>;
+    const record = value as Partial<StoredLiveProcessRecord>;
     if (record.schema_version !== LIVE_PROCESS_SCHEMA_VERSION) return undefined;
     if (!Number.isSafeInteger(record.pid) || record.pid === undefined || record.pid <= 0) return undefined;
-    if (!isLiveProcessKind(record.kind)) return undefined;
+    if (typeof record.kind !== "string") return undefined;
     if (typeof record.started_at !== "string" || Number.isNaN(Date.parse(record.started_at))) {
         return undefined;
     }
@@ -379,14 +388,13 @@ export function readLiveProcessFile(path: string): LiveProcessRecord | undefined
     };
 }
 
-function isLiveProcessKind(value: unknown): value is LiveProcessKind {
-    return typeof value === "string" && value in LIVE_PROCESS_ARGV0;
+function isKnownLiveProcessRecord(record: StoredLiveProcessRecord): record is LiveProcessRecord {
+    return Object.hasOwn(LIVE_PROCESS_ARGV0, record.kind);
 }
 
 function kindOrder(kind: LiveProcessKind): number {
     if (kind === "host") return 0;
     if (kind === "tui") return 1;
-    if (kind === "watchdog") return 2;
-    if (kind === "worker") return 3;
-    return 4;
+    if (kind === "worker") return 2;
+    return 3;
 }
