@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { RewindIcon, XIcon } from "../components/Icons.tsx";
 import { freshRequestId } from "../composer/requests.ts";
+import { useSheetLayer } from "../overlays/sheetStack.ts";
 import { relativeTime } from "../protocol/sessions.ts";
 import { useRouter } from "../pages/router.tsx";
 import type { ActiveSession } from "./activeSession.ts";
@@ -40,13 +41,7 @@ export function RewindSheet({ session, onClose }: RewindSheetProps) {
         session.send(listTimelineCommand(listId));
     }, [listId]);
 
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
+    useSheetLayer({ close: onClose });
 
     const appliedRequestId = step?.stage === "applying" && reply?.kind === "applied" && reply.requestId === step.requestId
         ? step.requestId

@@ -10,6 +10,11 @@
     background: color-mix(in srgb, var(--vera-surface) 70%, transparent);
 }
 
+/* Above sheets mounted on the document body and the provider wizard. */
+.sheet-scrim[data-prompt] {
+    z-index: 1001;
+}
+
 .sheet {
     position: relative;
     display: flex;

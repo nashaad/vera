@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { promptShown } from "../overlays/sheetStack.ts";
+
 let open = false;
 const listeners = new Set<() => void>();
 
@@ -10,6 +12,7 @@ function set(next: boolean): void {
 }
 
 export function openBackgroundTasks(): void {
+    if (promptShown()) return;
     set(true);
 }
 

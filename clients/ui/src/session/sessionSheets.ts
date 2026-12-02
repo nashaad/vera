@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { promptShown } from "../overlays/sheetStack.ts";
+
 export type SessionSheet = "rewind" | "subagents" | "rename";
 
 let open: SessionSheet | undefined;
@@ -12,6 +14,7 @@ function set(next: SessionSheet | undefined): void {
 }
 
 export function openSessionSheet(sheet: SessionSheet): void {
+    if (promptShown()) return;
     set(sheet);
 }
 

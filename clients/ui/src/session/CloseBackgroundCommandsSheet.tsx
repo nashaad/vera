@@ -29,6 +29,7 @@ export function CloseBackgroundCommandsSheet({
             Icon={WarningIcon}
             onClose={onCancel}
             name="close-background-commands"
+            prompt
             foot={(
                 <>
                     <button type="button" className="session-button" onClick={onCancel}>Cancel</button>

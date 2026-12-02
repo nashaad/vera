@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { XIcon } from "../components/Icons.tsx";
+import { useSheetLayer } from "../overlays/sheetStack.ts";
 import { showToast } from "../overlays/toasts.ts";
 import type { ActiveSession } from "./activeSession.ts";
 import { renameSession } from "./rename.ts";
@@ -20,13 +21,7 @@ export function RenameSheet({ session, onClose }: RenameSheetProps) {
         input.current?.select();
     }, []);
 
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
+    useSheetLayer({ close: onClose });
 
     const save = async (): Promise<void> => {
         const next = name.trim();

@@ -360,6 +360,12 @@ Cmd+/ opens Keyboard Shortcuts, a sheet with every shortcut by group and a
 filter box. The Help menu holds it and the sheets below. Each sheet closes with
 Escape, its close button or a click outside it.
 
+One sheet shows at a time. Opening the command palette, a sheet or Background
+tasks replaces the one that is open, and anything typed in it is dropped. A
+confirmation, such as the quit warning, and the Connect a provider dialog open
+on top instead. While one is up the palette and other sheets do not open, and
+Escape closes only the dialog on top.
+
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
   to that agent. On New Chat it lists the agents a new session in the picked

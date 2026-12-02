@@ -1,6 +1,5 @@
-import { useEffect } from "react";
-
 import { ClockIcon, XIcon } from "../components/Icons.tsx";
+import { useSheetLayer } from "../overlays/sheetStack.ts";
 import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { useRouter } from "../pages/router.tsx";
 import { sessionPlace } from "../pages/routes.ts";
@@ -17,19 +16,8 @@ export interface SheetProps {
     readonly onClose: () => void;
 }
 
-// Escape closes the sheet. The sheet is a dialog over the page, so the page never sees the key.
-export function useEscapeClose(onClose: () => void): void {
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
-}
-
 export function SubagentsSheet({ session, onClose }: SheetProps) {
-    useEscapeClose(onClose);
+    useSheetLayer({ close: onClose });
     return (
         <div
             className="sheet-scrim"
