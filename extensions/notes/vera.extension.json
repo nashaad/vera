@@ -7,7 +7,8 @@
     "open_requests": ["read", "save", "head", "changes"],
     "contributes": {
         "pages": [
-            { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true }
+            { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true },
+            { "id": "editor-preview", "label": "Notes editor", "server": "preview-server.ts", "browser": "preview-page.ts", "pane": true }
         ]
     }
 }
