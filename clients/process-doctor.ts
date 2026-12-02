@@ -469,7 +469,7 @@ function strayProcess(
     if (sample.kind === "worker" || sample.kind === "supervisor") {
         return sample.ppid === 1 || strayHostPids.has(sample.ppid);
     }
-    if (sample.kind === "client" || sample.kind === "watchdog") {
+    if (sample.kind === "client") {
         return sample.ppid === 1;
     }
     return false;
@@ -672,7 +672,7 @@ const DOCTOR_HEADINGS = new Set([
     "High CPU activity",
 ]);
 
-const INVENTORY_ROLE = /^(?<indent>\s+)(?<role>TUI|host|worker|supervisor|watchdog)(?<rest>\s+PID \d+.*)$/;
+const INVENTORY_ROLE = /^(?<indent>\s+)(?<role>TUI|host|worker|supervisor)(?<rest>\s+PID \d+.*)$/;
 
 export type DoctorLineEmphasis =
     | "heading"
@@ -713,7 +713,6 @@ const ANSI_BOLD = "\x1b[1m";
 const ANSI_RED = "\x1b[31m";
 const ANSI_GREEN = "\x1b[32m";
 const ANSI_YELLOW = "\x1b[33m";
-const ANSI_BLUE = "\x1b[34m";
 const ANSI_MAGENTA = "\x1b[35m";
 const ANSI_CYAN = "\x1b[36m";
 
@@ -743,7 +742,6 @@ function roleAnsi(role: string): string {
     if (role === "host") return ANSI_YELLOW;
     if (role === "worker") return ANSI_GREEN;
     if (role === "supervisor") return ANSI_MAGENTA;
-    if (role === "watchdog") return ANSI_BLUE;
     return "";
 }
 
@@ -787,7 +785,6 @@ function bunTally(owned: readonly DiagnosedVeraProcess[]): string {
     push(count("host"), "host", "hosts");
     push(count("worker"), "worker", "workers");
     push(count("supervisor"), "supervisor", "supervisors");
-    push(count("watchdog"), "watchdog", "watchdogs");
     return `${owned.length} bun  ·  ${parts.join("  ")}`;
 }
 
@@ -818,7 +815,6 @@ function inventoryRows(
     const rows: DiagnosedVeraProcess[] = [
         ...ofKind("client"),
         ...ofKind("host"),
-        ...ofKind("watchdog"),
     ];
     for (const worker of workers) {
         rows.push(worker);

@@ -306,8 +306,8 @@ hold:
 - it answers on this home's host socket;
 - it holds a socket in this home's runtime directory.
 
-Attached clients and any watchdogs belonging to older attached TUIs are listed
-and left running.
+Attached clients are listed and left running. A process without a recognized
+role is not a reset candidate.
 
 If the command finds a process it cannot prove belongs to this home, it changes
 nothing, prints the process and the reason, and exits 1. A process whose start
@@ -429,16 +429,16 @@ to send and record requester details.
 
 Prune reads process registrations in `~/.vera/machine/live/`. Registered
 hosts, clients, workers, supervisors, and the local helper can appear there.
-An older TUI's watchdog can also appear while that TUI is running. Shell
-commands, tool subprocesses, launch wrappers, and in-process SDK instances do
-not. A registered process whose start time the system cannot report is not
-listed, and its registration is kept.
+Shell commands, tool subprocesses, launch wrappers, and in-process SDK instances
+do not. A registered process whose start time the system cannot report is not
+listed, and its registration is kept. A well-formed registration with an
+unrecognized kind is not listed; it is kept while its PID is alive and removed
+when it is gone.
 
 Each TUI writes a heartbeat and a diagnostic log under `runtime/logs/clients/`.
 The resident host watches up to 64 TUIs, oldest first, and records detected
 stalls, recovery and unexpected exits in their logs. It records a limit being
-reached in the host log. Detection is best effort across host restarts. Older
-TUIs continue to use their own watchdog until they exit.
+reached in the host log. Detection is best effort across host restarts.
 
 When the TUI or `vera stdio` skips an unrecognized update or malformed notice,
 its process writes a separate `skipped-updates-*.jsonl` diagnostic log in that

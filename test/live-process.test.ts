@@ -15,9 +15,11 @@ import {
     listLiveProcesses,
     listLiveProcessesIn,
     liveProcessDirectory,
+    liveProcessDirectoryIn,
     liveProcessPath,
     postLiveProcess,
     postLiveProcessIn,
+    readLiveProcessFile,
     renderVeraPrune,
     signalListedProcess,
     stopListedLiveProcess,
@@ -96,6 +98,55 @@ test("a dead pid is unlinked rather than listed", () => {
     expect(readdirSync(liveProcessDirectory(home))).toEqual([]);
 });
 
+test("@core dead records with unknown kinds are removed without trusting mismatched names", () => {
+    const home = tempHome();
+    try {
+        const deadPids = [999_999_999, 999_999_998];
+        for (const [index, pid] of deadPids.entries()) {
+            expect(processIsAlive(pid)).toBe(false);
+            const record = postLiveProcessIn(home, "worker", {
+                pid, startedAt: new Date().toISOString(), runtimeDir: join(home, "runtime"),
+            });
+            writeFileSync(join(liveProcessDirectoryIn(home), `${pid}.json`), JSON.stringify({
+                ...record, kind: index === 0 ? "watchdog" : "future-kind",
+            }));
+        }
+        const mismatchedPath = join(liveProcessDirectoryIn(home), "999999997.json");
+        writeFileSync(mismatchedPath, JSON.stringify({
+            schema_version: 1, pid: 999_999_998, kind: "future-kind",
+            started_at: new Date().toISOString(), runtime_dir: join(home, "runtime"),
+        }));
+
+        expect(listLiveProcessesIn(home)).toEqual([]);
+        for (const pid of deadPids) {
+            expect(existsSync(join(liveProcessDirectoryIn(home), `${pid}.json`))).toBe(false);
+        }
+        expect(existsSync(mismatchedPath)).toBe(true);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
+test("@core live records with unknown kinds are retained but not recognized", () => {
+    const home = tempHome();
+    try {
+        const record = postLiveProcessIn(home, "worker", {
+            pid: process.pid,
+            startedAt: new Date(Date.now() - process.uptime() * 1_000).toISOString(),
+            runtimeDir: join(home, "runtime"),
+        });
+        const path = join(liveProcessDirectoryIn(home), `${process.pid}.json`);
+        for (const kind of ["watchdog", "future-kind", "constructor", "__proto__"]) {
+            writeFileSync(path, JSON.stringify({ ...record, kind }));
+            expect(readLiveProcessFile(path)).toBeUndefined();
+            expect(listLiveProcessesIn(home)).toEqual([]);
+            expect(existsSync(path)).toBe(true);
+        }
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
 test("a live pid whose start time does not match is treated as reuse", () => {
     const home = tempHome();
     postLiveProcess("host", {
@@ -142,7 +193,7 @@ test("a live pid whose measured start time matches is listed", () => {
 test("an unreadable live file is retained while the rest of the board lists", () => {
     const home = tempHome();
     const directory = liveProcessDirectory(home);
-    postLiveProcess("watchdog", {
+    postLiveProcess("worker", {
         home,
         pid: process.pid,
         startedAt: new Date(Date.now() - process.uptime() * 1_000).toISOString(),
@@ -152,7 +203,7 @@ test("an unreadable live file is retained while the rest of the board lists", ()
 
     const listed = listLiveProcesses(home);
     expect(listed).toHaveLength(1);
-    expect(listed[0]?.kind).toBe("watchdog");
+    expect(listed[0]?.kind).toBe("worker");
     expect(readdirSync(directory).sort()).toEqual(["12.json", `${process.pid}.json`].sort());
 });
 

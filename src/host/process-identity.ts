@@ -59,23 +59,17 @@ export function processCommandLine(pid: number, platform: NodeJS.Platform = proc
 export type VeraProcessKind =
     | "host"
     | "client"
-    | "watchdog"
     | "worker"
     | "supervisor"
     | "test_fixture";
 
 export function classifyVeraProcess(command: string): VeraProcessKind | undefined {
-    const role = /(?:^|\s)--vera-role=(host|cli|tui|watchdog|worker|session-worker|supervisor)(?:\s|$)/.exec(command)?.[1];
-    if (role === "host" || role === "watchdog" || role === "supervisor") return role;
+    const role = /(?:^|\s)--vera-role=(host|cli|tui|worker|session-worker|supervisor)(?:\s|$)/.exec(command)?.[1];
+    if (role === "host" || role === "supervisor") return role;
     if (role === "cli" || role === "tui") return "client";
     if (role === "worker" || role === "session-worker") return "worker";
     if (/(?:^|\s)(?:\S*\/)?(?:clients\/host\/main\.ts|bundle\/clients\/host\/main\.js)(?:\s|$)/.test(command)) {
         return "host";
-    }
-    if (/(?:^|\s)(?:\S*\/)?(?:clients\/tui\/flight-watchdog\.ts|bundle\/clients\/tui\/flight-watchdog\.js)(?:\s|$)/.test(
-        command,
-    )) {
-        return "watchdog";
     }
     if (
         /(?:^|\s)\S*\/\.bun\/bin\/vera(?:\s|$)/.test(command)
