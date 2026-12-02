@@ -34,8 +34,13 @@ test("tabs expose relations and keyboard selection", async () => {
         expect([first!.tabIndex, second!.tabIndex]).toEqual([0, -1]);
         const editor = EditorView.findFromDOM(note.element.querySelector('.cm-editor')!)!;
         editor.dispatch({ selection: { anchor: 1, head: 4 } });
-        first!.focus();
-        first!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        expect((tabs as HTMLElement).hidden).toBe(true);
+        const more = note.element.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+        more.click();
+        const action = Array.from(note.element.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+            .find(item => item.textContent === "History")!;
+        action.click();
+        expect((tabs as HTMLElement).hidden).toBe(false);
         await tick();
         expect(document.activeElement).toBe(second!);
         expect(second!.getAttribute("aria-selected")).toBe("true");
@@ -46,7 +51,7 @@ test("tabs expose relations and keyboard selection", async () => {
         expect(panel?.getAttribute("style")).toBeNull();
         second!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
         await tick();
-        expect(document.activeElement).toBe(first!);
+        expect(document.activeElement).toBe(editor.contentDOM);
         expect(first!.getAttribute("aria-selected")).toBe("true");
         expect([editor.state.selection.main.anchor, editor.state.selection.main.head]).toEqual([1, 4]);
         first!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
@@ -78,7 +83,7 @@ test("Note stays selected when the History transition is interrupted", async () 
         release({ rev: 2, patch: null, conflicts: [], ids: {}, merged: false });
         await tick();
         expect(first!.getAttribute("aria-selected")).toBe("true");
-        expect(document.activeElement).toBe(first!);
+        expect(document.activeElement).toBe(editor.contentDOM);
         expect(note.text()).toBe("Sails north");
     } finally { note.destroy(); restore(); }
 });
@@ -94,7 +99,7 @@ test("focus returns to Note when saving before History fails", async () => {
         const [first, second] = Array.from(note.element.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
         second!.focus(); second!.click(); await tick();
         expect(first!.getAttribute("aria-selected")).toBe("true");
-        expect(document.activeElement).toBe(first!);
+        expect(document.activeElement).toBe(editor.contentDOM);
         expect((note.element.querySelector('.notes-note-body') as HTMLElement).hidden).toBe(false);
         expect((note.element.querySelector('.notes-editor-content') as HTMLElement).hidden).toBe(false);
         expect(note.text()).toBe("Sails north");

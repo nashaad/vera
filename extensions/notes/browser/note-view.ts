@@ -109,6 +109,7 @@ export class NoteView {
     private conflictRefreshSequence = 0;
     private busy = false;
     private readonly editor: HTMLElement;
+    private readonly tabs = document.createElement("div");
     private readonly noteTab: HTMLButtonElement;
     private readonly historyTab: HTMLButtonElement;
     private readonly revision: HTMLElement;
@@ -179,12 +180,28 @@ export class NoteView {
         exportButton.setAttribute("role", "menuitem");
         exportButton.textContent = "Export";
         exportButton.addEventListener("click", () => this.export());
+        const backlinksAction = document.createElement("button");
+        backlinksAction.type = "button";
+        backlinksAction.setAttribute("role", "menuitem");
+        backlinksAction.textContent = "Backlinks";
+        backlinksAction.setAttribute("aria-expanded", "false");
+        backlinksAction.addEventListener("click", () => {
+            const visible = !this.links.backlinks.isConnected;
+            if (visible) this.noteBody.append(this.links.backlinks);
+            else this.links.backlinks.remove();
+            backlinksAction.setAttribute("aria-expanded", String(visible));
+        });
+        const historyAction = document.createElement("button");
+        historyAction.type = "button";
+        historyAction.textContent = "History";
+        historyAction.setAttribute("role", "menuitem");
+        historyAction.addEventListener("click", () => void this.showHistory());
         this.uploadControls = uploadPicker({
             menuLabel: "More",
             icon: "more",
             filesLabel: "Upload files into this note",
             folderLabel: "Upload folder into this note",
-            extraItems: [exportButton],
+            extraItems: [exportButton, backlinksAction, historyAction],
             upload: files => this.upload(files),
             onCancel: () => this.restoreTitleFocus(),
             onError: error => {
@@ -194,7 +211,8 @@ export class NoteView {
         });
         actions.append(this.uploadControls.element);
         head.append(actions);
-        const tabs = document.createElement("div");
+        const tabs = this.tabs;
+        tabs.hidden = true;
         tabs.className = "notes-tabs";
         tabs.setAttribute("role", "tablist");
         tabs.setAttribute("aria-label", "Note views");
@@ -267,7 +285,7 @@ export class NoteView {
         this.links = new NoteLinks(api, id, open, message => this.showMessage(message, true), () => this.flush(), options.restored ?? open,
             (target, blockId) => this.restoreParagraph(target, blockId));
         this.noteBody.before(this.links.followNotice);
-        this.noteBody.append(this.links.backlinks);
+
         const resolve = imageResolver(this.api, this.id, () => this.imageVersion);
         const resolveImageEmbed = imageEmbed();
         this.buffer = new EditorBuffer(
@@ -810,6 +828,8 @@ export class NoteView {
 
     private async showHistory(): Promise<void> {
         if (this.busy || this.history !== undefined || this.transition !== undefined) return;
+        this.tabs.hidden = false;
+        this.historyTab.focus();
         const generation = ++this.historyGeneration;
         this.editor.hidden = true;
         this.noteBody.hidden = true;
@@ -819,7 +839,8 @@ export class NoteView {
                 if (!this.destroyed) {
                     this.editor.hidden = false;
                     this.noteBody.hidden = false;
-                    if (generation === this.historyGeneration && document.activeElement === this.historyTab) this.noteTab.focus();
+                    this.tabs.hidden = true;
+                    this.buffer.view.focus();
                 }
                 return;
             }
@@ -835,6 +856,8 @@ export class NoteView {
 
     private showNote(): void {
         this.historyGeneration++;
+        this.tabs.hidden = true;
+        this.buffer.view.focus();
         if (this.transition !== undefined) {
             if (this.history === undefined) {
                 this.editor.hidden = false;

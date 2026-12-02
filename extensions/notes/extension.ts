@@ -4,7 +4,7 @@ import type { NotesRuntime } from "./runtime.ts";
 const REQUESTS = [
     "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
     "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
-    "list", "read", "head", "changes", "save", "create", "rename", "delete", "resolve-link",
+    "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "resolve-link",
     "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
     "conflicts", "resolve",
 ] as const;

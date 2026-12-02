@@ -44,7 +44,8 @@ test("Notes opens an editor after flushing and applies its saved default", async
         const name = url.pathname.slice(1);
         calls.push(name);
         const body = init?.body ? JSON.parse(String(init.body)) : null;
-        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text });
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: missing ? [] : [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
@@ -140,7 +141,8 @@ test("Notes lists and opens editors when the default preference cannot be read",
     let preference = 0;
     globalThis.fetch = (async (input: string | URL | Request) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [{ extensionId: "crow.editor", pageId: "edit", title: "Source" }], nextOffset: null });
@@ -202,7 +204,8 @@ test("@core closing the page drains edits behind a poll save", async () => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const route = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) : {};
-        if (route === "list") return Response.json({ notes: [{ id: created.id, title: created.title, updatedAt: 1 }], next_cursor: null });
+        if (route === "library") return Response.json([]);
+        if (route === "discover") return Response.json({ notes: [{ id: created.id, title: created.title, updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (route === "read") {
             const current = store.read(body.id)!;
             return Response.json({ rev: current.headRev, title: current.title, text: current.text });

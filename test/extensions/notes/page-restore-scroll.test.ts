@@ -37,7 +37,8 @@ for (const sameNote of [true, false]) {
             requests.push({ name, body });
             let result: unknown;
             switch (name) {
-                case "list": result = { notes: [{ id: "source", title: sameNote ? "Crow" : "Map", updatedAt: 1 }], next_cursor: null }; break;
+                case "library": result = []; break;
+                case "discover": result = { notes: [{ id: "source", title: sameNote ? "Crow" : "Map", updatedAt: 1 }], nextOffset: null, sort: "relevance" }; break;
                 case "read": result = { title: body.id === "source" && !sameNote ? "Map" : "Crow", rev: body.id === targetId && restored ? 4 : 3, text: body.id === targetId ? (restored ? restoredText : before) : sourceText }; break;
                 case "backlinks": result = { backlinks: [], next_cursor: null }; break;
                 case "conflicts": result = { conflicts: [], next_before: null }; break;

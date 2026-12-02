@@ -278,6 +278,9 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
+Discovery has Folders, Tags and Pinned navigation. A folder has an editable introduction. Include subfolders lists descendant notes. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
+Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
+The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders ordinary browsing by last modification.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters

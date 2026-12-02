@@ -35,7 +35,8 @@ test("@core Markdown source is second and its default survives a page reload", a
     Object.assign(desktop, { openPage: async (target: unknown) => { targets.push(target); return true; } });
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow ^bird" });
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [

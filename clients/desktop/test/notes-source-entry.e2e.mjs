@@ -35,8 +35,8 @@ try {
     let prefix;
     await until("Notes API", async () => {
         prefix = await inner.evaluate(() => {
-            const entry = performance.getEntriesByType("resource").find((item) => /\/list$/.test(item.name));
-            return entry?.name.replace(/list$/, "");
+            const entry = performance.getEntriesByType("resource").find((item) => /\/discover$/.test(item.name));
+            return entry?.name.replace(/discover$/, "");
         });
         return prefix !== undefined;
     });

@@ -42,7 +42,8 @@ describe("Notes page draft and context", () => {
         globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
             const action = String(input).split("/").pop();
             const request = JSON.parse(String(init?.body));
-            if (action === "list") return Response.json({ notes: summaries, next_cursor: null });
+            if (action === "library") return Response.json([]);
+            if (action === "discover") return Response.json({ notes: summaries, nextOffset: null, sort: "relevance" });
             if (action === "conflicts") return Response.json({ conflicts: [], next_before: null });
             if (action === "read") {
                 const title = summaries.find((note) => note.id === request.id)?.title;

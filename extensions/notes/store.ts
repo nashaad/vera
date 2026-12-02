@@ -1,3 +1,6 @@
+import { installVectorIndex,indexVectorBatch } from "./discovery-vectors.ts";
+import { installLibrary, libraryRequest } from "./discovery-library.ts";
+import { discoveryQuery } from "./discovery-query.ts";
 import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -114,8 +117,9 @@ export class NotesStore {
                     firstBatch = false;
                 }
                 const more = indexNotesBatch(this.database);
+                const vectorsPending=indexVectorBatch(this.database);
                 retryDelay = 1000;
-                if (more) {
+                if (more || vectorsPending) {
                     this.indexTimer = setTimeout(index, 0);
                     this.indexTimer.unref();
                 }
@@ -144,6 +148,8 @@ export class NotesStore {
             database.exec("PRAGMA journal_mode = WAL");
             database.exec("PRAGMA foreign_keys = ON");
             migrateNotes(database);
+            installLibrary(database);
+            installVectorIndex(database);
             return new NotesStore(database);
         } catch (error) {
             database.close();
@@ -592,6 +598,14 @@ export class NotesStore {
             return deleted;
         });
         return remove.immediate();
+    }
+
+    library(input: Record<string,unknown>) {
+        return libraryRequest(this.database,input);
+    }
+
+    discover(input: Record<string, unknown>) {
+        return discoveryQuery(this.database, input);
     }
 
     list(options: NotePageOptions = {}): NotePage<NoteSummary> {

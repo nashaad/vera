@@ -115,6 +115,14 @@ function identity(value: unknown): EditorIdentity | null {
 export class NotesApi {
     constructor(private readonly prefix: string) {}
 
+    library<T>(action: string, options: object = {}): Promise<T> {
+        return this.request("library",{...options,action});
+    }
+
+    discover(query: string, offset: number, options: object): Promise<{notes: NoteSummary[]; nextOffset: number | null; sort: string}> {
+        return this.request("discover", {query, offset, ...options});
+    }
+
     list(query: string, cursor: NoteCursor | null): Promise<NoteListing> {
         return this.request("list", { query, cursor, limit: 50 });
     }

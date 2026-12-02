@@ -43,6 +43,7 @@ Notes carries paragraph link metadata through export and upload, and reports met
 Imported deleted paragraphs cannot be restored from their links. Manual: `docs/desktop.md`.
 Open with lets you choose Markdown source or another Notes editor and make it the default. Manual: `docs/desktop.md`.
 Notes colors fenced code for supported languages in the Vera and Markdown source editors. Typing HTML does not add closing tags. Manual: `docs/desktop.md`.
+Desktop Notes Discovery supports folders, tags, pins, keyword and semantic search, metadata filters and a profile-persisted sort. Manual: `docs/desktop.md`.
 Notes counts visible conflict boxes in the saved status. Manual: `docs/desktop.md`.
 An open Notes page shows changes and renames made elsewhere while visible and lets you resolve conflicts with your draft. Saved conflicts return when you reopen the note, and a refused conflict choice lets you copy the draft before keeping the stored text. During a host disconnect, the desktop keeps open extension pages where possible until reconnect. Notes retries body saves and live updates after reconnect, but an unsaved draft can still be lost on app quit or reload. Title renames do not retry automatically. If saving and live updates pause, copy your draft before reopening the note. Manual: `docs/desktop.md`.
 In the right pane, add an open note or selection to context and offer note-specific drafts to an open composer. Manual: `docs/desktop.md`.

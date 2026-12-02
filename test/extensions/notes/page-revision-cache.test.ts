@@ -33,7 +33,8 @@ test("opening a note caches interleaved revisions and leaves failed revisions un
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const action = String(input).split("/").pop();
         const body = JSON.parse(String(init?.body));
-        if (action === "list") return Response.json({ notes: [{ id: "crow", title: "Chart", kind: "markdown", headRev: 4, bytes: text.length, createdAt: 1, updatedAt: 1, deletedAt: null }], next_cursor: null });
+        if (action === "library") return Response.json([]);
+        if (action === "discover") return Response.json({ notes: [{ id: "crow", title: "Chart", kind: "markdown", headRev: 4, bytes: text.length, createdAt: 1, updatedAt: 1, deletedAt: null }], nextOffset: null, sort: "relevance" });
         if (action === "read") return Response.json({ rev: 4, title: "Chart", text });
         if (action === "conflicts") return Response.json({ conflicts: rows, next_before: null });
         if (action === "revision") {

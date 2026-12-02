@@ -22,7 +22,8 @@ test("Upload and More menus provide keyboard actions and return focus", async ()
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [{ id: NOTE_ID, title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });
@@ -92,8 +93,8 @@ test("Upload and More menus provide keyboard actions and return focus", async ()
 test("a deleted note shows a themed recovery state", async () => {
     const restore = installDOM();
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL | Request) => input.toString().endsWith("/list")
-        ? Response.json({ notes: [{ id: "missing", title: "Lost chart", updatedAt: 1 }], next_cursor: null })
+    globalThis.fetch = (async (input: string | URL | Request) => input.toString().endsWith("/discover")
+        ? Response.json({ notes: [{ id: "missing", title: "Lost chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" })
         : Response.json({ error: "Notes request failed." }, { status: 404 })) as unknown as typeof fetch;
     const root = document.createElement("div");
     document.body.append(root);
@@ -117,7 +118,8 @@ test("a deleted note does not displace the open editor", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") return Response.json({ notes: [
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [
             { id: "a", title: "Draft", updatedAt: 2 },
             { id: "missing", title: "Lost chart", updatedAt: 1 },
         ], next_cursor: null });

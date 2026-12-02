@@ -96,7 +96,8 @@ test("switching disables creation and both old and newly mounted titles", async 
     let failRead = false;
     globalThis.fetch = (async (input: string | URL | Request) => {
         const route = new URL(String(input)).pathname.slice(1);
-        if (route === "list") return Response.json({ notes: [{ id: "a", title: "A", updatedAt: 2 }, { id: "b", title: "B", updatedAt: 1 }], next_cursor: null });
+        if (route === "library") return Response.json([]);
+        if (route === "discover") return Response.json({ notes: [{ id: "a", title: "A", updatedAt: 2 }, { id: "b", title: "B", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (route === "read" && holdRead) return await new Promise<Response>(resolve => { releaseRead = resolve; });
         if (route === "read" && failRead) return Response.json({ error: "Unavailable" }, { status: 404 });
         if (route === "read") return Response.json({ rev: 1, title: "A", text: "crow" });

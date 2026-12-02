@@ -12,7 +12,8 @@ test("@core a new file or folder pick clears a stale missing Markdown error", as
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") return Response.json({ notes: [], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [], nextOffset: null, sort: "relevance" });
         throw new Error(`Unexpected request: ${name}`);
     }) as typeof fetch;
     const root = document.createElement("div");
@@ -21,7 +22,7 @@ test("@core a new file or folder pick clears a stale missing Markdown error", as
     try {
         await settle();
         const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
-        const error = root.querySelector<HTMLElement>('[role="alert"]')!;
+        const error = root.querySelector<HTMLElement>('.notes-discovery [role="alert"]')!;
         const invalidPick = () => {
             Object.defineProperty(input, "files", { configurable: true, value: [new File(["image"], "chart.png")] });
             input.dispatchEvent(new window.Event("change"));
@@ -55,7 +56,8 @@ test("upload warnings remain visible for new and open notes and clear on navigat
         const name = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) : {};
         let result: unknown;
-        if (name === "list") result = { notes: [{ id: "other", title: "Other", updatedAt: 1 }], next_cursor: null };
+        if (name === "library") return Response.json([]);
+        if (name === "discover") result = { notes: [{ id: "other", title: "Other", updatedAt: 1 }], nextOffset: null, sort: "relevance" };
         else if (name === "upload-start") result = { uploadId: "upload" };
         else if (name === "upload-finish") {
             uploads++;
@@ -89,11 +91,11 @@ test("upload warnings remain visible for new and open notes and clear on navigat
         const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
         Object.defineProperty(input, "files", { configurable: true, value: [new File(["image"], "chart.png")] });
         input.dispatchEvent(new window.Event("change"));
-        expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+        expect(root.querySelector<HTMLElement>('.notes-discovery [role="alert"]')!.hidden).toBe(false);
         root.querySelector<HTMLButtonElement>('button[aria-label="Upload"]')!.click();
         ([...root.querySelectorAll("button")].find(button => button.textContent === "Files") as HTMLButtonElement).click();
         await pick(0);
-        expect(root.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(true);
+        expect(root.querySelector<HTMLElement>('.notes-discovery [role="alert"]')!.hidden).toBe(true);
         expect(root.textContent).toContain("Warning 1");
         expect(root.textContent).not.toContain("Upload failed");
         await pick(2);

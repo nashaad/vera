@@ -82,15 +82,15 @@ test("a queued backlinks refresh restores a failed page before the next press", 
 test("list pager retains focus across pages, failures, and search", async () => {
     const restore = installDOM();
     const originalFetch = globalThis.fetch;
-    const cursors = [{ id: "a", updatedAt: 1 }, { id: "b", updatedAt: 1 }];
     let fail = false;
     let hold = false;
     let release: (() => void) | undefined;
     globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+        if (String(_input).endsWith("/library")) return Response.json([]);
         if (hold) await new Promise<void>(resolve => { release = resolve; });
         if (fail) throw new TypeError("offline");
-        const { cursor } = JSON.parse(String(init?.body));
-        return Response.json({ notes: [], next_cursor: !cursor ? cursors[0] : cursor.id === "a" ? cursors[1] : null });
+        const { offset } = JSON.parse(String(init?.body));
+        return Response.json({ notes: [], sort: "relevance", nextOffset: offset===0 ? 50 : offset===50 ? 100 : null });
     }) as typeof fetch;
     const root = document.createElement("div"); document.body.append(root);
     const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });

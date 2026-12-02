@@ -22,11 +22,12 @@ test("search refuses in the list without forwarding and recovers on valid input"
     let heads = 0;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
-        if (name === "list") {
+        if (name === "library") return Response.json([]);
+        if (name === "discover") {
             const query = JSON.parse(String(init?.body)).query as string;
             queries.push(query);
             if (query === "host refusal") return Response.json({ error: LIMIT }, { status: 400 });
-            return Response.json({ notes: [{ id: "a", title: "Chart", updatedAt: 1 }], next_cursor: null });
+            return Response.json({ notes: [{ id: "a", title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         }
         if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
         if (name === "rename") { renames++; return Response.json({}); }

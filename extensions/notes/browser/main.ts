@@ -1,6 +1,9 @@
+import { divider } from "./discovery-divider.ts";
 import { relativeTime } from "../../../clients/ui/src/protocol/sessions.ts";
 import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
-import type { NoteCursor, NoteSummary } from "../types.ts";
+import { Discovery } from "./discovery.ts";
+import { sortLabels } from "../discovery-sort.ts";
+import type { NoteSummary } from "../types.ts";
 import { SEARCH_LIMIT_MESSAGE, searchWords } from "../search-query.ts";
 import { NotesApi, NotesApiError, type EditorIdentity, type EditorPage } from "./api.ts";
 import { EditorPicker, sameEditor } from "./editor-picker.ts";
@@ -43,14 +46,20 @@ class NoteUnavailableError extends Error {
 
 class NotesPage {
     private readonly createButton: HTMLButtonElement;
+    private readonly sort = document.createElement("select");
+    private readonly method = document.createElement("select");
+    private readonly field = document.createElement("select");
+    private readonly discovery: Discovery;
+    private sortOverride: string | undefined;
+    private pendingSort: string | undefined;
     private readonly search: HTMLInputElement;
     private readonly list: HTMLElement;
     private readonly paging: HTMLElement;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
-    private cursor: NoteCursor | null = null;
-    private nextCursor: NoteCursor | null = null;
-    private notes: readonly NoteSummary[] = [];
+    private cursor: number | null = null;
+    private nextCursor: number | null = null;
+    private notes: readonly (NoteSummary & {snippet?:string})[] = [];
     private active: NoteView | undefined;
     private listGeneration = 0;
     private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +128,49 @@ class NotesPage {
         const searchField = document.createElement("label");
         searchField.className = "notes-search-field";
         searchField.append(searchIcon(), this.search);
-        tools.append(searchField);
+        this.sort.setAttribute("aria-label", "Sort notes");
+        for (const [key,label] of Object.entries(sortLabels)) this.sort.add(Object.assign(document.createElement("option"),{textContent:label,value:key}));
+        this.sort.onchange = () => {
+            this.sortOverride=undefined;
+            this.pendingSort = this.sort.value;
+            this.cursor = null;
+            void this.refresh();
+        };
+        this.field.setAttribute("aria-label","Search field");
+        for (const [key,label] of [["any","Any field"],["title","Title"],["text","Text"]] as const) this.field.add(Object.assign(document.createElement("option"),{textContent:label,value:key}));
+        this.field.onchange = () => { this.cursor=null; void this.refresh(); };
+        this.search.onkeydown = event => {
+            if (event.key === "ArrowDown") { event.preventDefault(); this.list.querySelector<HTMLButtonElement>(".notes-row")?.focus(); }
+        };
+        this.method.setAttribute("aria-label","Search method");
+        for(const [key,label] of [["keyword","Keyword"],["semantic","Semantic"]] as const)this.method.add(Object.assign(document.createElement("option"),{textContent:label,value:key}));
+        this.method.onchange=()=>{this.field.hidden=this.method.value==="semantic";this.cursor=null;void this.refresh()};
+        this.discovery=new Discovery(this.api,{
+            refresh:()=>{this.cursor=null;void this.refresh()},
+            open:id=>this.open(id),
+            showFolder:async (page,title)=>{
+                if(this.switching || !await this.flushForNavigation() || this.stopped) return false;
+                this.active?.destroy();
+                this.active=undefined;
+                this.picker?.destroy();
+                this.picker=undefined;
+                this.desktop.setContextProvider(undefined);
+                this.editor.replaceWith(page);
+                this.editor=page;
+                heading.textContent=title;
+                return true;
+            },
+            error:e=>this.showError(e),
+            capture:()=>({query:this.search.value,field:this.field.value,method:this.method.value,sort:this.sort.value}),
+            restore:s=>{this.search.value=s.query;this.field.value=s.field;this.method.value=s.method||"keyword";this.field.hidden=this.method.value==="semantic";this.sortOverride=s.sort||undefined}
+        });
+        tools.append(this.discovery.scope,this.field,this.method,searchField,this.discovery.bar);
+        const options=document.createElement("details");
+        options.className="notes-discovery-options";
+        const summary=document.createElement("summary");summary.textContent="View options";
+        const sortLabel=document.createElement("label");sortLabel.append("Sort ",this.sort);
+        this.discovery.secondary.prepend(sortLabel);
+        options.append(summary,this.discovery.secondary);
         this.error = document.createElement("p");
         this.error.className = "notes-error";
         this.error.setAttribute("role", "alert");
@@ -151,12 +202,17 @@ class NotesPage {
         empty.className = "notes-empty";
         empty.textContent = "Select a note or create one.";
         this.editor.append(empty);
-        layout.append(sidebar, this.editor);
-        page.append(header, tools, this.error, this.editorError, this.uploadWarnings, layout);
+        const browser=document.createElement("section");browser.className="notes-discovery";
+        const columns=document.createElement("div");columns.className="notes-discovery-columns";
+        columns.append(this.discovery.nav,divider(columns,"--notes-nav-width","Resize folder navigation",32,22,60),sidebar);
+        browser.append(header,tools,this.discovery.chips,options,this.error,this.uploadWarnings,columns);
+        layout.append(browser,divider(layout,"--notes-browse-width","Resize Discovery",55,32,75),this.editor);
+        page.append(this.editorError,layout);
         this.root.replaceChildren(page);
     }
 
     start(): void {
+        void this.discovery.render();
         void this.refresh();
     }
 
@@ -188,20 +244,22 @@ class NotesPage {
         }
     }
 
-    private async refresh(pressed?: HTMLButtonElement, previousCursor?: NoteCursor | null): Promise<void> {
+    private async refresh(pressed?: HTMLButtonElement, previousCursor?: number | null): Promise<void> {
         const generation = ++this.listGeneration;
         if (this.refusedQuery === this.search.value || searchWords(this.search.value) === undefined) {
             this.refuseSearch();
             return;
         }
         try {
-            const result = await this.api.list(this.search.value, this.cursor).catch((error: unknown) => {
+            const result = await this.api.discover(this.search.value, this.cursor ?? 0, { ...this.discovery.options(this.search.value), field: this.field.value, method:this.method.value, sort:this.sortOverride, saveSort: this.pendingSort }).catch((error: unknown) => {
                 if (error instanceof TypeError) throw new Error("Could not load notes. Check your connection and try again.");
                 throw error;
             });
             if (this.stopped || generation !== this.listGeneration) return;
             this.notes = result.notes;
-            this.nextCursor = result.next_cursor;
+            this.pendingSort = undefined;
+            this.sort.value = result.sort;
+            this.nextCursor = result.nextOffset;
             this.showError();
             this.renderList(pressed);
         } catch (error) {
@@ -242,7 +300,8 @@ class NotesPage {
             this.paging.replaceChildren();
             return;
         }
-        if (this.notes.length === 0) {
+        const hasFolders = !this.cursor && this.discovery.appendFolderResults(this.list, this.search.value);
+        if (!hasFolders && this.notes.length === 0) {
             const empty = document.createElement("p");
             empty.className = "notes-empty";
             empty.textContent = this.search.value ? "No matching notes." : "No notes yet.";
@@ -263,6 +322,8 @@ class NotesPage {
                 let next = index;
                 if (event.key === "ArrowDown") next = Math.min(index + 1, rows.length - 1);
                 else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+                else if (event.key === "PageDown") next = Math.min(index+8,rows.length-1);
+                else if (event.key === "PageUp") next = Math.max(index-8,0);
                 else if (event.key === "Home") next = 0;
                 else if (event.key === "End") next = rows.length - 1;
                 else return;
@@ -277,7 +338,16 @@ class NotesPage {
             date.className = "notes-row-date";
             date.textContent = relativeTime(note.updatedAt, Date.now());
             date.title = new Date(note.updatedAt).toLocaleString();
-            row.append(title, date);
+            row.append(title);
+            if(note.snippet){
+                const excerpt=document.createElement("span");
+                excerpt.className="notes-discovery-snippet";
+                for(const part of note.snippet.split(/(⟦[^⟧]*⟧)/g)){
+                    if(part.startsWith("⟦")){const mark=document.createElement("mark");mark.textContent=part.slice(1,-1);excerpt.append(mark)}
+                    else excerpt.append(part);
+                }
+                row.append(excerpt);
+            }else row.append(date);
             row.addEventListener("click", () => void this.open(note.id));
             this.list.append(row);
         }
@@ -330,6 +400,7 @@ class NotesPage {
         try {
             if (!await this.flushForNavigation()) return;
             const created = await this.api.create();
+            if(this.discovery.folder)await this.api.library("moveNote",{id:created.id,folder:this.discovery.folder});
             if (this.stopped) return;
             if (this.searchTimer !== undefined) clearTimeout(this.searchTimer);
             this.search.value = "";
@@ -431,6 +502,9 @@ class NotesPage {
         this.desktop.setContextProvider(() => active.contextItem());
         this.editor.replaceWith(this.active.element);
         this.editor = this.active.element;
+        const actions=document.createElement("details");actions.className="notes-document-actions";
+        const summary=document.createElement("summary");summary.textContent="Note actions";
+        actions.append(summary,...this.discovery.noteActions(id,note.title));this.editor.append(actions);
         this.showError();
         this.renderList();
         if (heading != null) this.active.scrollToHeading(heading);

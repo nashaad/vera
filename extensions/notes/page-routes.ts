@@ -79,7 +79,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
         }
     });
     for (const name of [
-        "list", "head", "changes", "save", "create", "rename", "delete",
+        "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete",
         "history", "revision", "restore", "conflicts", "resolve",
         "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
     ]) {
@@ -87,7 +87,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
             let payload: JsonValue;
             try {
-                payload = (name === "list" ? await jsonBody(request, MAX_LIST_BYTES)
+                payload = ((name === "list" || name === "discover" || name === "library") ? await jsonBody(request, MAX_LIST_BYTES)
                     : name === "resolve-link" ? await jsonBody(request, MAX_TARGET_REQUEST_BYTES)
                     : await request.json()) as JsonValue;
             } catch (error) {

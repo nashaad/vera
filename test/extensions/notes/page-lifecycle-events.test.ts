@@ -26,7 +26,8 @@ test("@core Notes resumes a delayed leaving save through page events", async () 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) : {};
-        if (name === "list") return Response.json({ notes: [{ id, title: "Chart", updatedAt: 1 }], next_cursor: null });
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [{ id, title: "Chart", updatedAt: 1 }], nextOffset: null, sort: "relevance" });
         if (name === "read") { reads++; return Response.json({ rev, text, title: "Chart" }); }
         if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
         if (name === "editors") return Response.json({ pages: [], nextOffset: null });

@@ -55,6 +55,8 @@ export function openNotes(profile: string): NotesRuntime {
             timer.unref();
         }
     };
+    register("library", payload => store.library(record(payload)) as unknown as JsonValue);
+    register("discover", payload => store.discover(record(payload)) as unknown as JsonValue);
     register("list", (payload) => {
         const input = record(payload);
         if (input.query !== undefined && typeof input.query !== "string") throw new NotesRefusal("invalid query", 400);

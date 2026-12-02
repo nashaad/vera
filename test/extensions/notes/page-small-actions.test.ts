@@ -130,7 +130,8 @@ test("refused New note and row navigation repeat the oversized save reason", asy
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) : {};
-        if (name === "list") return Response.json(store.list());
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json(store.discover(body));
         if (name === "read") {
             reads++;
             const doc = store.read(body.id)!;

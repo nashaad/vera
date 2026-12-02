@@ -92,7 +92,7 @@ try {
     let prefix;
     await until("Notes API", async () => {
         prefix = await frame.evaluate(() => performance.getEntriesByType("resource")
-            .find((entry) => /\/list$/.test(entry.name))?.name.replace(/list$/, ""));
+            .find((entry) => /\/discover$/.test(entry.name))?.name.replace(/discover$/, ""));
         return prefix !== undefined;
     });
     const idWord = randomUUID().replaceAll("-", "");
