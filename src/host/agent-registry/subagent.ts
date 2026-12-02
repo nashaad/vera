@@ -166,6 +166,7 @@ export async function runInWorker(reg: AgentRegistry, options: {
                 }),
             onProcessCountChanged: (ownerId, count) => {
                 if (ownerId !== store.header.id) return;
+                options.entry.backgroundCommandsChangedAt = Date.now();
                 if (count === 0) delete options.entry.backgroundCommands;
                 else options.entry.backgroundCommands = count;
                 reg.notifyRosterChanged();

@@ -28,7 +28,7 @@ import type { SessionStore } from "../../store/session-store.ts";
 import { sessionRecordForWire } from "../../store/session-record-projection.ts";
 import type { RegisteredTool, RegisteredToolDefinition } from "../../tools/types.ts";
 import type { ToolRuntime } from "../../tools/runtime.ts";
-import type { ManagedProcessObservationHandlers } from "../../tools/process-runtime.ts";
+import type { ManagedBackgroundCommand, ManagedProcessObservationHandlers, ManagedProcessSnapshot } from "../../tools/process-runtime.ts";
 import { createChildObservationTracker } from "./process-observations.ts";
 import { superviseWorker, type SupervisorHandle } from
     "../worker-supervisor-handle.ts";
@@ -86,6 +86,7 @@ export interface WorkerHandle {
     injectEvent(event: EngineEvent): void;
     pushState(state: LoopState): void;
     currentModelRequest(signal: AbortSignal): Promise<ModelRequestEvent | undefined>;
+    backgroundCommands?(ownerId: string, action: "list" | "read" | "stop", processId?: string): Promise<readonly ManagedBackgroundCommand[] | ManagedProcessSnapshot | null>;
     readonly outcome: Promise<WorkerOutcome>;
     // Resolves true only when the worker reports the flag seen (or the latch released) before the timeout.
     confirmBlock(timeoutMs: number): Promise<boolean>;
@@ -381,6 +382,10 @@ export async function startWorker(
                 return undefined;
             }
         },
+        backgroundCommands: async (ownerId, action, processId) => await pipe.request(
+            { method: "process.background", ownerId, action, ...(processId === undefined ? {} : { processId }) },
+            AbortSignal.timeout(action === "stop" ? 3_500 : 1_000),
+        ) as readonly ManagedBackgroundCommand[] | ManagedProcessSnapshot | null,
         outcome,
         confirmBlock: (timeoutMs: number) => askBlock("session.confirmBlock", timeoutMs),
         releaseBlock: (timeoutMs: number) => askBlock("session.release", timeoutMs),

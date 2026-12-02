@@ -861,6 +861,7 @@ export interface RegisteredAgentEntry {
     run: Promise<void>;
     worker?: WorkerHandle;
     backgroundCommands?: number;
+    backgroundCommandsChangedAt?: number;
     /** Block confirmation for a session that runs in the host process; a worker uses its handle. */
     blockControl?: SessionBlockControl;
     /** True while a block file holds an in-process session. */

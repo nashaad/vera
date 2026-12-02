@@ -1256,8 +1256,27 @@ provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
 
-While a session is open, the title bar holds its tools: a background tasks pill
-when work is running, the context pill and the session menu.
+The title bar's `Tasks` button counts running background shell commands across
+resident conversations, including subagents, even when no session is open.
+Open it to see running and recently finished commands. Expand a command to read
+its output and use `Copy output` to copy what is shown. Choose `Stop` to stop a
+running command, or `Open session` to open its conversation. `Previous` and
+`Next` move through the list. The Running and Finished headings describe the
+current page.
+
+`Clear finished` hides finished commands in this window, without deleting them
+from the conversation's process tool. The choice lasts until the window reloads.
+Finished commands remain available for at most ten minutes and can leave sooner
+when their conversation closes or its retained command limit is reached.
+
+If a host or session process cannot answer, the count or list can be incomplete
+and the window says so. A command that has expired or whose conversation has
+closed no longer has output to show. If a stop cannot be confirmed, the row says
+so; check the command before trying again. An older host without this feature
+reports background commands as unavailable.
+
+While a session is open, the title bar also holds its tools: a subagent tasks
+pill when work is running, the context pill and the session menu.
 
 The context pill shows how full the context window is, as a percent when the
 model's window is known and as a token count otherwise. Before the first
@@ -1295,12 +1314,12 @@ The session menu (the `…` button) has:
 - `Subagents`, which shows the Subagents tab in the right pane and opens the
   pane if it is closed. The tab is described below.
 
-The background tasks pill shows how many subagents and background agents are
-running. It opens the tasks sheet, which lists the subagents with their status.
-`Open` on a row shows that subagent in the Subagents tab and closes the sheet,
-`Go to` opens its own page, and `Stop` stops a running one. Subagents still
-starting, which the host has not listed yet, show by title. The host does not
-list background shell processes, and the sheet says so.
+The session's subagent tasks pill shows how many subagents and background agents
+are running. It opens a separate tasks sheet, which lists the subagents with
+their status. `Open` on a row shows that subagent in the Subagents tab and
+closes the sheet, `Go to` opens its own page, and `Stop` stops a running one.
+Subagents still starting, which the host has not listed yet, show by title.
+Use the window's `Tasks` button for background shell commands.
 
 A subagent is a session the open session started. Each `subagent` or
 `async_subagent` call in the conversation shows as a card of its own in place of

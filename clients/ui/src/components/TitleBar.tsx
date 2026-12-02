@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { SessionTitleTools } from "../session/SessionTitleTools.tsx";
+import { BackgroundTasks } from "../session/BackgroundTasks.tsx";
 import { HeaderToggle } from "./HeaderToggle.tsx";
 import { HistoryButtons } from "./HistoryButtons.tsx";
 
@@ -35,6 +36,7 @@ export function TitleBar({ title, sidebarShown, showRightPaneToggle, onHeight }:
             )}
             <span className="titlebar-title">{title}</span>
             <span className="spacer" />
+            <BackgroundTasks />
             <SessionTitleTools />
             {showRightPaneToggle ? <HeaderToggle location="rightPane" lit /> : null}
         </header>

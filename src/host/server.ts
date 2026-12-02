@@ -188,6 +188,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "resume_agent":
         case "list_agents":
         case "get_work_rows":
+        case "background_commands":
         case "locate_agent":
         case "shutdown_if_idle":
         case "shutdown_for_replacement":
@@ -285,6 +286,7 @@ export interface StartHostServerOptions {
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>;
     readonly readWorkRows?: (ids: readonly string[]) => Promise<Readonly<Record<string, import("./protocol.ts").WorkRowFacts>>>;
+    readonly backgroundCommands?: (request: import("./background-commands.ts").BackgroundCommandRequest) => Promise<import("./background-commands.ts").BackgroundCommandResult>;
     readonly listAgentsWithAvailability?: () => Promise<{
         readonly agents: readonly RegisteredAgentSummary[];
         readonly unavailableWorkers: readonly string[];
@@ -637,6 +639,7 @@ async function startListener(
             options.listAgents ?? (() => []),
             options.listAgentsWithAvailability,
             options.readWorkRows,
+            options.backgroundCommands,
             options.readSessionFacts ?? ((sessions) => Promise.resolve(sessions)),
             options.listBackgroundAgents ?? (() => {
                 const agents = options.listAgents?.();
@@ -945,6 +948,7 @@ function receiveConnection(
         | Promise<readonly RegisteredAgentSummary[]>,
     listAgentsWithAvailability: StartHostServerOptions["listAgentsWithAvailability"],
     readWorkRows: StartHostServerOptions["readWorkRows"],
+    backgroundCommands: StartHostServerOptions["backgroundCommands"],
     readSessionFacts: (
         sessions: readonly RegisteredAgentSummary[],
         include: readonly SessionFactName[],
@@ -2138,6 +2142,19 @@ function receiveConnection(
                     ...reasonOf(error),
                 }),
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "background_commands") {
+            clearDeadline();
+            finished = true;
+            const operationClosed = operationOpened();
+            void Promise.resolve().then(async () => {
+                if (backgroundCommands === undefined) throw new Error("Background commands are unavailable.");
+                return await backgroundCommands(request.request);
+            }).then(
+                (result) => send({ type: "background_commands_result", request_id: request.request_id, result }),
+                () => send({ type: "background_commands_result", request_id: request.request_id, error: "Background commands are unavailable." }),
+            ).then(() => socket.end(), () => socket.destroy()).finally(operationClosed);
             return;
         }
         if (request?.type === "get_work_rows") {
