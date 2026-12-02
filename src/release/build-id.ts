@@ -46,13 +46,13 @@ function dirtyTreeDigest(cwd: string, status: string): string {
     hash.update("\0");
     hash.update(gitOutput(
         cwd,
-        ["diff", "HEAD"],
+        ["diff", "HEAD", "--", ".", ":(exclude)go/bin"],
         "Release build id needs git diff",
     ));
     hash.update("\0");
     const untracked = gitText(
         cwd,
-        ["ls-files", "-o", "--exclude-standard", "-z"],
+        ["ls-files", "-o", "--exclude-standard", "-z", "--", ".", ":(exclude)go/bin"],
         "Release build id needs git ls-files",
     );
     const paths = untracked.split("\0").filter((path) => path.length > 0);
@@ -93,7 +93,7 @@ export function releaseSourceIdentity(
     }
     const status = gitText(
         cwd,
-        ["status", "--porcelain", "--untracked-files=normal"],
+        ["status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)go/bin"],
         "Release build id needs git status",
     );
     const dirty = status.trim().length > 0;

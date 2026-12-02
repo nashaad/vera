@@ -280,6 +280,7 @@ export interface StartResidentHostOptions {
     readonly arcConfigPath?: string;
     readonly watchSecret?: WatchSecretResolver;
     readonly sidecarLogDirectory?: string;
+    readonly sidecarGuardPath?: string;
     readonly spawnConsentPath?: string;
     readonly spawnSession?: SpawnSessionFn;
     readonly onExtensionFailure?: (
@@ -1407,6 +1408,8 @@ async function startHostRuntime(
         if (closing === undefined) {
             if (cause !== undefined) shutdownCause = cause;
             const restorationStopped = server?.stopLockRestoration();
+            const sidecarClose = closeSidecars();
+            void sidecarClose.catch(() => undefined);
             announceShutdown();
             closing = (async () => {
                 try {
@@ -1423,7 +1426,7 @@ async function startHostRuntime(
                                 }
                             }
                         } finally {
-                            await closeResidentHost(server, sessionHost, closeInbox, closeSidecars);
+                            await closeResidentHost(server, sessionHost, closeInbox, () => sidecarClose);
                         }
                     }
                     await removeStoppedPoolLock(home, lockPath, server.identity);
@@ -1866,6 +1869,7 @@ async function startHostRuntime(
             socketPath: server.socketPath,
             logDirectory: options.sidecarLogDirectory
                 ?? join(logDirectory, "sidecars"),
+            ...(options.sidecarGuardPath === undefined ? {} : { guardPath: options.sidecarGuardPath }),
             onStateChange: (status) => hostLog({
                 type: "sidecar_state",
                 sidecar: status.sidecarId,

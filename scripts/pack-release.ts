@@ -53,6 +53,7 @@ import {
     writeCheckoutPackWrappers,
 } from "../src/release/wrappers.ts";
 import { packWebAssets } from "./pack-web.ts";
+import { buildSidecarGuard } from "./build-sidecar-guard.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -249,6 +250,7 @@ export interface InstallReleaseOptions {
     readonly sourceRoot?: string;
     readonly force?: boolean;
     readonly platform?: NodeJS.Platform;
+    readonly arch?: string;
     readonly bunPath?: string;
 }
 
@@ -314,10 +316,12 @@ export async function packRunnableRelease(
             force: options.force ?? true,
             sourceRoot: join(sourceRoot, "clients", "annex"),
             ...(options.platform === undefined ? {} : { platform: options.platform }),
+            ...(options.arch === undefined ? {} : { arch: options.arch }),
         });
-        if ((options.platform ?? process.platform) === "win32") await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath);
+        if ((options.platform ?? process.platform) === "win32") await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath, options.arch);
         else
         await assembleRunnableRelease(staging, sourceRoot);
+        buildSidecarGuard(sourceRoot, staging, staged.manifest.platform, staged.manifest.arch);
         await stampRelease(staging, staged.manifest);
         return staged.manifest;
     });
