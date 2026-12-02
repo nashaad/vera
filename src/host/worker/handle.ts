@@ -69,7 +69,7 @@ export interface StartWorkerOptions {
     readonly processObservations?: ManagedProcessObservationHandlers;
     readonly deadlineMs?: number;
     readonly onUpdate?: (update: AgentUpdate, ownerId?: string) => void;
-    readonly onProcessCountChanged?: (ownerId: string, count: number) => void;
+    readonly onProcessCountChanged?: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     readonly command?: readonly string[];
     readonly cwd?: string;
     readonly env?: Readonly<Record<string, string>>;
@@ -282,7 +282,7 @@ export async function startWorker(
         onProcessStarted: (pid, processStartedAt) => supervisor?.watchProcessGroup(pid, processStartedAt),
         onProcessSettled: (pid) => supervisor?.forgetProcessGroup(pid),
         ...(observationHandlers === undefined ? {} : { processObservations: observationHandlers }),
-        onProcessCountChanged: (ownerId, count) => options.onProcessCountChanged?.(ownerId, count),
+        onProcessCountChanged: (ownerId, count, oldestStartedAt) => options.onProcessCountChanged?.(ownerId, count, oldestStartedAt),
         onBlockAck: (ack) => settleBlockAck(ack),
     });
 

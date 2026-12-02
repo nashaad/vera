@@ -23,6 +23,7 @@ export function QuitBackgroundCommandsSheet({
             Icon={WarningIcon}
             onClose={onCancel}
             name="quit-background-commands"
+            prompt
             foot={(
                 <>
                     <div className="session-sheet-foot-row">
