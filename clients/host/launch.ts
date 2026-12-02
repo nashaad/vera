@@ -49,7 +49,7 @@ import { releaseLaunchWarning } from "../../src/host/release-launch-warning.ts";
 import { activateRelease } from "../../src/release/activate.ts";
 import { releaseProblem } from "../../src/release/handoff.ts";
 import { bootResidentHost, renderBootBox, waitForLaunchedHost, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
-import { clientOwnedWatchdog, discoverResetProcesses, stoppableResetCandidates } from "../../src/host/reset-discovery.ts";
+import { discoverResetProcesses, stoppableResetCandidates } from "../../src/host/reset-discovery.ts";
 import { runHostReset } from "../../src/host/reset.ts";
 import { realResetSystem } from "../../src/host/reset-system.ts";
 import { processIsAlive } from "../../src/host/process-identity.ts";
@@ -234,14 +234,9 @@ async function adoptableWorkers(): Promise<readonly WorkerRecord[] | undefined> 
     const discovery = await discoverResetProcesses(realResetSystem());
     if (discovery.hostAnswer !== undefined) return undefined;
     if (discovery.unproven.length > 0) return undefined;
-    const clients = [
-        process.pid,
-        ...discovery.candidates.filter((candidate) => candidate.role === "client").map((candidate) => candidate.pid),
-    ];
     for (const candidate of discovery.candidates) {
         if (candidate.role === "client") continue;
         if (candidate.role === "worker") continue;
-        if (clientOwnedWatchdog(candidate, clients)) continue;
         return undefined;
     }
     const { inspectWorkerRecords } = await import("../../src/host/pool/worker-record.ts");

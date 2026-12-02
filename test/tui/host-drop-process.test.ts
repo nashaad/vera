@@ -225,10 +225,6 @@ realProcessTest(
                 }
             }
             stub.stop(true);
-            await waitUntil(() => {
-                const processes = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout;
-                return !processes.split("\n").some((line) => line.includes("vera-watchdog") && line.includes(root));
-            }, "trial watchdog exit", 10_000);
             rmSync(root, { recursive: true, force: true });
         }
     },
