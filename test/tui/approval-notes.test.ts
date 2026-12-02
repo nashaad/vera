@@ -177,6 +177,54 @@ test("a call the grants cannot describe keeps the tool title and has no folder l
     expect(rendered).not.toContain("\nin ");
 });
 
+test("@core tool-scoped operations preserve the old approval card", async () => {
+    const update: ToolApprovalUiRequestUpdate = {
+        ...request,
+        request: {
+            ...request.request,
+            toolCall: { id: "call-3", name: "custom_tool", input: {} },
+            permissionGrants: [{ kind: "action", when: { tool: "custom_tool", verb: "unknown" }, scope: "session", lifetime: "session" }],
+        },
+    };
+    const operation: ToolApprovalUiRequestUpdate = {
+        ...update,
+        request: {
+            ...update.request,
+            permissionGrants: [{ kind: "action", when: { tool: "custom_tool", operation: "web.fetch" }, scope: "session", lifetime: "session" }],
+        },
+    };
+    expect(renderTuiApproval(operation, ask)).toBe(renderTuiApproval(update, ask));
+    expect(renderTuiApproval(operation, ask)).toContain("Yes, and always allow actions like this");
+    const path = { tool: "write", verb: "write", path: "/nest/plunder.md" } as const;
+    const pathRequest = writeRequest(path.path);
+    const withPath: ToolApprovalUiRequestUpdate = {
+        ...pathRequest,
+        request: { ...pathRequest.request, permissionGrants: [{ kind: "action", when: path, scope: "session", lifetime: "session" }] },
+    };
+    const withOperation: ToolApprovalUiRequestUpdate = {
+        ...withPath,
+        request: { ...withPath.request, permissionGrants: [{ kind: "action", when: { ...path, operation: "web.fetch" }, scope: "session", lifetime: "session" }] },
+    };
+    expect(renderTuiApproval(withOperation, ask)).toBe(renderTuiApproval(withPath, ask));
+    const { setup, view } = await openView(100, 22);
+    try {
+        view.update(update, ask);
+        await setup.flush();
+        const oldFrame = setup.captureCharFrame();
+        view.update(operation, ask);
+        await setup.flush();
+        expect(setup.captureCharFrame()).toBe(oldFrame);
+        view.update(withPath, ask);
+        await setup.flush();
+        const pathFrame = setup.captureCharFrame();
+        view.update(withOperation, ask);
+        await setup.flush();
+        expect(setup.captureCharFrame()).toBe(pathFrame);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
 test("a shell command the grants cannot describe asks to run this command", () => {
     expect(tuiApprovalQuestion(undescribedRequest())?.question)
         .toBe("Run this command?");

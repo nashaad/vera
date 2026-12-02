@@ -68,6 +68,24 @@ describe("the headline", () => {
         expect(html).not.toContain("request-folder");
     });
 
+    test("@core tool-scoped operations preserve the old approval card", () => {
+        const request: ApprovalRequest = {
+            ...shellWrite,
+            tool: "custom_tool",
+            input: {},
+            grants: [],
+            grantPredicates: [{ tool: "custom_tool", verb: "unknown" }],
+        };
+        for (const operation of ["web.fetch", "crow.shout"]) {
+            expect(render({ ...request, grantPredicates: [{ tool: "custom_tool", operation }] }, { mode: "ask", modes: ASK_MODES }))
+                .toBe(render(request, { mode: "ask", modes: ASK_MODES }));
+        }
+        const path = { tool: "write", verb: "write", path: "/nest/plunder.md" };
+        const pathRequest = { ...request, tool: "write", grantPredicates: [path] };
+        expect(render({ ...pathRequest, grantPredicates: [{ ...path, operation: "web.fetch" }] }))
+            .toBe(render(pathRequest));
+    });
+
     test("a command Vera cannot describe is named by its program", () => {
         expect(render(curl)).toContain("Run curl?");
     });

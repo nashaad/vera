@@ -153,10 +153,24 @@ describe("the words after always allow", () => {
 
     test("@core an eval approval always allows running scripts in the Browser pane", () => {
         const answers = approvalAnswers(ask({
-            grants: [{ tool: "builtin_browser_eval", operation: "desktop.browser.eval" }],
+            grants: [{ operation: "desktop.browser.eval" }],
         }));
         expect(answers[1]?.label)
             .toBe("Yes, and always allow running scripts in the Browser pane");
+    });
+
+    test("@core tool-scoped operations retain all corresponding grant words", () => {
+        for (const grant of [
+            { tool: "builtin_browser_eval", verb: "unknown" },
+            { tool: "write", verb: "write", path: "/hold/plunder.md" },
+            { tool: "bash", verb: "unknown", executable: "curl" },
+        ]) {
+            for (const operation of ["desktop.browser.eval", "crow.shout"]) {
+                expect(alwaysAllowWords([{ ...grant, operation }])).toBe(alwaysAllowWords([grant]));
+                expect(approvalAnswers(ask({ grants: [{ ...grant, operation }] })))
+                    .toEqual(approvalAnswers(ask({ grants: [grant] })));
+            }
+        }
     });
 
     test("a shell executable alone reads as its commands", () => {
