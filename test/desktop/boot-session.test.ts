@@ -105,6 +105,29 @@ test("@core cancelling a pending question writes no before closing stdin", async
     }
 });
 
+test("@core a declined boot reports failure and releases its child", async () => {
+    const helper = setup();
+    process.env.VERA_DESKTOP_DEV_CLI = join(import.meta.dir, "../fixtures/boot-cli-child.ts");
+    process.env.VERA_TEST_BOOT_EXIT_FILE = helper.answerFile;
+    const session = new BootSession(helper.root, (event) => helper.events.push(event));
+    try {
+        session.start();
+        const id = await helper.waitForQuestion();
+        expect(id).toBe("keep_fresh_runtime");
+        session.answer(id, false);
+        await waitForAnswer(helper.answerFile, "exited:1");
+        expect(helper.events).toEqual([
+            { type: "phase", phase: "starting" },
+            { type: "question", id: "keep_fresh_runtime", text: "Continue?" },
+            { type: "failed", message: "declined" },
+        ]);
+    } finally {
+        session.cancel();
+        delete process.env.VERA_TEST_BOOT_EXIT_FILE;
+        cleanup(helper.root);
+    }
+});
+
 const FAKE_READY = `
 import { appendFileSync } from "node:fs";
 console.log(JSON.stringify({ type: "ready", pid: 4242, socket_path: "/tmp/vera-fake.sock", build_id: "abcdef1234" }));

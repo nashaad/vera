@@ -307,7 +307,15 @@ export async function packRunnableRelease(
     } catch {
         existing = undefined;
     }
-    if (existing?.build_id === identity.buildId && options.force !== true) {
+    let arcExecutable = false;
+    try {
+        const stat = lstatSync(join(target, "vera-arc"));
+        arcExecutable = stat.isFile() && (stat.mode & 0o111) !== 0;
+    } catch {
+        arcExecutable = false;
+    }
+    if (existing?.build_id === identity.buildId && options.force !== true
+        && ((options.platform ?? process.platform) === "win32" || arcExecutable)) {
         return { prefix, releaseRoot: target, manifest: existing };
     }
     const manifest = await buildThenSwap(target, async (staging) => {
@@ -318,9 +326,7 @@ export async function packRunnableRelease(
             ...(options.platform === undefined ? {} : { platform: options.platform }),
             ...(options.arch === undefined ? {} : { arch: options.arch }),
         });
-        if ((options.platform ?? process.platform) === "win32") await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath, options.arch);
-        else
-        await assembleRunnableRelease(staging, sourceRoot);
+        await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath, options.arch);
         buildSidecarGuard(sourceRoot, staging, staged.manifest.platform, staged.manifest.arch);
         await stampRelease(staging, staged.manifest);
         return staged.manifest;

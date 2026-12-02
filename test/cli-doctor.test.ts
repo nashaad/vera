@@ -458,7 +458,7 @@ test("doctor does not stop a foreign runtime's host", async () => {
     expect(strayByPid.has(201)).toBe(false);
 });
 
-test("process parsing finds a watchdog separately from the TUI, and a supervisor separately from a worker", () => {
+test("@core process parsing ignores obsolete watchdogs and distinguishes supervisors from workers", () => {
     const samples = parseVeraProcessList(`
   610    92   610    00:01:00   0.0 Tue Aug 25 01:00:00 2026 bun clients/tui/main.ts
   611    92   611    00:01:00   0.0 Tue Aug 25 01:00:00 2026 bun clients/tui/flight-watchdog.ts
@@ -467,17 +467,16 @@ test("process parsing finds a watchdog separately from the TUI, and a supervisor
 `);
     expect(samples.map((sample) => sample.kind)).toEqual([
         "client",
-        "watchdog",
         "worker",
         "supervisor",
     ]);
+    expect(samples.map((sample) => sample.pid)).toEqual([610, 612, 613]);
 });
 
 test("doctor lists the owned bun tree after healthy, titled and untitled", async () => {
     const sample = [
         { ...processSample(92, "client", 0), ppid: 90, pid: 92, pgid: 92 },
         { ...processSample(200, "host", 0), ppid: 92 },
-        { ...processSample(105, "watchdog", 0), ppid: 92, pid: 105, pgid: 105 },
         { ...processSample(301, "worker", 0), ppid: 200, pid: 301, pgid: 301 },
         { ...processSample(401, "supervisor", 0), ppid: 200, pid: 401, pgid: 401 },
         { ...processSample(302, "worker", 0), ppid: 200, pid: 302, pgid: 302 },
@@ -511,20 +510,18 @@ test("doctor lists the owned bun tree after healthy, titled and untitled", async
     expect(output).toContain("Result: healthy");
     expect(output).toContain("No stray processes found.");
     expect(output).toContain(
-        "7 bun  ·  1 TUI  1 host  2 workers  2 supervisors  1 watchdog",
+        "6 bun  ·  1 TUI  1 host  2 workers  2 supervisors",
     );
     expect(output).toMatch(/TUI\s+PID 92/);
     expect(output).toMatch(/host\s+PID 200/);
-    expect(output).toMatch(/watchdog\s+PID 105/);
     expect(output).toContain("Start a conversation");
     expect(output).toContain("misty-lark:d367");
 });
 
-test("doctor counts eleven bun for four worker pairs plus watchdog", async () => {
+test("doctor counts ten bun for four worker pairs", async () => {
     const sample = [
         { ...processSample(10, "client", 0), pid: 10, ppid: 9, pgid: 10 },
         { ...processSample(20, "host", 0), ppid: 10 },
-        { ...processSample(11, "watchdog", 0), pid: 11, ppid: 10, pgid: 11 },
         ...[1, 2, 3, 4].flatMap((n) => [
             {
                 ...processSample(20 + n, "worker", 0),
@@ -560,7 +557,7 @@ test("doctor counts eleven bun for four worker pairs plus watchdog", async () =>
     expect(report.healthy).toBe(true);
     const output = renderVeraDoctor(report);
     expect(output).toContain(
-        "11 bun  ·  1 TUI  1 host  4 workers  4 supervisors  1 watchdog",
+        "10 bun  ·  1 TUI  1 host  4 workers  4 supervisors",
     );
     expect(output).toContain("chat 1");
     expect(output).toContain("misty-lark:aaaa");
@@ -668,6 +665,7 @@ test("colorizeVeraDoctor paints Result and roles when color is on", () => {
     expect(doctorLineEmphasis("  worker       PID 301  ·  untitled")).toBe(
         "role",
     );
+    expect(doctorLineEmphasis("  watchdog     PID 105")).toBe("body");
 });
 
 function runningStray(pid: number, pgid: number): DiagnosedVeraProcess {
@@ -1240,8 +1238,6 @@ function processSample(
         ? "src/host/worker/entry.ts"
         : kind === "supervisor"
         ? "src/host/worker-supervisor.ts"
-        : kind === "watchdog"
-        ? "clients/tui/flight-watchdog.ts"
         : kind === "test_fixture"
         ? "test/support/tui-work-tab-child.ts"
         : "/Users/nash/.bun/bin/vera";

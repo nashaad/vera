@@ -52,20 +52,17 @@ else
 fi
 git -C "$root" -c diff.renames=false diff --name-only -z --diff-filter=D HEAD -- >"$work/deleted.list"
 
-echo "== prepare: Go 1.24.1"
-docker run --rm --init --platform "$docker_platform" \
-    -v "$work:/smoke" \
-    golang:1.24.1 sh -eu -c 'cp -a /usr/local/go /smoke/go'
-
 echo "== build: linux/$arch tarball"
 docker run --rm --init --platform "$docker_platform" \
     -v "$work:/smoke" \
     oven/bun:1.4.4 \
     sh -eu -c '
         export DEBIAN_FRONTEND=noninteractive
-        export PATH="/smoke/go/bin:$PATH"
         apt-get update >/dev/null
-        apt-get install -y --no-install-recommends git ca-certificates >/dev/null
+        apt-get install -y --no-install-recommends git ca-certificates curl >/dev/null
+        case "$(uname -m)" in x86_64) goarch=amd64 ;; aarch64) goarch=arm64 ;; *) exit 1 ;; esac
+        curl -fsSL "https://go.dev/dl/go1.24.1.linux-${goarch}.tar.gz" | tar -xz -C /usr/local
+        export PATH="/usr/local/go/bin:$PATH"
         git -c advice.detachedHead=false clone -q /smoke/source.bundle /src
         cd /src
         xargs -0 -r rm -f -- </smoke/deleted.list

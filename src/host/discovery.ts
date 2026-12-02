@@ -43,6 +43,7 @@ export interface EnsureResidentHostOptions {
     readonly startHost: () => void | Promise<void>;
     readonly requester?: HostRequester;
     readonly lockfile?: HostLockfile;
+    readonly initialHost?: HostLockRecord;
     readonly startupTimeoutMs?: number;
     readonly pollIntervalMs?: number;
     readonly now?: () => number;
@@ -127,6 +128,7 @@ export async function ensureResidentHost(
         }
         return ensureResidentHost({
             ...options,
+            initialHost: undefined,
             replaceExisting: false,
             startupTimeoutMs: remainingMs,
         });
@@ -208,7 +210,7 @@ export async function ensureResidentHost(
         ?? requestHostShutdownForReplacement;
     let running: HostLockRecord | undefined;
     try {
-        running = await lockfile.read();
+        running = options.initialHost ?? await lockfile.read();
     } catch (error) {
         if (
             !(error instanceof HostProtocolMismatchError)

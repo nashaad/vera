@@ -46,12 +46,13 @@ export async function stopWindowsProcessAsync(
         }, (error) => error ? reject(error) : resolve(0));
         child.stdin?.end();
     }),
+    tree = false,
 ): Promise<string | undefined> {
     if (platform !== "win32") throw new Error("Windows process stop requires Windows");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const exitCode = await Promise.race([
-            Promise.resolve().then(() => run(["taskkill", "/pid", String(pid), "/f"])),
+            Promise.resolve().then(() => run(["taskkill", "/pid", String(pid), ...(tree ? ["/t"] : []), "/f"])),
             new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("taskkill timed out")), 2_000); }),
         ]);
         return exitCode === 0 ? undefined : `taskkill exited with code ${exitCode}`;
@@ -60,6 +61,14 @@ export async function stopWindowsProcessAsync(
     } finally {
         if (timer !== undefined) clearTimeout(timer);
     }
+}
+
+export function stopWindowsProcessTreeAsync(
+    pid: number,
+    platform: NodeJS.Platform = process.platform,
+    run?: (argv: string[]) => Promise<number>,
+): Promise<string | undefined> {
+    return stopWindowsProcessAsync(pid, platform, run, true);
 }
 
 export function windowsProcessAlive(

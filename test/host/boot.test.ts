@@ -456,6 +456,19 @@ test("unproven processes alone are reported without reset", async () => {
     expect(calls).toEqual(["inspect", "start:default"]);
 });
 
+test("@core boot passes the published record to discovery", async () => {
+    const published = host(3)();
+    const { deps } = harness(clean, []);
+    let received: HostLockRecord | undefined;
+    const result = await bootResidentHost({
+        ...deps,
+        hostPublished: async () => published,
+        start: async (_mode, record) => { received = record; return record!; },
+    });
+    expect(received).toEqual(published);
+    expect(result).toEqual(published);
+});
+
 test("a published host is used without the full check", async () => {
     const { deps, calls, rendered } = harness(clean, [host(3)], { published: true });
     expect((await bootResidentHost(deps)).pid).toBe(3);

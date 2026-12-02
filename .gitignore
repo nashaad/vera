@@ -155,6 +155,10 @@ vera-one-archived/
 __pycache__/
 *.py[cod]
 
+# Go build outputs
+/go/vera-arc
+/go/vera-arc.exe
+
 # Built bun child for the Python wheel
 python/vera/_bun/
 

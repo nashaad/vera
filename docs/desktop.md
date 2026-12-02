@@ -1732,9 +1732,10 @@ stops before the switch and reports that nothing changed.
 
 When the startup check asks a question, such as whether to restart a busy host,
 the banner shows the question text with Yes and No. The app sends only the
-answer the person picks, never an automatic yes. A closed stdin counts as yes to
-most questions, so closing the window, cancelling, or timing out writes no to
-the child before closing its stdin.
+answer the person picks, never an automatic yes. Closing the window, cancelling,
+or timing out writes no to the child before closing its stdin. If stdin closes
+without an answer, Vera keeps a fresh host and its stash when asked whether to
+keep them; the other boot questions are answered no.
 
 ## Themes
 

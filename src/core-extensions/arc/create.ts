@@ -72,6 +72,7 @@ export function register(vera: ArcExtensionApi): void {
             ],
             "additionalProperties": false
         },
+        permissionOperation: "data.write",
         run({ input, sessionId, signal }) {
             return vera.arc.execute("arc_task_create", input, sessionId, signal);
         },

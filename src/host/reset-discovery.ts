@@ -6,14 +6,13 @@ import { selectedVeraHome, veraHomeDirectory, veraRuntimeDirectoryIn } from "../
 import { liveProcessDirectoryIn } from "../live-process.ts";
 import { RELEASE_HOST_NAME, RELEASE_SESSION_WORKER_NAME, RELEASE_WORKER_NAME } from "../release/layout.ts";
 import { type LaunchVeraHome } from "./launch-environment.ts";
-import { targetPidIsAncestor, type ProcessAncestryOptions } from "./process-ancestry.ts";
 import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "./process-identity.ts";
 import { defaultHostLockPath, inspectHostLockFile, type HostLockInspection } from "./lockfile.ts";
 import { readRecordedWorkers, type RecordedWorker } from "./pool/worker-records.ts";
 import type { HostIdentity } from "./protocol.ts";
 import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
-export type ResetRole = "host" | "worker" | "annex" | "supervisor" | "watchdog" | "client";
+export type ResetRole = "host" | "worker" | "annex" | "supervisor" | "client";
 export type ResetProof = "launch_home" | "default_home" | "host_socket" | "socket_holder";
 
 export interface ResetProcessSample {
@@ -41,22 +40,8 @@ export interface ResetCandidate {
     readonly build?: string;
 }
 
-export function clientOwnedWatchdog(
-    candidate: ResetCandidate,
-    clientPids: readonly number[],
-    isAncestor: (pid: number, options: ProcessAncestryOptions) => boolean | undefined = targetPidIsAncestor,
-): boolean {
-    return candidate.role === "watchdog"
-        && clientPids.some((pid) => isAncestor(pid, { currentPid: candidate.pid }) !== false);
-}
-
-export function stoppableResetCandidates(
-    candidates: readonly ResetCandidate[],
-    isAncestor?: Parameters<typeof clientOwnedWatchdog>[2],
-): ResetCandidate[] {
-    const clientPids = [process.pid, ...candidates.filter((candidate) => candidate.role === "client").map((candidate) => candidate.pid)];
-    return candidates.filter((candidate) => candidate.role !== "client"
-        && !clientOwnedWatchdog(candidate, clientPids, isAncestor));
+export function stoppableResetCandidates(candidates: readonly ResetCandidate[]): ResetCandidate[] {
+    return candidates.filter((candidate) => candidate.role !== "client");
 }
 
 export interface ResetRecordedProcess {
@@ -105,7 +90,7 @@ export function veraRoleOf(command: string): ResetRole | undefined {
     }
     if (executable === "bun" || executable === "node") {
         const kind = classifyVeraProcess(command);
-        if (kind === "host" || kind === "worker" || kind === "supervisor" || kind === "watchdog") return kind;
+        if (kind === "host" || kind === "worker" || kind === "supervisor") return kind;
         if (kind === "client") return "client";
     }
     return undefined;
@@ -116,7 +101,6 @@ const ARGV0_ROLE: Readonly<Record<string, ResetRole>> = {
     "vera-worker": "worker",
     "vera-annex": "annex",
     "vera-supervisor": "supervisor",
-    "vera-watchdog": "watchdog",
     "vera-tui": "client",
 };
 
@@ -134,7 +118,6 @@ function roleFromArgument(value: string): ResetRole | undefined {
     if (value === "worker" || value === "session-worker") return "worker";
     if (value === "annex") return "annex";
     if (value === "supervisor") return "supervisor";
-    if (value === "watchdog") return "watchdog";
     if (value === "cli" || value === "tui") return "client";
     return undefined;
 }

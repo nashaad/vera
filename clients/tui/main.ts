@@ -302,7 +302,7 @@ import { createFooterEditorView } from "./footer-editor-view.ts";
 import { footerRowCount } from "./footer-layout.ts";
 import { createTuiStandingNudgesView, handleTuiStandingNudgesPaste, handleTuiStandingNudgesScroll } from "./standing-nudges.ts";
 import { createTuiExtensionsListView } from "./extensions-list.ts";
-import { HostUnresponsiveError } from "../../src/host/lockfile.ts";
+import { HostUnresponsiveError, type HostLockfile, type VerifiedHostLock } from "../../src/host/lockfile.ts";
 import { veraProfileDirectory } from "../../src/profile-paths.ts";
 import {
     loadStandingNudges,
@@ -710,6 +710,8 @@ export function requireIdentifiedClient(
 
 export interface TuiStartOptions {
     readonly confirmBusyUpgrade?: (error: Error) => boolean | Promise<boolean>;
+    readonly dispatchedHost?: VerifiedHostLock;
+    readonly hostLockfile?: HostLockfile;
 }
 
 export function removeSessionPickerOption(
@@ -795,6 +797,8 @@ export async function startConfiguredTui(
     // Optional: requiring config made attach fail against an already-running host.
     const config = loadOptionalVeraConfig();
     let host = await findOrStartResidentHost({
+        dispatchedHost: options.dispatchedHost,
+        lockfile: options.hostLockfile,
         requester: hostRequester("tui", "startup", target.type === "attach" ? { id: target.agentId } : undefined),
         ...(options.confirmBusyUpgrade === undefined
             ? {}
