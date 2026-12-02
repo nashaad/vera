@@ -50,7 +50,8 @@
 
 .md-editor .cm-content {
   caret-color: var(--color-base-content);
-  padding: 0.75rem 1.25rem;
+  padding: 0.75rem 0;
+  margin-inline: 1.25rem;
 }
 
 .md-editor .cm-line {
@@ -439,7 +440,7 @@
   width: 10px;
 }
 
-.md-editor{--panel:#191a1b}.notes-table{overflow-x:auto;margin:8px 0}.notes-table table{width:100%;border-collapse:collapse}.notes-table th,.notes-table td{text-align:left;padding:7px 12px;border:1px solid #414146}.notes-table th{background:#28292b}.reading{line-height:1.65}.reading img{max-width:100%}.reading table{border-collapse:collapse}.reading th,.reading td{border:1px solid #494949;padding:4px 10px}.reading blockquote,.reading .warning{border-left:3px solid #8996a8;padding-left:1em}.reading a{color:#a3c9ef}.reading pre{overflow:auto;padding:12px;background:#252629}.hljs-keyword{color:#cf9cea}.hljs-string{color:#a7c599}</style><div id=app></div><div id=popup></div><style>
+.md-editor{--panel:#191a1b}.notes-table{overflow-x:auto;margin:0}.notes-table table{width:100%;border-collapse:collapse}.notes-table th,.notes-table td{text-align:left;padding:7px 12px;border:1px solid #414146}.notes-table th{background:#28292b}.reading{line-height:1.65}.reading img{max-width:100%}.reading table{border-collapse:collapse}.reading th,.reading td{border:1px solid #494949;padding:4px 10px}.reading blockquote,.reading .warning{border-left:3px solid #8996a8;padding-left:1em}.reading a{color:#a3c9ef}.reading pre{overflow:auto;padding:12px;background:#252629}.hljs-keyword{color:#cf9cea}.hljs-string{color:#a7c599}</style><div id=app></div><div id=popup></div><style>
 dialog:has(.change-list){box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:78vh;overflow:auto;padding:20px;background:#202224;border:1px solid #424549;border-radius:12px;color:#eee;box-shadow:0 12px 46px #0005}
 dialog:has(.change-list) h2{font:600 19px/1.4 system-ui;margin:0 0 18px}
 .change-card{border:1px solid #393d40;border-radius:7px;overflow:hidden;margin:10px 0}
@@ -566,4 +567,6 @@ body .md-editor .cm-content,body article.reading{font-size:1rem;line-height:1.6;
 .md-editor .cm-md-h2,body article.reading h2{font-size:1.52rem;font-weight:650;line-height:1.28}
 .md-editor .cm-md-h3,body article.reading h3{font-size:1.22rem;font-weight:600}
 .reading pre,.md-editor .cm-md-codeblock{font-size:.92em}
+</style><style>body #popup.format-selection:not(:empty){background:color-mix(in srgb,var(--raised) 74%,transparent);border-color:color-mix(in srgb,var(--line) 65%,transparent)}</style><style>
+.notes-cell-input::selection,.md-editor .cm-content .cm-line::selection,.md-editor .cm-content .cm-line *::selection{background-color:var(--vera-selection)!important;color:var(--vera-text)}
 </style><script type="module" src="__EDITOR_BUNDLE__"></script>

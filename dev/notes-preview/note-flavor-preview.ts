@@ -1,3 +1,4 @@
+import {selectWidgetWord} from "./widget-selection";
 import {renderNote} from './note-render';
 import {Decoration,EditorView,WidgetType} from "@codemirror/view";
 import {StateField} from "@codemirror/state";
@@ -19,7 +20,7 @@ class FoldableCallout extends WidgetType {
         wrapper.innerHTML=renderNote(this.source);
         wrapper.ondblclick=e=>{
             if((e.target as Element).closest("summary,a"))return;
-            view.dispatch({selection:{anchor:this.start}});view.focus();
+            selectWidgetWord(wrapper,view,this.start,this.source,e);
         };
         return wrapper;
     }

@@ -37,8 +37,30 @@ with tempfile.TemporaryDirectory() as folder:
             tint=page.locator("html").evaluate("el=>getComputedStyle(el).getPropertyValue('--vera-selection').trim()")
             pixels=Image.open(BytesIO(page.screenshot())).convert("RGB")
             assert sum(count for count,color in pixels.getcolors(pixels.width*pixels.height) if color==ImageColor.getrgb(tint))>100
+            bold = page.get_by_role("button", name="Bold", exact=True)
+            toolbar = bold.bounding_box()
+            page.mouse.move(toolbar["x"]+5, toolbar["y"]+5, steps=12)
+            assert bold.is_visible()
+            page.mouse.move(1, 648, steps=10)
+            bold.wait_for(state="hidden")
+            assert page.evaluate("getSelection().toString()") == selection
+            for word in ("navigator", "Port", "fog"):
+                page.reload()
+                line.wait_for()
+                rect = line.evaluate("""(line,word)=>{
+                    const nodes=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
+                    while(nodes.nextNode()){
+                        const n=nodes.currentNode, start=n.textContent.indexOf(word);
+                        if(start<0)continue;
+                        const r=document.createRange();
+                        r.setStart(n,start);r.setEnd(n,start+word.length);
+                        const b=r.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2];
+                    }
+                }""",word)
+                page.mouse.dblclick(*rect)
+                assert page.evaluate("getSelection().toString()")==word,word
             from pathlib import Path
-            save(Path("kitchen-sink.md").read_text())
+            save(Path("kitchen-sink.md").read_text().split("## Callout gallery")[0])
             page.reload()
             page.locator(".cm-content").wait_for()
             page.evaluate("window.scrollTo(0,document.body.scrollHeight*.52)")

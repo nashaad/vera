@@ -50,7 +50,8 @@
 
 .md-editor .cm-content {
   caret-color: var(--color-base-content);
-  padding: 0.75rem 1.25rem;
+  padding: 0.75rem 0;
+  margin-inline: 1.25rem;
 }
 
 .md-editor .cm-line {

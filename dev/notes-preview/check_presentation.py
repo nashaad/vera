@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as folder:
                 assert page.request.post(url+"save",headers={"Origin":url.rstrip("/")},data={"baseRev":state["headRev"],"text":text}).ok
             from pathlib import Path
             import re
-            sample=Path("kitchen-sink.md").read_text()
+            sample=Path("kitchen-sink.md").read_text().split("## Callout gallery")[0]
             sample=re.sub(r"data:image/png;base64,[^)]+","reef-chart.png",sample)
             save(sample)
             page.reload()

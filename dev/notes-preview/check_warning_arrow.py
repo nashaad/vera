@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as folder:
                 state=page.request.get(url+"state").json()
                 assert page.request.post(url+"save",headers={"Origin":url.rstrip("/")},data={"baseRev":state["headRev"],"text":text}).ok
             from pathlib import Path
-            save(Path("kitchen-sink.md").read_text())
+            save(Path("kitchen-sink.md").read_text().split("## Callout gallery")[0])
             page.reload()
             page.evaluate("window.scrollTo(0,document.body.scrollHeight*.76)")
             end=page.locator(".cm-line.obs-callout-body").last

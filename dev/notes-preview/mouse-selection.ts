@@ -1,10 +1,12 @@
 import {EditorView} from "@codemirror/view";
 
+const firstClick = new WeakMap<EditorView, {pos:number, doc:EditorView["state"]["doc"]}>();
+
 // Keep the rendered layout stable until a mouse gesture commits its selection.
 export const mouseSelection = EditorView.domEventHandlers({
     mousedown(event,view) {
         const target=event.target;
-        if(event.button!==0 || event.detail>1 || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey ||
+        if(event.button!==0 || event.detail>2 || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey ||
             !(target instanceof Element) || !target.closest(".cm-line") ||
             target.closest("button,input,select,[contenteditable=false]") || !CSS.highlights) return false;
         function pointerPos(x:number,y:number,element:Element|null){
@@ -12,13 +14,26 @@ export const mouseSelection = EditorView.domEventHandlers({
             const measured=view.posAtCoords({x,y},false);
             if(!row || !view.contentDOM.contains(row))return measured;
             const line=view.state.doc.lineAt(view.posAtDOM(row,0));
-            if(measured!==null && measured>=line.from && measured<=line.to)return measured;
             const hit=document.caretRangeFromPoint(x,y);
-            if(hit && row.contains(hit.startContainer))return view.posAtDOM(hit.startContainer,hit.startOffset);
+            if(hit?.startContainer.nodeType===Node.TEXT_NODE && row.contains(hit.startContainer)) {
+                return view.posAtDOM(hit.startContainer,hit.startOffset);
+            }
+            if(measured!==null && measured>=line.from && measured<=line.to)return measured;
             return line.from;
         }
         const anchor=pointerPos(event.clientX,event.clientY,target);
         if(anchor===null)return false;
+        if (event.detail === 2) {
+            const first = firstClick.get(view);
+            const pos = first?.doc === view.state.doc ? first.pos : anchor;
+            const word = view.state.wordAt(pos);
+            if (!word) return false;
+            event.preventDefault();
+            view.dispatch({selection: word, userEvent:"select.pointer"});
+            view.focus();
+            return true;
+        }
+        firstClick.set(view,{pos:anchor,doc:view.state.doc});
         event.preventDefault();
         let head=anchor, dragging=false;
         const doc=view.state.doc;

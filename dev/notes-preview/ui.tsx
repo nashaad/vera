@@ -1,3 +1,5 @@
+import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
+import {emphasisKeys,formatSelection,hasFormattingText} from "./inline-format";
 import {navigation} from './navigation';
 import {mouseSelection} from './mouse-selection';
 import {Prec} from '@codemirror/state';
@@ -18,7 +20,7 @@ import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
 import {MarkdownEditor} from './editor/MarkdownEditor.tsx';
 const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
-let snapshot=await fetch('/state').then(r=>r.json()),base=snapshot.headRev,seen=snapshot.version;
+let snapshot=await fetch('state').then(r=>r.json()),base=snapshot.headRev,seen=snapshot.version;
 const initial=snapshot.text;
 let baseText=initial;
 let insertAt: number | null=null;
@@ -46,9 +48,33 @@ function choose(i){
  }
  const line=view.state.doc.lineAt(view.state.selection.main.head);const value=items[i][1];replace(value,line.from,line.to,line.from+(value.startsWith('```')?4:value.startsWith('| Column A')?value.lastIndexOf('\n')+3:value.length))}
 let selectingText=false;
+let dismissedRange;
+let lastPointer;
+function distanceTo(rect, x, y) {
+    return Math.hypot(Math.max(rect.left-x,0,x-rect.right),Math.max(rect.top-y,0,y-rect.bottom));
+}
+function dismissFormatting() {
+    if (!box.classList.contains("format-selection")) return;
+    dismissedRange=view.state.selection.main;
+    box.classList.remove("format-selection");
+    box.replaceChildren();
+}
+document.addEventListener("pointermove", event => {
+    const previous=lastPointer;
+    lastPointer={x:event.clientX,y:event.clientY};
+    if(selectingText || !box.classList.contains("format-selection")) return;
+    const toolbar=box.getBoundingClientRect();
+    const distance=distanceTo(toolbar,event.clientX,event.clientY);
+    if(distance<5 || (previous && distance<distanceTo(toolbar,previous.x,previous.y))) return;
+    const selection=window.getSelection();
+    if(selection?.rangeCount && Array.from(selection.getRangeAt(0).getClientRects()).some(
+        rect=>distanceTo(rect,event.clientX,event.clientY)<6)) return;
+    dismissFormatting();
+});
+document.documentElement.addEventListener("pointerleave",dismissFormatting);
 document.addEventListener("pointerdown",event=>{
  if(event.button===0 && event.target.closest?.(".cm-content") && !event.target.closest?.("button")){
-    selectingText=true;document.documentElement.classList.add("selecting-note-text");box.replaceChildren();
+    dismissedRange=undefined;selectingText=true;document.documentElement.classList.add("selecting-note-text");box.replaceChildren();
  }
 },true);
 function finishSelection(){if(selectingText){selectingText=false;document.documentElement.classList.remove("selecting-note-text");requestAnimationFrame(refresh)}}
@@ -57,10 +83,21 @@ document.addEventListener("pointercancel",finishSelection,true);
 window.addEventListener("blur",finishSelection);
 function refresh(){
  if(selectingText)return;
- if(!view)return;const s=view.state.selection.main,line=view.state.doc.lineAt(insertAt??s.head),p=view.coordsAtPos(insertAt??s.head);box.replaceChildren();items=[];if(!p||!view.hasFocus)return;
+ if(!view)return;const s=view.state.selection.main,line=view.state.doc.lineAt(insertAt??s.head),p=view.coordsAtPos(insertAt??s.head);box.replaceChildren();box.classList.remove('format-selection');items=[];if(!p||!view.hasFocus)return;
  box.style.left=Math.max(8,Math.min(innerWidth-180,p.left))+'px';box.style.top=Math.min(innerHeight-260,p.bottom+4)+'px';
  function button(name,fn){const b=document.createElement('button');b.textContent=name;b.onmousedown=e=>e.preventDefault();b.onclick=fn;box.append(b);return b}
- if(insertAt===null&&!s.empty){for(const [name,l,r] of [['Bold','**','**'],['Italic','*','*'],['Link','[','](url)']])button(name,()=>replace(l+view.state.sliceDoc(s.from,s.to)+r,s.from,s.to));return}
+ if(insertAt===null&&!s.empty){
+    if(!hasFormattingText(view.state.sliceDoc(s.from,s.to)) || dismissedRange?.eq(s))return;
+    dismissedRange=undefined;
+    box.classList.add("format-selection");
+    for(const [name,l,r] of [['Bold','**','**'],['Italic','*','*'],['Link','[','](url)']])button(name,()=>name==="Link"?replace(l+view.state.sliceDoc(s.from,s.to)+r,s.from,s.to):formatSelection(view,l));
+    const first=view.coordsAtPos(s.from), last=view.coordsAtPos(s.to);
+    if(!first||!last)return;
+    const above=first.top-box.offsetHeight-20;
+    box.style.top=Math.max(8,above>=8?above:Math.min(innerHeight-box.offsetHeight-8,last.bottom+20))+'px';
+    box.style.left=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,p.left))+'px';
+    return;
+ }
  if(insertAt===null&&!line.text)return;
  if(insertAt===null&&(!/^\/[^/\s]*$/.test(line.text)||s.head!==line.to||dismiss===line.from+line.text))return;
  items=commands.filter(([name])=>name.toLowerCase().includes((insertAt===null?line.text.slice(1):'').toLowerCase()));active=Math.min(active,items.length-1);if(active<0)active=0;
@@ -86,7 +123,7 @@ function refresh(){
 document.addEventListener('keydown',e=>{if(!items.length)return;if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Enter')return choose(active);if(e.key==='Escape'){insertAt=null;const l=view.state.doc.lineAt(view.state.selection.main.head);dismiss=l.from+l.text}else active=(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;refresh()},true);
 const gridMode=new Compartment();
 const inlineMode=new Compartment();
-const extensions=[navigation,Prec.highest(mouseSelection),addGutter,inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
  const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
@@ -98,18 +135,20 @@ document.addEventListener("click",e=>{
  if(link.closest("article")){Array.from(document.querySelectorAll("article.reading :is(h1,h2,h3,h4,h5,h6)")).find(el=>el.textContent===name)?.scrollIntoView();return}
  view.dispatch({selection:{anchor:entry.pos},effects:EditorView.scrollIntoView(entry.pos,{y:"start"})});view.focus();
 },true);
+const desktopPane=inDesktopNotesPane();
 function App(){
 const [theme,setTheme]=useState(localStorage.getItem("notes.theme")||"dark");
-React.useLayoutEffect(()=>{const mq=matchMedia("(prefers-color-scheme: dark)");
+React.useLayoutEffect(()=>{if(desktopPane)return followDesktopTheme();
+const mq=matchMedia("(prefers-color-scheme: dark)");
 const sync=()=>applyTheme(theme==="system"?(mq.matches?"dark":"light"):theme);
 sync();localStorage.setItem("notes.theme",theme);if(theme==="system")mq.addEventListener("change",sync);
 return ()=>mq.removeEventListener("change",sync)},[theme]);
 const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);
 React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})])})},[source]);
-async function read(){return await fetch('/state').then(r=>r.json())}
+async function read(){return await fetch('state').then(r=>r.json())}
 React.useEffect(()=>{let alive=true;const timer=setInterval(async()=>{try{const n=await read();if(alive&&n.version>seen){snapshot=n;seen=n.version;if(!finishReview(n))setNotice('Note changed');refreshReview(x=>x+1)}}catch{}},400);return ()=>{alive=false;clearInterval(timer)}},[]);
-async function save(){lock(true);try{await post('/save',{baseRev:base,text:draft});const n=await read();snapshot=n;seen=n.version;if(n.conflicts.length){setNotice('Review change');inspect(true)}else{base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice('Saved');inspect(false)}}catch(e){setNotice(e.message)}finally{lock(false)}}
-async function resolve(c,choice){try{await post('/resolve',{conflict:c.id,choice});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);inspect(!!n.conflicts.length);setNotice(n.conflicts.length?'Review change':'Saved')}catch(e){setNotice(e.message)}}
+async function save(){lock(true);try{await post('save',{baseRev:base,text:draft});const n=await read();snapshot=n;seen=n.version;if(n.conflicts.length){setNotice('Review change');inspect(true)}else{base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice('Saved');inspect(false)}}catch(e){setNotice(e.message)}finally{lock(false)}}
+async function resolve(c,choice){try{await post('resolve',{conflict:c.id,choice});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);inspect(!!n.conflicts.length);setNotice(n.conflicts.length?'Review change':'Saved')}catch(e){setNotice(e.message)}}
 React.useEffect(() => {
     function shortcut(event: KeyboardEvent) {
         if (event.isComposing) return;
@@ -176,7 +215,7 @@ React.useEffect(()=>{
     if(view) view.dispatch({effects:inlineMode.reconfigure(inline && !snapshot.conflicts.length
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of({base:baseText,saved:snapshot.text,apply:accept})] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
-return <><header>Notes<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside><label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(await fetch('/history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header>Notes<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");
