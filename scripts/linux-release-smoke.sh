@@ -59,7 +59,10 @@ docker run --rm --init --platform "$docker_platform" \
     sh -eu -c '
         export DEBIAN_FRONTEND=noninteractive
         apt-get update >/dev/null
-        apt-get install -y --no-install-recommends git ca-certificates >/dev/null
+        apt-get install -y --no-install-recommends git ca-certificates curl >/dev/null
+        case "$(uname -m)" in x86_64) goarch=amd64 ;; aarch64) goarch=arm64 ;; *) exit 1 ;; esac
+        curl -fsSL "https://go.dev/dl/go1.24.1.linux-${goarch}.tar.gz" | tar -xz -C /usr/local
+        export PATH="/usr/local/go/bin:$PATH"
         git -c advice.detachedHead=false clone -q /smoke/source.bundle /src
         cd /src
         xargs -0 -r rm -f -- </smoke/deleted.list
