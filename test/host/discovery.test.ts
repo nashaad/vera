@@ -27,6 +27,38 @@ const runningHost: HostLockRecord = {
     build_id: thisProcessBuildId(),
 };
 
+test("@core host discovery uses a supplied verified record without reading again", async () => {
+    const host = await ensureResidentHost({
+        initialHost: runningHost,
+        lockfile: {
+            publish: async () => { throw new Error("must not publish"); },
+            read: async () => { throw new Error("must not read again"); },
+        },
+        startHost: () => { throw new Error("must not start"); },
+    });
+    expect(host).toEqual(runningHost);
+});
+
+test("@core host discovery checks the build of a supplied record", async () => {
+    await expect(ensureResidentHost({
+        initialHost: { ...runningHost, build_id: "another-build" },
+        lockfile: scriptedLockfile([]),
+        startHost: () => { throw new Error("must not start"); },
+    })).rejects.toThrow("They cannot attach");
+});
+
+test("@core replacement refusal rediscoveries do not reuse an earlier supplied host", async () => {
+    const replacement = { ...runningHost, pid: 202, started_at: "2026-08-30T12:00:00.000Z" };
+    const host = await ensureResidentHost({
+        initialHost: runningHost,
+        lockfile: scriptedLockfile([replacement]),
+        replaceExisting: true,
+        shutdownForReplacement: async () => ({ type: "shutdown_for_replacement_refused", reason: "identity_mismatch" }),
+        startHost: () => { throw new Error("must not start"); },
+    });
+    expect(host).toEqual(replacement);
+});
+
 test("host discovery reuses an already verified resident host", async () => {
     let starts = 0;
     const host = await ensureResidentHost({

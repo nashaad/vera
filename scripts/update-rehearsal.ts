@@ -109,7 +109,7 @@ export async function build(out: string, older: string, newer: string, options: 
             if (linux) {
                 run(["docker", "run", "--rm", "--init", "--platform", `linux/${process.arch === "x64" ? "amd64" : "arm64"}`,
                     "-v", `${copy}:/snapshot:ro`, "-v", `${tagOut}:/out`, "oven/bun:1.4.4", "sh", "-eu", "-c",
-                    `apt-get update >/dev/null; apt-get install -y --no-install-recommends git ca-certificates >/dev/null; cp -a /snapshot /src; cd /src; bun install --frozen-lockfile; bun run pack:web; bun scripts/pack-release.ts --tarball /tmp/${asset}; cp /tmp/${asset} /tmp/${asset}.sha256 /out/`]);
+                    `apt-get update >/dev/null; apt-get install -y --no-install-recommends git ca-certificates curl >/dev/null; case "$(uname -m)" in x86_64) goarch=amd64 ;; aarch64) goarch=arm64 ;; *) exit 1 ;; esac; curl -fsSL "https://go.dev/dl/go1.24.1.linux-$goarch.tar.gz" | tar -xz -C /usr/local; export PATH="/usr/local/go/bin:$PATH"; cp -a /snapshot /src; cd /src; bun install --frozen-lockfile; bun run pack:web; bun scripts/pack-release.ts --tarball /tmp/${asset}; cp /tmp/${asset} /tmp/${asset}.sha256 /out/`]);
             } else {
                 run(["cp", "-Rc", join(root, "node_modules"), join(copy, "node_modules")]);
                 run([process.execPath, "run", "pack:web"], copy);

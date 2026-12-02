@@ -207,6 +207,9 @@ export function verifyPackedRelease(
     if (platform !== "win32")
     if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("vera-bin")) {
         requireExecutable(releaseRoot, "vera-bin");
+        if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("$here/vera-arc")) {
+            requireExecutable(releaseRoot, "vera-arc");
+        }
     }
     if (existsSync(join(releaseRoot, "bundle"))) {
         for (const entry of [

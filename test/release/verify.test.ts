@@ -292,6 +292,10 @@ test("an executable release must include its executable", () => {
         expect(() => verifyPackedRelease(root, prefix)).toThrow(/missing executable vera-bin/);
         writeFileSync(join(root, "vera-bin"), "binary", { mode: 0o755 });
         expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        writeFileSync(join(root, RELEASE_CLI_NAME), '#!/bin/sh\n"$here/vera-arc"\nexec vera-bin\n', { mode: 0o755 });
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/missing executable vera-arc/);
+        writeFileSync(join(root, "vera-arc"), "binary", { mode: 0o755 });
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }

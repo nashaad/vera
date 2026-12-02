@@ -40,6 +40,30 @@ afterEach(() => {
     }
 });
 
+test("@core a verified lock read retains the answering host identity", async () => {
+    const path = temporaryLockPath();
+    let inspections = 0;
+    const identity = {
+        pid: 101,
+        started_at: startedAt,
+        protocol_version: HOST_PROTOCOL_VERSION,
+        build_id: "vera-host-a",
+        capabilities: ["arc.v1"],
+    };
+    const lockfile = createHostLockfile({
+        path,
+        socketPath: "/tmp/vera-test.sock",
+        pid: identity.pid,
+        startedAt: identity.started_at,
+        buildId: identity.build_id,
+        inspectSocket: async () => { inspections += 1; return identity; },
+    });
+    const record = await lockfile.publish();
+
+    expect(await lockfile.readWithIdentity!()).toEqual({ record, identity });
+    expect(inspections).toBe(1);
+});
+
 test("host atomically publishes one private lockfile", async () => {
     const path = temporaryLockPath();
     const lockfile = createTestLockfile(path);

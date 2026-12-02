@@ -171,6 +171,11 @@ function writeLauncher(path: string, target: LauncherTarget): void {
         path,
         `#!/bin/sh\n`
             + setup
+            + (target.relocatable ? `if [ "$1" = arc ] && [ -x "$here/vera-arc" ]; then\n`
+                + `    "$here/vera-arc" "$@"\n`
+                + `    code=$?\n`
+                + `    if [ "$code" -ne 86 ]; then exit "$code"; fi\n`
+                + `fi\n` : "")
             + `stop=0\n`
             + `relaunched=0\n`
             + `saved_tty=\n`

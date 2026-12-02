@@ -55,7 +55,7 @@ async function exerciseBoot(target: QuestionId, answer: Answer, diskHome?: strin
             else input.write(`${JSON.stringify({ answer: selected === "yes" })}\n`);
         },
     };
-    const exitCode = await runBoot(true, output, { write: (text) => { errors += text; } }, {
+    const exitCode = await runBoot(true, output, { write: (text) => { errors += text; } }, {}, {
         input,
         readAnnexUrl: async () => ({ unavailable: "not started" }),
         findOrStartHost: async (options) => {
