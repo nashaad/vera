@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { NotesStore } from "../../extensions/notes/store.ts";
+import { applyIncoming, edits, inspectDraft } from "./incoming";
+const store = NotesStore.open(":memory:");
+const base = "Launch Friday with toast 1\n\nCount 4\n\nLocal paragraph\n";
+const saved = base.replace("1", "2").replace("4", "5");
+const note = store.create({ title: "Hunks", text: base, author: "one" });
+store.save({ id: note.id, baseRev: note.headRev, text: saved, author: "two" });
+const draft = base.replace("Local", "My local");
+const [first, second] = edits(base, saved);
+const result = applyIncoming(base, saved, draft, first);
+assert.equal(result.state, "ready");
+if (result.state !== "ready") throw Error("expected an applicable edit");
+const applied = draft.slice(0, result.from) + first.insert + draft.slice(result.to);
+assert.equal(applied, draft.replace("1", "2"));
+assert.equal(inspectDraft(base, applied, first).state, "applied");
+assert.equal(inspectDraft(base, applied, second).state, "ready");
+assert.equal(applyIncoming(base, saved.replace("2", "3"), draft, first).state, "stale");
+assert.equal(applyIncoming(base, saved + "elsewhere", draft, first).state, "ready");
+assert.equal(applyIncoming(base, saved, draft.replace("1","9"), first).state, "overlap");
+store.save({ id: note.id, baseRev: note.headRev, text: applied + "Typing\n", author: "one" });
+assert.equal(store.read(note.id).text, applied.replace("4", "5") + "Typing\n");
+
+assert.equal(applyIncoming(base, saved, base.replace("Friday", "Thursday"), first).state, "ready");
