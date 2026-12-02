@@ -41,6 +41,8 @@ export type LayoutAction =
     | { readonly type: "setViewHidden"; readonly view: string; readonly hidden: boolean }
     | { readonly type: "setContainerHidden"; readonly container: string; readonly hidden: boolean }
     | { readonly type: "setViewCollapsed"; readonly view: string; readonly collapsed: boolean }
+    | { readonly type: "toggleArcGroup" }
+    | { readonly type: "setArcGroupCollapsed"; readonly collapsed: boolean }
     | { readonly type: "resetView"; readonly view: string }
     | { readonly type: "resetContainer"; readonly container: string }
     | { readonly type: "resetLayout" };
@@ -83,6 +85,10 @@ export function reduceLayout(
             return setContainerHidden(state, registry, action.container, action.hidden);
         case "setViewCollapsed":
             return withList(state, "collapsedViews", action.view, action.collapsed);
+        case "toggleArcGroup":
+            return { ...state, arcGroupCollapsed: !state.arcGroupCollapsed };
+        case "setArcGroupCollapsed":
+            return state.arcGroupCollapsed === action.collapsed ? state : { ...state, arcGroupCollapsed: action.collapsed };
         case "resetView":
             return resetView(state, registry, action.view);
         case "resetContainer":

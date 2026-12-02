@@ -50,6 +50,35 @@ test("@core a saved layout reads back unchanged from a real file", () => {
     expect(new LayoutStore(layoutPath(home)).load()).toEqual(layout);
 });
 
+test("the Arc group collapse choice survives layout saves and older layouts start expanded", () => {
+    const home = trialHome();
+    const path = layoutPath(home);
+    const store = new LayoutStore(path);
+    const base = defaultLayout();
+    expect(base.arcGroupCollapsed).toBe(false);
+    const collapsed = reduceLayout(base, { type: "toggleArcGroup" }, REGISTRY);
+    expect(resolveLayout(collapsed, REGISTRY).arcGroupCollapsed).toBe(true);
+    expect(store.save(forSave(collapsed, () => false))).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8")).arcGroupCollapsed).toBe(true);
+    const loaded = new LayoutStore(path).load()!;
+    expect(loaded.arcGroupCollapsed).toBe(true);
+    expect(new LayoutStore(layoutPath(trialHome())).load()).toBeUndefined();
+    expect(reduceLayout(loaded, { type: "setArcGroupCollapsed", collapsed: true }, REGISTRY)).toBe(loaded);
+    expect(reduceLayout(loaded, { type: "setArcGroupCollapsed", collapsed: false }, REGISTRY).arcGroupCollapsed).toBe(false);
+    const expanded = reduceLayout(loaded, { type: "toggleArcGroup" }, REGISTRY);
+    expect(expanded.arcGroupCollapsed).toBe(false);
+    expect(store.save(expanded)).toBe(true);
+    expect(new LayoutStore(path).load()?.arcGroupCollapsed).toBe(false);
+    expect(reduceLayout(collapsed, { type: "resetLayout" }, REGISTRY).arcGroupCollapsed).toBe(false);
+
+    const { arcGroupCollapsed: _oldField, ...olderLayout } = collapsed;
+    writeFileSync(path, JSON.stringify(olderLayout));
+    expect(new LayoutStore(path).load()?.arcGroupCollapsed).toBe(false);
+    for (const invalid of ["true", 1, null, [], {}]) {
+        expect(parseLayout({ ...olderLayout, arcGroupCollapsed: invalid })?.arcGroupCollapsed).toBe(false);
+    }
+});
+
 test("a missing file is defaults and leaves nothing behind", () => {
     const home = trialHome();
     expect(new LayoutStore(layoutPath(home)).load()).toBeUndefined();

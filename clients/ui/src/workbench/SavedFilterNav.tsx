@@ -5,13 +5,19 @@ import { ArcCommandMenu } from "../pages/arc/ArcCommandMenu.tsx";
 import type { Route } from "../pages/routes.ts";
 import { notifySavedFilters, SavedFilterList, subscribeSavedFilters, type ArcSavedFilterSource } from "../pages/arc/saved-filters.ts";
 
+export interface SavedFilterFocus {
+    readonly filter: SavedFilter;
+    readonly previous: Element;
+}
+
 interface SavedFilterNavProps {
     readonly source: ArcSavedFilterSource;
     readonly route: Route;
     readonly navigate: (route: Route) => void;
+    readonly initialFocus?: SavedFilterFocus;
 }
 
-export function SavedFilterNav({ source, route, navigate }: SavedFilterNavProps) {
+export function SavedFilterNav({ source, route, navigate, initialFocus }: SavedFilterNavProps) {
     const list = useMemo(() => new SavedFilterList(source), [source]);
     const state = useSyncExternalStore(list.subscribe, list.snapshot, list.snapshot);
     const extraList = useMemo(() => new SavedFilterList(source), [source]);
@@ -19,8 +25,8 @@ export function SavedFilterNav({ source, route, navigate }: SavedFilterNavProps)
     const [more, setMore] = useState(false);
     const [cursor, setCursor] = useState<string | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
-    const [created, setCreated] = useState<SavedFilter | null>(null);
-    const pendingFocus = useRef<Element | null>(null);
+    const [created, setCreated] = useState<SavedFilter | null>(initialFocus?.filter ?? null);
+    const pendingFocus = useRef<Element | null>(initialFocus?.previous ?? null);
     const createdButton = useRef<HTMLButtonElement>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
     const dialog = useRef<HTMLDivElement>(null);
