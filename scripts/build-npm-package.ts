@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { buildSidecarGuard } from "./build-sidecar-guard.ts";
 
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
@@ -111,6 +112,12 @@ try {
         const destination = join(stage, entry);
         mkdirSync(dirname(destination), { recursive: true });
         cpSync(source, destination, { recursive: true, errorOnExist: true });
+    }
+
+    for (const platform of ["darwin", "linux"]) {
+        for (const arch of ["arm64", "x64"]) {
+            buildSidecarGuard(sourceRoot, stage, platform, arch);
+        }
     }
 
     const launcher = join(sourceRoot, "scripts", "npm-launcher.sh");

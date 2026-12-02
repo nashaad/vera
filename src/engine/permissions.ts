@@ -49,6 +49,7 @@ import {
     applyPermissionGrant,
     isPermissionGrant,
     isPermissionPredicate,
+    isToolScopedGrantOperation,
     permissionGrantProposals,
     permissionPredicateMatches,
     type PermissionGrant,
@@ -377,7 +378,11 @@ export const BUILT_IN_PERMISSION_MODES: Readonly<
     },
     auto: {
         name: "auto",
-        rules: [...ROUTINE_RULES, ...OTHER_WORKTREE_RULES],
+        rules: [
+            ...ROUTINE_RULES,
+            { name: "routine.data_write", when: { operation: "data.write" }, then: "allow" },
+            ...OTHER_WORKTREE_RULES,
+        ],
         defaultOutcome: "review",
         reviewerProfile: "default",
     },
@@ -1889,7 +1894,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function describeAction(action: PermissionAction): string {
-    if (action.operation !== undefined) {
+    if (action.operation !== undefined && !isToolScopedGrantOperation(action.operation)) {
         return action.operation;
     }
     if (action.path !== undefined) {

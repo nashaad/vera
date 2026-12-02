@@ -82,7 +82,8 @@ Manual: `docs/installation.md`.
 
 ## Arc
 Use `vera arc` to manage tasks, todos, projects and epics in the current Vera home.
-A resident-host session can use Arc tools to read and change user tasks and record its work; task and comment reads run without asking in ask, auto and readonly, while the other tools ask in ask. The tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
+A resident-host session can use Arc tools to read and change user tasks and record its work; the tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
+Arc reads run without asking in ask, auto and readonly, while writes skip classifier review in auto, ask separately in ask and are refused in readonly by default.
 An asynchronous subagent's Arc work is recorded under its own session, and a synchronous subagent's work under its host-known resident parent; a call without an active assigned session is refused.
 Sessions can filter tasks by epic, assign or clear an epic on a task, and mark a task as needing breakdown or make it ready again.
 Use `vera arc epic` to manage epics within projects and inspect their progress; `vera arc epic unarchive REF` restores an archived epic and `vera arc epic edit REF --status in_progress` reopens a completed epic.
@@ -219,7 +220,7 @@ Manual: `docs/sessions.md`.
 The selected agent definition supplies instructions and an exact tool allow-list. An omitted tool list means all available tools; an empty list means no tools.
 The session permission posture is the outer ceiling. An agent may narrow it but cannot widen it.
 Automatic approval uses deterministic rules first and a classifier only when needed. The classifier does not see tool results.
-When the classifier allows an extension's operation, the rest of the conversation runs that operation without asking it again. Vera's own operations are classified every time.
+When the classifier allows an extension's operation, the rest of the conversation runs that operation without asking it again; Vera's own operations are classified each time the rules send them to the classifier.
 Clicking a turn's auto-approved count, or pressing Ctrl+T, lists the actions the classifier allowed and why. Manual: `docs/permission-classifier.md`.
 In auto mode, a classifier denial can be overridden once through an approval prompt, and saved denials can be viewed when the conversation is reopened. Manual: `docs/permission-classifier.md`.
 TUI Defaults, the Classifier entry in `/settings`, and desktop Defaults set the same classifier, with an effort choice for models that support it. TUI Settings and desktop Defaults also set a failsafe. Without a configured classifier route, Vera uses the conversation's model at low effort where available, without changing the conversation's effort. Manual: `docs/permission-classifier.md`. A classifier that gives no usable decision asks you the way ask mode does. An action that cannot be described to the classifier still ends the turn with an error.
@@ -298,6 +299,7 @@ An extension's host code can ask the `snappy`, `eco`, or `extra` model for a one
 An extension's client code can read the conversation's messages, tool calls and edits with `vera.thread.entries()` (`client.thread.read`) and scroll to one with `vera.ui.reveal` (`client.ui.reveal`), which loads earlier history as needed. It can also load older parts with `vera.thread.loadEarlier()` (`client.thread.read`).
 A model middleware can raise a notice as a key and facts, and the same extension's client code puts it into words with `vera.ui.registerNoticeRenderer` (`client.ui.notice`). Manual: `docs/extension-apis.md`.
 An extension's host code can put a message in an open conversation's inbox with `vera.sessions.send` (`sessions.send`); the message starts a turn without an admission prompt. Manual: `docs/extension-apis.md`.
+An extension can declare a host-supervised sidecar that stops when the host stops or dies; see `docs/extension-apis.md#run-a-sidecar`.
 An extension can declare a watch on a folder in its manifest (`contributes.watches`); the host adds an inbox entry when the folder's files change, and a conversation asks before admitting it. Manual: `docs/extension-apis.md`.
 An extension's host code can have the explorer agent answer a question read-only under an open conversation with `vera.agents.investigate` (`agents.investigate`), without adding anything to that conversation. Manual: `docs/extension-apis.md`.
 An extension can add a page to the annex with `contributes.pages`; it appears in the annex `≡` menu and in the desktop's Pages picker, and the page's server code can call its own host code with `page.host.request`. A page marked `"pane": true` also gets a sidebar row in the desktop app. Pages without it also open inside the desktop window. A tool can return a notice with a `link` that the desktop shows as a card under the tool run. Manual: `docs/extension-apis.md`.
