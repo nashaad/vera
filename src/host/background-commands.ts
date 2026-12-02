@@ -17,6 +17,8 @@ export interface BackgroundCommandRow extends ManagedBackgroundCommand {
 export interface BackgroundCommandPage {
     readonly commands: readonly BackgroundCommandRow[];
     readonly runningCount: number;
+    /** Start of the longest running command, absent when nothing runs. */
+    readonly oldestRunningStartedAt?: number;
     readonly hasMore: boolean;
     readonly nextCursor?: BackgroundCommandCursor;
     readonly unavailable: number;
@@ -37,6 +39,15 @@ export function compareBackgroundCommands(left: BackgroundCommandCursor, right: 
     return left.sessionId.localeCompare(right.sessionId) || left.processId.localeCompare(right.processId);
 }
 
+/** The earliest of the given start times, as the page field that carries it. */
+export function oldestRunning(startedAt: readonly (number | undefined)[]): { readonly oldestRunningStartedAt?: number } {
+    let oldest: number | undefined;
+    for (const value of startedAt) {
+        if (value !== undefined && (oldest === undefined || value < oldest)) oldest = value;
+    }
+    return oldest === undefined ? {} : { oldestRunningStartedAt: oldest };
+}
+
 export async function backgroundCommands(registry: AgentRegistry, request: BackgroundCommandRequest): Promise<BackgroundCommandResult> {
     if (request.action !== "list") {
         const entry = registry.agents.get(request.sessionId);
@@ -54,13 +65,14 @@ export async function backgroundCommands(registry: AgentRegistry, request: Backg
     const cutoff = Date.now() - RETENTION_MS;
     let runningCount = 0;
     let unavailable = 0;
+    const oldest = oldestRunning([...registry.agents.values()].map((entry) => entry.backgroundCommandsOldestStartedAt));
     if (limit === 0) {
         for (const entry of registry.agents.values()) {
             runningCount += entry.backgroundCommands ?? 0;
             if (((entry.backgroundCommands ?? 0) > 0 || (entry.backgroundCommandsChangedAt ?? 0) >= cutoff)
                 && entry.worker !== undefined && (entry.worker.reportedFailure || entry.worker.backgroundCommands === undefined)) unavailable += 1;
         }
-        return { commands: [], runningCount, hasMore: false, unavailable };
+        return { commands: [], runningCount, ...oldest, hasMore: false, unavailable };
     }
 
     let overflow = false;
@@ -99,7 +111,7 @@ export async function backgroundCommands(registry: AgentRegistry, request: Backg
     const deadline = Date.now() + 2_500;
     for (let offset = 0; offset < candidates.length; offset += CANDIDATE_BATCH_SIZE) {
         if (Date.now() >= deadline && offset > 0) {
-            return { commands, runningCount, hasMore: true, nextCursor: { sessionId: candidates[offset - 1]![0], processId: "\uffff" }, unavailable: unavailable + 1 };
+            return { commands, runningCount, ...oldest, hasMore: true, nextCursor: { sessionId: candidates[offset - 1]![0], processId: "\uffff" }, unavailable: unavailable + 1 };
         }
         const batch = candidates.slice(offset, offset + CANDIDATE_BATCH_SIZE);
         const results = await Promise.all(batch.map(async ([sessionId, entry]) => {
@@ -128,13 +140,13 @@ export async function backgroundCommands(registry: AgentRegistry, request: Backg
                 if (commands.length > limit) {
                     const page = commands.slice(0, limit);
                     const last = page.at(-1)!;
-                    return { commands: page, runningCount, hasMore: true, nextCursor: { sessionId: last.sessionId, processId: last.processId }, unavailable };
+                    return { commands: page, runningCount, ...oldest, hasMore: true, nextCursor: { sessionId: last.sessionId, processId: last.processId }, unavailable };
                 }
             }
         }
     }
     if (overflow) {
-        return { commands, runningCount, hasMore: true, nextCursor: { sessionId: candidates.at(-1)![0], processId: "\uffff" }, unavailable: unavailable + 1 };
+        return { commands, runningCount, ...oldest, hasMore: true, nextCursor: { sessionId: candidates.at(-1)![0], processId: "\uffff" }, unavailable: unavailable + 1 };
     }
-    return { commands, runningCount, hasMore: false, unavailable };
+    return { commands, runningCount, ...oldest, hasMore: false, unavailable };
 }

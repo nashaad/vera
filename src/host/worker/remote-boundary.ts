@@ -123,8 +123,11 @@ export function createRemoteHostBoundary(
                 await pipe.request({ method: "process.observationInterrupted", observation }, AbortSignal.timeout(30_000));
             },
         } : {}),
-        onLiveCountChanged: (ownerId, count) =>
-            pipe.notify({ method: "process.count", ownerId, count }),
+        onLiveCountChanged: (ownerId, count, oldestStartedAt) =>
+            pipe.notify({
+                method: "process.count", ownerId, count,
+                ...(oldestStartedAt === undefined ? {} : { oldestStartedAt }),
+            }),
         ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
     });
 

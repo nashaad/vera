@@ -28,7 +28,7 @@ export function useEscapeClose(onClose: () => void): void {
     }, [onClose]);
 }
 
-export function TasksSheet({ session, onClose }: SheetProps) {
+export function SubagentsSheet({ session, onClose }: SheetProps) {
     useEscapeClose(onClose);
     return (
         <div
@@ -37,23 +37,16 @@ export function TasksSheet({ session, onClose }: SheetProps) {
                 if (event.target === event.currentTarget) onClose();
             }}
         >
-            <div className="sheet tasks-sheet" role="dialog" aria-modal="true" aria-label="Background tasks">
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Subagents">
                 <div className="sheet-head">
                     <ClockIcon className="tasks-head-icon" />
-                    <span className="sheet-title">Background tasks</span>
+                    <span className="sheet-title">Subagents</span>
                     <button type="button" className="sheet-x" onClick={onClose} aria-label="Close">
                         <XIcon />
                     </button>
                 </div>
                 <div className="sheet-body tasks-body">
-                    <section className="tasks-section" aria-labelledby="tasks-subagents-heading">
-                        <h3 id="tasks-subagents-heading" className="tasks-heading">Subagents</h3>
-                        <SubagentList session={session} onClose={onClose} />
-                    </section>
-                    <section className="tasks-section" aria-labelledby="tasks-shell-heading">
-                        <h3 id="tasks-shell-heading" className="tasks-heading">Shell processes</h3>
-                        <p className="view-empty">Use Tasks in the window title bar for shell commands.</p>
-                    </section>
+                    <SubagentList session={session} onClose={onClose} />
                 </div>
             </div>
         </div>

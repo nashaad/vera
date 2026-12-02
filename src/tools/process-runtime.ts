@@ -67,6 +67,7 @@ export interface ManagedBackgroundCommand {
     readonly exitCode?: number;
     readonly exitObservationFailed?: boolean;
     readonly terminationError?: string;
+    readonly stopped?: true;
 }
 
 export type ManagedProcessRunResult =
@@ -128,7 +129,7 @@ export interface ManagedProcessRegistryOptions {
     readonly processGroupAlive?: (pid: number) => boolean;
     readonly onProcessStarted?: (pid: number, startedAt: string, ownerId: string) => void;
     readonly onProcessSettled?: (pid: number, ownerId: string) => void;
-    readonly onLiveCountChanged?: (ownerId: string, count: number) => void;
+    readonly onLiveCountChanged?: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     readonly onObservationStarted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly onObservationSettled?: (settlement: ManagedProcessObservationSettlement) => Promise<void>;
     readonly onObservationInterrupted?: (start: ManagedProcessObservationStart) => Promise<void>;
@@ -179,6 +180,7 @@ interface ManagedProcessRecord {
     exitObservationFailed?: boolean;
     finishedAt?: number;
     terminationError?: string;
+    stopped?: boolean;
     retentionTimer?: ReturnType<typeof setTimeout>;
     stopDrainTimer?: ReturnType<typeof setTimeout>;
     exitDrainTimer?: ReturnType<typeof setTimeout>;
@@ -215,7 +217,7 @@ export class ManagedProcessRegistry {
     private readonly groupAlive: (pid: number) => boolean;
     private readonly onProcessStarted: (pid: number, startedAt: string, ownerId: string) => void;
     private readonly onProcessSettled: (pid: number, ownerId: string) => void;
-    private readonly onLiveCountChanged: (ownerId: string, count: number) => void;
+    private readonly onLiveCountChanged: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     private onObservationStarted: ManagedProcessRegistryOptions["onObservationStarted"];
     private onObservationSettled: ManagedProcessRegistryOptions["onObservationSettled"];
     private onObservationInterrupted: ManagedProcessRegistryOptions["onObservationInterrupted"];
@@ -606,6 +608,7 @@ export class ManagedProcessRegistry {
                 ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
                 ...(record.exitObservationFailed === true ? { exitObservationFailed: true } : {}),
                 ...(record.terminationError === undefined ? {} : { terminationError: record.terminationError }),
+                ...(record.finishedAt !== undefined && record.stopped === true ? { stopped: true as const } : {}),
             }));
     }
 
@@ -786,9 +789,17 @@ export class ManagedProcessRegistry {
         record.visible = true;
         if (!background || record.background) return;
         record.background = true;
-        if (record.finishedAt === undefined) {
-            this.onLiveCountChanged(record.ownerId, this.liveCount(record.ownerId));
-        }
+        if (record.finishedAt === undefined) this.reportLiveCount(record.ownerId);
+    }
+
+    private reportLiveCount(ownerId: string): void {
+        const live = this.ownerRecords(ownerId)
+            .filter((record) => record.background && record.finishedAt === undefined);
+        this.onLiveCountChanged(
+            ownerId,
+            live.length,
+            live.length === 0 ? undefined : Math.min(...live.map((record) => record.startedAt)),
+        );
     }
 
     private makeRetainedRoom(ownerId: string): void {
@@ -872,6 +883,8 @@ export class ManagedProcessRegistry {
         } catch (error) {
             record.terminationError = errorMessage(error);
         }
+        // A signal that finds the group already gone did not end the command.
+        if (record.terminationError === undefined && !record.groupExited) record.stopped = true;
         if (record.stopDrainTimer === undefined) {
             record.stopDrainTimer = setTimeout(() => {
                 for (const stream of record.captures) stream.cancel();
@@ -1004,9 +1017,7 @@ export class ManagedProcessRegistry {
                 },
             );
         }
-        if (record.background) {
-            this.onLiveCountChanged(record.ownerId, this.liveCount(record.ownerId));
-        }
+        if (record.background) this.reportLiveCount(record.ownerId);
         record.resolveCompletion();
         if (record.visible) this.retainExited(record);
     }
