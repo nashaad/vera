@@ -10,7 +10,7 @@ import type { DeliveryMessage, LiveMessage, SubstitutionMessage, ToolFinishedMes
 export function foldLive(live: readonly Block[], message: LiveMessage): readonly Block[] {
     switch (message.type) {
         case "user_prompt":
-            return [...live, { kind: "user", key: keyFor(live), text: message.content }];
+            return [...live, { kind: "user", key: keyFor(live), text: message.content, ...(message.attachments === undefined ? {} : { attachments: message.attachments }) }];
         case "assistant_thinking":
             return addThinking(live, message.text);
         case "assistant_thinking_progress":

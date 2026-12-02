@@ -63,7 +63,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         setNotice(message);
     }, []);
     const messageAll = useMessageAll({ bridge, listAgents, rows: connection.sessionRows, active: active && connection.phase === "attached", origin: { type: "new_chat" }, text, setText, setNotice: setBroadcastNotice, setBusy });
-    const empty = appendPageCaptureText(text.trim(), captures).trim().length === 0;
+    const empty = appendPageCaptureText(text.trim(), captures).trim().length === 0 && images.length === 0;
     const branch = useBranch(active ? bridge : undefined, folder);
     const { controls: models, draft } = useDraftModels(bridge, folder, active && connection.phase === "attached", !busy && active);
     const mounted = useRef(true);
@@ -191,7 +191,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             return;
         }
         const content = text.trim();
-        if (appendPageCaptureText(content, capturesRef.current).trim().length === 0 || busy || checkingFiles) return;
+        if ((appendPageCaptureText(content, capturesRef.current).trim().length === 0 && imageRef.current.length === 0) || busy || checkingFiles) return;
         if (content.length > 0 && slash.runLine(content)) return;
         await startSession(content);
     };

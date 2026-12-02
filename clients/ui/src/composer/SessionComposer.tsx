@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { fileReferences } from "../../../../src/attachments/file-limits.ts";
 import { appendDiffComments } from "../../../shared/diff-comment.ts";
 
@@ -58,7 +58,7 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
     const [text, setText] = useState("");
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -85,6 +85,11 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     // A New Chat prompt waits here until the session has confirmed the agent chosen for it.
     const agentGate = useRef<AgentGate | undefined>(undefined);
     const attached = watch.phase === "attached";
+    const attachEnabled = attached && !preparing;
+    useLayoutEffect(() => {
+        onAttachEnabled?.(attachEnabled);
+        return () => onAttachEnabled?.(false);
+    }, [attachEnabled, onAttachEnabled]);
     // Typing waits while the session switches to the agent it was opened for, so nothing reaches the first agent.
     const hold = attached && agentStart.name !== undefined && !agentStart.selected && agentStart.refused === undefined
         ? "Switching agent"
@@ -95,7 +100,6 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const held = watch.queue.some((prompt) => prompt.state === "held");
     const comments = useDiffComments(agentId);
     const promptText = appendDiffComments(appendPageCaptureText(text.trim(), pageCaptures.map(({ capture }) => capture)), comments);
-    const empty = promptText.trim().length === 0;
     const branch = useBranch(bridge, chat ? undefined : folder);
     const missing = useFolderMissing(bridge, folder, chat);
     const move = useMoveToFolder(bridge, agentId, onMoved, onMoveRefused);
@@ -105,6 +109,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         finishCaptureHandoff();
     }, [finishCaptureHandoff]);
     const { images, add, remove, clear } = useSessionImages(send, watch.images, onRefused);
+    const empty = promptText.trim().length === 0 && images.length === 0;
     const previousImages = useRef(images);
     const selected = useFiles(bridge, folder, chat, images.length, add, setNotice);
     const attachmentCount = useRef(0);
@@ -287,7 +292,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         const captureText = appendPageCaptureText(content, pageCaptures.map(({ capture }) => capture));
         const sentComments = getDiffComments(agentId);
         let sentContent = appendDiffComments(captureText, sentComments);
-        if (sentContent.trim().length === 0) return;
+        if (sentContent.trim().length === 0 && images.length === 0) return;
         if (content.length > 0 && slash.runLine(content)) return;
         if (ready.kind === "waiting") {
             setNotice(IMAGES_WAITING);
@@ -333,7 +338,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         if (slash.onKeyDown(event)) return;
         const composing = event.nativeEvent.isComposing;
         if (event.key === "Enter") {
-            if (!event.shiftKey && !composing && empty && (images.length > 0 || selected.files.length > 0)) {
+            if (!event.shiftKey && !composing && empty && selected.files.length > 0) {
                 event.preventDefault();
                 return;
             }
@@ -370,7 +375,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     useEffect(() => {
         const onDrop = (event: Event): void => {
             const detail = (event as CustomEvent<{ agentId: string; files: readonly File[] }>).detail;
-            if (detail?.agentId === agentId) addFiles(detail.files);
+            if (attachEnabled && detail?.agentId === agentId) addFiles(detail.files);
         };
         window.addEventListener("vera-composer-drop", onDrop);
         return () => window.removeEventListener("vera-composer-drop", onDrop);
@@ -455,7 +460,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 onFiles={addFiles}
                 onPaths={(paths) => void selected.add(paths)}
                 onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
-                attachEnabled={attached && !preparing}
+                attachEnabled={attachEnabled}
                 barStart={
                     <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} />
                 }

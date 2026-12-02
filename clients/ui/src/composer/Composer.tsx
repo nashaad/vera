@@ -22,6 +22,7 @@ export interface SessionComposerProps {
     readonly onMoveRefused: () => void;
     // What the session has answered about the agent it was opened for; a held first prompt waits on it.
     readonly agentStart: AgentStart;
+    readonly onAttachEnabled?: (enabled: boolean) => void;
 }
 
 export interface NewChatComposerProps {

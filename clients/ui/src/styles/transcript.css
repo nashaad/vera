@@ -87,6 +87,42 @@
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space));
 }
 
+.sent-image-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 2);
+    margin-top: calc(var(--vera-space) * 2);
+    white-space: normal;
+}
+
+.sent-image-card {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    min-width: 0;
+    max-width: 100%;
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-body);
+    background: var(--vera-surface-panel);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    box-sizing: border-box;
+}
+
+.sent-image-card svg {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.sent-image-card span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .transcript .working-head {
     display: flex;
     gap: calc(var(--vera-space) * 1.75);

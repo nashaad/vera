@@ -72,11 +72,17 @@ export interface ToolCall {
     readonly presentation?: Presentation;
 }
 
+export interface SentImage {
+    readonly id: string;
+    readonly name?: string;
+}
+
 export interface UserBlock {
     readonly kind: "user";
     readonly key: string;
     readonly entryId?: string;
     readonly text: string;
+    readonly attachments?: readonly SentImage[];
     readonly at?: number;
 }
 

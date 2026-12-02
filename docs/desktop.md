@@ -903,8 +903,9 @@ the box says so, and the text you typed stays in the box.
 Files and images:
 
 - The `+` button opens the system file picker. You can also drop files on the
-  composer or transcript, paste files, or paste a line of absolute paths.
-  A pasted non-image file needs a path on disk.
+  composer or transcript, paste files, or paste a line of absolute paths. While
+  files are dragged over the transcript, it shows a drop target. A pasted
+  non-image file needs a path on disk.
 - A message can hold up to eight files, each at most 20 MB. A file over a limit
   is refused and the other selected files stay in the composer. Each file has
   a removable chip; removing it does not change the original.
@@ -924,13 +925,14 @@ Files and images:
   into the session; while it does, the chip says `attaching` and the message
   cannot be sent. An image the host refuses is removed, and a line above the box
   names it and gives the reason.
-- A message needs text; images go with it.
+- A message needs text or an image. Other files cannot be sent alone.
 - Comments added to selected patch lines appear as removable composer chips.
   They are sent with the message as text containing the file path, side, line or
   range, selected code and note.
 - On New Chat the images are attached once the new session is open, and the
   message is sent when they are all attached. If one is refused, the message
-  stays in the box.
+  stays in the box. Sent images appear as numbered cards with the message,
+  including in reopened conversations.
 
 Slash commands:
 

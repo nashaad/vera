@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { FIND_SHORTCUT } from "../commands/keys.ts";
 import { showTarget } from "../commands/show-target.ts";
@@ -17,6 +17,8 @@ import { holdsTurn, paneAnswerContext } from "./requests.ts";
 import { StartSessionButton } from "./StartSession.tsx";
 import { SubagentCardsProvider } from "./SubagentCards.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { TranscriptDrop } from "./TranscriptDrop.tsx";
+import { transcriptDropEnabled } from "./transcript-drop-label.ts";
 import { watchOpening } from "./transcript.ts";
 import { usePinnedScroll } from "./usePinnedScroll.ts";
 import { useSessionWatch } from "./useSessionWatch.ts";
@@ -82,6 +84,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     const liveTurn = running && blocks.length > 0;
     const title = watch.title ?? row?.name ?? fallbackTitle;
     const slowOpening = useSlowOpening(watch);
+    const [attachEnabled, setAttachEnabled] = useState(false);
 
     useLayoutEffect(() => {
         const ready = searchResultFindReady(agentId, pane, watch, scroller.preservePosition);
@@ -117,13 +120,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
             {...(startable ? { onStart: start } : {})}
         />
     ) : (
-        <div className="transcript-scroll" ref={scroller.ref} onScroll={scroller.onScroll} data-session={agentId} data-phase={watch.phase} tabIndex={0}
-            onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-            onDrop={(event) => {
-                if (event.dataTransfer.files.length === 0) return;
-                event.preventDefault();
-                window.dispatchEvent(new CustomEvent("vera-composer-drop", { detail: { agentId, files: [...event.dataTransfer.files] } }));
-            }}>
+        <div className="transcript-scroll" ref={scroller.ref} onScroll={scroller.onScroll} data-session={agentId} data-phase={watch.phase} tabIndex={0}>
             <div className="transcript">
                 <div className="transcript-inner">
                     {watch.hasOlder && watch.history.length >= MAX_HISTORY_BLOCKS ? (
@@ -177,7 +174,9 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     return (
         <div className="session-page" data-pane={pane} onKeyDown={onKeyDown}>
             <div className="session-body">
-                {body}
+                <TranscriptDrop agentId={agentId} enabled={transcriptDropEnabled(attachEnabled, connected, ended, false, watch.agentId === agentId)}>
+                    {body}
+                </TranscriptDrop>
                 {rail}
             </div>
             <div className="composer-wrap">
@@ -194,6 +193,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
                     onMoved={onMoved}
                     onMoveRefused={onMoveRefused}
                     agentStart={agentStart}
+                    onAttachEnabled={setAttachEnabled}
                 />
             </div>
         </div>
