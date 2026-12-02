@@ -75,6 +75,7 @@ import type { TuiTurnMeter } from "../turn-meter.ts";
 import type { TuiSessionTrashConfirmView } from "../session-trash-confirm.ts";
 import type { TuiAnySettingsPickerState, TuiLocalRuntimeStatus, TuiProviderFormState, TuiProviderFormView, TuiSettingsPickerState, TuiSettingsPickerView } from "../settings-picker.ts";
 import type { TuiSidebar } from "../sidebar.ts";
+import type { TuiRightPaneState } from "../right-pane-state.ts";
 import type { TuiExtensionsListState, TuiExtensionsListView } from "../extensions-list.ts";
 import type { TuiStandingNudgesState, TuiStandingNudgesView } from "../standing-nudges.ts";
 import type { SubscriptionLimitsPoller } from "../subscription-limits.ts";
@@ -416,9 +417,13 @@ export interface TuiRuntime {
     pendingSidebarSessionRename: {
         readonly requestId: string;
         readonly commandText?: string;
+        readonly client?: TuiAgentClient;
     } | undefined;
     pendingOneshots: Map<string, { readonly resolve: (result: VeraClientOneshotResult) => void; readonly reject: (reason: Error) => void; }>;
     hostedSidebar: TuiHostedSidebarAgent;
+    rightPane: TuiRightPaneState;
+    rightPaneDirectory?: string;
+    rightPaneDocumentNode: MarkdownRenderable | TextRenderable | undefined;
     submitAfterImageAttachment: boolean;
     pendingQueueRecall: string | undefined;
     pendingImages: Array<{

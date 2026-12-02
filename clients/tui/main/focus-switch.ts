@@ -22,6 +22,9 @@ import type { TuiTimelinePickerTransition } from "../timeline-picker.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { ReconnectBudget } from "./reconnect-budget.ts";
 import { createReconnectBoot } from "./reconnect-boot.ts";
+import { blockQueueRecallDeparture, cancelPendingQueueRecall } from "./queue-recall.ts";
+import { composerContextForClient, mainComposerContext } from "./composer-context.ts";
+import { releaseDroppedImage } from "./prompt-routing.ts";
 
 export function activeOverlayFocus(rt: TuiRuntime): (() => void) | undefined {
     if (rt.reconnectBootQuestion !== undefined) {
@@ -263,6 +266,9 @@ export async function leaveSwitchSource(rt: TuiRuntime,
     disposition: TuiSessionLeaveDisposition,
     companions: readonly TuiAgentClient[] = [],
 ): Promise<TuiSessionLeaveResult> {
+    if (blockQueueRecallDeparture(rt, [...companions, source])) {
+        throw new Error("Wait for the queued prompt to return before switching conversations");
+    }
     const seen = new Set<TuiAgentClient>();
     let sourceResult: TuiSessionLeaveResult | undefined;
     for (const candidate of [...companions, source]) {
@@ -411,6 +417,7 @@ export async function discardCreatedSwitchTarget(rt: TuiRuntime,
 }
 
 export function beginFork(rt: TuiRuntime, boundaryId: string): void {
+    if (blockQueueRecallDeparture(rt)) return;
     rt.timelinePicker = undefined;
     rt.timelinePickerView.box.visible = false;
     if (rt.dependencies.forkSession === undefined) {
@@ -470,6 +477,7 @@ export function beginHostReconnect(rt: TuiRuntime,
         readonly failureText?: (message: string) => string;
     },
 ): void {
+    if (!rt.connectionFailed && options.lossMessage === undefined && blockQueueRecallDeparture(rt)) return;
     const currentAgentId = rt.client.agentId;
     const home = isHomeClient(rt.client);
     if (options.manual === true && currentAgentId !== undefined) {
@@ -708,27 +716,33 @@ export function settleLostHost(rt: TuiRuntime, reason: string): void {
         pending.reject(new Error(reason));
     }
     rt.pendingOneshots.clear();
-    for (const image of rt.pendingImages) {
-        rt.composer.removeImageChip(image.requestId);
+    const mainDraft = mainComposerContext(rt);
+    for (const image of mainDraft.pendingImages) {
+        releaseDroppedImage(rt, image.requestId);
+        mainDraft.composer.removeImageChip(image.requestId);
     }
-    rt.pendingImages = [];
-    rt.pendingQueueRecall = undefined;
-    rt.submitAfterImageAttachment = false;
+    mainDraft.pendingImages = [];
+    cancelPendingQueueRecall(rt);
+    mainDraft.submitAfterImageAttachment = false;
     const interruptedRename = rt.pendingSessionRename;
     rt.pendingSessionRename = undefined;
     const interruptedSidebarRename = rt.pendingSidebarSessionRename;
     rt.pendingSidebarSessionRename = undefined;
     if (
         interruptedRename?.commandText !== undefined
-        && rt.composer.expandedText().length === 0
+        && mainDraft.composer.expandedText().length === 0
     ) {
-        rt.composer.setComposerText(interruptedRename.commandText);
+        mainDraft.composer.setComposerText(interruptedRename.commandText);
     }
+    const sideDraft = interruptedSidebarRename?.client === undefined
+        ? undefined
+        : composerContextForClient(rt, interruptedSidebarRename.client);
     if (
         interruptedSidebarRename?.commandText !== undefined
-        && rt.composer.expandedText().length === 0
+        && sideDraft !== undefined
+        && sideDraft.composer.expandedText().length === 0
     ) {
-        rt.composer.setComposerText(interruptedSidebarRename.commandText);
+        sideDraft.composer.setComposerText(interruptedSidebarRename.commandText);
     }
     rt.pendingUiRequest = undefined;
     rt.queuedUiRequests.length = 0;

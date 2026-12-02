@@ -22,7 +22,7 @@ export interface FooterSeedHints {
 }
 
 const SEED_LIMITS = ["5h 88% left · week 60% left", "5h 88% · week 60%", "5h 88%"];
-const SEED_PANES = ["crow mode", "split", "Ctrl+\\ layout", "Ctrl+G crow"];
+const SEED_PANES = ["crow mode", "split", "Ctrl+\\ layout", "Ctrl+X O focus"];
 
 export function footerSeed(hints: FooterSeedHints): FooterSeed {
     const base = {

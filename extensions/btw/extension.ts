@@ -229,14 +229,6 @@ export function activateClient(vera: any): void {
             vera.experimentalTui.agentSurface.cycleLayout();
         },
     });
-    vera.keybindings.register({
-        id: "switch-agent-pane",
-        description: "Switch focus between visible agents",
-        keys: ["ctrl+g"],
-        run() {
-            vera.experimentalTui.agentSurface.toggleFocus();
-        },
-    });
 
     vera.conversation.onChanged(() => {
         agents[SIDEKICK] = undefined;

@@ -1,4 +1,5 @@
 import { destroySidebarTranscript } from "./sidebar-transcript.ts";
+import { closeRightPaneTab } from "./right-pane.ts";
 import { loadStandingNudges, type StandingNudge } from "../../../src/standing-nudges.ts";
 import type { TuiCommandAction, TuiCommandCatalogEntry, TuiPaletteEntry } from "../commands.ts";
 import { TUI_COMPOSER_MAX_TEXT_ROWS, TUI_COMPOSER_MIN_TEXT_ROWS, tuiComposerPanelRows } from "../composer.ts";
@@ -15,6 +16,7 @@ import { subagentTitle } from "../subagent-title.ts";
 import { markTuiUserEntry, unmarkTuiUserEntry } from "../user-entry.ts";
 import type { TuiTheme } from "../theme.ts";
 import type { TuiRuntime } from "./runtime.ts";
+import { mainComposerContext } from "./composer-context.ts";
 import { SyntaxStyle, type BoxRenderable, type Renderable } from "@opentui/core";
 
 export function applyTerminalTitle(rt: TuiRuntime): void {
@@ -272,6 +274,12 @@ export function clearSidebarEntryNodes(rt: TuiRuntime): void {
 }
 
 export function closeSidebarPane(rt: TuiRuntime, extensionId?: string): void {
+    const pane = rt.hostedSidebar.pane;
+    if (pane !== undefined && rt.rightPane.tabs.some((tab) => tab.kind === "chat" && tab.agentId === pane.agentId)) {
+        if (extensionId !== undefined) rt.hostedSidebar.requireOwner(extensionId);
+        closeRightPaneTab(rt, `chat:${pane.agentId}`);
+        return;
+    }
     const attached = rt.hostedSidebar.release(extensionId);
     if (attached !== undefined) {
         rejectPendingExtensionSettingsFor(rt, 
@@ -347,7 +355,7 @@ export function resizeComposer(rt: TuiRuntime, requestedRows: number): void {
     );
     if (nextRows === rt.composerTextRows) return;
     rt.composerTextRows = nextRows;
-    rt.composer.height = nextRows;
+    mainComposerContext(rt).composer.height = nextRows;
     rt.composerBox.height = tuiComposerPanelRows(nextRows);
     setSurfaceBottomInsets(rt, composerSlotHeight(rt) + rt.composerMarginRows);
     positionCommandSuggestions(rt);

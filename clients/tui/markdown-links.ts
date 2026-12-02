@@ -8,11 +8,34 @@ import {
 } from "@opentui/core";
 import { Parser } from "htmlparser2";
 import { Lexer } from "marked";
+import { fileURLToPath } from "node:url";
 
 import { isSupportedLink } from "../shared/link-policy.ts";
 import { spawnUrl } from "../../src/url-opener.ts";
 
 export type TuiLinkOpener = (url: string) => void | Promise<void>;
+export type TuiLocalLinkOpener = (path: string) => void | Promise<void>;
+
+export function tuiLocalLinkTarget(href: string): string | undefined {
+    if (!href || /[\u0000-\u001f\u007f]/.test(href)) return undefined;
+    if (/^file:/i.test(href)) {
+        try {
+            const url = new URL(href);
+            if (url.hostname && url.hostname !== "localhost") return undefined;
+            const path = fileURLToPath(url);
+            return /[\u0000-\u001f\u007f]/.test(path) ? undefined : path;
+        } catch {
+            return undefined;
+        }
+    }
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/|[?#])/i.test(href)) return undefined;
+    try {
+        const path = decodeURIComponent(href.split(/[?#]/, 1)[0] ?? "");
+        return !path || /[\u0000-\u001f\u007f]/.test(path) ? undefined : path;
+    } catch {
+        return undefined;
+    }
+}
 
 interface LinkTarget {
     readonly href: string;
@@ -101,13 +124,14 @@ export function openTuiLink(url: string): void {
 export function installTuiMarkdownLinkHandlers(
     markdown: MarkdownRenderable,
     openLink: TuiLinkOpener,
+    openLocalLink?: TuiLocalLinkOpener,
 ): void {
     for (const child of markdownDescendants(markdown)) {
         if (child instanceof CodeRenderable) {
             child.onMouseUp = (event: MouseEvent) => {
                 if (event.button !== 0 || child.hasSelection()) return;
 
-                activateMouseLink(tuiMarkdownLinkAtMouse(child, event), event, openLink);
+                activateMouseLink(tuiMarkdownLinkAtMouse(child, event), event, openLink, openLocalLink);
             };
             continue;
         }
@@ -115,7 +139,7 @@ export function installTuiMarkdownLinkHandlers(
         child.onMouseUp = (event: MouseEvent) => {
             if (event.button !== 0 || child.hasSelection()) return;
 
-            activateMouseLink(tuiMarkdownTableLinkAtMouse(child, event), event, openLink);
+            activateMouseLink(tuiMarkdownTableLinkAtMouse(child, event), event, openLink, openLocalLink);
         };
     }
 }
@@ -124,11 +148,22 @@ function activateMouseLink(
     href: string | undefined,
     event: MouseEvent,
     openLink: TuiLinkOpener,
+    openLocalLink?: TuiLocalLinkOpener,
 ): void {
     if (href === undefined) return;
+    const localTarget = openLocalLink === undefined ? undefined : tuiLocalLinkTarget(href);
+    if (localTarget === undefined && !isSupportedTuiLink(href)) return;
 
     event.preventDefault();
     event.stopPropagation();
+    if (localTarget !== undefined && openLocalLink !== undefined) {
+        try {
+            void Promise.resolve(openLocalLink(localTarget)).catch(() => undefined);
+        } catch {
+            return;
+        }
+        return;
+    }
     activateTuiLink(href, openLink);
 }
 
@@ -153,11 +188,12 @@ export function tuiTextLinkAtMouse(
 export function installTuiTextLinkHandler(
     text: TextRenderable,
     openLink: TuiLinkOpener,
+    openLocalLink?: TuiLocalLinkOpener,
 ): void {
     text.onMouseUp = (event: MouseEvent) => {
         if (event.button !== 0 || text.hasSelection()) return;
 
-        activateMouseLink(tuiTextLinkAtMouse(text, event), event, openLink);
+        activateMouseLink(tuiTextLinkAtMouse(text, event), event, openLink, openLocalLink);
     };
 }
 
@@ -286,7 +322,9 @@ function linkRegions(content: string, renderedText: string): LinkRegion[] {
         const hrefIndex = renderedText.indexOf(target.href, searchFrom);
         if (hrefIndex === -1) continue;
 
-        const labelIndex = renderedText.lastIndexOf(target.label, hrefIndex);
+        const labelIndex = target.label.length === 0
+            ? -1
+            : renderedText.lastIndexOf(target.label, hrefIndex - target.label.length);
         const start = labelIndex >= searchFrom ? labelIndex : hrefIndex;
         regions.push({
             start,
@@ -294,6 +332,11 @@ function linkRegions(content: string, renderedText: string): LinkRegion[] {
             href: target.href,
         });
         searchFrom = hrefIndex + target.href.length;
+    }
+    for (const region of bareLinkRegions(renderedText)) {
+        if (!regions.some((existing) => region.start < existing.end && existing.start < region.end)) {
+            regions.push(region);
+        }
     }
     return regions;
 }

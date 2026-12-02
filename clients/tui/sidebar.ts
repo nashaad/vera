@@ -10,6 +10,7 @@ import {
     type SyntaxStyle,
 } from "@opentui/core";
 import { setTextContent } from "./text-content.ts";
+import { createTuiRightPaneTabs } from "./right-pane-tabs.ts";
 
 export const MIN_SIDEBAR_WIDTH = 20;
 export const MIN_TRANSCRIPT_WIDTH = 30;
@@ -29,11 +30,22 @@ export interface TuiSidebarTheme {
     readonly inactive: string;
 }
 
+export interface TuiSidebarTab {
+    readonly id: string;
+    readonly title: string;
+    readonly kind: "chat" | "document" | "image";
+    readonly attention?: boolean;
+}
+
 export interface TuiSidebarOptions {
     readonly renderer: CliRenderer;
     readonly transcript: Renderable;
+    readonly onSelectTab?: (id: string) => void;
+    readonly onCloseTab?: (id: string) => void;
+    readonly onAddTab?: () => void;
     readonly onPanelClick?: () => void;
     readonly onPanelRelease?: () => void;
+    readonly onComposerFocus?: () => void;
     readonly theme: TuiSidebarTheme;
     readonly syntaxStyle: SyntaxStyle;
     readonly onHeaderClick?: () => void;
@@ -58,7 +70,13 @@ export interface TuiSidebar {
     layout(): "main" | "split" | "sidebar";
     cycleLayout(): "main" | "split" | "sidebar";
     setFocused(focused: boolean): void;
+    setDocumentFocused(focused: boolean): void;
+    setComposer(composer: Renderable | undefined): void;
+    setPicker(picker: Renderable | undefined): void;
+    pickerBounds(): { x: number; y: number; width: number; height: number };
+    setMainComposer(composer: Renderable): void;
     isFocused(): boolean;
+    setTabs(tabs: readonly TuiSidebarTab[], selectedId: string | undefined): void;
     setHeader(text: string | undefined): void;
     setMainHeader(text: string | undefined): void;
     open(): void;
@@ -91,6 +109,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     let open = false;
     let layout: "main" | "split" | "sidebar" = "split";
     let focused = false;
+    let documentFocused = false;
     let headerText: string | undefined;
     let mainHeaderText: string | undefined;
     let blocks = 0;
@@ -98,6 +117,8 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     const painted: { label: TextRenderable; text: MarkdownRenderable }[] = [];
 
     let dragging = false;
+    let tabs: readonly TuiSidebarTab[] = [];
+    let selectedTab: string | undefined;
 
     const body = new BoxRenderable(renderer, {
         id: "body",
@@ -207,10 +228,42 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         content: "",
         fg: theme.focus,
     });
+    const tabStrip = createTuiRightPaneTabs({
+        renderer,
+        theme,
+        onSelect: (id) => options.onSelectTab?.(id),
+        onClose: (id) => options.onCloseTab?.(id),
+        onAdd: () => options.onAddTab?.(),
+    });
     sidebarColumn.add(sidebarFocusRail);
+    sidebarColumn.add(tabStrip.box);
     sidebarColumn.add(header);
     panel.add(content);
     sidebarColumn.add(panel);
+    const pickerHost = new BoxRenderable(renderer, {
+        id: "sidebar-picker-host",
+        width: "100%",
+        flexGrow: 1,
+        overflow: "hidden",
+        visible: false,
+    });
+    sidebarColumn.add(pickerHost);
+    let mountedPicker: Renderable | undefined;
+    const composerHost = new BoxRenderable(renderer, {
+        id: "sidebar-composer-host",
+        width: "100%",
+        height: 4,
+        flexShrink: 0,
+        border: ["top"],
+        borderColor: theme.inactive,
+        paddingLeft: 1,
+        paddingRight: 1,
+        marginBottom: 2,
+        visible: false,
+        onMouseDown: () => options.onComposerFocus?.(),
+    });
+    sidebarColumn.add(composerHost);
+    let mountedComposer: Renderable | undefined;
 
     const mainColumn = new BoxRenderable(renderer, {
         id: "main-column",
@@ -249,12 +302,19 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     body.add(divider);
     body.add(sidebarColumn);
 
+    function paintTabs(): void {
+        const paneWidth = effectiveLayout() === "sidebar" ? renderer.terminalWidth : width;
+        tabStrip.update(tabs, selectedTab, paneWidth);
+        tabStrip.box.visible = tabs.length > 0 || mountedPicker !== undefined;
+    }
+
     function resize(requested: number): void {
         const next = clampSidebarWidth(requested, renderer.terminalWidth);
         if (next === width) return;
         width = next;
         sidebarColumn.width = width;
         paintFocusRails();
+        paintTabs();
         options.onLayoutChanged?.();
     }
 
@@ -285,19 +345,23 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             0,
             renderer.terminalWidth - width - DIVIDER_WIDTH,
         );
-        setTextContent(mainFocusRail, (focused ? "─" : "━").repeat(mainWidth));
-        setTextContent(sidebarFocusRail, (focused ? "━" : "─").repeat(width));
-        mainFocusRail.fg = focused
+        const rightFocused = focused || documentFocused;
+        setTextContent(mainFocusRail, (rightFocused ? "─" : "━").repeat(mainWidth));
+        setTextContent(sidebarFocusRail, (rightFocused ? "━" : "─").repeat(width));
+        mainFocusRail.fg = rightFocused
             ? theme.inactive
             : theme.focus;
-        sidebarFocusRail.fg = focused
+        sidebarFocusRail.fg = rightFocused
             ? theme.focus
             : theme.inactive;
     }
 
     function apply(): void {
         const current = effectiveLayout();
-        if (current === "main") focused = false;
+        if (current === "main") {
+            focused = false;
+            documentFocused = false;
+        }
         if (current !== "split") {
             dragging = false;
             divider.borderColor = theme.handle;
@@ -308,6 +372,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         panel.paddingLeft = current === "sidebar" ? 2 : 1;
         divider.visible = current === "split";
         paintFocusRails();
+        paintTabs();
         options.onLayoutChanged?.();
     }
 
@@ -390,7 +455,46 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             paintFocusRails();
             options.onLayoutChanged?.();
         },
+        setDocumentFocused(nextFocused): void {
+            documentFocused = nextFocused && shown();
+            paintFocusRails();
+            options.onLayoutChanged?.();
+        },
         isFocused: () => focused,
+        setComposer(composer): void {
+            if (mountedComposer === composer) return;
+            if (mountedComposer !== undefined) composerHost.remove(mountedComposer.id);
+            mountedComposer = composer;
+            if (composer !== undefined) composerHost.add(composer);
+            composerHost.visible = composer !== undefined && mountedPicker === undefined;
+            options.onLayoutChanged?.();
+        },
+        setPicker(picker): void {
+            if (mountedPicker === picker) return;
+            if (mountedPicker !== undefined) pickerHost.remove(mountedPicker.id);
+            mountedPicker = picker;
+            if (picker !== undefined) pickerHost.add(picker);
+            pickerHost.visible = picker !== undefined;
+            panel.visible = picker === undefined;
+            composerHost.visible = mountedComposer !== undefined && picker === undefined;
+            paintTabs();
+            options.onLayoutChanged?.();
+        },
+        pickerBounds: () => ({
+            x: pickerHost.x,
+            y: pickerHost.y,
+            width: pickerHost.width,
+            height: pickerHost.height,
+        }),
+        setMainComposer(composer): void {
+            mainColumn.add(composer);
+        },
+        setTabs(nextTabs, selectedId): void {
+            tabs = nextTabs;
+            selectedTab = selectedId;
+            paintTabs();
+            options.onLayoutChanged?.();
+        },
         setHeader(text): void {
             if (headerText === text) return;
             headerText = text;
@@ -495,10 +599,12 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             syntaxStyle = nextSyntaxStyle;
             header.fg = theme.muted;
             mainHeader.fg = theme.muted;
+            composerHost.borderColor = theme.inactive;
             divider.borderColor = dragging
                 ? theme.handleActive
                 : theme.handle;
             paintFocusRails();
+            tabStrip.setTheme(theme);
             for (const block of painted) {
                 block.label.fg = theme.muted;
                 block.text.fg = theme.text;

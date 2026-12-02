@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import { createTestRenderer } from "@opentui/core/testing";
+import { createRightPanePickerView } from "../../clients/tui/right-pane-picker-view.ts";
+import { buildRightPanePicker } from "../../clients/tui/right-pane-picker-model.ts";
+
+const rows = buildRightPanePicker({
+    sideChats: [{ id: "crow", title: "Crow's map", description: "Chart the reef" }],
+    subagents: [{ id: "mate", title: "First mate", description: "Completed" }],
+    files: ["/ship/map.ts"],
+}).request.rows;
+
+test("sidebar picker renders grouped two-line rows and a monochrome cursor", async () => {
+    const setup = await createTestRenderer({ width: 44, height: 24 });
+    const view = createRightPanePickerView(setup.renderer, 44, 24);
+    setup.renderer.root.add(view.surface);
+    try {
+        view.update(rows);
+        await setup.renderOnce();
+        const frame = setup.captureCharFrame();
+        expect(frame).toContain("Open in sidebar");
+        expect(frame).toContain("▌ + New side chat");
+        expect(frame).toContain("Start from this conversation");
+        expect(frame).toContain("Side chats  1");
+        expect(frame).toContain("Subagents  1");
+        expect(frame).toContain("Files  1");
+        expect(frame).toContain("/ship");
+        expect(frame).toContain("enter open · esc back · ↑↓ move · p path");
+        expect(view.select()).toBe("new-chat");
+        view.move("down");
+        await setup.renderOnce();
+        expect(setup.captureCharFrame()).toContain("▌ Crow's map");
+        expect(view.select()).toBe("side-chat:crow");
+    } finally { view.destroy(); setup.renderer.destroy(); }
+});
+
+test("sidebar picker scrolls selection and resizes without losing it", async () => {
+    const setup = await createTestRenderer({ width: 40, height: 14 });
+    const view = createRightPanePickerView(setup.renderer, 40, 14);
+    setup.renderer.root.add(view.surface);
+    try {
+        view.update(rows);
+        for (let i = 0; i < 10; i++) view.move("down");
+        await setup.renderOnce();
+        expect(view.select()).toBe("file:/ship/map.ts");
+        expect(setup.captureCharFrame()).toContain("▌ map.ts");
+        view.resize(28, 10);
+        await setup.renderOnce();
+        expect(setup.captureCharFrame()).toContain("▌ map.ts");
+        expect(view.select()).toBe("file:/ship/map.ts");
+        view.move("up");
+        expect(view.select()).toBe("subagent:mate");
+    } finally { view.destroy(); setup.renderer.destroy(); }
+});
+
+test("sidebar picker click selects only rows and preserves opaque ids", async () => {
+    const setup = await createTestRenderer({ width: 44, height: 24 });
+    const view = createRightPanePickerView(setup.renderer, 44, 24);
+    setup.renderer.root.add(view.surface);
+    try {
+        view.update(rows);
+        await setup.renderOnce();
+        const lines = setup.captureCharFrame().split("\n");
+        expect(view.click(2, lines.findIndex((line) => line.includes("Side chats  1")))).toBeUndefined();
+        expect(view.click(2, lines.findIndex((line) => line.includes("Chart the reef")))).toBe("side-chat:crow");
+        expect(view.select()).toBe("side-chat:crow");
+        expect(view.click(2, lines.findIndex((line) => line.includes("+ New side chat")))).toBe("new-chat");
+        view.update([]);
+        expect(view.select()).toBeUndefined();
+    } finally { view.destroy(); setup.renderer.destroy(); }
+});

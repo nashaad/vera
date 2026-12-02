@@ -20,18 +20,25 @@ export function finishQuitConfirmation(rt: TuiRuntime, keepRunning: boolean): vo
 export async function beginQuitConfirmation(rt: TuiRuntime): Promise<void> {
     if (rt.shuttingDown || rt.sessionCloseConfirm?.quitConfirm === true) return;
 
+    const main = rt.client;
     const current = focusedAgentClient(rt);
     const sidebar = rt.hostedSidebar.pane?.client;
-    const other = current === rt.client ? sidebar : rt.client;
+    const attachments = rt.hostedSidebar.attachments.map((item) => item.pane.client);
+    const others = [main, ...attachments].filter((client) => client !== current);
     const summary = await quitBackgroundCommandSummary(
         rt.dependencies.listSessionPage,
         current,
-        other,
+        others[0],
+        others.slice(1),
     );
 
+    const now = rt.hostedSidebar.attachments;
     if (rt.shuttingDown || rt.sessionCloseConfirm !== undefined
+        || rt.client !== main
         || focusedAgentClient(rt) !== current
-        || rt.hostedSidebar.pane?.client !== sidebar) return;
+        || rt.hostedSidebar.pane?.client !== sidebar
+        || now.length !== attachments.length
+        || now.some((item, index) => item.pane.client !== attachments[index])) return;
     if (!shouldConfirmQuit(summary.total)) {
         if (summary.unknown) rt.keepRunningOnExit = true;
         rt.renderer.destroy();

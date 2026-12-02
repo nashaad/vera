@@ -6,8 +6,9 @@ import { adoptReportedPermission } from "../dials.ts";
 import { adoptFallbackSessionTitle, applyTerminalTitle, refreshTerminalTitle } from "../main/chrome.ts";
 import { isSettingsRetryTrigger, noticeRepeatedModelFailure, requestAgentSettings, retryMissingAgentSettings } from "../main/diagnostics-ops.ts";
 import { settleWizardVerification, wizardTookCatalogRefresh, wizardTookModelSettings } from "../main/onboarding-wizard-ops.ts";
-import { releaseDroppedImage } from "../main/prompt-routing.ts";
-import { submitPrompt } from "../main/submit-prompt.ts";
+import { capturePromptOrigin, releaseDroppedImage, settlePromptAttachment } from "../main/prompt-routing.ts";
+import { resumePendingImageSubmit, submitPrompt } from "../main/submit-prompt.ts";
+import { mainComposerContext } from "./composer-context.ts";
 import { syncTuiPreferencesList } from "../preferences-list.ts";
 import { refreshModelSwitcher } from "../main/model-switcher-ops.ts";
 import { modelSwitcherKey } from "../model-switcher.ts";
@@ -67,33 +68,35 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                 update.type === "image_attached"
                 || update.type === "image_attachment_rejected"
             ) {
+                if (settlePromptAttachment(rt, source, update)) continue;
                 releaseDroppedImage(rt, update.requestId);
-                const imageIndex = rt.pendingImages.findIndex(
+                const draft = mainComposerContext(rt);
+                const imageIndex = draft.pendingImages.findIndex(
                     (image) => image.requestId === update.requestId,
                 );
                 if (imageIndex === -1) continue;
                 if (update.type === "image_attached") {
-                    rt.pendingImages[imageIndex] = {
-                        ...rt.pendingImages[imageIndex],
+                    draft.pendingImages[imageIndex] = {
+                        ...draft.pendingImages[imageIndex],
                         requestId: update.requestId,
                         id: update.attachment.id,
                         name: update.attachment.name,
                     };
-                    showStatusNotice(rt, 
-                        `attached ${update.attachment.name} · ${rt.pendingImages.length} pending`,
+                    showStatusNotice(rt,
+                        `attached ${update.attachment.name} · ${draft.pendingImages.length} pending`,
                     );
                     if (
-                        rt.submitAfterImageAttachment
-                        && rt.pendingImages.every((image) => image.id !== undefined)
+                        draft.submitAfterImageAttachment
+                        && draft.pendingImages.every((image) => image.id !== undefined)
                     ) {
-                        rt.submitAfterImageAttachment = false;
-                        queueMicrotask(((interceptedText?: string, injectedPrefix?: number) => submitPrompt(rt, interceptedText, injectedPrefix)));
+                        draft.submitAfterImageAttachment = false;
+                        queueMicrotask(() => resumePendingImageSubmit(rt, draft));
                     }
                 } else {
-                    rt.submitAfterImageAttachment = false;
-                    const [rejected] = rt.pendingImages.splice(imageIndex, 1);
+                    draft.submitAfterImageAttachment = false;
+                    const [rejected] = draft.pendingImages.splice(imageIndex, 1);
                     if (rejected !== undefined) {
-                        rt.composer.removeImageChip(rejected.requestId);
+                        draft.composer.removeImageChip(rejected.requestId);
                     }
                     rt.state = appendTuiError(
                         rt.state,
@@ -101,7 +104,6 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                     );
                     renderState(rt);
                 }
-                rt.composer.focus();
                 continue;
             }
             if (
@@ -155,11 +157,12 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                         applyTerminalTitle(rt);
                     }
                 } else {
+                    const composer = mainComposerContext(rt).composer;
                     if (
                         pending?.commandText !== undefined
-                        && rt.composer.expandedText().length === 0
+                        && composer.expandedText().length === 0
                     ) {
-                        rt.composer.setComposerText(pending.commandText);
+                        composer.setComposerText(pending.commandText);
                     }
                     rt.state = appendTuiError(
                         rt.state,
@@ -333,7 +336,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                     rt.onboardingPromptRequest = undefined;
                     rt.onboardingPromptWaiting = false;
                     if (update.type === "model_settings") {
-                        submitPrompt(rt);
+                        submitPrompt(rt, undefined, undefined, undefined, capturePromptOrigin(rt, mainComposerContext(rt), source));
                     }
                 }
             }
@@ -638,14 +641,15 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                     text: prompt.content,
                     ...(prompt.attachmentIds === undefined ? {} : { attachmentIds: prompt.attachmentIds }),
                 })) ?? [];
-                if (unsent.length > 0 && !rt.composer.hasRecoveredPrompts()) {
-                    rt.composer.setRecoveredPrompts(unsent);
-                    if (rt.composer.plainText.length === 0 && rt.pendingImages.length === 0) {
-                        rt.composer.setComposerText(unsent[0]!.text);
-                        rt.composer.onHistorySelection?.(unsent[0]!.attachmentIds ?? []);
+                const draft = mainComposerContext(rt);
+                if (unsent.length > 0 && !draft.composer.hasRecoveredPrompts()) {
+                    draft.composer.setRecoveredPrompts(unsent);
+                    if (draft.composer.plainText.length === 0 && draft.pendingImages.length === 0) {
+                        draft.composer.setComposerText(unsent[0]!.text);
+                        draft.composer.onHistorySelection?.(unsent[0]!.attachmentIds ?? []);
                     }
                 }
-                rt.composer.loadSubmittedPrompts(userPrompts);
+                draft.composer.loadSubmittedPrompts(userPrompts);
                 const firstText = rt.state.historyWindow === undefined
                     ? userPrompts[0]?.text
                     : historyWindowFirstUserText(rt.state.historyWindow);
@@ -683,7 +687,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
             if (update.type === "user_prompt") {
                 rt.abortRequested = false;
             }
-            settleQueueRecall(rt, update);
+            settleQueueRecall(rt, update, source);
             if (
                 update.type === "turn_finished"
                 || update.type === "agent_failed"

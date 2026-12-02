@@ -87,7 +87,7 @@ title, the conversation rail, `/resume`, and the jump menu.
 A blocking delegated task is part of the parent's active turn. It shows as
 Delegating and does not leave an openable child in this list.
 
-For two visible conversation panes, Ctrl+G changes focus and Ctrl+\ cycles
+For a side conversation, Ctrl+X then O changes focus and Ctrl+\ cycles
 between split and single-pane layouts. See [BTW and Pair](included-extensions.md#btw-and-pair).
 
 ## Copy conversation text

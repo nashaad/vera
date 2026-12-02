@@ -9,11 +9,16 @@ test("idle leads with the quit press instead of the stop keys", () => {
     expect(rows[1]).toEqual({ chord: "Ctrl+P", label: "commands" });
     expect(rows.map((row) => row.label)).not.toContain("stop");
     expect(rows.map((row) => row.chord)).not.toContain("Ctrl+X");
-    expect(rows.slice(-4)).toEqual([
+    expect(rows.slice(-9)).toEqual([
         { chord: "Ctrl+X b", label: "sidebar" },
         { chord: "Ctrl+X m", label: "models" },
         { chord: "Ctrl+X h", label: "this card" },
         { chord: "Ctrl+X d", label: "detach" },
+        { chord: "Ctrl+X f", label: "files" },
+        { chord: "Ctrl+X o", label: "pane focus" },
+        { chord: "Ctrl+X n", label: "next tab" },
+        { chord: "Ctrl+X p", label: "previous tab" },
+        { chord: "Ctrl+X w", label: "close tab" },
     ]);
 });
 
@@ -53,9 +58,11 @@ test("a remapped key shows its new chord", () => {
     const original = activeTuiKeymap();
     try {
         installTuiKeymap(original.map((binding) =>
-            binding.id === "open_palette" ? { ...binding, keys: ["ctrl+k"] } : binding
+            binding.id === "open_palette" ? { ...binding, keys: ["ctrl+k"] }
+                : binding.id === "model_prefix_file" ? { ...binding, keys: ["z"] } : binding
         ));
         expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+K", label: "commands" });
+        expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+X z", label: "files" });
     } finally {
         installTuiKeymap(original);
     }

@@ -26,6 +26,7 @@ import { MODEL_ASSIGNMENT_ALL_VALUE, assignmentMenuDescription, startTuiProvider
 import { appendTuiError, appendTuiNotice } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
+import { openRightPaneDocument } from "./right-pane.ts";
 
 export function forgetProvider(rt: TuiRuntime, 
     providerId: string,
@@ -375,6 +376,12 @@ export function applySessionRenamePromptTransition(rt: TuiRuntime,
     rt.namePrompt = transition.state;
     if (rt.namePrompt !== undefined) {
         renderState(rt);
+        return;
+    }
+    if (prompt.target.kind === "markdown_path") {
+        renderState(rt);
+        focusActiveSurface(rt);
+        if (transition.submitted) void openRightPaneDocument(rt, transition.submitted);
         return;
     }
     const parent = prompt.parent;

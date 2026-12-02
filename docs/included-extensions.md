@@ -57,9 +57,26 @@ and so does plain `/close` or Ctrl+W while that pane is focused. Pair
 attachments survive restart, and the conversation is available in `/resume`.
 `/pair` is available in the terminal only.
 
-### Work with two panes
+### Work with the right pane
 
-Ctrl+G changes focus. Ctrl+\ cycles split and single-pane layouts.
+Side conversations and read-only Markdown files share the right pane. To open a
+Markdown file, press Ctrl+X, release Ctrl, then F, or click the pane's `+`.
+Choose a file mentioned in the conversation or enter a local `.md` path. The
+file opens rendered and cannot be edited there. Selecting a local text or image
+link in the transcript also opens a read-only tab. This build shows a message
+instead of an image preview.
+
+Ctrl+X then O changes focus between the main conversation and the right pane.
+Ctrl+X then N or P selects the next or previous tab, W closes the selected tab,
+and R retries an unavailable tab. You can also select or close a tab with the
+mouse. Ctrl+\ cycles split and single-pane layouts when a side conversation is
+open.
+
+Durable side conversations and file tabs reopen in their saved order with the
+main conversation. A tab that cannot reopen stays available to retry; temporary
+side conversations are not restored. `/btw` opens and focuses its sidekick even
+when a file is selected.
+
 `@sidekick`, `@peer`, and `@vera` address the currently visible conversation;
 `@all` addresses both visible conversations.
 

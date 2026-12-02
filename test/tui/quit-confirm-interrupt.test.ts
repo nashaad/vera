@@ -48,6 +48,7 @@ test("@core quit prompt choice 2 keeps running and exits", () => {
 interface QuitRuntimeOptions {
     readonly listSessionPage: ListSessionPage | undefined;
     readonly client?: TuiAgentClient;
+    readonly hiddenClients?: readonly TuiAgentClient[];
 }
 
 function quitRuntime(options: QuitRuntimeOptions): { rt: TuiRuntime; destroyed: () => number } {
@@ -58,7 +59,10 @@ function quitRuntime(options: QuitRuntimeOptions): { rt: TuiRuntime; destroyed: 
         keepRunningOnExit: undefined,
         client: options.client ?? createSettingsAnsweringClient({ agentId: "main", model: "faux/test" }),
         sidebar: { isFocused: () => false },
-        hostedSidebar: { pane: undefined },
+        hostedSidebar: {
+            pane: undefined,
+            attachments: (options.hiddenClients ?? []).map((client) => ({ pane: { client } })),
+        },
         dependencies: { listSessionPage: options.listSessionPage },
         renderer: { destroy: () => { destroys += 1; } },
     } as unknown as TuiRuntime;
@@ -114,6 +118,23 @@ test("@core quit reads a conversation the host list never holds from its attachm
     expect(rt.sessionCloseConfirm).toBeUndefined();
     expect(destroyed()).toBe(1);
     expect(listed).toBe(0);
+});
+
+test("@core quit keeps running when a hidden pane count cannot be read", async () => {
+    const hidden = createSettingsAnsweringClient({
+        agentId: "hidden",
+        model: "faux/test",
+        readBackgroundCommandCount: async () => { throw new Error("closed"); },
+    });
+    const { rt, destroyed } = quitRuntime({
+        listSessionPage: undefined,
+        client: attachmentAnswering(0),
+        hiddenClients: [hidden],
+    });
+    await beginQuitConfirmation(rt);
+    expect(rt.keepRunningOnExit).toBe(true);
+    expect(rt.sessionCloseConfirm).toBeUndefined();
+    expect(destroyed()).toBe(1);
 });
 
 test("@core quit with an attachment that cannot answer keeps running and does not fall back to the list", async () => {

@@ -25,7 +25,8 @@ import { abortFocusedAgent, answerStopWaitCard, closeDials, commitDials, focused
 import { isStopWaitCardUpdate, stopWaitCardUpdate } from "../stop-wait.ts";
 import { cancelUpdateFromKey } from "./update-ops.ts";
 import { captureExtensionInvocation, conversationChanged } from "./extension-invocation.ts";
-import { adoptStandingNudgesState, toggleMainHeader, toggleSidebarHeader } from "../main/chrome.ts";
+import { adoptStandingNudgesState } from "../main/chrome.ts";
+import { closeRightPaneTab, cycleRightPaneTab, openRightPanePicker, retryRightPaneTab, toggleRightPaneFocus } from "./right-pane.ts";
 import { renderSidebarAgent } from "../main/sidebar-pane.ts";
 import { handleTuiPermissionsConfirmKey } from "../permissions-confirm.ts";
 import { handleTuiPreferencesListKey } from "../preferences-list.ts";
@@ -98,6 +99,15 @@ function recordEnterRoutingState(
 }
 
 export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefined): boolean {
+    if (rt.rightPane.documentFocused && rt.rightPane.selected?.kind === "document" && rt.sidebar.isShown()) {
+        const page = Math.max(1, Math.floor(rt.sidebar.content.viewport.height / 2));
+        const amount = binding === "scroll_line_up" ? -1 : binding === "scroll_line_down" ? 1
+            : binding === "scroll_half_page_up" ? -page : binding === "scroll_half_page_down" ? page : undefined;
+        if (binding === "jump_to_bottom") rt.sidebar.content.scrollTo(rt.sidebar.content.scrollHeight);
+        else if (amount !== undefined) rt.sidebar.content.scrollBy(amount);
+        else return false;
+        return true;
+    }
     const scrollLines = binding === "scroll_line_up"
         ? -1
         : binding === "scroll_line_down"
@@ -173,6 +183,12 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
                 renderStatus(rt);
             }
             if (after === "model_prefix_sidebar") toggleWorkspaceSidebar(rt);
+            if (after === "model_prefix_file") void openRightPanePicker(rt);
+            if (after === "model_prefix_pane_focus") toggleRightPaneFocus(rt);
+            if (after === "model_prefix_tab_next") cycleRightPaneTab(rt, 1);
+            if (after === "model_prefix_tab_prev") cycleRightPaneTab(rt, -1);
+            if (after === "model_prefix_tab_close") closeRightPaneTab(rt);
+            if (after === "model_prefix_tab_retry") retryRightPaneTab(rt);
             // Detach leaves the conversation running in the host: the destroy
             // path releases the attachment instead of stopping it.
             if (after === "model_prefix_detach") {
@@ -1540,7 +1556,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         rt.lastIdleEscapeAt = undefined;
         if (rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined) {
             showStatusNotice(rt, 
-                "Switch to Vera with Ctrl+G to manage its conversation",
+                "Switch to Vera with Ctrl+X O to manage its conversation",
             );
             return;
         }
@@ -1554,7 +1570,8 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
     ) {
         key.preventDefault();
         key.stopPropagation();
-        requestCloseSession(rt);
+        if (rt.rightPane.documentFocused && rt.rightPane.selected?.kind === "document") closeRightPaneTab(rt);
+        else requestCloseSession(rt);
         return;
     }
 
@@ -1682,20 +1699,6 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             } else {
                 rt.sidebar.scrollToBottom();
             }
-        }
-        return;
-    }
-
-    if (
-        tuiBindingId("global", key) === "toggle_session_header"
-        && !anyOverlayOpen(rt)
-    ) {
-        key.preventDefault();
-        key.stopPropagation();
-        if (rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined) {
-            toggleSidebarHeader(rt);
-        } else {
-            toggleMainHeader(rt);
         }
         return;
     }

@@ -61,6 +61,12 @@ export class TuiHostedPanePersistence {
         return this.groupsValue;
     }
 
+    loadLegacy(mainAgentId: string | undefined): TuiPersistedAgentPane | undefined {
+        if (mainAgentId === undefined) return undefined;
+        const saved = this.loadPane(mainAgentId);
+        return saved?.mainAgentId === mainAgentId ? saved : undefined;
+    }
+
     remember(snapshot: TuiHostedPaneSnapshot): void {
         const mainId = snapshot.mainAgentId;
         const sidebarId = snapshot.sidebarAgentId;
@@ -97,6 +103,26 @@ export class TuiHostedPanePersistence {
         if (mainAgentId === undefined) return;
         try {
             this.savePane(mainAgentId, undefined);
+        } catch {
+        }
+    }
+
+    forgetPair(mainAgentId: string | undefined, sidebarAgentId: string): void {
+        if (mainAgentId === undefined) return;
+        const remaining = this.groupsValue.filter((group) =>
+            !(group.includes(mainAgentId) && group.includes(sidebarAgentId))
+        );
+        if (remaining.length !== this.groupsValue.length) {
+            this.groupsValue = remaining;
+            try {
+                this.saveGroups(remaining);
+            } catch {
+            }
+        }
+        try {
+            if (this.loadLegacy(mainAgentId)?.sidebarAgentId === sidebarAgentId) {
+                this.savePane(mainAgentId, undefined);
+            }
         } catch {
         }
     }

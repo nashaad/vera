@@ -46,6 +46,12 @@ export function tuiKeysCardRows(turn: TuiKeysCardTurn): TuiKeysCardRow[] {
         { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_open")}`, label: "models" },
         { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_keys")}`, label: "this card" },
         { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_detach")}`, label: "detach" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_file")}`, label: "files" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_pane_focus")}`, label: "pane focus" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_next")}`, label: "next tab" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_prev")}`, label: "previous tab" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_close")}`, label: "close tab" },
+        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_retry")}`, label: "retry tab" },
     );
     return rows;
 }

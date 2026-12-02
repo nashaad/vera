@@ -327,15 +327,17 @@ test("focus can move to the side pane while an extension loads history", async (
     try {
         await session.waitForVisiblePane("SIDEBAR THREAD TEXT");
         // Activating the side pane focuses it, so focus returns to the main conversation first.
-        session.sendKey("C-g");
-        await session.waitForVisiblePaneWhere(
-            (pane) => pane.includes("Ctrl+G") && !pane.includes("Ctrl+G vera"),
-            "the main conversation focused",
-        );
+        session.sendKey("C-x");
+        session.sendText("o");
+        await session.waitForVisiblePane("Message Vera");
         await openThreadHistoryWhenLoaded(session, "TAIL59");
         await settleUntil(session, () => paged.requested.length > 0, "the extension's page request");
-        session.sendKey("C-g");
-        await session.waitForVisiblePane("Ctrl+G vera");
+        session.sendKey("C-x");
+        session.sendText("o");
+        await session.waitForVisiblePaneWhere(
+            (pane) => pane.includes("Message ") && !pane.includes("Message Vera"),
+            "the side pane focused",
+        );
         await settleFor(session, 300);
         paged.release();
         await session.waitForVisiblePane(PICKER_MARK);

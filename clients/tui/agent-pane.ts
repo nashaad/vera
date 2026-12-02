@@ -90,18 +90,24 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
     }
 
     async detach(): Promise<void> {
-        this.controller.abort();
-        resetHistoryPagingState(this.state.historyPaging, false);
-        this.rejectPendingImages("Agent detached while attaching an image");
+        this.stopReceiving("Agent detached while attaching an image");
         await this.pump;
         await this.client.detach();
     }
 
+    prepareForShutdown(): void {
+        this.stopReceiving("Agent closed while attaching an image");
+    }
+
     close(): void {
+        this.prepareForShutdown();
+        this.client.close();
+    }
+
+    private stopReceiving(message: string): void {
         this.controller.abort();
         resetHistoryPagingState(this.state.historyPaging, false);
-        this.rejectPendingImages("Agent closed while attaching an image");
-        this.client.close();
+        this.rejectPendingImages(message);
     }
 
     private async receiveUpdates(): Promise<void> {

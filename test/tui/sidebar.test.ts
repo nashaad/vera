@@ -49,6 +49,7 @@ async function openSidebar(
     transcriptText?: string,
     onHeaderClick?: () => void,
     onMainHeaderClick?: () => void,
+    tabCallbacks?: { onSelectTab?: (id: string) => void; onCloseTab?: (id: string) => void; onAddTab?: () => void },
 ) {
     const setup = await createTestRenderer({ width, height });
     const transcript = new BoxRenderable(setup.renderer, {
@@ -74,6 +75,7 @@ async function openSidebar(
             inactive: "#4b5563",
         },
         syntaxStyle: STYLE,
+        ...tabCallbacks,
         ...(onPanelClick === undefined ? {} : { onPanelClick }),
         ...(onLayoutChanged === undefined ? {} : { onLayoutChanged }),
         ...(onPanelRelease === undefined ? {} : { onPanelRelease }),
@@ -84,6 +86,72 @@ async function openSidebar(
     sidebar.open();
     return { setup, sidebar, transcript };
 }
+
+test("tab strip renders selection colors and quiet spacing only in the sidebar", async () => {
+    const { setup, sidebar } = await openSidebar(120, 12, undefined, undefined, undefined, "main text");
+    try {
+        sidebar.setTabs([{ id: "a", title: "Crow", kind: "chat" }, { id: "b", title: "Map", kind: "document", attention: true }], "a");
+        await setup.flush();
+        const lines = setup.captureCharFrame().split("\n");
+        expect(lines[1]!.slice(76)).toContain("▸Crow");
+        expect(lines[1]!.slice(76)).toContain("! Map");
+        expect(lines[1]![119]).toBe("+");
+        expect(lines[2]!.slice(76).trim()).toBe("");
+        expect(lines[1]!.slice(0, 75)).toContain("main text");
+        const strip = sidebar.body.findDescendantById("sidebar-tabs")!;
+        const selected = strip.getChildren()[0] as TextRenderable;
+        const other = strip.getChildren()[2] as TextRenderable;
+        expect(selected.fg.toInts()).toEqual(RGBA.fromHex("#ffffff").toInts());
+        expect(other.fg.toInts()).toEqual(RGBA.fromHex("#888888").toInts());
+        sidebar.setTabs([], undefined);
+        await setup.flush();
+        expect(setup.captureCharFrame()).not.toContain("▸Crow");
+    } finally { setup.renderer.destroy(); }
+});
+
+test("tab controls select close and add without panel clicks or drag activation", async () => {
+    const selected: string[] = [];
+    const closed: string[] = [];
+    let added = 0;
+    let panels = 0;
+    const { setup, sidebar } = await openSidebar(120, 12, () => panels++, undefined, undefined, undefined, undefined, undefined, {
+        onSelectTab: (id) => selected.push(id), onCloseTab: (id) => closed.push(id), onAddTab: () => added++,
+    });
+    try {
+        sidebar.setTabs([{ id: "a", title: "Crow", kind: "chat" }, { id: "b", title: "Map", kind: "document" }], "a");
+        await setup.flush();
+        const strip = sidebar.body.findDescendantById("sidebar-tabs")!;
+        const tab = strip.getChildren()[2]!;
+        const close = strip.getChildren()[1]!;
+        const add = strip.getChildren().at(-1)!;
+        await setup.mockMouse.click(tab.x, tab.y);
+        await setup.mockMouse.click(close.x, close.y);
+        await setup.mockMouse.click(add.x, add.y);
+        expect(selected).toEqual(["b"]);
+        expect(closed).toEqual(["a"]);
+        expect(added).toBe(1);
+        expect(panels).toBe(0);
+        await setup.mockMouse.pressDown(80, 5);
+        await setup.mockMouse.emitMouseEvent("drag", tab.x, tab.y);
+        await setup.mockMouse.release(tab.x, tab.y);
+        expect(selected).toEqual(["b"]);
+        expect(panels).toBe(0);
+    } finally { setup.renderer.destroy(); }
+});
+
+test("narrow tab overflow retains selected tab and both hidden markers", async () => {
+    const { setup, sidebar } = await openSidebar(51, 12);
+    try {
+        sidebar.setTabs(Array.from({ length: 20 }, (_, i) => ({ id: String(i), title: `Crow${i}`, kind: "document" as const })), "10");
+        await setup.flush();
+        const row = setup.captureCharFrame().split("\n")[1]!.slice(31);
+        expect(row).toContain("‹");
+        expect(row).toContain("▸Crow10");
+        expect(row).toContain("›");
+        expect(row).toContain("+");
+        expect(sidebar.body.findDescendantById("sidebar-tabs")!.getChildren().length).toBeLessThanOrEqual(8);
+    } finally { setup.renderer.destroy(); }
+});
 
 test("a drag that jumps clear of the divider still resizes the sidebar", async () => {
     const { setup, sidebar } = await openSidebar();
@@ -209,6 +277,21 @@ test("focus rail follows the active pane symmetrically", async () => {
         expect(setup.captureCharFrame()).toContain(
             "━".repeat(DEFAULT_SIDEBAR_WIDTH),
         );
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("document focus marks the right rail without targeting a side agent", async () => {
+    const { setup, sidebar } = await openSidebar();
+    try {
+        sidebar.setDocumentFocused(true);
+        await setup.flush();
+        expect(sidebar.isFocused()).toBe(false);
+        expect(setup.captureCharFrame()).toContain("━".repeat(DEFAULT_SIDEBAR_WIDTH));
+        sidebar.setDocumentFocused(false);
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("━".repeat(75));
     } finally {
         setup.renderer.destroy();
     }
