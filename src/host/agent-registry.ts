@@ -149,6 +149,7 @@ export class AgentRegistry {
             onLiveCountChanged: (id, count) => {
                 const entry = this.agents.get(id);
                 if (entry !== undefined) {
+                    entry.backgroundCommandsChangedAt = Date.now();
                     if (count === 0) delete entry.backgroundCommands;
                     else entry.backgroundCommands = count;
                 }

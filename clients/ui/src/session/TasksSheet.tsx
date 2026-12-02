@@ -52,7 +52,7 @@ export function TasksSheet({ session, onClose }: SheetProps) {
                     </section>
                     <section className="tasks-section" aria-labelledby="tasks-shell-heading">
                         <h3 id="tasks-shell-heading" className="tasks-heading">Shell processes</h3>
-                        <p className="view-empty">The host does not list background shell processes.</p>
+                        <p className="view-empty">Use Tasks in the window title bar for shell commands.</p>
                     </section>
                 </div>
             </div>

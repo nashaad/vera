@@ -58,6 +58,17 @@ export interface ManagedProcessSnapshot {
     readonly terminationError?: string;
 }
 
+export interface ManagedBackgroundCommand {
+    readonly processId: string;
+    readonly command: string;
+    readonly pid: number;
+    readonly startedAt: number;
+    readonly finishedAt?: number;
+    readonly exitCode?: number;
+    readonly exitObservationFailed?: boolean;
+    readonly terminationError?: string;
+}
+
 export type ManagedProcessRunResult =
     | {
         readonly kind: "exited";
@@ -579,6 +590,35 @@ export class ManagedProcessRegistry {
             ? this.snapshot(record)
             : this.withSandboxOutcomeSync(record);
         return snapshot;
+    }
+
+    listBackground(ownerId: string): readonly ManagedBackgroundCommand[] {
+        this.pruneOwner(ownerId);
+        return this.ownerRecords(ownerId)
+            .filter((record) => record.visible && record.background)
+            .sort((left, right) => left.processId.localeCompare(right.processId))
+            .map((record) => ({
+                processId: record.processId,
+                command: record.command.slice(0, 4096),
+                pid: record.subprocess.pid,
+                startedAt: record.startedAt,
+                ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }),
+                ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
+                ...(record.exitObservationFailed === true ? { exitObservationFailed: true } : {}),
+                ...(record.terminationError === undefined ? {} : { terminationError: record.terminationError }),
+            }));
+    }
+
+    readBackground(ownerId: string, processId: string): ManagedProcessSnapshot | undefined {
+        const snapshot = this.visibleRecord(ownerId, processId)?.background === true
+            ? this.read(ownerId, processId) : undefined;
+        return snapshot === undefined ? undefined : { ...snapshot, command: snapshot.command.slice(0, 4096) };
+    }
+
+    async stopBackground(ownerId: string, processId: string): Promise<ManagedProcessSnapshot | undefined> {
+        const snapshot = this.visibleRecord(ownerId, processId)?.background === true
+            ? await this.kill(ownerId, processId) : undefined;
+        return snapshot === undefined ? undefined : { ...snapshot, command: snapshot.command.slice(0, 4096) };
     }
 
     async readSettled(

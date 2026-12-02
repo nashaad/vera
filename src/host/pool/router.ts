@@ -33,6 +33,7 @@ import { trashAcrossOwners, type PreparedTrash } from "./trash.ts";
 import { closeAcrossOwners } from "./close.ts";
 import { recoveryFileStamp, sameRecoveryFile, type RecoveryFileStamp } from "./recovery-file.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
+import { BACKGROUND_COMMAND_PAGE_SIZE, compareBackgroundCommands, type BackgroundCommandPage, type BackgroundCommandRequest, type BackgroundCommandResult } from "../background-commands.ts";
 export type { RoutedSession, SessionEndpoint, SessionResumeOptions, SessionSnapshot } from "./session-endpoint.ts";
 
 export class SessionTransferReservationsChanged extends Error {}
@@ -1038,6 +1039,46 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
                     : { status: delta.status, turns: 0 };
             });
         });
+    }
+
+    async backgroundCommands(request: BackgroundCommandRequest): Promise<BackgroundCommandResult> {
+        if (request.action !== "list") {
+            return await this.extensionOperation(request.sessionId, async (endpoint) => {
+                if (endpoint.backgroundCommands === undefined) throw new UserFacingError("Background commands are unavailable.");
+                return await endpoint.backgroundCommands(request);
+            });
+        }
+        const limit = Math.max(0, Math.min(BACKGROUND_COMMAND_PAGE_SIZE, Math.floor(request.limit)));
+        const sources = [
+            { endpoint: this.options.host, ready: true },
+            ...this.workers.map((worker) => ({ endpoint: worker.endpoint, ready: worker.ready() })),
+        ];
+        const pages = await Promise.all(sources.map(async ({ endpoint, ready }) => {
+            if (!ready || endpoint.backgroundCommands === undefined) return undefined;
+            try {
+                const result = await endpoint.backgroundCommands({ ...request, limit });
+                return result !== null && "commands" in result ? result : undefined;
+            } catch {
+                return undefined;
+            }
+        }));
+        const available = pages.filter((page): page is BackgroundCommandPage => page !== undefined);
+        const boundary = available.flatMap((page) => page.nextCursor === undefined ? [] : [page.nextCursor])
+            .sort(compareBackgroundCommands)[0];
+        const commands = available.flatMap((page) => page.commands).sort(compareBackgroundCommands)
+            .filter((command) => boundary === undefined || compareBackgroundCommands(command, boundary) <= 0);
+        const selected = commands.slice(0, limit);
+        const last = selected.at(-1);
+        const nextCursor = commands.length > limit && last !== undefined
+            ? { sessionId: last.sessionId, processId: last.processId }
+            : boundary;
+        return {
+            commands: selected,
+            runningCount: available.reduce((sum, page) => sum + page.runningCount, 0),
+            hasMore: nextCursor !== undefined,
+            ...(nextCursor === undefined ? {} : { nextCursor }),
+            unavailable: pages.length - available.length + available.reduce((sum, page) => sum + page.unavailable, 0),
+        };
     }
 
     async workRows(ids: readonly string[]): Promise<Readonly<Record<string, import("../protocol.ts").WorkRowFacts>>> {

@@ -1,3 +1,5 @@
+import { isBackgroundTaskResponse, type BackgroundTaskRequest, type BackgroundTaskResponse } from "./backgroundTaskFacts.ts";
+
 // The renderer keeps its own narrow projection of the wire shapes it reads, so
 // the shared UI never imports host source at runtime or for typechecking.
 export interface HostIdentityFacts {
@@ -60,6 +62,7 @@ function deferred(): Deferred {
 
 export class HostProtocolClient {
     private readonly pending = new Map<string, Pending>();
+    private backgroundRequestId = 0;
     private buffered = "";
     private failed: Error | undefined;
     private workRowsBusy = false;
@@ -107,6 +110,14 @@ export class HostProtocolClient {
             if (this.listAgentsBusy) this.queuedListAgents.push(start);
             else start();
         });
+    }
+
+    backgroundCommands(request: BackgroundTaskRequest): Promise<BackgroundTaskResponse> {
+        const requestId = String(++this.backgroundRequestId);
+        return this.request<BackgroundTaskResponse>(
+            { type: "background_commands", request_id: requestId, request },
+            "background_commands_result", isBackgroundTaskResponse, `${"background_commands_result"}:${requestId}`,
+        );
     }
 
     getWorkRows(sessionIds: readonly string[], signal?: AbortSignal): Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }> {
@@ -164,13 +175,14 @@ export class HostProtocolClient {
         payload: { readonly type: string; readonly [key: string]: unknown },
         expected: string,
         validate: (value: unknown) => value is T,
+        pendingKey: string = expected,
     ): Promise<T> {
         if (this.failed !== undefined) return Promise.reject(this.failed);
-        const existing = this.pending.get(expected);
+        const existing = this.pending.get(pendingKey);
         if (existing !== undefined) return existing.promise as Promise<T>;
         const slot = deferred();
         const timer = setTimeout(() => {
-            this.pending.delete(expected);
+            this.pending.delete(pendingKey);
             slot.reject(new Error(`The host did not answer ${expected} in time.`));
         }, RESPONSE_TIMEOUT_MS);
         const promise = slot.promise.then((value) => {
@@ -179,7 +191,7 @@ export class HostProtocolClient {
             }
             return value;
         });
-        this.pending.set(expected, {
+        this.pending.set(pendingKey, {
             expected,
             promise,
             resolve: slot.resolve,
@@ -200,10 +212,13 @@ export class HostProtocolClient {
         }
         const type = (value as { type?: unknown } | null)?.type;
         if (typeof type !== "string") return;
-        const pending = this.pending.get(type);
+        const requestId = (value as { request_id?: unknown } | null)?.request_id;
+        const keyed = typeof requestId === "string" ? `${type}:${requestId}` : type;
+        const key = this.pending.has(keyed) ? keyed : type;
+        const pending = this.pending.get(key);
         if (pending === undefined) return;
         clearTimeout(pending.timer);
-        this.pending.delete(type);
+        this.pending.delete(key);
         pending.resolve(value);
     }
 

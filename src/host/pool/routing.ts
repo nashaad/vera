@@ -193,6 +193,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         listAgents: () => options.keepResidentOwner === true
             ? snapshots.refreshAndList()
             : router.list(),
+        backgroundCommands: (request: import("../background-commands.ts").BackgroundCommandRequest) => router.backgroundCommands(request),
         readWorkRows: (ids: readonly string[]) => {
             if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
                 throw new Error("Invalid work rows request");

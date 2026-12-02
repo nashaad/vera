@@ -14,6 +14,7 @@ import * as subagentEndpoint from "../agent-registry/subagent-endpoint.ts";
 import * as lifecycle from "../agent-registry/lifecycle.ts";
 import { entryUpdatedAt, type RegisteredAgentEntry } from "../agent-registry/support.ts";
 import { canonicalSessionPath } from "./storage.ts";
+import { backgroundCommands } from "../background-commands.ts";
 
 export function sessionEndpoint(host: SessionHost): SessionEndpoint {
     const closing = new Map<string, RegisteredAgentEntry>();
@@ -141,6 +142,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         },
         indexedWorkspace: (id) => host.handlers.indexedWorkspace(id),
         workRows: (ids) => host.handlers.readWorkRows(ids.slice(0, 100)),
+        backgroundCommands: (request) => backgroundCommands(host.registry, request),
         rememberStored: async (summary) => host.handlers.rememberStored(summary),
         forgetStored: async (id) => host.handlers.forgetStored(id),
         rename: (id, name, reserved) => reserved

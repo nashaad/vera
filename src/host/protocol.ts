@@ -28,6 +28,7 @@ import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
 import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
+import type { BackgroundCommandRequest, BackgroundCommandResult } from "./background-commands.ts";
 import type {
     SessionSearchQuery,
     SessionSearchResults,
@@ -215,6 +216,19 @@ export interface WorkRowFacts {
     readonly last_tool?: { readonly name: string; readonly at: number };
     readonly branch?: string;
     readonly context?: { readonly used: number; readonly window?: number };
+}
+
+export interface BackgroundCommandsRequest {
+    readonly type: "background_commands";
+    readonly request_id: string;
+    readonly request: BackgroundCommandRequest;
+}
+
+export interface BackgroundCommandsResponse {
+    readonly type: "background_commands_result";
+    readonly request_id: string;
+    readonly result?: BackgroundCommandResult;
+    readonly error?: string;
 }
 
 export interface GetWorkRowsRequest {
@@ -1191,6 +1205,7 @@ export type HostRequest =
     | RefreshCatalogsRequest
     | ListAgentsRequest
     | GetWorkRowsRequest
+    | BackgroundCommandsRequest
     | ListExtensionCommandsRequest
     | SearchSessionsRequest
     | ScheduleOperationRequest
@@ -1259,6 +1274,7 @@ export type HostResponse =
     | RefreshCatalogsFailedResponse
     | AgentListResponse
     | WorkRowsResponse
+    | BackgroundCommandsResponse
     | SearchSessionsResponse
     | SearchSessionsUnavailableResponse
     | ScheduleOperationResponse
@@ -1563,6 +1579,20 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             type: "checkpoint_stores",
             destination: value.destination,
         };
+    }
+    if (value?.type === "background_commands" && validProviderRequestId(value.request_id) && isRecord(value.request)) {
+        const request = value.request;
+        const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 256 && !id.includes("\0");
+        if (request.action === "list" && Number.isSafeInteger(request.limit) && (request.limit as number) >= 0 && (request.limit as number) <= 50) {
+            if (request.after === undefined) return { type: "background_commands", request_id: value.request_id, request: { action: "list", limit: request.limit as number } };
+            if (isRecord(request.after) && validId(request.after.sessionId) && validId(request.after.processId)) {
+                return { type: "background_commands", request_id: value.request_id, request: { action: "list", limit: request.limit as number, after: { sessionId: request.after.sessionId, processId: request.after.processId } } };
+            }
+        }
+        if ((request.action === "read" || request.action === "stop") && validId(request.sessionId) && validId(request.processId)) {
+            return { type: "background_commands", request_id: value.request_id, request: { action: request.action, sessionId: request.sessionId, processId: request.processId } };
+        }
+        return undefined;
     }
     if (value?.type === "get_work_rows" && Array.isArray(value.session_ids)
         && value.session_ids.every((id: unknown) => typeof id === "string")) {

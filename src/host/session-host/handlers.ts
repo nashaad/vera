@@ -1,4 +1,5 @@
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
+import { backgroundCommands as readBackgroundCommands } from "../background-commands.ts";
 import { titlesFromSessionIndex } from "../session-titles.ts";
 import { workspaceFromSessionIndex, type IndexedSessionWorkspace } from "../session-workspaces.ts";
 import { WorkRowBranchCache } from "../work-row-branch.ts";
@@ -71,6 +72,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "readSessionTitles"
     | "readSessionWorkspace"
     | "readWorkRows"
+    | "backgroundCommands"
     | "readSessionFacts"
     | "listBackgroundAgents"
     | "readWorkIndex"
@@ -325,6 +327,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             await storedSessions,
             registry.list(),
         ),
+        backgroundCommands: (request) => readBackgroundCommands(registry, request),
         async readWorkRows(ids) {
             await storedSessions;
             const rows: Record<string, import("../protocol.ts").WorkRowFacts> = Object.create(null);

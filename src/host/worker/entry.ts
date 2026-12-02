@@ -60,11 +60,22 @@ export async function runWorker(
     };
     let blockLatch: SessionBlockLatch | undefined;
     let currentModelRequest = (): ModelRequestEvent | undefined => undefined;
+    let processOwnerId: string | undefined;
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
         async onRequest(body: unknown): Promise<unknown> {
-            const request = body as { method?: string };
+            const request = body as { method?: string; ownerId?: unknown; processId?: unknown; action?: unknown };
             if (request.method === "session.currentModelRequest") return currentModelRequest() ?? null;
+            if (request.method === "process.background") {
+                if (cleanupProcesses === undefined || request.ownerId !== processOwnerId || typeof request.ownerId !== "string") {
+                    throw new Error("The session process registry is unavailable.");
+                }
+                if (request.action === "list") return cleanupProcesses.listBackground(request.ownerId);
+                if (typeof request.processId !== "string") throw new Error("Invalid process id.");
+                if (request.action === "read") return cleanupProcesses.readBackground(request.ownerId, request.processId) ?? null;
+                if (request.action === "stop") return await cleanupProcesses.stopBackground(request.ownerId, request.processId) ?? null;
+                throw new Error("Invalid background process action.");
+            }
             throw new Error(`The worker does not answer ${request.method}`);
         },
         onNotification(body: unknown): void {
@@ -168,6 +179,7 @@ export async function runWorker(
                     : failingWorkerAdapter(activationFailure, options.model);
                 if (hostDisconnected) return;
                 const sessionId = options.session.header.id;
+                processOwnerId = typeof sessionId === "string" ? sessionId : undefined;
                 if (
                     options.blockedDirectory !== undefined
                     && typeof sessionId === "string"

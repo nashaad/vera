@@ -8,7 +8,7 @@ const EXCHANGE_TIMEOUT_MS = 10_000;
 function isOptionalWorkRequest(text: string): boolean {
     try {
         const request = JSON.parse(text) as { readonly type?: unknown } | null;
-        return request?.type === "get_work_rows";
+        return request?.type === "get_work_rows" || request?.type === "background_commands";
     } catch {
         return false;
     }

@@ -1,0 +1,88 @@
+.background-tasks-pill {
+    -webkit-app-region: no-drag;
+}
+
+.background-tasks-sheet {
+    width: 100%;
+    max-width: calc(var(--vera-space) * 155);
+}
+
+.background-task-group + .background-task-group {
+    margin-top: calc(var(--vera-space) * 3);
+}
+
+.background-task-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--vera-space) * 1.5);
+    padding: 0;
+    margin: calc(var(--vera-space) * 1.5) 0 0;
+    list-style: none;
+}
+
+.background-task {
+    min-width: 0;
+    padding: calc(var(--vera-space) * 1.5);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+}
+
+.background-task-toggle {
+    display: flex;
+    gap: calc(var(--vera-space) * 1.5);
+    align-items: center;
+    width: 100%;
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.background-task-toggle code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.background-task-status,
+.background-task-meta {
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.background-task-status {
+    flex-shrink: 0;
+}
+
+.background-task-status[data-running="true"] {
+    color: var(--vera-badge-text);
+}
+
+.background-task-meta,
+.background-task-actions,
+.background-tasks-pages {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    margin-top: var(--vera-space);
+}
+
+.background-tasks-pages {
+    justify-content: flex-end;
+    margin-top: calc(var(--vera-space) * 2);
+}
+
+.background-task-output {
+    max-height: calc(var(--vera-space) * 30);
+    overflow: auto;
+    padding: calc(var(--vera-space) * 1.5);
+    margin: calc(var(--vera-space) * 1.5) 0 0;
+    background: var(--vera-surface);
+    border-radius: var(--vera-radius);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

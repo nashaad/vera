@@ -54,7 +54,7 @@ export function App() {
         return { arc, todos: arc, savedFilters: arc };
     });
     const [log] = useState(() => new OutputLog());
-    const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents, getWorkRows } = useHostConnection(log);
+    const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands } = useHostConnection(log);
     useWindowEvidence(state, log);
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
@@ -75,8 +75,8 @@ export function App() {
     const flagsLoaded = useDesktopFlagsLoaded();
     const loaded = layoutLoaded && flagsLoaded;
     const environment = useMemo(
-        () => ({ connection: state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows }),
-        [state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows],
+        () => ({ connection: state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands }),
+        [state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands],
     );
     const platform = window.veraDesktop?.platform ?? "";
 
