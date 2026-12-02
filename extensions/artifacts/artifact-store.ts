@@ -93,6 +93,56 @@ export function sessionArtifactNames(root: string, sessionId: string): readonly 
         .sort();
 }
 
+export const ARTIFACT_TAB_LIMIT = 50;
+
+export interface SessionArtifactTabs {
+    readonly artifacts: readonly { readonly name: string; readonly title: string }[];
+    readonly total: number;
+}
+
+export class SessionArtifactTabCache {
+    private session: string | undefined;
+    private readonly titles = new Map<string, { mtime: number; size: number; title: string }>();
+
+    constructor(private readonly readTitle = (path: string, name: string): string =>
+        artifactTitle(readFileSync(path, "utf8"), name)) {}
+
+    tabs(root: string, sessionId: string, selected?: string): SessionArtifactTabs {
+        const session = JSON.stringify([root, sessionId]);
+        if (this.session !== session) {
+            this.session = session;
+            this.titles.clear();
+        }
+        const names = sessionArtifactNames(root, sessionId);
+        const visible = names.slice(0, ARTIFACT_TAB_LIMIT);
+        if (selected !== undefined && names.includes(selected) && !visible.includes(selected)) {
+            visible[visible.length - 1] = selected;
+            visible.sort();
+        }
+        const keep = new Set(visible);
+        for (const name of this.titles.keys()) {
+            if (!keep.has(name)) this.titles.delete(name);
+        }
+        const artifacts: { name: string; title: string }[] = [];
+        for (const name of visible) {
+            const path = join(artifactDirectory(root, { sessionId, name }), "artifact.md");
+            try {
+                const stat = statSync(path);
+                let cached = this.titles.get(name);
+                if (cached === undefined || cached.mtime !== stat.mtimeMs || cached.size !== stat.size) {
+                    cached = { mtime: stat.mtimeMs, size: stat.size, title: this.readTitle(path, name) };
+                    this.titles.set(name, cached);
+                }
+                artifacts.push({ name, title: cached.title });
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+                this.titles.delete(name);
+            }
+        }
+        return { total: names.length, artifacts };
+    }
+}
+
 export function listComments(root: string, artifact: ArtifactRef): readonly ArtifactComment[] {
     const directory = join(artifactDirectory(root, artifact), "comments");
     if (!existsSync(directory)) return [];

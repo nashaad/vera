@@ -15,6 +15,7 @@ import {
     markCommentSent,
     readArtifact,
     setCommentStatus,
+    SessionArtifactTabCache,
     type ArtifactComment,
     type ArtifactRef,
 } from "./artifact-store.ts";
@@ -29,6 +30,15 @@ export interface PlacedComment extends ArtifactComment {
 export function activatePage(page: VeraAnnexPageApi): void {
     const root = (): string => page.storage.profile;
     const viewer = viewerName();
+    const tabCache = new SessionArtifactTabCache();
+
+    page.route("session-tabs", (_request, url) => {
+        const session = url.searchParams.get("session");
+        if (!isSessionId(session)) return json({ error: "unknown session" }, 400);
+        const selected = url.searchParams.get("artifact");
+        if (selected !== null && !isArtifactName(selected)) return json({ error: "unknown artifact" }, 400);
+        return json(tabCache.tabs(root(), session, selected ?? undefined));
+    });
 
     page.route("artifacts", (_request, url) => {
         const limit = Number(url.searchParams.get("limit") ?? ARTIFACT_PAGE_SIZE);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, utimesSync } from "node:fs";
+import { mkdtempSync, readFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ import { markdownBlocks } from "../../src/annex/markdown-blocks.ts";
 import { loadExtensionManifest } from "../../src/extensions/manifest.ts";
 import { activate } from "../../extensions/artifacts/extension.ts";
 import { activatePage, placeComments } from "../../extensions/artifacts/page-server.ts";
-import { addComment, listComments, listArtifacts, writeArtifact } from "../../extensions/artifacts/artifact-store.ts";
+import { addComment, artifactTitle, listComments, listArtifacts, SessionArtifactTabCache, writeArtifact } from "../../extensions/artifacts/artifact-store.ts";
 
 interface PageHelpers {
     embedSource(block: { kind: string; text: string }): string | undefined;
@@ -129,6 +129,52 @@ test("the artifact list spans sessions, newest first, and reads only the page it
     const body = await (await routes.get("artifacts")!(new Request(url.href), url)).json() as Record<string, any>;
     expect(body.artifacts).toHaveLength(3);
     expect(body).toMatchObject({ total: 5, limit: 200 });
+});
+
+test("session tabs are capped, name ordered, and use the list title rule", () => {
+    const profile = mkdtempSync(join(tmpdir(), "artifact-tabs-"));
+    for (let i = 59; i >= 0; i--) {
+        writeArtifact(profile, { sessionId: "s1", name: `note-${String(i).padStart(2, "0")}` }, i === 0 ? "First line\n\n## Later heading\n" : `# Note ${i}`);
+    }
+    const reads: string[] = [];
+    const cache = new SessionArtifactTabCache((path, name) => {
+        reads.push(name);
+        return artifactTitle(readFileSync(path, "utf8"), name);
+    });
+    const tabs = cache.tabs(profile, "s1");
+    expect(tabs.total).toBe(60);
+    expect(tabs.artifacts).toHaveLength(50);
+    expect(tabs.artifacts[0]).toEqual({ name: "note-00", title: "Later heading" });
+    expect(tabs.artifacts[49]?.name).toBe("note-49");
+    const selected = cache.tabs(profile, "s1", "note-59");
+    expect(selected.artifacts).toHaveLength(50);
+    expect(selected.artifacts[49]).toEqual({ name: "note-59", title: "Note 59" });
+    expect(selected.artifacts.some((tab) => tab.name === "note-49")).toBe(false);
+    expect(reads).toHaveLength(51);
+    cache.tabs(profile, "s1");
+    expect(reads).toHaveLength(52);
+    expect(reads[51]).toBe("note-49");
+});
+
+test("session tab cache rereads only changed titles and replaces the session", () => {
+    const profile = mkdtempSync(join(tmpdir(), "artifact-tab-cache-"));
+    const reads: string[] = [];
+    const cache = new SessionArtifactTabCache((path, name) => {
+        reads.push(name);
+        return artifactTitle(readFileSync(path, "utf8"), name);
+    });
+    writeArtifact(profile, { sessionId: "s1", name: "one" }, "First\n\n# Heading");
+    writeArtifact(profile, { sessionId: "s1", name: "two" }, "Plain line");
+    writeArtifact(profile, { sessionId: "s2", name: "one" }, "   ");
+    expect(cache.tabs(profile, "s1").artifacts.map((tab) => tab.title)).toEqual(["Heading", "Plain line"]);
+    cache.tabs(profile, "s1", "two");
+    expect(reads).toEqual(["one", "two"]);
+    writeArtifact(profile, { sessionId: "s1", name: "two" }, "## Changed heading");
+    expect(cache.tabs(profile, "s1").artifacts[1]?.title).toBe("Changed heading");
+    expect(reads).toEqual(["one", "two", "two"]);
+    expect(cache.tabs(profile, "s2").artifacts[0]?.title).toBe("one");
+    cache.tabs(profile, "s1");
+    expect(reads).toEqual(["one", "two", "two", "one", "one", "two"]);
 });
 
 test("comments sit beside the block they quote and outdated ones keep their place", () => {
