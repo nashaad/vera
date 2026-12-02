@@ -117,15 +117,24 @@ func recordLine(fields []field) (string, bool) {
 	return name + "\t" + status, a && b
 }
 
+func SurrogateEscape(result []byte) bool {
+	return bytes.Contains(bytes.ToLower(result), []byte(`\ud`))
+}
+
+func ErrorLine(detail string) string {
+	message := plain(detail, false)
+	if !strings.HasSuffix(message, ".") {
+		message += "."
+	}
+	return "vera arc: " + message + "\n"
+}
+
 func Format(result []byte, jsonOutput, detail bool) ([]byte, bool) {
 	if !utf8.Valid(result) || !json.Valid(result) {
 		return nil, false
 	}
 	if jsonOutput {
 		return append(append([]byte{}, result...), '\n'), true
-	}
-	if bytes.Contains(bytes.ToLower(result), []byte(`\ud`)) {
-		return nil, false
 	}
 	fields, isObject := object(result)
 	if isObject {
