@@ -388,6 +388,10 @@ function resetView(state: LayoutState, registry: RegistrySnapshot, viewId: strin
     });
     const view = findView(resolveLayout(state, registry), viewId);
     if (view === undefined || view.hidden) return next;
+    const home = registry.containers.find((candidate) => candidate.id === registered.container);
+    if (home !== undefined && next.containerLocation[home.id] !== undefined && next.containerLocation[home.id] !== home.location) {
+        return resetContainer(next, registry, home.id);
+    }
     return reveal(next, resolveLayout(next, registry), registered.container);
 }
 
