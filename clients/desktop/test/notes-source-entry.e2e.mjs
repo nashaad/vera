@@ -26,7 +26,7 @@ try {
     hostPid = await trial.waitForHost();
     await page.locator('[data-extension-page="/x/vera.notes/notes"]').click({ timeout: 45_000 });
     const notes = page.frameLocator('main[data-page="extension"] iframe.browser-frame');
-    await notes.getByRole("button", { name: "New note" }).waitFor({ timeout: 45_000 });
+    await notes.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     let inner;
     await until("Notes page", () => {
         inner = page.frames().find((frame) => frame.url().includes("/x/vera.notes/notes"));

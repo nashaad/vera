@@ -78,7 +78,7 @@ try {
         oldFrame = await oldElement.contentFrame();
         return oldFrame?.url().includes(path) === true;
     });
-    await oldFrame.getByRole("button", { name: "New note" }).waitFor({ timeout: 45_000 });
+    await oldFrame.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     const prefix = await prefixFor(oldFrame);
     const word = randomUUID().replaceAll("-", "");
     const title = `Crow ${word}`;
@@ -190,7 +190,7 @@ try {
         return fresh !== undefined && fresh !== null && fresh.url().includes(path) && new URL(fresh.url()).origin !== oldOrigin;
     }, 45_000);
     assert.equal(await fresh.evaluate(() => window.__retentionSentinel), undefined);
-    await fresh.getByRole("button", { name: "New note" }).waitFor({ timeout: 45_000 });
+    await fresh.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     const newPrefix = await prefixFor(fresh);
     assert.equal((await api(fresh, newPrefix, "read", { id: created.id })).text, initial);
     await new Promise((resolve) => setTimeout(resolve, 3_000));

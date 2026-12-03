@@ -31,7 +31,8 @@ try {
 
     const app = await trial.launch();
     const notes = await openNotes(app);
-    await notes.getByRole("button", { name: "New note" }).click();
+    await notes.getByRole("button", { name: "New", exact: true }).click();
+    await notes.getByRole("menuitem", { name: "New note" }).click();
     const editor = notes.locator('.cm-content[contenteditable="true"]');
     await editor.waitFor({ timeout: 30_000 });
     await editor.click();

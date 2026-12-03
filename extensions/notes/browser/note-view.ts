@@ -801,6 +801,10 @@ export class NoteView {
         this.status.classList.toggle("notes-error", error);
     }
 
+    titleText(): string {
+        return this.currentTitle();
+    }
+
     private currentTitle(): string {
         return this.title.value.trim() || "Untitled note";
     }

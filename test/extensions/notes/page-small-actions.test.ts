@@ -168,7 +168,12 @@ test("refused New note and row navigation repeat the oversized save reason", asy
         editor.dispatch({ changes: { from: 4, insert: "x".repeat(1024 * 1024) } });
         const error = root.querySelector<HTMLElement>("p.notes-error[role='alert']")!;
         const reason = "Save failed: this note is over the 1 MiB limit. Shorten it to save.";
-        const create = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "New note")!;
+        const create = {
+            click(): void {
+                root.querySelector<HTMLButtonElement>(".notes-new-note")!.click();
+                Array.from(root.querySelectorAll<HTMLButtonElement>("[role=menuitem]")).find(item => item.textContent === "New note")!.click();
+            },
+        };
         await waitFor(() => root.querySelector(".notes-status")?.textContent === reason, 5000);
         expect(error.hidden).toBe(true);
         create.click();

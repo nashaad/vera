@@ -88,7 +88,7 @@ try {
         frame = await frameElement?.contentFrame();
         return frame?.url().includes(path) === true;
     });
-    await frame.getByRole("button", { name: "New note" }).waitFor({ timeout: 45_000 });
+    await frame.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     let prefix;
     await until("Notes API", async () => {
         prefix = await frame.evaluate(() => performance.getEntriesByType("resource")

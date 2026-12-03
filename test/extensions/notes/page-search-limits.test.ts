@@ -14,8 +14,13 @@ async function waitFor(check: () => boolean, attempts = 150): Promise<void> {
     throw new Error("Timed out waiting for Notes");
 }
 
-test("search refuses in the list without forwarding and recovers on valid input", async () => {
+test("the search palette refuses over-limit input without forwarding and recovers on valid input", async () => {
     const restore = installDOM();
+    window.HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true; };
+    window.HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+        this.open = false;
+        this.dispatchEvent(new window.Event("close"));
+    };
     const originalFetch = globalThis.fetch;
     const queries: string[] = [];
     let renames = 0;
@@ -47,56 +52,41 @@ test("search refuses in the list without forwarding and recovers on valid input"
     const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
     try {
         await waitFor(() => root.querySelector(".notes-row") !== null);
-        root.querySelector<HTMLButtonElement>(".notes-row")!.click();
-        await waitFor(() => root.querySelector(".notes-title") !== null);
-        const search = root.querySelector<HTMLInputElement>(".notes-search")!;
-        const title = root.querySelector<HTMLInputElement>(".notes-title")!;
-        const list = root.querySelector<HTMLElement>(".notes-list")!;
-        search.value = "x".repeat(1001);
-        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
+        const palette = root.querySelector<HTMLDialogElement>(".notes-palette")!;
+        const search = palette.querySelector<HTMLInputElement>(".notes-palette-input")!;
+        const list = palette.querySelector<HTMLElement>(".notes-palette-results")!;
+        await waitFor(() => queries.length === 2);
+        const before = queries.length;
+        const type = (value: string) => {
+            search.value = value;
+            search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        };
+
+        type("x".repeat(1001));
         await waitFor(() => list.textContent === LIMIT);
         expect(search.value).toHaveLength(1001);
-        expect(list.querySelector(".notes-row")).toBeNull();
+        expect(list.querySelector(".notes-palette-row")).toBeNull();
         await new Promise(resolve => setTimeout(resolve, 300));
-        title.value = "New title";
-        title.dispatchEvent(new window.Event("change", { bubbles: true }));
-        await waitFor(() => renames === 1);
-        await new Promise(resolve => setTimeout(resolve, 20));
-        expect(queries).toEqual([""]);
-        expect(list.textContent).toBe(LIMIT);
+        expect(queries).toHaveLength(before);
 
-        search.value = `${SIXTEEN_WORDS} seventeen`;
-        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        type(`${SIXTEEN_WORDS} seventeen`);
         await waitFor(() => list.textContent === LIMIT);
         await new Promise(resolve => setTimeout(resolve, 300));
-        expect(queries).toEqual([""]);
+        expect(queries).toHaveLength(before);
 
-        search.value = "host refusal";
-        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        type("host refusal");
         await waitFor(() => queries.includes("host refusal"));
         await waitFor(() => list.textContent === LIMIT);
-        title.value = "Another title";
-        title.dispatchEvent(new window.Event("change", { bubbles: true }));
-        await waitFor(() => renames === 2);
-        await new Promise(resolve => setTimeout(resolve, 20));
-        expect(queries.filter(query => query === "host refusal")).toHaveLength(1);
+        expect(list.querySelector("[role=alert]")).not.toBeNull();
 
-        search.value = "harbor";
-        search.dispatchEvent(new window.Event("input", { bubbles: true }));
-        await waitFor(() => queries.includes("harbor") && list.querySelector(".notes-row") !== null);
-        expect(search.value).toBe("harbor");
-        expect(list.textContent).not.toBe(LIMIT);
+        type("harbor");
+        await waitFor(() => queries.includes("harbor") && list.querySelector(".notes-palette-row") !== null);
+        expect(list.textContent).not.toContain(LIMIT);
 
-        search.value = SIXTEEN_WORDS;
-        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+        type(SIXTEEN_WORDS);
         await waitFor(() => queries.includes(SIXTEEN_WORDS));
-        const headsBefore = heads;
-        await waitFor(() => heads >= headsBefore + 2, 700);
         expect(queries.filter(query => query === SIXTEEN_WORDS)).toHaveLength(1);
-
-        title.value = "One more title";
-        title.dispatchEvent(new window.Event("change", { bubbles: true }));
-        await waitFor(() => queries.filter(query => query === SIXTEEN_WORDS).length === 2);
     } finally {
         stop();
         await new Promise(resolve => setTimeout(resolve, 10));

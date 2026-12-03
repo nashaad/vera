@@ -1,4 +1,4 @@
-export function button(label: string, run: () => void, className?: string): HTMLButtonElement {
+export function button(label: string, run: (event: MouseEvent) => void, className?: string): HTMLButtonElement {
     const element = document.createElement("button");
     element.type = "button";
     element.textContent = label;

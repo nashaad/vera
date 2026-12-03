@@ -4,7 +4,7 @@ import type { ContextMenuItem } from "./context-menu.ts";
 import { PAGE_SIZE, type Row } from "./discovery-types.ts";
 
 export interface ResultListEvents {
-    open(row: Row): void;
+    open(row: Row, newTab?: boolean): void;
     menu(row: Row, node: HTMLElement): readonly ContextMenuItem[];
     page(step: -1 | 1, pressed: HTMLButtonElement): void;
 }
@@ -31,9 +31,9 @@ export class ResultList {
         this.element.className = "notes-list";
         this.element.append(text("p", "Loading notes...", "notes-empty notes-loading"));
         this.paging.className = "notes-paging";
-        this.previous = button("← Previous", () => events.page(-1, this.previous));
+        this.previous = button("‹", () => events.page(-1, this.previous));
         this.previous.setAttribute("aria-label", "Previous page");
-        this.next = button("Next →", () => events.page(1, this.next));
+        this.next = button("›", () => events.page(1, this.next));
         this.next.setAttribute("aria-label", "Next page");
         this.previous.disabled = true;
         this.next.disabled = true;
@@ -127,7 +127,7 @@ export class ResultList {
             items: () => this.events.menu(row, title),
         }));
         node.addEventListener("click", event => {
-            if (!(event.target as HTMLElement).closest(".notes-rename")) this.events.open(row);
+            if (!(event.target as HTMLElement).closest(".notes-rename")) this.events.open(row, event.metaKey || event.ctrlKey);
         });
         node.addEventListener("focus", () => {
             this.focusKey = row.id;
@@ -136,7 +136,7 @@ export class ResultList {
         node.addEventListener("keydown", event => {
             if (event.target !== node || (event.key !== "Enter" && event.key !== " ")) return;
             event.preventDefault();
-            this.events.open(row);
+            this.events.open(row, event.metaKey || event.ctrlKey);
         });
         return node;
     }

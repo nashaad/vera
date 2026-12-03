@@ -109,7 +109,7 @@ export function installStyle(): void {
         .notes-empty { padding: calc(var(--vera-space) * 6) calc(var(--vera-space) * 3); color: var(--vera-text-muted); text-align: center; }
         @media (max-width: 620px) {
             .page:has(.notes-page) { padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 3); }
-            .notes-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
+            .notes-layout:not(.layout-side) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
             .notes-list { max-height: calc(var(--vera-row-height) * 5); }
         }
         @container (max-width: 480px) {

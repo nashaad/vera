@@ -79,7 +79,7 @@ test("a queued backlinks refresh restores a failed page before the next press", 
     } finally { links.destroy(); restore(); }
 });
 
-test("list pager retains focus across pages, failures, and search", async () => {
+test("list pager retains focus across pages and failures, and leaves moved focus alone", async () => {
     const restore = installDOM();
     const originalFetch = globalThis.fetch;
     let fail = false;
@@ -114,10 +114,7 @@ test("list pager retains focus across pages, failures, and search", async () => 
         next.focus(); fail = true; next.click(); await tick();
         expect(document.activeElement).toBe(next);
         fail = false;
-        const search = root.querySelector<HTMLInputElement>(".notes-search")!;
-        search.focus(); search.value = "crow"; search.dispatchEvent(new window.Event("input", { bubbles: true }));
-        await new Promise(resolve => setTimeout(resolve, 300));
-        expect(document.activeElement).toBe(search);
+        const search = root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!;
         hold = true; next.focus(); next.click(); await tick();
         search.focus(); release!(); await tick();
         expect(document.activeElement).toBe(search);

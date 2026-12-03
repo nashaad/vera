@@ -17,7 +17,7 @@ export interface TreeView {
 
 export interface TreeHost {
     view(): TreeView;
-    open(row: Row): void;
+    open(row: Row, newTab?: boolean): void;
     nav(folder: string): void;
     tag(tag: string): void;
     pin(pin: Pin): void;
@@ -163,7 +163,7 @@ export class Tree {
             toggle.setAttribute("aria-expanded", String(opened));
             wrap.append(toggle);
         } else wrap.append(document.createElement("span"));
-        const line = button(row.title, () => this.owner.open(row), "notes-tree-item");
+        const line = button(row.title, event => this.owner.open(row, event.metaKey || event.ctrlKey), "notes-tree-item");
         line.dataset.kind = row.kind;
         line.dataset.key = row.id;
         line.dataset.parent = row.parent;
