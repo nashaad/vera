@@ -1,3 +1,4 @@
+import { PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../clients/ui/src/session/model.ts";
 import { beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useCallback, useRef, useState } from "react";
@@ -107,7 +108,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
 async function openSession(f: Fixture, agentId: string, pane: SessionPane): Promise<{ tab: string; input: HTMLTextAreaElement }> {
     await act(async () => f.router().navigate({ kind: "session", agentId, title: agentId, chat: true }));
     const tab = f.router().workbench.layout.center!.id;
-    await f.frame(pane, agentId, { type: "attached" });
+    await f.frame(pane, agentId, { type: "attached", capabilities: [PROMPT_QUEUE_WITHDRAW_CORRELATED] });
     await f.frame(pane, agentId, { type: "history", entries: [], status: "idle" });
     const input = f.window.document.querySelector(`[data-live-content="${tab}"] .composer-input`) as unknown as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
