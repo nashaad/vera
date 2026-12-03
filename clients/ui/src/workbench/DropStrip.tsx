@@ -3,7 +3,7 @@ import { useWorkbench } from "./context.tsx";
 import { canDropInLocation, draggedContainer, useDropTarget } from "./drag.tsx";
 
 // Shown only during a drag, for a location that has nothing on screen to drop onto.
-export function DropStrip({ location }: { readonly location: LocationId }) {
+export function DropStrip({ location }: { readonly location: Exclude<LocationId, "rightPane"> }) {
     const { dispatch } = useWorkbench();
     const drop = useDropTarget({
         id: `strip.${location}`,
@@ -12,7 +12,7 @@ export function DropStrip({ location }: { readonly location: LocationId }) {
             const container = draggedContainer(dragged);
             if (container !== undefined) {
                 dispatch({ type: "moveContainer", container, location });
-            } else {
+            } else if (dragged.kind === "view") {
                 dispatch({ type: "moveView", view: dragged.id, to: { location } });
             }
         },

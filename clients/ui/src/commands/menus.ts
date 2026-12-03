@@ -1,6 +1,7 @@
 import { LOCATION_TITLES, LOCATIONS, type LocationId } from "../layout/model.ts";
 import { findContainer, findView, type ResolvedLayout } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 import { LAYOUT_COMMANDS } from "./layout-commands.ts";
 
 export type MenuEntry =
@@ -70,10 +71,9 @@ export function viewMenu(layout: ResolvedLayout, viewId: string): readonly MenuE
 export function containerMenu(layout: ResolvedLayout, containerId: string): readonly MenuEntry[] {
     const container = findContainer(layout, containerId);
     if (container === undefined) return [];
-    const entries: MenuEntry[] = [
-        item(`Hide ${container.title}`, LAYOUT_COMMANDS.containerHide, { container: container.id }),
-        SEPARATOR,
-    ];
+    const entries: MenuEntry[] = [item(`Hide ${container.title}`, LAYOUT_COMMANDS.containerHide, { container: container.id })];
+    if (container.id === CORE_CONTAINERS.chat) return entries;
+    entries.push(SEPARATOR);
     for (const location of LOCATIONS) {
         entries.push(item(
             `Move to ${LOCATION_TITLES[location]}`,
@@ -87,6 +87,7 @@ export function containerMenu(layout: ResolvedLayout, containerId: string): read
 }
 
 export const MOVE_TAB_TO_CENTER = "content.moveToCenter";
+export const MOVE_TAB_TO_SIDE = "content.moveToSide";
 
 export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, moveToCenter?: boolean): readonly MenuEntry[] {
     const tab = layout.locations.rightPane.tabs.find((candidate) => candidate.id === tabId);

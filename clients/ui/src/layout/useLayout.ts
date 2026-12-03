@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { chatTabs } from "../chat/store.ts";
+import { chatTabs, restoreChatTabs } from "../chat/store.ts";
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
@@ -75,6 +75,8 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     const [loaded, setLoaded] = useState(false);
     // The state that came from disk or the last save, so loading alone never writes.
     const baseline = useRef<LayoutState>(state.layout);
+    const chatEntries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const baselineChats = useRef(chatEntries);
     // What was last written, so a change that saving leaves out, such as opening a Browser tab, writes nothing.
     const written = useRef<string | undefined>(undefined);
     const saver = useMemo(
@@ -89,8 +91,10 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         read.catch(() => undefined).then((saved) => {
             if (cancelled) return;
             const session = readStoredSessionRoute();
-            const restored = initialWorkbenchState(saved ?? defaultLayout(), session, contributions.snapshot(), chatTabs.snapshot());
+            const layout = restoreChatTabs(saved ?? defaultLayout());
+            const restored = initialWorkbenchState(layout, session, contributions.snapshot(), chatTabs.snapshot());
             baseline.current = restored.layout;
+            baselineChats.current = chatTabs.snapshot();
             if (saved !== undefined) written.current = JSON.stringify(saved);
             stateRef.current = restored;
             setState(restored);
@@ -104,14 +108,15 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     }, [contributions]);
 
     useEffect(() => {
-        if (!loaded || state.layout === baseline.current) return;
+        if (!loaded || (state.layout === baseline.current && chatEntries === baselineChats.current)) return;
         baseline.current = state.layout;
-        const toSave = forSave(state.layout, (container) => contributions.keepsTabsOut(container));
+        baselineChats.current = chatEntries;
+        const toSave = forSave(state.layout, (container) => contributions.keepsTabsOut(container), chatEntries);
         const text = JSON.stringify(toSave);
         if (text === written.current) return;
         written.current = text;
         saver.schedule(toSave);
-    }, [loaded, state, saver, contributions]);
+    }, [loaded, state, chatEntries, saver, contributions]);
 
     useEffect(() => {
         const flush = (): void => saver.flush();

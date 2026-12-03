@@ -30,48 +30,18 @@
     display: none;
 }
 
+.content-drag-shield {
+    position: absolute;
+    pointer-events: auto;
+}
+
+.content-drop-outline {
+    position: absolute;
+    pointer-events: none;
+}
+
 :root[data-window-fill] .live-content-layer {
     z-index: 21;
-}
-
-.content-strip {
-    display: flex;
-    flex: 0 0 auto;
-    gap: calc(var(--vera-space) * 2);
-    align-items: center;
-    min-width: 0;
-    min-height: calc(var(--vera-space) * 8);
-    padding: 0 calc(var(--vera-space) * 3);
-    border-bottom: thin solid var(--vera-border);
-}
-
-.content-strip-title {
-    flex: 1 1 auto;
-    overflow: hidden;
-    color: var(--vera-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.content-move {
-    flex: 0 0 auto;
-    padding: calc(var(--vera-space) / 2) calc(var(--vera-space) * 1.5);
-    color: var(--vera-text-muted);
-    background: transparent;
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius);
-    cursor: pointer;
-    -webkit-app-region: no-drag;
-}
-
-.content-move:hover:not(:disabled) {
-    color: var(--vera-text);
-    background: var(--vera-surface-hover);
-}
-
-.content-move:disabled {
-    color: var(--vera-text-disabled);
-    cursor: default;
 }
 
 .stage {
@@ -80,6 +50,10 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+}
+
+.center-banner {
+    display: contents;
 }
 
 .stage-body {
@@ -133,6 +107,10 @@
     padding: 0 calc(var(--vera-space) * 2);
     -webkit-app-region: drag;
     user-select: none;
+}
+
+.pane-top[data-content-drop-active="true"] {
+    -webkit-app-region: no-drag;
 }
 
 .location[data-location="panel"] {
@@ -262,7 +240,13 @@
     align-items: center;
     min-width: 0;
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
     -webkit-app-region: no-drag;
+}
+
+.switcher[data-variant="pills"]::-webkit-scrollbar {
+    display: none;
 }
 
 .switcher[data-variant="pills"] .switcher-item {
@@ -322,13 +306,6 @@
     bottom: 0;
     left: 0;
     height: calc(var(--vera-space) * 14);
-}
-
-.drop-strip[data-drop-zone="rightPane"] {
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: calc(var(--vera-space) * 20);
 }
 
 .drop-strip[data-drop-zone="sidebar"] {

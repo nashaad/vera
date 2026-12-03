@@ -15,6 +15,7 @@ import { PageFrame } from "../views/PageFrame.tsx";
 import { contentElementId } from "./content-id.ts";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { isMovableContent } from "./state.ts";
+import { useDrag, type DropTarget } from "./drag.tsx";
 import { PaneTabContext, usePublishTabTitle } from "./tab-context.tsx";
 
 interface Box {
@@ -27,6 +28,9 @@ interface Box {
 interface Boxes {
     readonly center?: Box;
     readonly rightPane?: Box;
+    readonly centerTarget?: Box;
+    readonly rightTarget?: Box;
+    readonly rightHeader?: Box;
 }
 
 interface LiveContentProps {
@@ -34,6 +38,10 @@ interface LiveContentProps {
     readonly center: HTMLElement | null;
     readonly rightPane: HTMLElement | null;
     readonly rightVisible: boolean;
+    readonly titlebar?: HTMLElement | null;
+    readonly rightFrame?: HTMLElement | null;
+    readonly centerDrop?: DropTarget;
+    readonly rightDrop?: DropTarget;
 }
 
 function boxOf(root: DOMRect, target: HTMLElement | null): Box | undefined {
@@ -42,23 +50,44 @@ function boxOf(root: DOMRect, target: HTMLElement | null): Box | undefined {
     return { left: box.left - root.left, top: box.top - root.top, width: box.width, height: box.height };
 }
 
+function coveringBox(first: Box | undefined, second: Box | undefined): Box | undefined {
+    if (first === undefined || second === undefined) return undefined;
+    const left = Math.min(first.left, second.left);
+    const top = Math.min(first.top, second.top);
+    return {
+        left, top,
+        width: Math.max(first.left + first.width, second.left + second.width) - left,
+        height: Math.max(first.top + first.height, second.top + second.height) - top,
+    };
+}
+
 function sameBox(a: Box | undefined, b: Box | undefined): boolean {
     return a === b || (a !== undefined && b !== undefined && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 }
 
-function useBoxes(root: HTMLElement | null, center: HTMLElement | null, rightPane: HTMLElement | null): Boxes {
+function useBoxes(root: HTMLElement | null, center: HTMLElement | null, rightPane: HTMLElement | null,
+    titlebar: HTMLElement | null, rightFrame: HTMLElement | null): Boxes {
     const [boxes, setBoxes] = useState<Boxes>({});
     const update = useCallback((): void => {
         if (root === null) return;
         const rect = root.getBoundingClientRect();
-        const next = { center: boxOf(rect, center), rightPane: boxOf(rect, rightPane) };
-        setBoxes((previous) => sameBox(previous.center, next.center) && sameBox(previous.rightPane, next.rightPane) ? previous : next);
-    }, [root, center, rightPane]);
+        const centerBox = boxOf(rect, center);
+        const next = {
+            center: centerBox,
+            rightPane: boxOf(rect, rightPane),
+            centerTarget: coveringBox(boxOf(rect, titlebar), centerBox),
+            rightTarget: boxOf(rect, rightFrame),
+            rightHeader: boxOf(rect, rightFrame?.querySelector<HTMLElement>(":scope > .pane-top") ?? null),
+        };
+        setBoxes((previous) => sameBox(previous.center, next.center) && sameBox(previous.rightPane, next.rightPane)
+            && sameBox(previous.centerTarget, next.centerTarget) && sameBox(previous.rightTarget, next.rightTarget)
+            && sameBox(previous.rightHeader, next.rightHeader) ? previous : next);
+    }, [root, center, rightPane, titlebar, rightFrame]);
     useLayoutEffect(update);
     useLayoutEffect(() => {
         if (root === null) return;
         const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
-        for (const node of [root, center, center?.parentElement, center?.parentElement?.parentElement, rightPane, rightPane?.parentElement]) {
+        for (const node of [root, center, center?.parentElement, center?.parentElement?.parentElement, rightPane, rightPane?.parentElement, titlebar, rightFrame]) {
             if (node !== null && node !== undefined) observer?.observe(node);
         }
         const scrolled = (event: Event): void => {
@@ -74,7 +103,7 @@ function useBoxes(root: HTMLElement | null, center: HTMLElement | null, rightPan
             root.removeEventListener("scroll", scrolled, true);
             window.removeEventListener("resize", update);
         };
-    }, [root, center, rightPane, update]);
+    }, [root, center, rightPane, titlebar, rightFrame, update]);
     return boxes;
 }
 
@@ -94,14 +123,21 @@ function boxStyle(box: Box | undefined): CSSProperties | undefined {
     return box === undefined ? undefined : { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
-export function LiveContent({ root, center, rightPane, rightVisible }: LiveContentProps) {
+export function LiveContent({ root, center, rightPane, rightVisible, titlebar = null, rightFrame = null, centerDrop, rightDrop }: LiveContentProps) {
     const router = useRouter();
     const { layout } = useWorkbench();
     const shown = useIsShown("rightPane");
-    const boxes = useBoxes(root, center, rightPane);
+    const boxes = useBoxes(root, center, rightPane, titlebar, rightFrame);
     const current = currentRoute(router.workbench.router);
     const centerTab = router.workbench.layout.center;
     const right = layout.locations.rightPane;
+    const { payload } = useDrag();
+    const centerVisible = boxes.center !== undefined && boxes.center.width > 0 && boxes.center.height > 0;
+    const rightBodyVisible = shown && rightVisible && boxes.rightPane !== undefined && boxes.rightPane.width > 0 && boxes.rightPane.height > 0
+        && right.activeTab?.container.id !== CORE_CONTAINERS.browser;
+    const shieldCenter = centerVisible && payload?.kind === "tab" && isMovableContent(payload.container);
+    const shieldRight = rightBodyVisible && payload?.kind === "center";
+    const rightTarget = right.activeTab?.container.id === CORE_CONTAINERS.browser ? boxes.rightHeader : boxes.rightTarget;
     const items: LiveItem[] = [];
     if (centerTab !== undefined && isMovableContent(centerTab.container)) {
         items.push({ tab: centerTab, placement: "center", visible: true });
@@ -190,6 +226,16 @@ export function LiveContent({ root, center, rightPane, rightVisible }: LiveConte
                     </div>
                 );
             })}
+            {shieldCenter ? <div className="content-drag-shield" data-content-shield="center" data-content-drop-region="center"
+                style={boxStyle(boxes.center)} {...centerDrop?.props} /> : null}
+            {shieldRight ? <div className="content-drag-shield" data-content-shield="rightPane" data-content-drop-region="rightPane"
+                style={boxStyle(boxes.rightPane)} {...rightDrop?.props} /> : null}
+            {centerDrop?.active && centerVisible && boxes.centerTarget !== undefined
+                ? <div className="content-drop-outline" data-content-drop-outline="center" data-drop={centerDrop.over ? "over" : "available"}
+                    aria-hidden="true" style={boxStyle(boxes.centerTarget)} /> : null}
+            {rightDrop?.active && rightVisible && rightTarget !== undefined && rightTarget.width > 0 && rightTarget.height > 0
+                ? <div className="content-drop-outline" data-content-drop-outline="rightPane" data-drop={rightDrop.over ? "over" : "available"}
+                    aria-hidden="true" style={boxStyle(rightTarget)} /> : null}
         </div>
     );
 }

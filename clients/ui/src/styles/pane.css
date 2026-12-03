@@ -3,12 +3,15 @@
 .switcher[data-variant="pills"] .switcher-pill {
     position: relative;
     display: inline-flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     align-items: center;
+    min-width: calc(var(--vera-space) * 18);
 }
 
 /* The tab spans the whole pill; its right padding is the room the close button sits in. */
 .switcher[data-variant="pills"] .switcher-item {
+    width: 100%;
+    min-width: 0;
     padding-right: calc(var(--vera-space) * 6.5);
 }
 

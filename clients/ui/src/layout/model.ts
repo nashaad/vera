@@ -64,11 +64,20 @@ export interface GeneratedContainer {
 // The most tabs the right pane holds, of every kind together.
 export const MAX_TABS = 16;
 
+export interface SavedTabSession {
+    readonly kind: "session" | "help";
+    readonly agentId: string;
+    readonly title: string;
+    readonly folder?: string;
+    readonly chat: boolean;
+}
+
 // A content instance keeps its id when its placement changes.
 export interface PaneTab {
     readonly id: string;
     readonly container: string;
     readonly restoreSession?: true;
+    readonly session?: SavedTabSession;
 }
 
 // The saved layout holds only what the person changed, plus explicit order lists.

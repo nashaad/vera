@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { ChatKind } from "../chat/store.ts";
+import { chatTabs, type ChatKind } from "../chat/store.ts";
 
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { clearActiveSession, publishActiveSession } from "../session/activeSession.ts";
@@ -33,6 +33,7 @@ function SessionView({ bridge, route, pane, contentId, primary, center, visible,
     const rightPaneShown = useIsShown("rightPane");
     const { missingRestoredSession } = useRouter();
     const [named, setNamed] = useState<string | undefined>();
+    const confirmHelp = useCallback(() => chatTabs.confirmHelp(contentId, route.agentId), [contentId, route.agentId]);
     usePublishTabTitle(kind === "sidekick" ? route.title : named ?? route.title);
     const publish = useCallback((state: ConversationState) => {
         setNamed(state.title);
@@ -57,6 +58,7 @@ function SessionView({ bridge, route, pane, contentId, primary, center, visible,
             workspace={route.workspace}
             chat={route.chat === true}
             onState={publish}
+            {...(kind === "help" ? { onHelpSelected: confirmHelp } : {})}
             rail={!primary || rightPaneShown ? null : <SessionRail />}
         />
     );

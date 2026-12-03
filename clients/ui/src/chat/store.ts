@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from "react";
 
+import type { LayoutState } from "../layout/model.ts";
+import { dropTabs } from "../layout/tabs.ts";
 import { CHAT_PANE_LIMIT, chatPane, type ChatPane } from "../protocol/panes.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 
 export type ChatKind = "help" | "sidekick" | "session";
 
@@ -13,6 +16,7 @@ export interface ChatEntry {
     readonly title: string;
     readonly folder: string | undefined;
     readonly chat: boolean;
+    readonly helpConfirmed?: true;
     // The session a sidekick was branched from.
     readonly primary?: string;
 }
@@ -65,6 +69,11 @@ export const chatTabs = {
         set(new Map(live).set(tab, entry));
         return entry;
     },
+    confirmHelp: (tab: string, agentId: string): void => {
+        const entry = entries.get(tab);
+        if (entry?.kind !== "help" || entry.agentId !== agentId || entry.helpConfirmed === true) return;
+        set(new Map(entries).set(tab, { ...entry, helpConfirmed: true }));
+    },
     // Points a tab at another session; its pane stays.
     retarget: (tab: string, agentId: string): void => {
         const current = entries.get(tab);
@@ -92,6 +101,42 @@ export const chatTabs = {
     },
     reset: (): void => set(new Map()),
 };
+
+export function restoreChatTabs(layout: LayoutState): LayoutState {
+    const tabs = layout.tabs.filter((tab) => tab.container === CORE_CONTAINERS.chat);
+    const ids = new Set(tabs.map((tab) => tab.id));
+    chatTabs.drop([...entries.keys()].filter((id) => !ids.has(id)));
+    const active = layout.locations.rightPane.active;
+    const ordered = [...tabs].sort((a, b) => Number(b.id === active) - Number(a.id === active));
+    const seen = new Set<string>();
+    const discarded = new Set<string>();
+    for (const tab of ordered) {
+        let entry = chatTabs.get(tab.id);
+        const saved = tab.session;
+        if (entry?.kind === "sidekick" || (saved !== undefined && entry !== undefined
+            && (entry.kind !== saved.kind || entry.agentId !== saved.agentId))) {
+            chatTabs.drop([tab.id]);
+            entry = undefined;
+        }
+        if (entry === undefined && saved !== undefined) {
+            entry = chatTabs.add(tab.id, {
+                ...saved,
+                folder: saved.folder,
+                ...(saved.kind === "help" ? { helpConfirmed: true as const } : {}),
+            });
+        } else if (entry?.kind === "help" && saved?.kind === "help") {
+            chatTabs.confirmHelp(tab.id, entry.agentId);
+            entry = chatTabs.get(tab.id);
+        }
+        if (entry === undefined || seen.has(entry.agentId)) {
+            discarded.add(tab.id);
+            chatTabs.drop([tab.id]);
+        } else {
+            seen.add(entry.agentId);
+        }
+    }
+    return dropTabs(layout, (tab) => discarded.has(tab.id));
+}
 
 export function useChatEntry(tab: string | undefined): ChatEntry | undefined {
     return useSyncExternalStore(chatTabs.subscribe, () => (tab === undefined ? undefined : entries.get(tab)));

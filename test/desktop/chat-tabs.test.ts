@@ -108,7 +108,7 @@ describe("the Chat tab store", () => {
 });
 
 describe("the Chat kind", () => {
-    test("@core Chat is a right pane kind with a tab limit, unsaved, whose entry starts Help", () => {
+    test("@core Chat is a right pane kind with a tab limit and a Help entry", () => {
         const chat = PANE_KINDS.find((kind) => kind.id === CORE_CONTAINERS.chat);
         expect(chat?.maxTabs).toBe(CHAT_TAB_LIMIT);
         expect(chat?.transientTabs).toBe(true);

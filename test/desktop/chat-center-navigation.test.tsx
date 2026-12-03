@@ -15,6 +15,7 @@ import { ContributionRegistry } from "../../clients/ui/src/registry/contribution
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
+import { DragProvider } from "../../clients/ui/src/workbench/drag.tsx";
 import { LiveContent } from "../../clients/ui/src/workbench/LiveContent.tsx";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 
@@ -78,8 +79,10 @@ async function fixture(
             <RouterProvider commands={commands} layoutDispatch={workbench.dispatch} loaded workbench={state} restoredSessionId={undefined}
                 dispatchWorkbench={dispatch} getWorkbench={get} proposeWorkbench={propose}>
                 <ViewEnvContext.Provider value={environment}>
-                    <LiveContent root={window.document.body as unknown as HTMLElement} center={window.document.body as unknown as HTMLElement}
-                        rightPane={window.document.body as unknown as HTMLElement} rightVisible /><Observe />{sync ? <ChatSync /> : null}
+                    <DragProvider>
+                        <LiveContent root={window.document.body as unknown as HTMLElement} center={window.document.body as unknown as HTMLElement}
+                            rightPane={window.document.body as unknown as HTMLElement} rightVisible /><Observe />{sync ? <ChatSync /> : null}
+                    </DragProvider>
                 </ViewEnvContext.Provider>
             </RouterProvider>
         </WorkbenchContext.Provider>;

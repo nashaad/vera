@@ -1,5 +1,7 @@
 import { isAnnexPath } from "../browser/address.ts";
+import type { ChatEntry } from "../chat/store.ts";
 import { pagePathOfKind } from "../pagepane/kinds.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 import {
     clampSize,
     defaultLayout,
@@ -10,6 +12,7 @@ import {
     LOCATIONS,
     MAX_TABS,
     type PaneTab,
+    type SavedTabSession,
 } from "./model.ts";
 import { dropTabs, highestTabNumber } from "./tabs.ts";
 
@@ -17,6 +20,8 @@ import { dropTabs, highestTabNumber } from "./tabs.ts";
 const MAX_IDS = 512;
 const MAX_ID_LENGTH = 256;
 const MAX_TITLE_LENGTH = 128;
+const MAX_SESSION_TITLE_LENGTH = 4096;
+const MAX_FOLDER_LENGTH = 16384;
 
 function record(value: unknown): Record<string, unknown> | undefined {
     return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -43,6 +48,22 @@ function entries(value: unknown): Array<[string, unknown]> {
     return source === undefined ? [] : Object.entries(source).slice(0, MAX_IDS);
 }
 
+function savedSession(value: unknown): SavedTabSession | undefined {
+    const saved = record(value);
+    if (saved === undefined || (saved.kind !== "session" && saved.kind !== "help")) return undefined;
+    const agentId = idOf(saved.agentId);
+    if (agentId === undefined || typeof saved.title !== "string" || saved.title.length > MAX_SESSION_TITLE_LENGTH) return undefined;
+    if (saved.folder !== undefined && (typeof saved.folder !== "string" || saved.folder.length > MAX_FOLDER_LENGTH)) return undefined;
+    if (typeof saved.chat !== "boolean") return undefined;
+    return {
+        kind: saved.kind,
+        agentId,
+        title: saved.title,
+        ...(typeof saved.folder === "string" ? { folder: saved.folder } : {}),
+        chat: saved.chat,
+    };
+}
+
 interface ParsedTabs {
     readonly tabs: readonly PaneTab[];
     readonly recentTabs: readonly string[];
@@ -65,7 +86,13 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
         const container = idOf(saved?.container);
         if (id === undefined || container === undefined || tabs.length >= MAX_TABS) continue;
         if (tabs.some((tab) => tab.id === id)) continue;
-        tabs.push({ id, container });
+        const session = container === CORE_CONTAINERS.chat ? savedSession(saved?.session) : undefined;
+        tabs.push({
+            id,
+            container,
+            ...(container === CORE_CONTAINERS.chat && saved?.restoreSession === true ? { restoreSession: true as const } : {}),
+            ...(session === undefined ? {} : { session }),
+        });
     }
     const ids = new Set(tabs.map((tab) => tab.id));
     const recentTabs = idList(source.recentTabs).filter((id) => ids.has(id));
@@ -85,13 +112,32 @@ function isDurablePage(container: string): boolean {
 
 // What is written to disk: tabs of kinds that do not survive a restart are left out, and the pane's
 // active tab moves to a neighbour when it was one of them.
-export function forSave(state: LayoutState, transient: (container: string) => boolean): LayoutState {
-    const withoutTransient = dropTabs(state, (tab) => transient(tab.container));
-    const center = withoutTransient.center;
-    if (center === undefined || (isDurablePage(center.container) && !transient(center.container))) {
-        return withoutTransient;
+export function forSave(
+    state: LayoutState,
+    transient: (container: string) => boolean,
+    entries: ReadonlyMap<string, ChatEntry> = new Map(),
+): LayoutState {
+    const sessions = new Map<string, SavedTabSession>();
+    for (const tab of state.tabs) {
+        if (tab.container !== CORE_CONTAINERS.chat) continue;
+        const entry = entries.get(tab.id);
+        if (entry?.kind === "help" && entry.helpConfirmed !== true) continue;
+        const session = savedSession(entry);
+        if (session !== undefined) sessions.set(tab.id, session);
     }
-    const { center: _transient, ...saved } = withoutTransient;
+    const withoutTransient = dropTabs(state, (tab) => tab.container === CORE_CONTAINERS.chat
+        ? !sessions.has(tab.id)
+        : transient(tab.container));
+    const tabs = withoutTransient.tabs.map((tab) => {
+        const session = sessions.get(tab.id);
+        return session === undefined ? tab : { ...tab, session };
+    });
+    const withSessions = sessions.size === 0 ? withoutTransient : { ...withoutTransient, tabs };
+    const center = withSessions.center;
+    if (center === undefined || (isDurablePage(center.container) && !transient(center.container))) {
+        return withSessions;
+    }
+    const { center: _transient, ...saved } = withSessions;
     return saved;
 }
 
@@ -128,13 +174,20 @@ export function parseLayout(value: unknown): LayoutState | undefined {
 
     const containerLocation: Record<string, LocationId> = {};
     for (const [id, location] of entries(source.containerLocation)) {
-        if (idOf(id) !== undefined && isLocationId(location)) containerLocation[id] = location;
+        if (idOf(id) === undefined || !isLocationId(location)) continue;
+        if (id === CORE_CONTAINERS.chat && location !== "rightPane") continue;
+        containerLocation[id] = location;
     }
 
     const containerOrder = { ...base.containerOrder };
     const savedOrder = record(source.containerOrder);
     for (const location of LOCATIONS) {
-        containerOrder[location] = idList(savedOrder?.[location]);
+        const order = idList(savedOrder?.[location]);
+        containerOrder[location] = location === "rightPane" ? order : order.filter((id) => id !== CORE_CONTAINERS.chat);
+        if (location !== "rightPane" && locations[location].active === CORE_CONTAINERS.chat) {
+            const { active: _chat, ...rest } = locations[location];
+            locations[location] = rest;
+        }
     }
 
     const viewContainer: Record<string, string> = {};
@@ -154,6 +207,8 @@ export function parseLayout(value: unknown): LayoutState | undefined {
         if (idOf(id) === undefined || saved === undefined) continue;
         if (typeof saved.title !== "string" || typeof saved.icon !== "string") continue;
         generated[id] = { title: saved.title.slice(0, MAX_TITLE_LENGTH), icon: saved.icon.slice(0, MAX_ID_LENGTH) };
+        if (containerLocation[id] === undefined && isLocationId(saved.location)
+            && (id !== CORE_CONTAINERS.chat || saved.location === "rightPane")) containerLocation[id] = saved.location;
     }
 
     const { tabs, recentTabs, tabSeq, active } = parseTabs(source, locations.rightPane.active);

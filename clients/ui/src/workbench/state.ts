@@ -233,5 +233,9 @@ export function reduceWorkbench(
     } else {
         next = action.from === "rightPane" ? moveToCenter(state, action, registry) : moveToSide(state, action, registry);
     }
-    return uniquePlacements(next.layout) ? next : state;
+    const centerRoute = currentRoute(next.router);
+    const duplicateSession = next.layout.center?.container === CORE_CONTAINERS.chat
+        && centerRoute.kind === "session"
+        && rightSessions(next.layout, registry, entries).has(centerRoute.agentId);
+    return uniquePlacements(next.layout) && !duplicateSession ? next : state;
 }

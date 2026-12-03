@@ -40,8 +40,12 @@ export function useWindowFillEscape(): void {
     }, []);
 }
 
+export function useWindowFill(): boolean {
+    return useSyncExternalStore(subscribe, snapshot, () => false);
+}
+
 export function WindowFillButton() {
-    const active = useSyncExternalStore(subscribe, snapshot, () => false);
+    const active = useWindowFill();
 
     return (
         <button

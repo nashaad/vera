@@ -1,9 +1,10 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 
 import { MAX_GIT_FILES, type GitFileList, type GitScope, type GitState } from "../../../../shared/git-wire.ts";
 import { ArrowRightIcon, BranchIcon, CollapseIcon, ExpandIcon, MoreIcon, RefreshIcon, SearchIcon, SidebarRightIcon, SplitIcon, UnifiedIcon, WrapIcon } from "../../components/Icons.tsx";
 import { WindowFillButton } from "../../workbench/WindowFillButton.tsx";
 import { ContextMenu } from "../../workbench/ContextMenu.tsx";
+import { useOwnViewMenu } from "../../workbench/view-menu.tsx";
 import type { MenuEntry } from "../../commands/menus.ts";
 import { copyText } from "../copyText.ts";
 import { DestinationPicker } from "../DestinationPicker.tsx";
@@ -39,6 +40,8 @@ export function ChangesHeader({
     treeShown, onTreeShown, onSearch, onRefresh, onCopyPaths,
 }: ChangesHeaderProps) {
     const [toolbarMenu, setToolbarMenu] = useState<{ readonly x: number; readonly y: number }>();
+    const viewMenu = useOwnViewMenu(setToolbarMenu);
+    useEffect(() => { if (viewMenu?.active === false) setToolbarMenu(undefined); }, [viewMenu?.active]);
     const formatCount = (value: number): string => value.toLocaleString();
     const addedTotal = list?.added ?? 0;
     const removedTotal = list?.removed ?? 0;
@@ -60,9 +63,10 @@ export function ChangesHeader({
         { kind: "item", label: treeShown ? "Hide file tree" : "Show file tree", command: treeShown ? HIDE_TREE : SHOW_TREE },
         { kind: "separator" },
         { kind: "item", label: "Copy changed file paths", command: COPY_PATHS },
-    ], [overflow, diffStyle, collapsedCount, treeShown]);
+        ...(viewMenu === undefined || viewMenu.entries.length === 0 ? [] : [{ kind: "separator" as const }, ...viewMenu.entries]),
+    ], [overflow, diffStyle, collapsedCount, treeShown, viewMenu]);
 
-    const runToolbarCommand = (command: string): void => {
+    const runToolbarCommand = (command: string, args: unknown): void => {
         setToolbarMenu(undefined);
         if (command === SEARCH) {
             onSearch();
@@ -86,6 +90,8 @@ export function ChangesHeader({
             onTreeShown(false);
         } else if (command === COPY_PATHS) {
             onCopyPaths();
+        } else {
+            viewMenu?.run(command, args);
         }
     };
 
@@ -96,7 +102,7 @@ export function ChangesHeader({
 
     return (
         <>
-            <div className="changes-toolbar">
+            <div className="changes-toolbar" data-view-menu-header draggable={viewMenu?.headerDraggable === true}>
                 <div className="changes-toolbar-start">
                     <div className="right-seg changes-scope" role="group" aria-label="Changes scope">
                         <button

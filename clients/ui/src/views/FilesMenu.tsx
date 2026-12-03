@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FileTreeSearchMode } from "@pierre/trees";
 import { MoreIcon } from "../components/Icons.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
+import { useOwnViewMenu } from "../workbench/view-menu.tsx";
 import type { MenuEntry } from "../commands/menus.ts";
 import type { FileMenuSettings, FileTabSize, FileTreePosition } from "./file-tabs.ts";
 
@@ -27,6 +28,8 @@ interface OpenMenu {
 
 export function FilesMenu({ treeShown, settings, hasTabs, onToggleTree, onSettingsChange, onCloseAll, searchMode, onSearchMode, onCollapseAll }: FilesMenuProps) {
     const [menu, setMenu] = useState<OpenMenu | undefined>();
+    const viewMenu = useOwnViewMenu((at) => setMenu({ ...at, page: "main" }));
+    useEffect(() => { if (viewMenu?.active === false) setMenu(undefined); }, [viewMenu?.active]);
     const entries: MenuEntry[] = menu?.page === "tree-position" ? [
         { kind: "item", command: "left", label: "Left", checked: settings.treePosition === "left" },
         { kind: "item", command: "right", label: "Right", checked: settings.treePosition === "right" },
@@ -47,8 +50,9 @@ export function FilesMenu({ treeShown, settings, hasTabs, onToggleTree, onSettin
         { kind: "item", command: "tab-size", label: "Tab size…" },
         { kind: "separator" },
         { kind: "item", command: "close-all", label: "Close all tabs", disabled: !hasTabs },
+        ...(viewMenu === undefined || viewMenu.entries.length === 0 ? [] : [{ kind: "separator" as const }, ...viewMenu.entries]),
     ];
-    const run = (command: string) => {
+    const run = (command: string, args: unknown) => {
         if (command === "tree") onToggleTree();
         else if (command === "collapse-all") onCollapseAll();
         else if (command === "filter-hide") onSearchMode("hide-non-matches");
@@ -61,6 +65,7 @@ export function FilesMenu({ treeShown, settings, hasTabs, onToggleTree, onSettin
         else if (command.startsWith("size-")) onSettingsChange({ tabSize: Number(command.slice(5)) as FileTabSize });
         else if (command === "close-all") onCloseAll();
         else if ((command === "tree-position" || command === "tab-size") && menu) setMenu({ ...menu, page: command });
+        else viewMenu?.run(command, args);
     };
     return <>
         <button

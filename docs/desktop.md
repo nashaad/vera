@@ -301,6 +301,13 @@ you. Tour, Devices, Feedback and Settings open from the buttons in the
 sidebar's footer, where Tour and Devices show only when their parts are on. Help
 in the same footer opens a Chat tab.
 
+Right-click the title of a conversation or app page in the main area and choose
+Move to side pane to move it to the right pane. Right-click a Chat or app page
+tab there and choose Move to center to move it back. You can also drag the main
+title to the open right pane or a right-pane tab to the main area. When both places
+show movable content, the items exchange places. A move is disabled when the
+destination cannot accept it. Home and Settings do not move.
+
 Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.
 History holds the last 50 pages. Opening a page other than the current one drops
@@ -587,17 +594,19 @@ right pane tabs.
 
 View headers show the view's title in mixed case in a muted color. A container
 with a single shown view draws no title for it, since the switcher already names
-it; the view's actions button stays at its top right. The chevron and the
-actions button appear when the pointer is over the header or the header
-has keyboard focus, and the chevron stays visible while the view is collapsed.
-Views in a container are separated by space and shade, not by lines.
+it. The chevron and view actions button appear when the pointer is over the
+header or the header has keyboard focus, and the chevron stays visible while the
+view is collapsed. Files and Changes put the view actions in their own More
+menu when it is available, rather than showing a second actions button in the
+header. Right-clicking the view header opens that same menu. Views in a
+container are separated by space and shade, not by lines.
 
 You can:
 
 - Drag a view header onto another container's header or body to move it there,
   onto the sidebar's rows, the right pane's tabs or the panel's tabs to give it a
-  container of its own, or onto the strip that appears at the edge of an empty
-  location.
+  container of its own, or onto the strip that appears at the edge of a hidden
+  sidebar or panel. Open the right pane before dragging a view or container there.
 - Drag a container's row or tab to another place in the same strip,
   or to another location.
 - Drag a right pane tab to another place in the strip to reorder it. Except for
