@@ -875,6 +875,10 @@ In a session:
 - With the box empty: Escape releases the oldest queued message, Enter releases
   all of them, and Up takes the newest one back out of the queue into the box
   to edit. Releasing a message ends the running turn so the message goes next.
+- With no held message, Up in an empty box recalls the newest prompt sent in the
+  loaded part of the conversation. Up and Down step through those prompts until
+  you edit one; Down past the newest restores the draft. Earlier prompts become
+  available when you load earlier messages.
 - With the box empty and a turn running, the send button becomes a stop button,
   and Enter with nothing queued stops the turn too.
 - Escape stops a running turn from the composer or transcript. An open card,
