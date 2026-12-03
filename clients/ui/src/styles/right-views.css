@@ -1,4 +1,4 @@
-/* The right pane views, the tasks pill and the tasks and subagents sheets. */
+/* The right pane views, the subagents pill and the subagents sheet. */
 
 .right-seg {
     display: flex;
@@ -289,7 +289,7 @@
     outline: thin solid var(--vera-focus);
 }
 
-/* tasks pill */
+/* subagents pill */
 
 .tasks-pill {
     display: inline-flex;
@@ -316,7 +316,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* tasks and subagents sheets */
+/* subagents sheets and lists */
 
 .sheet-title {
     flex: 1 1 auto;

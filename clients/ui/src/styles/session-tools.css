@@ -420,6 +420,17 @@
     outline-offset: calc(var(--vera-space) / 2);
 }
 
+.session-button-primary {
+    color: var(--vera-accent-text);
+    background: var(--vera-accent);
+    border-color: var(--vera-accent);
+}
+
+.session-button-primary:hover:not(:disabled) {
+    background: var(--vera-accent);
+    border-color: var(--vera-text);
+}
+
 .session-button-danger {
     color: var(--vera-danger);
     border-color: var(--vera-border);

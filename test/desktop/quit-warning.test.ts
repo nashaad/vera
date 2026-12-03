@@ -41,7 +41,7 @@ test("@core quit confirmation has approved text and choices", () => {
     expect(html).toContain("Quit Vera?");
     expect(html).toContain(">Cancel</button>");
     expect(html).toContain(">Keep running</button>");
-    expect(html).toContain('class="button-primary session-sheet-action">Stop and quit</button>');
+    expect(html).toContain('class="session-button session-button-primary">Stop and quit</button>');
     expect(html).toContain("Keep running: stops after ten idle minutes.");
     expect(html.indexOf("Keep running: stops after ten idle minutes.")).toBeGreaterThan(html.indexOf(">Stop and quit</button>"));
     interface ButtonProps { onClick: () => void }

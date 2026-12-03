@@ -12,8 +12,8 @@ import { ContextPill } from "./ContextPill.tsx";
 import { RenameSheet } from "./RenameSheet.tsx";
 import { RewindSheet } from "./RewindSheet.tsx";
 import { closeSessionSheet, openSessionSheet, useSessionSheet, type SessionSheet } from "./sessionSheets.ts";
-import { TasksIndicator } from "./TasksIndicator.tsx";
-import { TasksSheet } from "./TasksSheet.tsx";
+import { SubagentsIndicator } from "./SubagentsIndicator.tsx";
+import { SubagentsSheet } from "./SubagentsSheet.tsx";
 
 const SESSION_MENU: readonly MenuEntry[] = [
     { kind: "item", label: "Copy Conversation", command: SESSION_COMMANDS.copy },
@@ -23,7 +23,7 @@ const SESSION_MENU: readonly MenuEntry[] = [
     { kind: "item", label: "Subagents", command: SESSION_COMMANDS.subagents },
 ];
 
-// The title bar's tools for the open session: running tasks, context use and the session menu.
+// The title bar's tools for the open session: running subagents, context use and the session menu.
 export function SessionTitleTools() {
     const session = useActiveSession();
     const sheet = useSessionSheet();
@@ -36,7 +36,7 @@ export function SessionTitleTools() {
     };
     return (
         <span className="title-tools">
-            <TasksIndicator session={session} onOpen={() => openSessionSheet("tasks")} />
+            <SubagentsIndicator session={session} onOpen={() => openSessionSheet("subagents")} />
             {contextPill ? <ContextPill session={session} onCompact={() => requestCompaction(session)} /> : null}
             <button
                 type="button"
@@ -57,8 +57,8 @@ function OpenSheet({ sheet, session }: { readonly sheet: SessionSheet; readonly 
     switch (sheet) {
         case "rewind":
             return <RewindSheet session={session} onClose={closeSessionSheet} />;
-        case "tasks":
-            return <TasksSheet session={session} onClose={closeSessionSheet} />;
+        case "subagents":
+            return <SubagentsSheet session={session} onClose={closeSessionSheet} />;
         case "rename":
             return <RenameSheet session={session} onClose={closeSessionSheet} />;
     }

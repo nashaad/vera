@@ -57,7 +57,7 @@ export function ArcDraftWarning({ title, onCancel, onDiscard }: ArcDraftWarningP
             first.focus();
         }
     };
-    return <div ref={wrapper} onKeyDown={onKeyDown}><OverlaySheet title={title} name="arc-dirty-draft" onClose={onCancel} onEscape={keepEditing} foot={<div className="session-sheet-foot-row">
+    return <div ref={wrapper} onKeyDown={onKeyDown}><OverlaySheet title={title} name="arc-dirty-draft" prompt onClose={onCancel} onEscape={keepEditing} foot={<div className="session-sheet-foot-row">
         <button ref={keepButton} type="button" className="session-button" autoFocus onClick={keepEditing}>Keep editing</button>
         <button type="button" className="session-button" disabled={saving} onClick={onDiscard}>Discard changes</button>
     </div>}>

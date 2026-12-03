@@ -189,6 +189,7 @@ export function FreeUpSpaceDialog({ bridge, area, onClose, onCleaned }: FreeUpSp
             title={AREA_TITLES[area]}
             Icon={WarningIcon}
             name="storage-cleanup"
+            prompt
             onClose={onClose}
         >
             <CleanupBody

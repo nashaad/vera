@@ -164,11 +164,13 @@ export async function runInWorker(reg: AgentRegistry, options: {
                     extensionTools: options.extensionTools,
                     toolRuntime: hostToolRuntime(store, options.data, services),
                 }),
-            onProcessCountChanged: (ownerId, count) => {
+            onProcessCountChanged: (ownerId, count, oldestStartedAt) => {
                 if (ownerId !== store.header.id) return;
                 options.entry.backgroundCommandsChangedAt = Date.now();
                 if (count === 0) delete options.entry.backgroundCommands;
                 else options.entry.backgroundCommands = count;
+                if (count === 0 || oldestStartedAt === undefined) delete options.entry.backgroundCommandsOldestStartedAt;
+                else options.entry.backgroundCommandsOldestStartedAt = oldestStartedAt;
                 reg.notifyRosterChanged();
             },
             onUpdate: (update, ownerId) => {

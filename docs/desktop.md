@@ -71,7 +71,8 @@ in the main pane, a chat tab or a subagent pane, a confirmation counts them and 
 conversations running; the host parks them after ten idle minutes. Stop and quit
 asks the host to close each counted conversation still open in a pane before
 quitting, with a three-second deadline.
-Cancel or Escape leaves the app open. The warning appears for menu Quit, Cmd+Q,
+The confirmation opens with `Cancel` focused. Cancel or Escape leaves the app
+open and returns focus to where it was. The warning appears for menu Quit, Cmd+Q,
 and closing the last window when that closes the app.
 
 ## Pages
@@ -289,8 +290,13 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these. The row of the current
-page is filled. Work shows a count of sessions waiting on
+A page an extension gives a pane adds a row under these. The Arc section follows
+when Arc is shown and holds Tasks, Todos, Projects and saved task filters. Select
+its heading to collapse or expand those rows without leaving the current page.
+The section starts expanded, and the desktop remembers the choice per home. If
+a saved filter is created while the section is collapsed and focus is still in
+the save form, the section expands and the new filter receives focus.
+The row of the current page is filled. Work shows a count of sessions waiting on
 you. Tour, Devices, Feedback and Settings open from the buttons in the
 sidebar's footer, where Tour and Devices show only when their parts are on. Help
 in the same footer opens a Chat tab.
@@ -359,6 +365,12 @@ in the View menu.
 Cmd+/ opens Keyboard Shortcuts, a sheet with every shortcut by group and a
 filter box. The Help menu holds it and the sheets below. Each sheet closes with
 Escape, its close button or a click outside it.
+
+One sheet shows at a time. Opening the command palette, a sheet or Background
+tasks replaces the one that is open, and anything typed in it is dropped. A
+confirmation, such as the quit warning, and the Connect a provider dialog open
+on top instead. While one is up the palette and other sheets do not open, and
+Escape closes only the dialog on top.
 
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
@@ -618,8 +630,9 @@ Each of these is a command. The commands are `layout.toggleSidebar`,
 `theme.imported.<name>` (one per theme a desktop extension adds), `vera.vscode-theme-import.import`,
 `vera.vscode-theme-import.installed`, `go.newChat`,
 `go.search`, `go.work`, `go.customize`, `go.settings`, `go.back`, `go.forward`,
-`session.rewind`, `session.compact`, `session.subagents` (shows the Subagents tab), `session.tasks`,
-`session.copyConversation` and `session.quote`. `container.activate` and the shortcuts of a kind show the most
+`session.rewind`, `session.compact`, `session.subagents` (shows the Subagents tab), `session.tasks`
+(opens the Background tasks panel), `session.copyConversation` and
+`session.quote`. `container.activate` and the shortcuts of a kind show the most
 recently active tab of that kind, and open one when there is none; `tab.open`
 always opens a new tab of the kind, and `tab.activate` and `tab.close` take a
 tab's id.
@@ -1256,13 +1269,29 @@ provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
 
-The title bar's `Tasks` button counts running background shell commands across
-resident conversations, including subagents, even when no session is open.
-Open it to see running and recently finished commands. Expand a command to read
-its output and use `Copy output` to copy what is shown. Choose `Stop` to stop a
-running command, or `Open session` to open its conversation. `Previous` and
-`Next` move through the list. The Running and Finished headings describe the
-current page.
+While background shell commands are running in resident conversations, including
+subagents, the title bar shows an indicator with their number and how long the
+oldest has run. It shows `?` when nothing is counted as running and a host or
+session process cannot answer. Nothing is drawn when nothing runs. The indicator
+opens the Background tasks panel, and so does `Show Background Tasks` in the
+command palette, even when no session is open.
+
+The panel has a `Running` and a `Finished` section, and a click on a heading
+closes or opens it. Each command has a card with the command text, its kind and
+the time. The kind is `Test`, `Build`, `Server` or `Shell`, read from the command
+text, and a command the window does not recognize is `Shell`. A finished card
+says `Completed`, `Stopped` or `Failed`, with the exit code when it failed. A
+command stopped through Vera is `Stopped`. A card says `Finished` when no exit
+code was reported, and `Exit unknown` when the exit could not be observed.
+
+The round button on a running card stops the command. A click on a card shows its
+output, with `Copy output`, `Open its session` and the folder the command's
+conversation works in. The output of a running command follows new lines until
+you scroll up.
+
+The panel reads 50 commands at a time. `Load more` adds the next ones. Running
+commands are ordered oldest first and finished commands newest first, among those
+loaded.
 
 `Clear finished` hides finished commands in this window, without deleting them
 from the conversation's process tool. The choice lasts until the window reloads.
@@ -1270,13 +1299,14 @@ Finished commands remain available for at most ten minutes and can leave sooner
 when their conversation closes or its retained command limit is reached.
 
 If a host or session process cannot answer, the count or list can be incomplete
-and the window says so. A command that has expired or whose conversation has
-closed no longer has output to show. If a stop cannot be confirmed, the row says
-so; check the command before trying again. An older host without this feature
-reports background commands as unavailable.
+and the panel says so. A command that has expired or whose conversation has
+closed no longer has output to show. If a stop cannot be confirmed, the card says
+so; check the command before trying again. While the window is not connected, or
+on an older host without this feature, no indicator is drawn and the panel
+opened by command shows an error in place of the list.
 
-While a session is open, the title bar also holds its tools: a subagent tasks
-pill when work is running, the context pill and the session menu.
+While a session is open, the title bar also holds its tools: a subagents pill
+when work is running, the context pill and the session menu.
 
 The context pill shows how full the context window is, as a percent when the
 model's window is known and as a token count otherwise. Before the first
@@ -1314,12 +1344,12 @@ The session menu (the `…` button) has:
 - `Subagents`, which shows the Subagents tab in the right pane and opens the
   pane if it is closed. The tab is described below.
 
-The session's subagent tasks pill shows how many subagents and background agents
-are running. It opens a separate tasks sheet, which lists the subagents with
-their status. `Open` on a row shows that subagent in the Subagents tab and
+The session's subagents pill shows how many subagents and background agents are
+running. It opens the Subagents sheet, which lists the subagents with their
+status. `Open` on a row shows that subagent in the Subagents tab and
 closes the sheet, `Go to` opens its own page, and `Stop` stops a running one.
 Subagents still starting, which the host has not listed yet, show by title.
-Use the window's `Tasks` button for background shell commands.
+Background shell commands are in the Background tasks panel.
 
 A subagent is a session the open session started. Each `subagent` or
 `async_subagent` call in the conversation shows as a card of its own in place of
@@ -1335,7 +1365,7 @@ A card opens the Subagents tab on that subagent.
 The Subagents tab is also opened by the session menu's `Subagents`, by a
 delivery's `Open it` when the delivery comes from a subagent of the open session
 (a delivery from any other session opens that session's page), and by `Open` in
-the tasks sheet. It opens the right pane if that is closed and is always the same
+the Subagents sheet. It opens the right pane if that is closed and is always the same
 tab: the kind holds one tab, so opening another subagent changes what it shows.
 When the pane already holds 16 tabs and none is Subagents, a notice says to close
 a tab first and nothing changes. The tab shows the list for the open session, or

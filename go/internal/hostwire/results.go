@@ -110,3 +110,42 @@ func ValidResult(operation string, raw json.RawMessage) bool {
 	}
 	return true
 }
+
+var commentKinds = map[string]bool{"block": true, "comment": true, "unblock": true, "close": true, "edit": true}
+var commentLabels = map[string]bool{"": true, "decided": true, "accepted": true, "sent_back": true, "finding": true, "status": true}
+
+func validComment(raw json.RawMessage) bool {
+	var item map[string]json.RawMessage
+	if json.Unmarshal(raw, &item) != nil || item == nil || !integer(item["id"]) {
+		return false
+	}
+	for _, key := range []string{"taskId", "body", "createdAt"} {
+		if _, ok := stringValue(item[key]); !ok {
+			return false
+		}
+	}
+	kind, ok := stringValue(item["kind"])
+	if !ok || !commentKinds[kind] {
+		return false
+	}
+	label, ok := stringValue(item["commentKind"])
+	if !ok || !commentLabels[label] {
+		return false
+	}
+	var author map[string]json.RawMessage
+	if json.Unmarshal(item["author"], &author) != nil || author == nil || !nullableString(author["sessionId"]) {
+		return false
+	}
+	source, ok := stringValue(author["kind"])
+	return ok && (source == "user" || source == "session" || source == "import")
+}
+
+func ValidWriteResult(operation string, raw json.RawMessage) bool {
+	switch operation {
+	case "add_comment":
+		return validComment(raw)
+	case "create_task", "update_task", "archive_task", "transition_task", "create_todo", "update_todo", "archive_todo":
+		return validTask(raw, true)
+	}
+	return false
+}

@@ -38,6 +38,53 @@ test("background visibility retains naturally exited commands for their owner", 
     }
 });
 
+test("@core background rows mark stopped commands apart from failed ones", async () => {
+    const counts: Array<readonly [number, number | undefined]> = [];
+    let next = 0;
+    const registry = new ManagedProcessRegistry({
+        id: () => `p-crow-${next += 1}`,
+        onLiveCountChanged: (_owner, count, oldestStartedAt) => counts.push([count, oldestStartedAt]),
+    });
+    try {
+        const scope = registry.scope("crow");
+        const run = (command: string) => scope.run({ command, cwd: process.cwd(), env: process.env, interactive: false, yieldAfterMs: 0 });
+        await run("sleep 30");
+        await Bun.sleep(5);
+        await run("sleep 0.2; exit 3");
+        const started = registry.listBackground("crow");
+        const first = started.find((command) => command.processId === "p-crow-1")!;
+        const second = started.find((command) => command.processId === "p-crow-2")!;
+        expect(counts).toEqual([[1, first.startedAt], [2, first.startedAt]]);
+
+        expect(await registry.stopBackground("crow", "p-crow-1")).toMatchObject({ status: "exited" });
+        const deadline = Date.now() + 5_000;
+        while (registry.hasLiveProcesses() && Date.now() < deadline) await Bun.sleep(20);
+        const rows = registry.listBackground("crow");
+        expect(rows.find((command) => command.processId === "p-crow-1")).toMatchObject({ stopped: true });
+        const failed = rows.find((command) => command.processId === "p-crow-2")!;
+        expect(failed).toMatchObject({ exitCode: 3 });
+        expect(failed).not.toHaveProperty("stopped");
+        expect(counts.slice(2)).toEqual([[1, second.startedAt], [0, undefined]]);
+    } finally {
+        await registry.close();
+    }
+}, 15_000);
+
+test("background command pages report the oldest running start from counts alone", async () => {
+    const entry = (backgroundCommandsOldestStartedAt: number) => ({ backgroundCommands: 1, backgroundCommandsOldestStartedAt });
+    const agents = new Map<string, unknown>([["session-a", entry(900)], ["session-b", entry(400)]]);
+    const registry = { agents } as unknown as AgentRegistry;
+    const count = await backgroundCommands(registry, { action: "list", limit: 0 }) as BackgroundCommandPage;
+    expect(count).toEqual({ commands: [], runningCount: 2, oldestRunningStartedAt: 400, hasMore: false, unavailable: 0 });
+
+    const source = (oldestRunningStartedAt?: number) => ({ backgroundCommands: async () => ({
+        commands: [], runningCount: 1, hasMore: false, unavailable: 0,
+        ...(oldestRunningStartedAt === undefined ? {} : { oldestRunningStartedAt }),
+    }) }) as unknown as SessionEndpoint;
+    const router = new HostRouter({ host: source(), worker: source(700), hostSocket: "/host", workerSocket: "/worker", buildId: "test" });
+    expect(await router.backgroundCommands({ action: "list", limit: 0 })).toMatchObject({ runningCount: 2, oldestRunningStartedAt: 700 });
+});
+
 test("background command pages remain bounded and report unavailable workers", async () => {
     const agents = new Map<string, unknown>();
     for (let index = 0; index < 120; index += 1) {

@@ -151,6 +151,7 @@ export function parseLayout(value: unknown): LayoutState | undefined {
         tabSeq,
         hiddenViews: idList(source.hiddenViews),
         collapsedViews: idList(source.collapsedViews),
+        arcGroupCollapsed: source.arcGroupCollapsed === true,
         generated,
     };
 }
