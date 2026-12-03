@@ -169,7 +169,7 @@ async function loadSessionOps() {
     mock.module("../../clients/tui/main/pool-admission.ts", () => ({ requestPermissionsChange() {} }));
     mock.module("../../clients/tui/main/history-paging.ts", () => ({ resetHistoryPaging() {} }));
     mock.module("../../clients/tui/main/extension-reveal.ts", () => ({ cancelExtensionReveal() {} }));
-    mock.module("../../clients/tui/main/right-pane.ts", () => ({ clearRightPane() {}, persistRightPane() {}, restoreRightPane() {} }));
+    mock.module("../../clients/tui/main/right-pane.ts", () => ({ clearRightPane() {}, closeRightPanePicker() {}, persistRightPane() {}, restoreRightPane() {} }));
     return await import("../../clients/tui/main/session-ops.ts");
 }
 

@@ -939,7 +939,7 @@ export function createTuiOnboardingView(
     };
     const paint = (state: OnboardingScreenState): void => {
         for (const line of lines) {
-            if (line === fieldRow) box.remove(fieldRow.id);
+            if (line === fieldRow) box.remove(fieldRow);
             else line.destroyRecursively();
         }
         lines = [];

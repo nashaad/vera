@@ -47,7 +47,7 @@ test("@core right pane store preserves mixed order, selection and empty tombston
     });
 });
 
-test("mixed tabs restore in order while ephemeral chats expire", () => {
+test("mixed tabs restore in order and preserve temporary chat identity", () => {
     withHome((home) => {
         const state = new TuiRightPaneState();
         state.openChat("durable", "Pair", { owner: "ext", attachmentLifetime: "durable", mention: "pair" });
@@ -56,14 +56,15 @@ test("mixed tabs restore in order while ephemeral chats expire", () => {
         state.openChat("temporary", "Btw", { owner: "ext", attachmentLifetime: "ephemeral" });
         const saved = snapshotTuiRightPane(state);
         expect(saved.tabs.map(persistedRightPaneTabId)).toEqual([
-            "chat:durable", "document:/deck/map.md", "image:/deck/map.png",
+            "chat:durable", "document:/deck/map.md", "image:/deck/map.png", "chat:temporary",
         ]);
-        expect(saved.selectedId).toBe("image:/deck/map.png");
+        expect(saved.selectedId).toBe("chat:temporary");
         saveTuiRightPaneLayout("main", saved, home);
         const restored = new TuiRightPaneState();
         restoreTuiRightPaneState(restored, loadTuiRightPaneLayout("main", home)!);
         expect(restored.tabs.map((tab) => tab.id)).toEqual(saved.tabs.map(persistedRightPaneTabId));
         expect(restored.selectedId).toBe(saved.selectedId);
+        expect(restored.tabs[3]).toMatchObject({ kind: "chat", attachmentLifetime: "ephemeral" });
         expect(snapshotTuiRightPane(restored)).toEqual(saved);
     });
 });
@@ -100,6 +101,7 @@ test("rejects duplicate IDs, invalid selection and unsafe document paths", () =>
             { tabs: [layout.tabs[0], layout.tabs[0]] },
             { tabs: [layout.tabs[1], layout.tabs[1]] },
             { tabs: [], selectedId: "chat:missing" },
+            { tabs: [{ kind: "chat", agentId: "crow", owner: "captain", attachmentLifetime: "unknown" }] },
             { tabs: [{ kind: "document", path: "../map.md" }] },
             { tabs: [{ kind: "document", path: "/deck/\0map.md" }] },
             { tabs: [{ kind: "document", path: "/deck/map.md", contents: "secret" }] },

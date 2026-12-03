@@ -287,7 +287,7 @@ export function createTuiQuestionView(
     box.add(panel);
 
     function renderChoices(update: UserQuestionUiRequestUpdate): void {
-        customEditorBox.parent?.remove(customEditorBox.id);
+        customEditorBox.parent?.remove(customEditorBox);
         for (const row of choiceRows) {
             row.destroyRecursively();
         }

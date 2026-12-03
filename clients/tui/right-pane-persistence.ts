@@ -12,6 +12,7 @@ interface TuiPersistedRightPaneChat {
     readonly owner: string;
     readonly mention?: string;
     readonly statusLabel?: string;
+    readonly attachmentLifetime?: "ephemeral";
 }
 
 interface TuiPersistedRightPaneDocument {
@@ -55,10 +56,11 @@ function validateLayout(value: unknown): TuiPersistedRightPaneLayout {
     for (const tab of value.tabs) {
         if (!record(tab)) throw new Error("Invalid right pane tab");
         if (tab.kind === "chat") {
-            if (!onlyKeys(tab, ["kind", "agentId", "owner", "mention", "statusLabel"])
+            if (!onlyKeys(tab, ["kind", "agentId", "owner", "mention", "statusLabel", "attachmentLifetime"])
                 || !stringValue(tab.agentId) || !stringValue(tab.owner)
                 || (tab.mention !== undefined && !stringValue(tab.mention))
-                || (tab.statusLabel !== undefined && !stringValue(tab.statusLabel))) {
+                || (tab.statusLabel !== undefined && !stringValue(tab.statusLabel))
+                || (tab.attachmentLifetime !== undefined && tab.attachmentLifetime !== "ephemeral")) {
                 throw new Error("Invalid right pane chat");
             }
         } else if (tab.kind === "document" || tab.kind === "image") {
@@ -83,13 +85,13 @@ export function snapshotTuiRightPane(state: TuiRightPaneState): TuiPersistedRigh
     const tabs: TuiPersistedRightPaneTab[] = [];
     for (const tab of state.tabs) {
         if (tab.kind === "chat") {
-            if (tab.attachmentLifetime === "ephemeral") continue;
             tabs.push({
                 kind: "chat",
                 agentId: tab.agentId,
                 owner: tab.owner,
                 ...(tab.mention === undefined ? {} : { mention: tab.mention }),
                 ...(tab.statusLabel === undefined ? {} : { statusLabel: tab.statusLabel }),
+                ...(tab.attachmentLifetime === "ephemeral" ? { attachmentLifetime: "ephemeral" as const } : {}),
             });
         } else {
             tabs.push({ kind: tab.kind, path: tab.path });
@@ -107,7 +109,7 @@ export function restoreTuiRightPaneState(state: TuiRightPaneState, layout: TuiPe
         if (tab.kind === "chat") {
             state.openChat(tab.agentId, tab.statusLabel ?? tab.mention ?? tab.agentId, {
                 owner: tab.owner,
-                attachmentLifetime: "durable",
+                attachmentLifetime: tab.attachmentLifetime ?? "durable",
                 mention: tab.mention,
                 statusLabel: tab.statusLabel,
             });

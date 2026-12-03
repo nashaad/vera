@@ -5,7 +5,11 @@ import { installTuiMarkdownLinkHandlers, openTuiLink } from "../markdown-links.t
 import { tuiKeyChordLabel } from "../keymap.ts";
 import { startTuiNamePrompt } from "../name-prompt.ts";
 import { loadTuiRightPaneLayout, restoreTuiRightPaneState, saveTuiRightPaneLayout, snapshotTuiRightPane } from "../right-pane-persistence.ts";
-import { collectTuiMarkdownReferences, readTuiMarkdownFile, readTuiSourceFile, resolveTuiLocalFilePath, resolveTuiMarkdownPath, TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "../right-pane-documents.ts";
+import { collectTuiLocalFileReferences, readTuiMarkdownFile, readTuiSourceFile, resolveTuiLocalFilePath, TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "../right-pane-documents.ts";
+import { buildRightPanePicker } from "../right-pane-picker-model.ts";
+import { createRightPanePickerView, type RightPanePickerView } from "../right-pane-picker-view.ts";
+import type { VeraClientPickerRow } from "../../../src/sdk/extensions.ts";
+import type { KeyEvent } from "@opentui/core";
 import { appendTuiError } from "../state.ts";
 import type { TuiRightPaneChat, TuiRightPaneTab } from "../right-pane-state.ts";
 import { rejectPendingExtensionSettingsFor, requestExtensionPicker } from "./extension-bridge.ts";
@@ -19,10 +23,83 @@ import { requestAgentSettings } from "./diagnostics-ops.ts";
 import { blockQueueRecallDeparture } from "./queue-recall.ts";
 import { closeComposerContext, openComposerContext } from "./composer-context.ts";
 import { showRightPaneImage } from "./right-pane-image.ts";
+import { newRightPaneChat } from "./right-pane-new-chat.ts";
+import { showStatusNotice } from "./notices.ts";
 import type { TuiRuntime } from "./runtime.ts";
 
 const ENTER_PATH = "\0enter-path";
 const persistenceBlocked = new WeakMap<TuiRuntime, string>();
+interface OpenPanePicker {
+    readonly view: RightPanePickerView;
+    readonly wasShown: boolean;
+    readonly resolve: (id: string | undefined) => void;
+}
+const openPickers = new WeakMap<TuiRuntime, OpenPanePicker>();
+const pickerRequests = new WeakSet<TuiRuntime>();
+
+export function closeRightPanePicker(rt: TuiRuntime, id?: string): void {
+    const picker = openPickers.get(rt);
+    if (picker === undefined) return;
+    openPickers.delete(rt);
+    rt.sidebar.setPicker(undefined);
+    picker.view.destroy();
+    if (!picker.wasShown && rt.rightPane.selected === undefined) rt.sidebar.close();
+    rt.composer.focus();
+    rt.renderer.requestRender();
+    picker.resolve(id);
+}
+
+export function resizeRightPanePicker(rt: TuiRuntime): void {
+    const picker = openPickers.get(rt);
+    if (picker === undefined) return;
+    const bounds = rt.sidebar.pickerBounds();
+    if (bounds.width > 0 && bounds.height > 0) picker.view.resize(bounds.width, bounds.height);
+}
+
+export function handleRightPanePickerKey(rt: TuiRuntime, key: KeyEvent): boolean {
+    const picker = openPickers.get(rt);
+    if (picker === undefined) return false;
+    if (anyOverlayOpen(rt)) {
+        closeRightPanePicker(rt);
+        return false;
+    }
+    if (key.ctrl || key.meta || key.super || key.hyper) return false;
+    key.preventDefault();
+    key.stopPropagation();
+    if (key.name === "escape") closeRightPanePicker(rt);
+    else if (key.name === "up" || key.name === "down") picker.view.move(key.name);
+    else if (key.name === "return" || key.name === "enter") closeRightPanePicker(rt, picker.view.select());
+    else if (key.name === "p") closeRightPanePicker(rt, ENTER_PATH);
+    rt.renderer.requestRender();
+    return true;
+}
+
+function requestRightPanePicker(rt: TuiRuntime, rows: readonly VeraClientPickerRow[]): Promise<string | undefined> {
+    const wasShown = rt.sidebar.isShown();
+    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) {
+        if (!wasShown) rt.sidebar.close();
+        return requestExtensionPicker(rt, {
+            title: "Open in sidebar", rows,
+            actions: [{ id: "open", label: "Open", keys: ["enter"] }],
+        }, new AbortController().signal).then((result) => result.outcome === "selected" ? result.rowId : undefined);
+    }
+    const bounds = rt.sidebar.pickerBounds();
+    const view = createRightPanePickerView(rt.renderer, bounds.width || rt.sidebar.width(), bounds.height || Math.max(1, rt.renderer.terminalHeight - 4));
+    view.update(rows);
+    return new Promise((resolve) => {
+        openPickers.set(rt, { view, wasShown, resolve });
+        view.surface.onMouseUp = (event) => {
+            const id = view.click(event.x - view.surface.x, event.y - view.surface.y);
+            event.preventDefault();
+            event.stopPropagation();
+            if (id !== undefined) closeRightPanePicker(rt, id);
+        };
+        rt.composer.blur();
+        rt.sidebar.setPicker(view.surface);
+        rt.renderer.requestRender();
+    });
+}
 
 export function persistRightPane(rt: TuiRuntime): void {
     const agentId = rt.client.agentId;
@@ -181,6 +258,7 @@ function showSelected(rt: TuiRuntime, focusChat = true): void {
 }
 
 export function selectRightPaneTab(rt: TuiRuntime, id: string): void {
+    closeRightPanePicker(rt);
     if (rt.rightPane.selectedId === id) return;
     saveScroll(rt);
     if (rt.rightPane.select(id)) {
@@ -190,6 +268,7 @@ export function selectRightPaneTab(rt: TuiRuntime, id: string): void {
 }
 
 export function cycleRightPaneTab(rt: TuiRuntime, direction: -1 | 1): void {
+    closeRightPanePicker(rt);
     saveScroll(rt);
     if (rt.rightPane.cycle(direction) !== undefined) {
         persistRightPane(rt);
@@ -198,6 +277,7 @@ export function cycleRightPaneTab(rt: TuiRuntime, direction: -1 | 1): void {
 }
 
 export function toggleRightPaneFocus(rt: TuiRuntime): void {
+    closeRightPanePicker(rt);
     const tab = rt.rightPane.selected;
     if (tab === undefined || !rt.sidebar.isShown()) return;
     if (tab.kind !== "chat") {
@@ -239,7 +319,7 @@ async function restoreRightPaneChat(rt: TuiRuntime, tab: TuiRightPaneChat): Prom
             replaceOwner: true,
             mention: tab.mention,
             statusLabel: tab.statusLabel,
-            attachmentLifetime: "durable",
+            attachmentLifetime: tab.attachmentLifetime,
             select: false,
             activate(pane) {
                 if (!currentRestoredChat(rt, tab, client, generation)) throw new Error("The right pane changed");
@@ -308,6 +388,7 @@ export function retryRightPaneTab(rt: TuiRuntime): void {
 }
 
 export function closeRightPaneTab(rt: TuiRuntime, id = rt.rightPane.selectedId): void {
+    closeRightPanePicker(rt);
     if (id === undefined) return;
     const wasSelected = id === rt.rightPane.selectedId;
     const tab = rt.rightPane.tabs.find((entry) => entry.id === id);
@@ -331,6 +412,7 @@ export function closeRightPaneTab(rt: TuiRuntime, id = rt.rightPane.selectedId):
 }
 
 export function clearRightPane(rt: TuiRuntime): void {
+    closeRightPanePicker(rt);
     rt.sidebar.setComposer?.(undefined);
     for (const tab of rt.rightPane.tabs) {
         if (tab.kind === "chat") closeComposerContext(rt, tab);
@@ -340,19 +422,9 @@ export function clearRightPane(rt: TuiRuntime): void {
     renderRightPaneTabs(rt);
 }
 
-export async function openRightPaneDocument(rt: TuiRuntime, path: string): Promise<void> {
-    try {
-        const absolute = resolveTuiMarkdownPath(path, rt.client.workspace ?? process.cwd());
-        await openRightPaneLocalFile(rt, absolute);
-    } catch (error) {
-        if (rt.shuttingDown) return;
-        rt.state = appendTuiError(rt.state, error instanceof Error ? error.message : String(error));
-        renderState(rt);
-    }
-}
-
 export async function openRightPaneLocalFile(rt: TuiRuntime, path: string): Promise<void> {
     if (rt.shuttingDown) return;
+    closeRightPanePicker(rt);
     try {
         const absolute = resolveTuiLocalFilePath(path, rt.client.workspace ?? process.cwd());
         saveScroll(rt);
@@ -367,14 +439,23 @@ export async function openRightPaneLocalFile(rt: TuiRuntime, path: string): Prom
 }
 
 function openPathPrompt(rt: TuiRuntime): void {
-    rt.namePrompt = startTuiNamePrompt({ kind: "markdown_path" }, "Path");
+    rt.namePrompt = startTuiNamePrompt({ kind: "local_file_path" }, "Path");
     rt.composer.blur();
     renderState(rt);
     focusActiveSurface(rt);
 }
 
 export async function openRightPanePicker(rt: TuiRuntime): Promise<void> {
-    if (anyOverlayOpen(rt)) return;
+    if (anyOverlayOpen(rt) || pickerRequests.has(rt)) return;
+    pickerRequests.add(rt);
+    try {
+        await runRightPanePicker(rt);
+    } finally {
+        pickerRequests.delete(rt);
+    }
+}
+
+async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     const workspace = rt.client.workspace ?? process.cwd();
     const generation = rt.clientGeneration;
     const found = new Set<string>();
@@ -383,26 +464,65 @@ export async function openRightPanePicker(rt: TuiRuntime): Promise<void> {
         const text = rt.state.entries[index]!.text;
         const part = text.slice(0, TUI_MARKDOWN_SCAN_LIMIT - scanned);
         scanned += part.length;
-        for (const path of collectTuiMarkdownReferences(part, workspace)) {
+        for (const path of collectTuiLocalFileReferences(part, workspace)) {
             found.add(path);
             if (found.size >= TUI_MARKDOWN_REFERENCE_LIMIT) break;
         }
     }
-    if (found.size === 0) {
-        openPathPrompt(rt);
+    let sessions: Awaited<ReturnType<NonNullable<TuiRuntime["dependencies"]["listSessionPage"]>>>["agents"] = [];
+    let moreSessions = false;
+    try {
+        const page = await rt.dependencies.listSessionPage?.({ limit: 100, order: "recent" });
+        sessions = page?.agents ?? [];
+        moreSessions = page?.nextCursor !== undefined;
+    } catch (error) {
+        if (!rt.shuttingDown && rt.clientGeneration === generation) {
+            rt.state = appendTuiError(rt.state, `Could not list conversations: ${error instanceof Error ? error.message : String(error)}`);
+            renderState(rt);
+        }
+    }
+    if (rt.shuttingDown || rt.clientGeneration !== generation) return;
+    const primary = rt.client.agentId;
+    const project = (agent: typeof sessions[number]) => ({ id: agent.id, title: agent.title ?? agent.name ?? agent.id, description: agent.status });
+    const model = buildRightPanePicker({
+        sideChats: sessions.filter((agent) => primary !== undefined && agent.forked_from === primary && agent.parent_id === undefined).map(project),
+        subagents: sessions.filter((agent) => primary !== undefined && agent.parent_id === primary).map(project),
+        files: [...found],
+    });
+    const rows = [...model.request.rows, { id: ENTER_PATH, label: "Enter a path", description: "Open another local file" }];
+    if (moreSessions) showStatusNotice(rt, "Sidebar lists related conversations from the 100 most recent");
+    const selected = await requestRightPanePicker(rt, rows);
+    if (rt.shuttingDown || rt.clientGeneration !== generation || selected === undefined) return;
+    if (selected === ENTER_PATH) { openPathPrompt(rt); return; }
+    const target = model.targets.get(selected);
+    if (target === undefined) return;
+    if (target.kind === "file") { await openRightPaneLocalFile(rt, target.path); return; }
+    if (target.kind === "new-chat") {
+        const created = await newRightPaneChat(rt, {
+            activate(pane) { pane.start(); requestAgentSettings(rt, pane.client); },
+            present(id) { registerRightPaneChat(rt, id, id); showSelected(rt); },
+        });
+        if (created.outcome === "failed" && !rt.shuttingDown && rt.clientGeneration === generation) {
+            rt.state = appendTuiError(rt.state, created.message);
+            renderState(rt);
+        }
         return;
     }
-    const result = await requestExtensionPicker(rt, {
-        title: "Open Markdown file",
-        subtitle: "Files mentioned in this conversation",
-        searchable: true,
-        rows: [
-            { id: ENTER_PATH, label: "Enter a path", description: "Open another local .md file" },
-            ...[...found].map((path) => ({ id: path, label: path })),
-        ],
-        actions: [{ id: "open", label: "Open", keys: ["enter"] }],
-    }, new AbortController().signal);
-    if (rt.shuttingDown || rt.clientGeneration !== generation || result.outcome !== "selected") return;
-    if (result.rowId === ENTER_PATH) openPathPrompt(rt);
-    else await openRightPaneDocument(rt, result.rowId);
+    try {
+        saveScroll(rt);
+        const item = sessions.find((agent) => agent.id === target.id);
+        const tab = rt.rightPane.openChat(target.id, item?.title ?? item?.name ?? target.id);
+        persistRightPane(rt);
+        showSelected(rt);
+        if (!rt.hostedSidebar.attachments.some((attachment) => attachment.pane.agentId === target.id)) {
+            await restoreRightPaneChat(rt, tab);
+            if (!rt.shuttingDown && rt.clientGeneration === generation && rt.rightPane.selectedId === tab.id
+                && rt.hostedSidebar.attachments.some((attachment) => attachment.pane.agentId === target.id)) {
+                showSelected(rt);
+            }
+        }
+    } catch (error) {
+        rt.state = appendTuiError(rt.state, error instanceof Error ? error.message : String(error));
+        renderState(rt);
+    }
 }

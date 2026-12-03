@@ -1,18 +1,21 @@
-import { FrameBufferRenderable, RGBA, TextRenderable, type CliRenderer } from "@opentui/core";
+import { FrameBufferRenderable, ImageRenderable, RGBA, TextRenderable, type CliRenderer } from "@opentui/core";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 
 import { IMAGE_ATTACHMENT_LIMITS } from "../../../src/attachments/image.ts";
-import { inspectImageWithSharp } from "../../../src/attachments/sharp-image-inspector.ts";
+import { inspectImageMetadataWithSharp } from "../../../src/attachments/sharp-image-inspector.ts";
 import type { TuiRightPaneImage } from "../right-pane-state.ts";
 import { setSidebarFocused } from "./agents-dials.ts";
 import { clearSidebarEntryNodes } from "./chrome.ts";
 import type { TuiRuntime } from "./runtime.ts";
 
 export const TUI_IMAGE_PIXEL_LIMIT = 16_000_000;
+const TUI_GRAPHICS_DIMENSION_LIMIT = 1200;
+const imageLoads = new WeakMap<TuiRuntime, number>();
+const imageResizeTimers = new WeakMap<TuiRuntime, ReturnType<typeof setTimeout>>();
 
 export interface TuiImagePreview {
-    readonly node: FrameBufferRenderable;
+    readonly node: FrameBufferRenderable | ImageRenderable;
     readonly columns: number;
     readonly rows: number;
     readonly animated: boolean;
@@ -52,6 +55,7 @@ export function fitTuiImagePreview(
 export function terminalShowsImagePreview(renderer: CliRenderer): boolean {
     const capabilities = renderer.capabilities;
     if (capabilities === null) return true;
+    if (capabilities.kitty_graphics && capabilities.multiplexer === "none" && renderer.resolution !== null) return true;
     return capabilities.unicode === "unicode"
         && (capabilities.rgb || capabilities.ansi256);
 }
@@ -65,7 +69,7 @@ export async function loadTuiImagePreview(
     const bytes = await readTuiImageBytes(path);
     let metadata;
     try {
-        metadata = await inspectImageWithSharp(bytes, IMAGE_ATTACHMENT_LIMITS);
+        metadata = await inspectImageMetadataWithSharp(bytes);
     } catch (error) {
         throw new Error("The image could not be read for this terminal.", { cause: error });
     }
@@ -74,11 +78,54 @@ export async function loadTuiImagePreview(
     }
     const fit = fitTuiImagePreview(metadata.width, metadata.height, maxColumns, maxRows);
     const sharp = (await import("sharp")).default;
+    const resolution = renderer.resolution;
+    if (renderer.capabilities?.kitty_graphics === true
+        && renderer.capabilities.multiplexer === "none"
+        && resolution !== null && renderer.terminalWidth > 0 && renderer.terminalHeight > 0) {
+        const pixelWidth = Math.max(1, Math.min(TUI_GRAPHICS_DIMENSION_LIMIT,
+            Math.ceil(maxColumns * resolution.width / renderer.terminalWidth)));
+        const pixelHeight = Math.max(1, Math.min(TUI_GRAPHICS_DIMENSION_LIMIT,
+            Math.ceil(maxRows * resolution.height / renderer.terminalHeight)));
+        const scaled = await sharp(bytes, {
+            animated: false,
+            pages: 1,
+            failOn: "warning",
+            limitInputPixels: TUI_IMAGE_PIXEL_LIMIT,
+        })
+            .rotate()
+            .resize({ width: pixelWidth, height: pixelHeight, fit: "inside", withoutEnlargement: true })
+            .png()
+            .toBuffer();
+        const node = new ImageRenderable(renderer, {
+            source: scaled,
+            width: fit.width,
+            height: Math.max(1, Math.ceil(fit.height / 2)),
+            fit: "fit",
+            protocol: "kitty",
+        });
+        try {
+            await node.loadPromise;
+            if (node.loadError !== null && node.loadError !== undefined) throw node.loadError;
+            return {
+                node,
+                columns: fit.width,
+                rows: Math.max(1, Math.ceil(fit.height / 2)),
+                animated: metadata.animated === true,
+                mediaType: metadata.mediaType,
+                sourceWidth: metadata.width,
+                sourceHeight: metadata.height,
+            };
+        } catch (error) {
+            node.destroy();
+            throw new Error("The image could not be decoded for this terminal.", { cause: error });
+        }
+    }
     let decoded;
     try {
         decoded = await sharp(bytes, {
             animated: false,
             pages: 1,
+            failOn: "warning",
             limitInputPixels: TUI_IMAGE_PIXEL_LIMIT,
         })
             .rotate()
@@ -132,8 +179,11 @@ export async function loadTuiImagePreview(
 
 export async function showRightPaneImage(rt: TuiRuntime, tab: TuiRightPaneImage): Promise<void> {
     const generation = rt.rightPane.generation;
+    const load = (imageLoads.get(rt) ?? 0) + 1;
+    imageLoads.set(rt, load);
     const selected = () => !rt.shuttingDown
         && rt.rightPane.generation === generation
+        && imageLoads.get(rt) === load
         && rt.rightPane.selectedId === tab.id;
     rt.sidebar.setComposer?.(undefined);
     rt.sidebar.setDocumentFocused(false);
@@ -179,6 +229,19 @@ export async function showRightPaneImage(rt: TuiRuntime, tab: TuiRightPaneImage)
         tab.unavailable = (error instanceof Error ? error.message : String(error)).slice(0, 512);
         showImageFallback(rt, tab);
     }
+}
+
+export function scheduleRightPaneImageResize(rt: TuiRuntime): void {
+    const timer = imageResizeTimers.get(rt);
+    if (timer !== undefined) clearTimeout(timer);
+    const selected = rt.rightPane.selected;
+    if (rt.shuttingDown || selected?.kind !== "image" || !rt.sidebar.isShown()) return;
+    imageResizeTimers.set(rt, setTimeout(() => {
+        imageResizeTimers.delete(rt);
+        if (!rt.shuttingDown && rt.rightPane.selected === selected && rt.sidebar.isShown()) {
+            void showRightPaneImage(rt, selected);
+        }
+    }, 120));
 }
 
 function showImageFallback(rt: TuiRuntime, tab: TuiRightPaneImage): void {

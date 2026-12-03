@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { parseColor } from "@opentui/core";
+import { TUI_ACCENT } from "../../clients/tui/palette.ts";
 import { createTestRenderer } from "@opentui/core/testing";
 import { createRightPanePickerView } from "../../clients/tui/right-pane-picker-view.ts";
 import { buildRightPanePicker } from "../../clients/tui/right-pane-picker-model.ts";
@@ -17,6 +19,11 @@ test("sidebar picker renders grouped two-line rows and a monochrome cursor", asy
         view.update(rows);
         await setup.renderOnce();
         const frame = setup.captureCharFrame();
+        const first = frame.split("\n").findIndex((line) => line.includes("+ New side chat"));
+        for (const line of setup.captureSpans().lines.slice(first, first + 2)) {
+            const highlighted = line.spans.filter((span) => span.bg.toInts().join() === parseColor(TUI_ACCENT).toInts().join());
+            expect(highlighted.reduce((width, span) => width + Bun.stringWidth(span.text), 0)).toBe(44);
+        }
         expect(frame).toContain("Open in sidebar");
         expect(frame).toContain("▌ + New side chat");
         expect(frame).toContain("Start from this conversation");

@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { createTestRenderer } from "@opentui/core/testing";
-import type { CliRenderer } from "@opentui/core";
+import { createTestRenderer, setRendererCapabilities } from "@opentui/core/testing";
+import { FrameBufferRenderable, ImageRenderable, type CliRenderer } from "@opentui/core";
 
 import {
     fitTuiImagePreview,
@@ -71,6 +71,45 @@ test("a right-pane image keeps the first frame of an animated GIF", async () => 
     }
 });
 
+test("a graphics-capable terminal receives a bounded image", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-right-pane-graphics-"));
+    const setup = await createTestRenderer({ width: 100, height: 40 });
+    try {
+        const path = join(root, "large.png");
+        await sharp({ create: { width: 2000, height: 1000, channels: 4, background: "#aa44cc" } }).png().toFile(path);
+        setRendererCapabilities(setup.renderer, { kitty_graphics: true, multiplexer: "none" });
+        Object.defineProperty(setup.renderer, "resolution", { value: { width: 1000, height: 800 }, configurable: true });
+        const preview = await loadTuiImagePreview(setup.renderer, path, 40, 20);
+        expect(preview.node).toBeInstanceOf(ImageRenderable);
+        const image = (preview.node as ImageRenderable).image;
+        expect(image?.width).toBeLessThanOrEqual(400);
+        expect(image?.height).toBeLessThanOrEqual(400);
+        setup.renderer.root.add(preview.node);
+        await setup.renderOnce();
+        preview.node.destroyRecursively();
+    } finally {
+        setup.renderer.destroy();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a multiplexer uses the cell preview", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-right-pane-tmux-"));
+    const setup = await createTestRenderer({ width: 24, height: 8 });
+    try {
+        const path = join(root, "swatch.png");
+        await sharp({ create: { width: 10, height: 10, channels: 4, background: "#aa44cc" } }).png().toFile(path);
+        setRendererCapabilities(setup.renderer, { kitty_graphics: true, multiplexer: "tmux", rgb: true });
+        Object.defineProperty(setup.renderer, "resolution", { value: { width: 240, height: 160 }, configurable: true });
+        const preview = await loadTuiImagePreview(setup.renderer, path, 8, 4);
+        expect(preview.node).toBeInstanceOf(FrameBufferRenderable);
+        preview.node.destroyRecursively();
+    } finally {
+        setup.renderer.destroy();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("a right-pane image refuses a file the decoder cannot read", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-right-pane-image-"));
     const setup = await createTestRenderer({ width: 24, height: 8 });
@@ -79,6 +118,43 @@ test("a right-pane image refuses a file the decoder cannot read", async () => {
         await writeFile(path, "not an image");
         await expect(loadTuiImagePreview(setup.renderer, path, 8, 4))
             .rejects.toThrow("The image could not be read for this terminal.");
+    } finally {
+        setup.renderer.destroy();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+for (const format of ["png", "jpeg"] as const) {
+    test(`a right-pane image refuses a truncated ${format}`, async () => {
+        const root = await mkdtemp(join(tmpdir(), "vera-right-pane-truncated-"));
+        const setup = await createTestRenderer({ width: 24, height: 8 });
+        try {
+            const path = join(root, `broken.${format}`);
+            const bytes = await sharp({
+                create: { width: 20, height: 20, channels: 3, background: "#aabbcc" },
+            }).toFormat(format).toBuffer();
+            await writeFile(path, bytes.subarray(0, bytes.length - (format === "png" ? 12 : 2)));
+            await expect(loadTuiImagePreview(setup.renderer, path, 8, 4)).rejects.toThrow();
+        } finally {
+            setup.renderer.destroy();
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+}
+
+test("a right-pane image refuses corrupted pixels with a valid container ending", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-right-pane-corrupt-"));
+    const setup = await createTestRenderer({ width: 24, height: 8 });
+    try {
+        const path = join(root, "corrupt.png");
+        const bytes = await sharp({
+            create: { width: 20, height: 20, channels: 3, background: "#aabbcc" },
+        }).png().toBuffer();
+        const chunk = bytes.indexOf("IDAT");
+        expect(chunk).toBeGreaterThan(0);
+        bytes[chunk + 5] = (bytes[chunk + 5] ?? 0) ^ 0xff;
+        await writeFile(path, bytes);
+        await expect(loadTuiImagePreview(setup.renderer, path, 8, 4)).rejects.toThrow();
     } finally {
         setup.renderer.destroy();
         await rm(root, { recursive: true, force: true });

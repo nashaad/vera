@@ -128,6 +128,23 @@ test("@core failed attachment keeps the saved tab and retry attaches it", async 
     });
 });
 
+test("@core an expired temporary chat remains as an unavailable tab", async () => {
+    await withDirectory(async (directory) => {
+        const saved: TuiPersistedRightPaneLayout = {
+            tabs: [{ kind: "chat", agentId: "temporary", owner: "captain", attachmentLifetime: "ephemeral" }],
+            selectedId: "chat:temporary",
+        };
+        saveTuiRightPaneLayout("main", saved, directory);
+        const { rt, notices } = fixture(directory, async () => { throw new Error("The conversation expired"); });
+        await restoreRightPane(rt);
+        expect(rt.rightPane.selected).toMatchObject({
+            kind: "chat", agentId: "temporary", attachmentLifetime: "ephemeral", unavailable: "The conversation expired",
+        });
+        expect(notices.some((notice) => notice.includes("The conversation expired"))).toBe(true);
+        expect(loadTuiRightPaneLayout("main", directory)).toEqual(saved);
+    });
+});
+
 test("@core closing an unavailable chat clears only its legacy pair", async () => {
     await withDirectory(async (directory) => {
         let legacy = { mainAgentId: "main", sidebarAgentId: "crow", owner: "captain" } as { mainAgentId: string; sidebarAgentId: string; owner: string } | undefined;

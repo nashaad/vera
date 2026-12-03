@@ -74,7 +74,9 @@ export function createRightPanePickerView(renderer: RenderContext, width: number
             const active = line.row !== undefined && line.row === selected;
             hitRows[i + 3] = line.row;
             const prefix = line.row === undefined ? " " : line.detail ? "   " : active ? " ▌ " : "   ";
-            add(prefix + fit(line.text, Math.max(0, w - Bun.stringWidth(prefix) - 1)), active ? TUI_SELECTION_TEXT : line.detail || line.row === undefined ? TUI_MUTED : TUI_TEXT, active ? TUI_ACCENT : TUI_PANEL);
+            const text = prefix + fit(line.text, Math.max(0, w - Bun.stringWidth(prefix) - 1));
+            const content = active ? text + " ".repeat(Math.max(0, w - Bun.stringWidth(text))) : text;
+            add(content, active ? TUI_SELECTION_TEXT : line.detail || line.row === undefined ? TUI_MUTED : TUI_TEXT, active ? TUI_ACCENT : TUI_PANEL);
         }
         if (h > 3) add("", TUI_TEXT);
         if (h > 4) add(` ${fit("enter open · esc back · ↑↓ move · p path", Math.max(0, w - 2))}`, TUI_MUTED);

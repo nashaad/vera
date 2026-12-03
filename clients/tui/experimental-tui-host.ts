@@ -189,7 +189,11 @@ export function createTuiExperimentalHost(
                 try {
                     disposeTuiExperimentalRawView(
                         view,
-                        (containerId) => (spec.fullscreen === true ? options.renderer.root : slotRegistry.slotFor(spec.slot)).remove(containerId),
+                        (containerId) => {
+                            const parent = spec.fullscreen === true ? options.renderer.root : slotRegistry.slotFor(spec.slot);
+                            const child = parent.getChildren().find((item) => item.id === containerId);
+                            if (child !== undefined) parent.remove(child);
+                        },
                     );
                 } finally {
                     rawViews.delete(key);
@@ -364,7 +368,7 @@ export function createTuiExperimentalHost(
 
     function removeView(view: MountedView): void {
         if (view.root === undefined) return;
-        slotRegistry.slotFor(view.spec.slot).remove(view.root.id);
+        slotRegistry.slotFor(view.spec.slot).remove(view.root);
         view.root.destroy();
         view.root = undefined;
         view.lastRender = undefined;
@@ -566,7 +570,11 @@ export function createTuiExperimentalHost(
                 try {
                     disposeTuiExperimentalRawView(
                         view,
-                        (containerId) => (view.spec.fullscreen === true ? options.renderer.root : slotRegistry.slotFor(view.spec.slot)).remove(containerId),
+                    (containerId) => {
+                        const parent = view.spec.fullscreen === true ? options.renderer.root : slotRegistry.slotFor(view.spec.slot);
+                        const child = parent.getChildren().find((item) => item.id === containerId);
+                        if (child !== undefined) parent.remove(child);
+                    },
                     );
                 } catch (error) {
                     options.onFailure(

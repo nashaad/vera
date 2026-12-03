@@ -26,7 +26,7 @@ import { MODEL_ASSIGNMENT_ALL_VALUE, assignmentMenuDescription, startTuiProvider
 import { appendTuiError, appendTuiNotice } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
-import { openRightPaneDocument } from "./right-pane.ts";
+import { openRightPaneLocalFile } from "./right-pane.ts";
 import { composerContextForClient } from "./composer-context.ts";
 
 export function forgetProvider(rt: TuiRuntime, 
@@ -379,10 +379,10 @@ export function applySessionRenamePromptTransition(rt: TuiRuntime,
         renderState(rt);
         return;
     }
-    if (prompt.target.kind === "markdown_path") {
+    if (prompt.target.kind === "local_file_path") {
         renderState(rt);
         focusActiveSurface(rt);
-        if (transition.submitted) void openRightPaneDocument(rt, transition.submitted);
+        if (transition.submitted) void openRightPaneLocalFile(rt, transition.submitted);
         return;
     }
     const parent = prompt.parent;

@@ -301,7 +301,7 @@ export function createTuiTimelinePickerView(
         update(state): void {
             shownScreen = state.screen;
             box.paddingTop = state.screen === "select" && renderer.height < 30 ? 0 : 1;
-            search.box.parent?.remove(search.box.id);
+            search.box.parent?.remove(search.box);
             for (const node of nodes) {
                 if (node !== search.box) node.destroyRecursively();
             }

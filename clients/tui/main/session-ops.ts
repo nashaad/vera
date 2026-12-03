@@ -38,7 +38,7 @@ import { requestPermissionsChange } from "./pool-admission.ts";
 import { resetHistoryPaging } from "./history-paging.ts";
 import { cancelExtensionReveal } from "./extension-reveal.ts";
 import { blockQueueRecallDeparture } from "./queue-recall.ts";
-import { clearRightPane, persistRightPane, restoreRightPane } from "./right-pane.ts";
+import { clearRightPane, closeRightPanePicker, persistRightPane, restoreRightPane } from "./right-pane.ts";
 import { mainComposerContext, resetComposerContexts } from "./composer-context.ts";
 
 export function switchToClient(rt: TuiRuntime, 
@@ -47,6 +47,7 @@ export function switchToClient(rt: TuiRuntime,
     options: { readonly preserveSidebar?: boolean; readonly preserveReconnectTranscript?: boolean } = {},
 ): void {
     if (blockQueueRecallDeparture(rt)) return;
+    closeRightPanePicker(rt);
     recordSessionSwitchOutcome(rt, "completed");
     const previous = rt.client;
     cancelExtensionReveal(rt);

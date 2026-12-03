@@ -26,7 +26,7 @@ import { isStopWaitCardUpdate, stopWaitCardUpdate } from "../stop-wait.ts";
 import { cancelUpdateFromKey } from "./update-ops.ts";
 import { captureExtensionInvocation, conversationChanged } from "./extension-invocation.ts";
 import { adoptStandingNudgesState } from "../main/chrome.ts";
-import { closeRightPaneTab, cycleRightPaneTab, openRightPanePicker, retryRightPaneTab, toggleRightPaneFocus } from "./right-pane.ts";
+import { closeRightPaneTab, cycleRightPaneTab, handleRightPanePickerKey, openRightPanePicker, retryRightPaneTab, toggleRightPaneFocus } from "./right-pane.ts";
 import { renderSidebarAgent } from "../main/sidebar-pane.ts";
 import { handleTuiPermissionsConfirmKey } from "../permissions-confirm.ts";
 import { handleTuiPreferencesListKey } from "../preferences-list.ts";
@@ -147,6 +147,7 @@ export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefine
 }
 
 export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
+    if (handleRightPanePickerKey(rt, key)) return;
     const inputAt = Date.now();
     if (inputAt - rt.lastInputRecordAt >= 250) {
         rt.lastInputRecordAt = inputAt;

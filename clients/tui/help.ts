@@ -333,7 +333,7 @@ export function createTuiHelpView(renderer: RenderContext): TuiHelpView {
         },
         update(state): void {
             searching = helpPageSearchable(state) && state.focus === "search";
-            search.box.parent?.remove(search.box.id);
+            search.box.parent?.remove(search.box);
             search.box.onMouseDown = () => view.onSection?.("search");
             for (const node of nodes) {
                 node.destroyRecursively();

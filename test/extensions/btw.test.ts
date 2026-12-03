@@ -140,7 +140,7 @@ test("bare btw creates and opens a readonly hosted sidekick", async () => {
             mention: "sidekick",
             workspace: "/workspace",
             approvalMode: "readonly",
-            attachmentLifetime: "ephemeral",
+            attachmentLifetime: "durable",
             statusLabel: "btw",
             source: { type: "branch", agentId: "main" },
             hideInheritedMessages: true,
@@ -442,7 +442,7 @@ test("another btw reopens the same sidekick instead of creating one", async () =
             agentId: "side-1",
             pane: "sidebar",
             mention: "sidekick",
-            attachmentLifetime: "ephemeral",
+            attachmentLifetime: "durable",
             statusLabel: "btw",
         },
     });

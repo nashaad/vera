@@ -1,5 +1,6 @@
 import { TuiRightPaneState } from "./right-pane-state.ts";
-import { clearRightPane, closeRightPaneTab, openRightPanePicker, renderRightPaneTabs, selectRightPaneTab } from "./main/right-pane.ts";
+import { clearRightPane, closeRightPanePicker, closeRightPaneTab, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab } from "./main/right-pane.ts";
+import { scheduleRightPaneImageResize } from "./main/right-pane-image.ts";
 import { listProvidersThroughHost, loginProviderThroughHost, saveKnownProviderKeyThroughHost, saveProviderThroughHost } from "../../src/host/provider-sign-in-client.ts";
 import { openUrl } from "../../src/url-opener.ts";
 import type { SaveProviderInput } from "../../src/providers/save-provider.ts";
@@ -1470,6 +1471,7 @@ export async function startTui(
                 primary: () => rt.client,
                 sidebar: () => rt.hostedSidebar.pane,
                 sidebarMention: () => rt.hostedSidebar.mention,
+                attachments: () => rt.rightPane.tabs.flatMap((tab) => tab.kind === "chat" ? [tab] : []),
                 createAgent: rt.dependencies.createAgent,
                 branchAgent: rt.dependencies.branchAgent,
             syncAgentContext: rt.dependencies.syncAgentContext,
@@ -1717,8 +1719,8 @@ export async function startTui(
             if (!active) return;
             active = false;
             rt.transcriptResizeAnchor = undefined;
-            rt.transcript.remove(container.id);
-            container.remove(node.id);
+            rt.transcript.remove(container);
+            container.remove(node);
             container.destroy();
         };
     };
@@ -2329,6 +2331,7 @@ export async function startTui(
         onMouseDragEnd: () => rt.bodyFocus.noteDrag(),
         onMouseUp: () => {
             if (rt.bodyFocus.release(anyOverlayOpen(rt))) {
+                closeRightPanePicker(rt);
                 rt.rightPane.documentFocused = false;
                 rt.sidebar.setDocumentFocused(false);
                 setSidebarFocused(rt, false);
@@ -2347,6 +2350,7 @@ export async function startTui(
                 saveTuiSidebarWidth(columns);
             } catch {
             }
+            scheduleRightPaneImageResize(rt);
         },
         onSelectTab: (id) => selectRightPaneTab(rt, id),
         onCloseTab: (id) => closeRightPaneTab(rt, id),
@@ -2393,6 +2397,7 @@ export async function startTui(
             renderState(rt);
         },
         onLayoutChanged: () => {
+            resizeRightPanePicker(rt);
             renderJumpToBottom(rt);
             renderSidebarJump(rt);
             layoutModeToastBand(rt);
@@ -2781,6 +2786,7 @@ export async function startTui(
         rt.stopWatchingTerminal();
         rt.flightRecorder?.record({ type: "renderer_destroyed" });
         rt.shuttingDown = true;
+        closeRightPanePicker(rt);
         rt.cancelReconnectBoot?.();
         cancelExtensionReveal(rt);
         rt.subscriptionLimits.stop();
@@ -2915,6 +2921,7 @@ export async function startTui(
         rt.transcript.content.paddingLeft = rt.appearance.transcriptPaddingLeft;
         rt.transcript.wrapper.paddingRight = rt.appearance.transcriptPaddingRight;
         rt.sidebar.refit();
+        scheduleRightPaneImageResize(rt);
         if (transcriptFollowsBottom(rt)) {
             rt.pendingTranscriptScrollRestore = { scrollTop: 0, atBottom: true };
         } else {

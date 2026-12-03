@@ -418,7 +418,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     function removeBlocks(): void {
         selectionBlocks = undefined;
         for (const child of [...content.getChildren()]) {
-            content.remove(child.id);
+            content.remove(child);
         }
         appended.length = 0;
         painted.length = 0;
@@ -463,7 +463,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         isFocused: () => focused,
         setComposer(composer): void {
             if (mountedComposer === composer) return;
-            if (mountedComposer !== undefined) composerHost.remove(mountedComposer.id);
+            if (mountedComposer !== undefined) composerHost.remove(mountedComposer);
             mountedComposer = composer;
             if (composer !== undefined) composerHost.add(composer);
             composerHost.visible = composer !== undefined && mountedPicker === undefined;
@@ -471,7 +471,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         },
         setPicker(picker): void {
             if (mountedPicker === picker) return;
-            if (mountedPicker !== undefined) pickerHost.remove(mountedPicker.id);
+            if (mountedPicker !== undefined) pickerHost.remove(mountedPicker);
             mountedPicker = picker;
             if (picker !== undefined) pickerHost.add(picker);
             pickerHost.visible = picker !== undefined;
@@ -546,7 +546,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             while (appended.length > nextBlocks.length) {
                 const removed = appended.pop()!;
                 painted.pop();
-                content.remove(removed.node.id);
+                content.remove(removed.node);
             }
             blocks = appended.length;
             for (const next of nextBlocks.slice(retained)) {
@@ -579,7 +579,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             }
             while (appended.length > retained) {
                 const removed = appended.pop()!;
-                content.remove(removed.node.id);
+                content.remove(removed.node);
             }
             painted.length = 0;
             for (const block of nextBlocks.slice(retained)) {

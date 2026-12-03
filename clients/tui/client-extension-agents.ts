@@ -21,6 +21,7 @@ export interface TuiClientExtensionAgentsOptions {
     primary(): TuiAgentClient;
     sidebar(): TuiAgentPane<IdentifiedTuiAgentClient> | undefined;
     sidebarMention(): string | undefined;
+    attachments?(): readonly { readonly owner: string; readonly agentId: string; readonly mention?: string }[];
     createAgent?: (
         workspace: string,
         approvalMode?: string,
@@ -65,6 +66,11 @@ export function createTuiClientExtensionAgentsAdapter(
     options: TuiClientExtensionAgentsOptions,
 ): ClientExtensionAgentsAdapter {
     return {
+        attached(extensionId) {
+            return (options.attachments?.() ?? [])
+                .filter((attachment) => attachment.owner === extensionId)
+                .map((attachment) => ({ agentId: attachment.agentId, ...(attachment.mention === undefined ? {} : { mention: attachment.mention }) }));
+        },
         visible() {
             const primary = options.primary();
             const sidebar = options.sidebar();

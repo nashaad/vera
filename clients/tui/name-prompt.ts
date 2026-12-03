@@ -38,7 +38,7 @@ export interface TuiPoolNameTarget {
 }
 
 export interface TuiMarkdownPathTarget {
-    readonly kind: "markdown_path";
+    readonly kind: "local_file_path";
 }
 
 export type TuiNamePromptTarget = TuiSessionNameTarget | TuiPoolNameTarget | TuiMarkdownPathTarget;
@@ -203,17 +203,17 @@ export function createTuiNamePromptView(
                 shownEditorSession = state.editorSession;
             }
             const session = state.target.kind === "session";
-            const markdown = state.target.kind === "markdown_path";
-            title.content = markdown ? "Open Markdown file" : session
+            const localFile = state.target.kind === "local_file_path";
+            title.content = localFile ? "Open local file" : session
                 ? "Rename conversation"
                 : "Rename model display name";
             hint.visible = !session;
-            hint.content = markdown ? "Enter a local .md file path." : session ? "" : "Display name only; provider identity is untouched.";
-            footer.content = markdown ? "←→ move · ⏎ open · esc cancel" : "←→ move · ⏎ save · empty clears · esc cancel";
+            hint.content = localFile ? "Enter a local file path." : session ? "" : "Display name only; provider identity is untouched.";
+            footer.content = localFile ? "←→ move · ⏎ open · esc cancel" : "←→ move · ⏎ save · empty clears · esc cancel";
             updateDialogTextFieldNode(
                 entry,
                 state.value,
-                markdown ? "Path" : session ? "New name" : "Name",
+                localFile ? "Path" : session ? "New name" : "Name",
             );
         },
     };

@@ -565,7 +565,7 @@ export function createTuiModelSwitcherView(
         },
         update(state): void {
             box.width = switcherCardWidth(renderer);
-            search.box.parent?.remove(search.box.id);
+            search.box.parent?.remove(search.box);
             for (const node of nodes) node.destroyRecursively();
             nodes = [];
 

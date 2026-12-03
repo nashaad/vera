@@ -654,7 +654,7 @@ export function createTuiSettingsPickerView(
             lastRailInset = railInset;
             lastWidth = renderer.width;
             lastHeight = renderer.height;
-            search.box.parent?.remove(search.box.id);
+            search.box.parent?.remove(search.box);
             for (const node of nodes) {
                 node.destroyRecursively();
             }

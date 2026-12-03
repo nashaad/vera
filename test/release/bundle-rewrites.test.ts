@@ -8,7 +8,7 @@ import { requireOpenTuiExports, requireReleaseLoads, requireSeccompHelper, rewri
 const modules = join(import.meta.dir, "../../node_modules");
 
 test("@core release requires every expected loader", () => {
-    const names = ["opentui:index.js", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"];
+    const names = ["opentui:index.bun.js", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"];
     expect(() => requireReleaseLoads(new Set(names))).not.toThrow();
     for (const name of names) {
         expect(() => requireReleaseLoads(new Set(names.filter((item) => item !== name)))).toThrow(`Release bundle did not load ${name}`);
@@ -17,7 +17,7 @@ test("@core release requires every expected loader", () => {
 
 test("@core OpenTUI export scans reject empty or unmatched source", () => {
     const transpiler = new Bun.Transpiler({ loader: "js" });
-    for (const name of ["index.js", "testing.js"]) {
+    for (const name of ["index.bun.js", "testing.bun.js"]) {
         const path = join(modules, "@opentui/core", name);
         expect(() => requireOpenTuiExports(transpiler.scan(readFileSync(path, "utf8")).exports, path)).not.toThrow();
         expect(() => requireOpenTuiExports(transpiler.scan("const crow = 1;").exports, path)).toThrow("OpenTUI export scan found no exports");

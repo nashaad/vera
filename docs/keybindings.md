@@ -21,7 +21,7 @@ current screen. A picker may use a shortcut differently from the composer.
 | Ctrl+E | Open the conversation list. |
 | Ctrl+F | Search the conversation on screen. |
 | Ctrl+Shift+F | Search across conversations. |
-| Ctrl+X, then F | Open a Markdown file in the right pane. |
+| Ctrl+X, then F | Open the right-pane picker for chats and files. |
 | Ctrl+X, then O | Change focus between the conversation and right pane. |
 | Ctrl+X, then N / P | Select the next / previous right-pane tab. |
 | Ctrl+X, then W | Close the selected right-pane tab. |

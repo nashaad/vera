@@ -87,7 +87,7 @@ import type { TuiTimelinePickerState, TuiTimelinePickerView } from "../timeline-
 import type { TuiTipState } from "../tips-store.ts";
 import type { WorkTabState } from "../work-tab.ts";
 import type { WorkspaceSidebarState } from "../workspace-sidebar.ts";
-import type { BoxRenderable, CliRenderer, FrameBufferRenderable, MarkdownRenderable, Renderable, ScrollBoxRenderable, SyntaxStyle, TextBufferRenderable, TextRenderable, TextTableRenderable } from "@opentui/core";
+import type { BoxRenderable, CliRenderer, MarkdownRenderable, Renderable, ScrollBoxRenderable, SyntaxStyle, TextBufferRenderable, TextRenderable, TextTableRenderable } from "@opentui/core";
 import type { AsyncLocalStorage } from "node:async_hooks";
 
 export type TuiAgentCatalog = {
@@ -431,7 +431,7 @@ export interface TuiRuntime {
     hostedSidebar: TuiHostedSidebarAgent;
     rightPane: TuiRightPaneState;
     rightPaneDirectory?: string;
-    rightPaneDocumentNode: MarkdownRenderable | TextRenderable | FrameBufferRenderable | undefined;
+    rightPaneDocumentNode: Renderable | undefined;
     submitAfterImageAttachment: boolean;
     pendingQueueRecall: string | undefined;
     pendingImages: Array<{

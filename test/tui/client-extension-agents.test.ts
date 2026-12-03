@@ -33,6 +33,21 @@ test("extension agents expose the current primary and sidebar snapshot", () => {
     ]);
 });
 
+test("an extension sees only its own attached chats", () => {
+    const adapter = createTuiClientExtensionAgentsAdapter({
+        primary: () => agent("main"),
+        sidebar: () => undefined,
+        sidebarMention: () => undefined,
+        attachments: () => [
+            { owner: "one", agentId: "side", mention: "sidekick" },
+            { owner: "other", agentId: "private", mention: "peer" },
+        ],
+        async adoptAgent() {},
+    });
+    expect(adapter.attached!("one")).toEqual([{ agentId: "side", mention: "sidekick" }]);
+    expect(adapter.attached!("other")).toEqual([{ agentId: "private", mention: "peer" }]);
+});
+
 test("a synchronized context result updates the visible side pane", async () => {
     const synchronized: unknown[] = [];
     const adapter = createTuiClientExtensionAgentsAdapter({

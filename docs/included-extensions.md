@@ -43,7 +43,7 @@ included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
 Use `/btw` for a read-only side conversation that can refer to the primary
 conversation. `/btw <message>` opens it and sends the message. `/btw close`
 closes its pane, and so does plain `/close` or Ctrl+W while that pane is
-focused. Its pane is temporary.
+focused. In the terminal, its tab is restored with the main conversation.
 
 The [desktop app](desktop.md#chat-tabs) offers `/btw` in a session's composer
 while `vera.btw` is on. It opens the same readonly sidekick, branched from the
@@ -61,10 +61,11 @@ attachments survive restart, and the conversation is available in `/resume`.
 
 Side conversations and read-only Markdown files share the right pane. To open a
 Markdown file, press Ctrl+X, release Ctrl, then F, or click the pane's `+`.
-Choose a file mentioned in the conversation or enter a local `.md` path. The
+The sidebar lists related chats and files mentioned in the conversation. Choose
+a file or enter a local path. The
 file opens rendered and cannot be edited there. Selecting a local text or image
-link in the transcript also opens a read-only tab. An image tab draws a still
-preview in color when the terminal has Unicode block characters; otherwise it
+link in the transcript also opens a read-only tab. An image tab uses terminal
+graphics when available, or colored Unicode blocks when supported. Otherwise it
 shows the path and a message. An animated GIF keeps its first frame, and an
 animated WebP cannot be decoded here.
 
@@ -74,10 +75,10 @@ and R retries an unavailable tab. You can also select or close a tab with the
 mouse. Ctrl+\ cycles split and single-pane layouts when a side conversation is
 open.
 
-Durable side conversations and file tabs reopen in their saved order with the
-main conversation. A tab that cannot reopen stays available to retry; temporary
-side conversations are not restored. `/btw` opens and focuses its sidekick even
-when a file is selected.
+Side conversations and file tabs reopen in their saved order with the main
+conversation. A tab that cannot reopen stays available to retry, including a
+temporary conversation that has expired. `/btw` creates a durable side
+conversation and opens and focuses it even when a file is selected.
 
 `@sidekick`, `@peer`, and `@vera` address the currently visible conversation;
 `@all` addresses both visible conversations.
