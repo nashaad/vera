@@ -6,6 +6,7 @@ import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 import { createPageBundle } from "./page-bundle.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
+import { notesClient } from "./notes-client.ts";
 import { MAX_NOTE_BYTES } from "./limits.ts";
 import { SEARCH_LIMIT_MESSAGE } from "./search-query.ts";
 
@@ -101,7 +102,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             }
             try {
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
-                const result = await page.host.request(name, payload, signal);
+                const result = await notesClient(page).request(name, payload, signal);
                 const refusal = decodePageRefusal(result);
                 if (refusal !== undefined) return Response.json({ error: refusal.message }, {
                     status: refusal.status,

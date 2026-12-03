@@ -361,7 +361,11 @@ focus and you have not moved focus elsewhere. Leaving the page sends unsaved tex
 desktop quit, open extension pages have up to 500 ms to finish their requests.
 A request may not finish if Vera is unavailable, or if the leaving change is
 too large for the browser's keepalive limit. Notes are stored locally in the
-Vera home. A note can hold up to 1 MiB of text. If the list cannot load because
+Vera home. A note can hold up to 1 MiB of text. Note reads and saves run in a
+separate process named `vera-notes`, which the host starts on the first Notes
+request and stops when it stops, so a long Notes request does not hold up
+sessions. If that process stops, the next request starts it again; after five
+stops within a minute, Notes requests fail with a message to check the host log. If the list cannot load because
 the connection is unavailable, check the connection and try again. If a
 selected note is no longer available, choose another note or create one. The
 current editor stays open.

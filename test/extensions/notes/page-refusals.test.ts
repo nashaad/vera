@@ -10,6 +10,7 @@ import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
+import { fakeNotesHost } from "./notes-process-fake.ts";
 
 test("@core Notes routes classify real store refusals across the page boundary", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-refusal-"));
@@ -89,24 +90,6 @@ test("@core Notes routes classify real store refusals across the page boundary",
         expect(failedBody.status).toBe(500);
         expect(await failedBody.json()).toEqual({ error: "body stream failed" });
 
-        const originalUpload = handlers.get("image-upload-start")!;
-        handlers.set("image-upload-start", () => { throw new SyntaxError("internal failure"); });
-        try {
-            await check("upload-start", {}, 500, "Notes request failed.");
-        } finally {
-            handlers.set("image-upload-start", originalUpload);
-        }
-        const originalExport = handlers.get("export-meta")!;
-        handlers.set("export-meta", () => ({ ready: false }));
-        try {
-            const invalidExport = new Request(`http://localhost/export?doc=${created.id}&check=1`);
-            const response = await routes.get("export")!(invalidExport, new URL(invalidExport.url));
-            expect(response.status).toBe(500);
-            expect(await response.json()).toEqual({ error: "Invalid note export information." });
-        } finally {
-            handlers.set("export-meta", originalExport);
-        }
-
         const external = { signal, origin: { kind: "annex-page-server" } as const, caller: "acme.editor" };
         try {
             await handlers.get("rename")!({ id: "absent", title: "Lost" }, external);
@@ -144,5 +127,31 @@ test("@core Notes routes classify real store refusals across the page boundary",
         await stopPage();
         await dispose?.();
         rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("Notes routes hide internal failures and refuse invalid export information", async () => {
+    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const stopPage = activatePage({
+        storage: { profile: "/unused", machine: "/unused" },
+        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        host: fakeNotesHost((name) => {
+            if (name === "image-upload-start") throw new SyntaxError("internal failure");
+            if (name === "export-meta") return { ready: false };
+            throw new Error("unexpected request");
+        }),
+    } as never);
+    try {
+        const upload = new Request("http://localhost/upload-start", { method: "POST", body: "{}" });
+        const failed = await routes.get("upload-start")!(upload, new URL(upload.url));
+        expect(failed.status).toBe(500);
+        expect(await failed.json()).toEqual({ error: "Notes request failed." });
+        expect(failed.headers.get("cache-control")).toBe("no-store");
+        const invalidExport = new Request("http://localhost/export?doc=crow&check=1");
+        const response = await routes.get("export")!(invalidExport, new URL(invalidExport.url));
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: "Invalid note export information." });
+    } finally {
+        await stopPage();
     }
 });

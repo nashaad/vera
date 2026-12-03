@@ -6,6 +6,7 @@ import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
 import { pageRefusal } from "../../../extensions/notes/page-refusal.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import { fakeNotesHost } from "./notes-process-fake.ts";
 
 const token = "a".repeat(64);
 
@@ -13,7 +14,7 @@ function setup(requestHost: (name: string, payload: any) => unknown) {
     const root = mkdtempSync(join(tmpdir(), "notes-export-route-"));
     const routes = new Map<string, VeraAnnexRouteHandler>();
     installImageRoutes({ storage: { profile: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, payload: unknown) => requestHost(name, payload) } } as never);
+        host: fakeNotesHost((name, payload) => requestHost(name, payload)) } as never);
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
         const url = new URL(request.url);
         return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });
@@ -116,12 +117,12 @@ test("cancelling an export closes its snapshot", async () => {
     let closed = 0;
     const routes = new Map<string, VeraAnnexRouteHandler>();
     installImageRoutes({ storage: { profile: "/unused" }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string) => {
+        host: fakeNotesHost(async (name) => {
             if (name === "export-meta") return { name: "crow.md", title: "Crow", rev: 1, textSize: 1, token };
             if (name === "export-close") { closed++; return { ok: true }; }
             if (name === "export-chunk") return { data: "eA==", next: null };
             throw new Error("unexpected request");
-        } } } as never);
+        }) } as never);
     const request = new Request("http://localhost/export?doc=crow");
     const response = await routes.get("export")!(request, new URL(request.url));
     await response.body!.cancel();

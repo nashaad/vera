@@ -1,44 +1,31 @@
-import type { VeraExtensionApi } from "../../src/sdk/extensions.ts";
-import type { NotesRuntime } from "./runtime.ts";
+import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
+import { NotesProcess } from "./notes-process.ts";
+import { NOTES_REQUESTS } from "./request-names.ts";
 
-const REQUESTS = [
-    "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
-    "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
-    "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "resolve-link",
-    "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
-    "conflicts", "resolve",
-] as const;
-
-export type NotesRequestName = (typeof REQUESTS)[number];
+export type { NotesRequestName } from "./request-names.ts";
 
 export function activate(vera: VeraExtensionApi): void {
-    let opened: NotesRuntime | undefined;
-    let opening: Promise<NotesRuntime> | undefined;
-    let disposed = false;
-
-    function open(): Promise<NotesRuntime> {
-        if (opening === undefined) {
-            opening = import("./runtime.ts").then(({ openNotes }) => {
-                if (disposed) throw new Error("Notes extension is closed");
-                opened = openNotes(vera.storage.profile);
-                return opened;
-            }).catch((error: unknown) => {
-                opening = undefined;
-                throw error;
-            });
-        }
-        return opening;
+    let notes: NotesProcess | undefined;
+    let closed = false;
+    const process = (): NotesProcess => {
+        if (closed) throw new Error("Notes extension is closed");
+        return notes ??= new NotesProcess({ profile: vera.storage.profile });
+    };
+    for (const name of NOTES_REQUESTS) {
+        vera.requests.handle(name, async (payload, context) => await process().request(name, payload, context));
     }
-
-    for (const name of REQUESTS) {
-        vera.requests.handle(name, (payload, context) => {
-            if (opened !== undefined) return opened.handle(name, payload, context);
-            return open().then((runtime) => runtime.handle(name, payload, context));
-        });
-    }
-    vera.onDispose(() => {
-        disposed = true;
-        opened?.dispose();
-        opened = undefined;
+    vera.requests.handle("endpoint", async (_payload, context) => {
+        if (!fromNotesPage(context)) throw new Error("The Notes endpoint is only for Notes pages");
+        const endpoint = await process().endpoint(context);
+        return { url: endpoint.url, token: endpoint.token };
     });
+    vera.onDispose(async () => {
+        closed = true;
+        await notes?.dispose();
+    });
+}
+
+function fromNotesPage(context: VeraExtensionRequestContext | undefined): boolean {
+    const origin = context?.origin;
+    return origin?.kind === "extension-page" && origin.extensionId === "vera.notes";
 }

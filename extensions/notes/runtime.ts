@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { validateConflictUpdates } from "./conflict-updates.ts";
-import type { NotesRequestName } from "./extension.ts";
+import type { NotesRequestName } from "./request-names.ts";
 import { ImageHost } from "./image-host.ts";
 import type { VeraExtensionRequestContext, VeraExtensionRequestHandler } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";

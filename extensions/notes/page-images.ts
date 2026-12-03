@@ -12,6 +12,7 @@ import { PortableFilePaths } from "./portable-paths.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import { zipStream, type ZipEntry } from "./zip-stream.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
+import { notesClient } from "./notes-client.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 
 const JSON_LIMIT = MAX_NOTE_BYTES * 6 + 256 * 1024;
@@ -296,7 +297,7 @@ async function uploadResult(page: VeraAnnexPageApi, value: unknown, signal: Abor
 }
 
 async function host(page: VeraAnnexPageApi, name: string, value: unknown, signal: AbortSignal): Promise<JsonValue> {
-    const result = await page.host.request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    const result = await notesClient(page).request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
     const refusal = decodePageRefusal(result);
     if (refusal === undefined) return result;
     if (Object.hasOwn(HOST_VALIDATION_ERRORS, refusal.message)) {

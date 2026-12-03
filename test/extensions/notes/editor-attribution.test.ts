@@ -94,7 +94,7 @@ test("@core Notes attributes create, restore and resolution to the verified orig
             ["restore", { id: note.id, rev: 1 }],
             ["resolve", { conflict: late.conflicts[0]!.id, choice: "theirs" }],
         ] as const) {
-            expect(() => handlers.get(name)!(payload, { signal, origin: { kind: "host" } })).toThrow("Notes save requires an identified origin");
+            await expect(handlers.get(name)!(payload, { signal, origin: { kind: "host" } })).rejects.toThrow("Notes save requires an identified origin");
         }
     } finally {
         if (dispose !== undefined) await dispose();
@@ -124,7 +124,7 @@ test("Notes paragraph revisions use the host-verified origin", async () => {
             ["resolve", { conflict: 1, choice: "mine" }],
         ] as const;
         for (const [name, payload] of writeRequests) {
-            expect(() => handlers.get(name)!(payload, { signal } as never)).toThrow("Notes save requires an identified origin");
+            await expect(handlers.get(name)!(payload, { signal } as never)).rejects.toThrow("Notes save requires an identified origin");
         }
         const assigned = await handlers.get("block-id")!(
             { id: note.id, base_rev: 1, paragraph: 0, author: "person" }, editor,
@@ -171,7 +171,7 @@ test("Notes refuses an absent, unknown, or incomplete save origin", async () => 
             { signal, origin: { kind: "extension-page", extensionId: "other.editor", pageId: "notes" } },
             { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "other" } },
         ]) {
-            expect(() => save(payload, context as never)).toThrow("Notes save requires an identified origin");
+            await expect(save(payload, context as never)).rejects.toThrow("Notes save requires an identified origin");
         }
         expect(await handlers.get("read")!({ id: note.id }, page)).toEqual({ rev: 1, title: "Chart", text: "first" });
     } finally {

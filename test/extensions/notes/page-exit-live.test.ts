@@ -64,7 +64,8 @@ async function withPage(text: string, gate: "before" | "after" | "leavingAfter" 
     try {
         const runtimeModule = "../../../extensions/notes/extension.ts";
         const pageModule = "../../../extensions/notes/page-server.ts";
-        const [{ activate }, { activatePage }] = await Promise.all([import(runtimeModule), import(pageModule)]);
+        const fakeModule = "./notes-process-fake.ts";
+        const [{ activate }, { activatePage }, { fakeNotesHost }] = await Promise.all([import(runtimeModule), import(pageModule), import(fakeModule)]);
         activate({
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { closeRuntime = callback; },
@@ -73,7 +74,7 @@ async function withPage(text: string, gate: "before" | "after" | "leavingAfter" 
         closePage = activatePage({
             storage: { profile: root, machine: root },
             route: (name: string, handler: RouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => {
+            host: fakeNotesHost(async (name: string, payload: JsonValue) => {
                 const input = payload as Record<string, unknown>;
                 const wait = name === "save" && input.editor !== undefined && !delayed && gate !== "none"
                     && (gate !== "leavingAfter" || input.change !== undefined);
@@ -87,7 +88,7 @@ async function withPage(text: string, gate: "before" | "after" | "leavingAfter" 
                 });
                 if (wait && (gate === "after" || gate === "leavingAfter")) { markStarted(); await blocked; }
                 return result;
-            } },
+            }),
         } as never);
         const post = async (name: string, payload: JsonValue): Promise<any> => {
             const request = new Request(`http://notes.test/${name}`, { method: "POST", body: JSON.stringify(payload) });

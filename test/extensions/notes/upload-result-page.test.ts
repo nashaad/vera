@@ -7,6 +7,7 @@ import { pageRefusal } from "../../../extensions/notes/page-refusal.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import { UPLOAD_OPEN_CONFLICTS_ERROR } from "../../../extensions/notes/upload-errors.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import { fakeNotesHost } from "./notes-process-fake.ts";
 
 test("upload finish reassembles a large host result", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-result-page-"));
@@ -17,13 +18,13 @@ test("upload finish reassembles a large host result", async () => {
     installImageRoutes({
         storage: { profile: root },
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, input: { offset: number }) => {
+        host: fakeNotesHost(async (name, input: { offset: number }) => {
             if (name === "image-upload-start") return { uploadId: "upload" };
             if (name === "image-upload-finish") return { resultToken: token, resultBytes: data.length };
             if (name !== "image-upload-result") throw new Error("unexpected request");
             const end = Math.min(input.offset + 65536, data.length);
             return { data: data.subarray(input.offset, end).toString("base64"), next: end === data.length ? null : end };
-        } },
+        }),
     } as never);
     const call = async (name: string, value: unknown) => {
         const url = new URL(`http://localhost/${name}`);
@@ -46,10 +47,10 @@ test("upload routes preserve the open-conflict refusal", async () => {
     installImageRoutes({
         storage: { profile: root },
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string) => {
+        host: fakeNotesHost(async (name) => {
             if (name === "image-upload-abort") return {};
             return pageRefusal(new NotesRefusal(UPLOAD_OPEN_CONFLICTS_ERROR, 409));
-        } },
+        }),
     } as never);
     try {
         for (const [name, body] of [
