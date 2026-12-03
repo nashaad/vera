@@ -10,6 +10,7 @@ import {
 } from "./model.ts";
 import { canOpenTab, findContainer, findView, resolveLayout, type ResolvedLayout } from "./resolve.ts";
 import { dropTabs, nextTabId } from "./tabs.ts";
+import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
 
 export type ViewDestination =
     | { readonly container: string; readonly index?: number }
@@ -94,7 +95,7 @@ export function reduceLayout(
         case "resetContainer":
             return resetContainer(state, registry, action.container);
         case "resetLayout":
-            return defaultLayout();
+            return state.center === undefined ? defaultLayout() : { ...defaultLayout(), center: state.center, tabSeq: state.tabSeq };
     }
 }
 
@@ -155,7 +156,7 @@ function addTab(
     background = false,
 ): LayoutState {
     if (!canOpenTab(layout, containerId)) return state;
-    if (requested !== undefined && state.tabs.some((tab) => tab.id === requested)) return state;
+    if (requested !== undefined && (state.center?.id === requested || state.tabs.some((tab) => tab.id === requested))) return state;
     const fresh = nextTabId(state);
     const tab: PaneTab = { id: requested ?? fresh.id, container: containerId };
     const added = {
@@ -256,6 +257,10 @@ function moveView(
     const registered = registry.views.find((candidate) => candidate.id === viewId);
     const from = view === undefined ? undefined : findContainer(layout, view.container);
     if (view === undefined || registered === undefined || from === undefined) return state;
+    if (viewId === CORE_VIEWS.chat) {
+        const destination = "container" in to ? findContainer(layout, to.container)?.location : to.location;
+        if (destination !== "rightPane") return state;
+    }
 
     let next = state;
     let targetId: string;
@@ -321,6 +326,7 @@ function moveContainer(
     location: LocationId,
     index: number | undefined,
 ): LayoutState {
+    if (containerId === CORE_CONTAINERS.chat && location !== "rightPane") return state;
     const layout = resolveLayout(state, registry);
     const container = findContainer(layout, containerId);
     if (container === undefined) return state;

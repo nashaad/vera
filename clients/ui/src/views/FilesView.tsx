@@ -13,6 +13,8 @@ import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
 import { Sash } from "../workbench/Sash.tsx";
 import { WindowFillButton } from "../workbench/WindowFillButton.tsx";
+import { useViewMenu } from "../workbench/view-menu.tsx";
+import { useWorkbench } from "../workbench/context.tsx";
 import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
 import type { ViewProps } from "./env.tsx";
 import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
@@ -53,7 +55,8 @@ export function FilesView({ visible }: ViewProps) {
     const { route } = useRouter();
     const session = useActiveSession();
     const newChat = useNewChatFolder();
-    const source = filesSource(route, session, newChat);
+    const rightPane = useWorkbench().layout.locations.rightPane;
+    const source = filesSource(route, session, newChat, rightPane);
     if (source.kind === "empty") return <p className="view-empty">{source.reason}</p>;
     const key = source.kind === "session" ? `${source.session.agentId}:${source.folder}` : JSON.stringify(["new-chat", source.folder]);
     return <FolderFiles key={key} source={source} draftKey={key} visible={visible} />;
@@ -84,6 +87,7 @@ function collapseAll(model: FilesTreeModel | undefined): void {
 }
 
 function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
+    const viewMenu = useViewMenu();
     const { bridge, folder } = source;
     const session = source.kind === "session" ? source.session : undefined;
     const draftSession = fileDraftSession(draftKey, session?.agentId, folder);
@@ -281,7 +285,7 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
                 onClose={closeTab}
             />
             {fileTabs.notice === undefined ? null : <p className="file-preview-note" role="status">{fileTabs.notice}</p>}
-            <div className="file-preview-bar">
+            <div className="file-preview-bar" data-view-menu-header draggable={viewMenu?.headerDraggable === true}>
                 <span className="file-preview-path" title={opened}>{opened ? pathUnder(folder, opened) : "Files"}</span>
                 <button
                     type="button"

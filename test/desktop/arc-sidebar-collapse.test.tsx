@@ -38,11 +38,12 @@ function RouteState() {
 }
 
 function Shell({ source }: { readonly source: ArcSavedFilterSource }) {
-    const { loaded, layout, dispatch, run, commands } = useLayout(unavailable);
+    const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable);
     const [formOpen, setFormOpen] = useState(true);
     if (!loaded) return null;
     return <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden, openMenu: () => {} }}>
-        <RouterProvider commands={commands} layoutDispatch={dispatch}>
+        <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
+            dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={{ connection: { phase: "starting" } } as ViewEnvironment}>
                 <SidebarNav savedFilterSource={source} />
                 {formOpen ? <ArcTaskFilterSaveForm name="Crow maps" filter={{}} display={defaultArcDisplay("tasks")}

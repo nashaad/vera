@@ -62,6 +62,7 @@ export interface RouterState {
 
 export type RouterAction =
     | { readonly type: "navigate"; readonly route: Route }
+    | { readonly type: "replace"; readonly route: Route }
     | { readonly type: "back" }
     | { readonly type: "forward" }
     | { readonly type: "reset" };
@@ -154,6 +155,11 @@ export function reduceRouter(state: RouterState, action: RouterAction): RouterSt
             return canGoBack(state) ? { ...state, cursor: state.cursor - 1 } : state;
         case "forward":
             return canGoForward(state) ? { ...state, cursor: state.cursor + 1 } : state;
+        case "replace": {
+            const history = [...state.history];
+            history[state.cursor] = action.route;
+            return { ...state, history };
+        }
         case "navigate": {
             if (sameRoute(currentRoute(state), action.route)) return state;
             // Going somewhere new drops the forward entries, as a browser does.

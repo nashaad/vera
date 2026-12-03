@@ -16,9 +16,9 @@ test("@core dirty Arc drafts guard navigation and window unload until confirmed"
     const release = registerArcDraft({ isDirty: () => dirty, isSaving: () => saving, discard: () => { dirty = false; } });
     const task = { kind: "arcTask", taskId: "one" } as const;
     const state = reduceRouter(INITIAL_ROUTER, { type: "navigate", route: task });
-    expect(arcNavigationNeedsWarning(state, { type: "navigate", route: task })).toBe(false);
-    expect(arcNavigationNeedsWarning(state, { type: "navigate", route: { kind: "arcTasks" } })).toBe(true);
-    expect(arcNavigationNeedsWarning(state, { type: "back" })).toBe(true);
+    expect(arcNavigationNeedsWarning(state, reduceRouter(state, { type: "navigate", route: task }))).toBe(false);
+    expect(arcNavigationNeedsWarning(state, reduceRouter(state, { type: "navigate", route: { kind: "arcTasks" } }))).toBe(true);
+    expect(arcNavigationNeedsWarning(state, reduceRouter(state, { type: "back" }))).toBe(true);
 
     let prevented = false;
     const event = { returnValue: "value", preventDefault: () => { prevented = true; } } as unknown as BeforeUnloadEvent;
@@ -33,7 +33,7 @@ test("@core dirty Arc drafts guard navigation and window unload until confirmed"
     saving = false;
     expect(discardArcDraft()).toBe(true);
     expect(arcDraftIsDirty()).toBe(false);
-    expect(arcNavigationNeedsWarning(state, { type: "back" })).toBe(false);
+    expect(arcNavigationNeedsWarning(state, reduceRouter(state, { type: "back" }))).toBe(false);
     expect(guardArcUnload(event)).toBe(false);
     release();
     unsubscribe();

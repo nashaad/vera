@@ -148,7 +148,7 @@ try {
     await page.keyboard.type("Usage");
     await until("Usage under Pages", async () => (await page.locator(".palette-row", { hasText: "Usage" }).count()) > 0);
     await page.keyboard.press("Enter");
-    await page.locator("[data-location=\"rightPane\"] iframe.browser-frame").waitFor({ timeout: 30_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) iframe[title="Usage"]').waitFor({ timeout: 30_000 });
     if (await tabsOf("core.browser").count() !== 2) throw new Error("A page of Vera's own opened a third Browser tab.");
     if (await tabsOf("page:/usage").count() !== 1) throw new Error("Usage did not open its own pane tab.");
     if (await webPages() !== 1) throw new Error("A page of Vera's own closed the web page.");

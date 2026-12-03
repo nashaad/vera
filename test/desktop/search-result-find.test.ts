@@ -50,13 +50,13 @@ function request(entryId: string | null = "entry-2"): SearchResultFindRequest {
 function fixture() {
     const app = new ElementFixture(null);
     const sidebar = new ElementFixture(app);
-    const main = new ElementFixture(app, ["session-page"], { "data-pane": "main" });
+    const main = new ElementFixture(app, ["session-page"], { "data-pane": "chat:0", "data-center": "true" });
     const transcript = new ElementFixture(main, ["transcript-scroll"], { "data-session": "session-1" });
     const first = new ElementFixture(transcript, [], { "data-find-entry": "entry-1#0" });
     const collision = new ElementFixture(transcript, [], { "data-find-entry": "entry-2#1#0" });
     const target = new ElementFixture(transcript, [], { "data-find-entry": "entry-2#3" });
     const nested = new ElementFixture(target);
-    const right = new ElementFixture(app, ["session-page"], { "data-pane": "chat:0" });
+    const right = new ElementFixture(app, ["session-page"], { "data-pane": "main", "data-center": "false" });
     const rightTranscript = new ElementFixture(right, ["transcript-scroll"], { "data-session": "session-1" });
     const rightTarget = new ElementFixture(rightTranscript, [], { "data-find-entry": "entry-2#0" });
     return { sidebar, first, collision, nested, rightTarget };
@@ -74,11 +74,11 @@ test("@core a content result waits for its own loaded main session once", () => 
     pending.set(content!);
     pending.routeChanged({ kind: "session", agentId: "session-1", title: "Crow" });
     const preservePosition = () => {};
-    expect(searchResultFindReady("session-1", "main", { agentId: "session-1", loaded: false }, preservePosition)).toBeUndefined();
-    expect(searchResultFindReady("session-1", "main", { agentId: "other", loaded: true }, preservePosition)).toBeUndefined();
-    expect(searchResultFindReady("session-1", "chat:0", { agentId: "session-1", loaded: true }, preservePosition)).toBeUndefined();
+    expect(searchResultFindReady("session-1", true, { agentId: "session-1", loaded: false }, preservePosition)).toBeUndefined();
+    expect(searchResultFindReady("session-1", true, { agentId: "other", loaded: true }, preservePosition)).toBeUndefined();
+    expect(searchResultFindReady("session-1", false, { agentId: "session-1", loaded: true }, preservePosition)).toBeUndefined();
     expect(pending.take("other")).toBeUndefined();
-    const ready = searchResultFindReady("session-1", "main", { agentId: "session-1", loaded: true }, preservePosition);
+    const ready = searchResultFindReady("session-1", true, { agentId: "session-1", loaded: true }, preservePosition);
     expect(isSearchResultFindReady(ready)).toBe(true);
     expect(ready?.preservePosition).toBe(preservePosition);
     expect(pending.take(ready!.agentId)).toEqual(content);
@@ -107,7 +107,7 @@ test("@core the clicked entry is current instead of an earlier window or session
 
 test("a match inside an open shadow root retains its transcript entry", () => {
     const app = new ElementFixture(null);
-    const page = new ElementFixture(app, ["session-page"], { "data-pane": "main" });
+    const page = new ElementFixture(app, ["session-page"], { "data-pane": "chat:0", "data-center": "true" });
     const transcript = new ElementFixture(page, ["transcript-scroll"], { "data-session": "session-1" });
     const first = new ElementFixture(transcript, [], { "data-find-entry": "entry-1" });
     const target = new ElementFixture(transcript, [], { "data-find-entry": "entry-2#0" });

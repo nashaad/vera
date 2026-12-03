@@ -64,10 +64,20 @@ export interface GeneratedContainer {
 // The most tabs the right pane holds, of every kind together.
 export const MAX_TABS = 16;
 
-// One tab in the right pane. Its container is the kind of the tab; two tabs can share one.
+export interface SavedTabSession {
+    readonly kind: "session" | "help";
+    readonly agentId: string;
+    readonly title: string;
+    readonly folder?: string;
+    readonly chat: boolean;
+}
+
+// A content instance keeps its id when its placement changes.
 export interface PaneTab {
     readonly id: string;
     readonly container: string;
+    readonly restoreSession?: true;
+    readonly session?: SavedTabSession;
 }
 
 // The saved layout holds only what the person changed, plus explicit order lists.
@@ -80,6 +90,7 @@ export interface LayoutState {
     readonly viewContainer: Readonly<Record<string, string>>;
     readonly viewOrder: Readonly<Record<string, readonly string[]>>;
     readonly hiddenContainers: readonly string[];
+    readonly center?: PaneTab;
     // The right pane's tabs in strip order; its `active` in `locations` is the id of one of them.
     // The other locations show every container and have no tabs.
     readonly tabs: readonly PaneTab[];

@@ -110,10 +110,10 @@ try {
     await app.evaluate(() => globalThis.releaseAnnexReads());
     await waitForAnnexPages(page, app);
     if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("An early loopback address opened after the annex was read.");
-    if (await pane.locator("iframe:visible").count() !== 0) throw new Error("An early annex address opened without being retried.");
+    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').count() !== 0) throw new Error("An early annex address opened without being retried.");
     await openNative(earlyUsageUrl, page, app);
-    await pane.locator('iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
-    const retriedUrl = await pane.locator('iframe[title="Usage"]:visible').getAttribute("src");
+    await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
+    const retriedUrl = await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').getAttribute("src");
     if (!retriedUrl?.includes("attempt=early")) throw new Error(`The retried annex address loaded ${retriedUrl}.`);
 
     await app.evaluate(() => globalThis.holdAnnexReads());
@@ -125,19 +125,19 @@ try {
     await openNative(earlyUsageUrl, page, app);
     await openNative(siteUrl, page, app);
     if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("A loopback address opened while the annex was being rediscovered.");
-    if (await pane.locator('iframe[title="Usage"]:visible').count() !== 0) throw new Error("The stale annex page opened during reconnect.");
+    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').count() !== 0) throw new Error("The stale annex page opened during reconnect.");
     await app.evaluate(() => globalThis.releaseAnnexReads());
     await waitForAnnexPages(page, app);
     if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("A reconnect address opened without being retried.");
     await openNative(earlyUsageUrl, page, app);
-    await pane.locator('iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
 
     const openPage = async (label, expectedPath) => {
         await openPalette(page, app, label);
         await page.locator(".palette-row", { hasText: label }).first().click();
-        const frame = pane.locator("iframe:visible").first();
+        const frame = page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').first();
         await frame.waitFor({ timeout: 15_000 });
-        await pane.getByRole("button", { name: "Reload" }).waitFor();
+        await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden])').getByRole("button", { name: "Reload" }).waitFor();
         if (await pane.getByRole("textbox", { name: "Address" }).count() !== 0) throw new Error(`${label} opened in the Browser instead of as a Vera page.`);
         if (await pane.getByRole("button", { name: "Select element" }).count() !== 0) throw new Error(`${label} offers Browser annotation controls.`);
         const source = await frame.getAttribute("src");
@@ -145,7 +145,7 @@ try {
     };
 
     await openPage("Usage", "/usage");
-    const usageFrame = pane.locator("iframe:visible").first();
+    const usageFrame = page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').first();
     await usageFrame.evaluate((frame) => { frame.dataset.reloadProof = "before"; });
     await press(app, "R", [MODIFIER]);
     await until("shortcut reloads the active app page", async () => await usageFrame.getAttribute("data-reload-proof") === null);
@@ -159,8 +159,8 @@ try {
 
     const directUrl = `http://127.0.0.1:${annexPort}/usage?session=fixture&artifact=example`;
     const browserPane = await openNative(directUrl, page, app);
-    await until("typed Vera URL returned to the app page", async () => await browserPane.locator("iframe:visible").count() === 1);
-    const appPageUrl = await browserPane.locator("iframe:visible").getAttribute("src");
+    await until("typed Vera URL returned to the app page", async () => await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').count() === 1);
+    const appPageUrl = await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').getAttribute("src");
     if (!appPageUrl?.includes("session=fixture") || !appPageUrl.includes("artifact=example")) throw new Error(`The typed app URL lost its query: ${appPageUrl}`);
     if (await browserPane.getByRole("textbox", { name: "Address" }).count() !== 0) throw new Error("A typed Vera URL remained in the Browser.");
     if (await browserPane.getByRole("button", { name: "Select element" }).count() !== 0) throw new Error("A Vera page offers annotation controls.");

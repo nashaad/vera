@@ -42,16 +42,20 @@ export interface ConversationProps {
     readonly agentId: string;
     // The connection this conversation reads and writes; each place that shows one has its own.
     readonly pane: SessionPane;
+    readonly primary?: boolean;
+    readonly center?: boolean;
+    readonly visible?: boolean;
     // What the session is called and where it runs until the session list carries its row.
     readonly title: string;
     readonly workspace: string | undefined;
     readonly chat: boolean;
     readonly rail?: ReactNode;
     readonly onState?: (state: ConversationState) => void;
+    readonly onHelpSelected?: () => void;
 }
 
 // One session's transcript, request cards and composer. The page and each Chat tab show it.
-export function Conversation({ bridge, agentId, pane, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState }: ConversationProps) {
+export function Conversation({ bridge, agentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
     const { connection, refreshSessions } = useViewEnvironment();
     const connected = connection.phase === "attached";
     const { run } = useWorkbench();
@@ -59,9 +63,9 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     const onShow = useCallback((target: string) => {
         showTarget(target, run);
     }, [run]);
-    // Only the session the main area shows opens page tabs; a Chat tab's or a subagent's notices stay in their own view.
+    // Only the primary session opens page tabs for live notices.
     const noticePage = useNoticePage();
-    const { watch, loadOlder, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, pane === "main" ? noticePage : undefined);
+    const { watch, loadOlder, send, ended: closedByHost, reattach, start } = useSessionWatch(bridge, agentId, connected, pane, onShow, primary ? noticePage : undefined);
     const agentStart = useStartAgent(bridge, agentId, watch.phase === "attached", send, pane);
     const helpRefused = agentStart.name === HELP_AGENT ? agentStart.refused : undefined;
     // The host ended this session's watch while it moved; open it again and read the row's new folder.
@@ -87,9 +91,9 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     const [attachEnabled, setAttachEnabled] = useState(false);
 
     useLayoutEffect(() => {
-        const ready = searchResultFindReady(agentId, pane, watch, scroller.preservePosition);
+        const ready = searchResultFindReady(agentId, center, watch, scroller.preservePosition);
         if (ready !== undefined) run(FIND_SHORTCUT.command, ready);
-    }, [agentId, pane, run, scroller.preservePosition, watch.agentId, watch.loaded]);
+    }, [agentId, center, run, scroller.preservePosition, watch.agentId, watch.loaded]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (event.defaultPrevented || event.key !== "Escape" || event.ctrlKey || event.metaKey
@@ -109,6 +113,9 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     useEffect(() => {
         onState?.({ title, folder, chat, watch, send, start });
     }, [onState, title, folder, chat, watch, send, start]);
+    useEffect(() => {
+        if (agentStart.name === HELP_AGENT && agentStart.selected) onHelpSelected?.();
+    }, [agentStart, onHelpSelected]);
 
     const ended = watchEnded(watch);
     const startable = canStart(watch);
@@ -133,7 +140,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
                     {blocks.length === 0 ? (
                         watchOpening(watch) ? null : <p className="transcript-empty">Nothing has been said in this session yet.</p>
                     ) : (
-                        <SubagentCardsProvider parentId={agentId} blocks={blocks} enabled={pane === "main"}>
+                        <SubagentCardsProvider parentId={agentId} blocks={blocks} enabled={primary}>
                             <Transcript
                                 sessionId={agentId}
                                 blocks={blocks}
@@ -163,7 +170,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
                         requests={watch.requests}
                         send={send}
                         running={running}
-                        {...paneAnswerContext(pane, watch.approval)}
+                        {...paneAnswerContext(pane, watch.approval, primary)}
                     />
                     <QueueStrip queue={watch.queue} onRelease={() => send(releaseQueuedCommand("one"))} />
                 </div>
@@ -172,7 +179,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
     );
 
     return (
-        <div className="session-page" data-pane={pane} onKeyDown={onKeyDown}>
+        <div className="session-page" data-pane={pane} data-center={center} hidden={!visible} onKeyDown={onKeyDown}>
             <div className="session-body">
                 <TranscriptDrop agentId={agentId} enabled={transcriptDropEnabled(attachEnabled, connected, ended, false, watch.agentId === agentId)}>
                     {body}
@@ -186,6 +193,7 @@ export function Conversation({ bridge, agentId, pane, title: fallbackTitle, work
                     bridge={bridge}
                     agentId={agentId}
                     pane={pane}
+                    primary={primary}
                     watch={watch}
                     send={send}
                     folder={folder}

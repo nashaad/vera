@@ -12,12 +12,12 @@
     height: 100%;
 }
 
-.chat-view .composer-wrap {
+:is([data-placement="rightPane"], .view-body) .chat-view .composer-wrap {
     padding-right: calc(var(--vera-space) * 2);
     padding-left: calc(var(--vera-space) * 2);
 }
 
-.chat-view .transcript {
+:is([data-placement="rightPane"], .view-body) .chat-view .transcript {
     padding-right: calc(var(--vera-space) * 2);
     padding-left: calc(var(--vera-space) * 2);
 }

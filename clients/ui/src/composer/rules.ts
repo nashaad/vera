@@ -103,3 +103,69 @@ export function arrowUpAction(context: ArrowUpContext): ArrowUpAction {
     if (context.composing || !context.empty || !context.held) return "passthrough";
     return "withdraw";
 }
+
+export interface PromptRecall {
+    readonly prompts: readonly string[];
+    readonly identities?: readonly symbol[];
+    readonly index: number;
+    readonly draft: string;
+}
+
+export interface PromptRecallContext {
+    readonly key: "ArrowUp" | "ArrowDown";
+    readonly text: string;
+    readonly empty: boolean;
+    readonly held: boolean;
+    readonly composing: boolean;
+    readonly modified: boolean;
+    readonly popup: boolean;
+    readonly selectionStart: number;
+    readonly selectionEnd: number;
+    readonly prompts: readonly string[];
+    readonly identities?: readonly symbol[];
+    readonly recall?: PromptRecall;
+}
+
+interface RecallReplacement {
+    readonly kind: "replace";
+    readonly text: string;
+    readonly recall?: PromptRecall;
+}
+
+interface RecallPassthrough {
+    readonly kind: "passthrough";
+}
+
+interface RecallWithdrawal {
+    readonly kind: "withdraw";
+}
+
+export type PromptRecallAction = RecallPassthrough | RecallWithdrawal | RecallReplacement;
+
+export function promptRecallAction(context: PromptRecallContext): PromptRecallAction {
+    const { key, text, empty, held, composing, modified, popup, selectionStart, selectionEnd, prompts, identities, recall } = context;
+    if (composing || modified || popup || selectionStart !== selectionEnd) return { kind: "passthrough" };
+    if (key === "ArrowUp" && arrowUpAction({ composing, empty, held }) === "withdraw") return { kind: "withdraw" };
+    if (recall === undefined) {
+        if (key !== "ArrowUp" || !empty || prompts.length === 0) return { kind: "passthrough" };
+        const index = prompts.length - 1;
+        return { kind: "replace", text: prompts[index]!, recall: { prompts, ...(identities === undefined ? {} : { identities }), index, draft: text } };
+    }
+    if (text !== recall.prompts[recall.index]) return { kind: "passthrough" };
+    let current = recall;
+    if (recall.identities !== undefined && identities !== undefined) {
+        const identity = recall.identities[recall.index];
+        const index = identity === undefined ? -1 : identities.indexOf(identity);
+        if (index === -1) return { kind: "passthrough" };
+        current = { ...recall, prompts, identities, index };
+    }
+    if (key === "ArrowUp") {
+        if (text.slice(0, selectionStart).includes("\n")) return { kind: "passthrough" };
+        const index = Math.max(0, current.index - 1);
+        return { kind: "replace", text: current.prompts[index]!, recall: { ...current, index } };
+    }
+    if (text.slice(selectionEnd).includes("\n")) return { kind: "passthrough" };
+    const index = current.index + 1;
+    if (index >= current.prompts.length) return { kind: "replace", text: current.draft };
+    return { kind: "replace", text: current.prompts[index]!, recall: { ...current, index } };
+}

@@ -6,8 +6,10 @@ import {
     registerSessionWindowCommands,
     SESSION_ROW_COMMANDS,
     sessionTarget,
+    sessionViewPlacement,
 } from "../../clients/ui/src/commands/session-window-commands.ts";
 import { LAYOUT_COMMANDS } from "../../clients/ui/src/commands/layout-commands.ts";
+import { defaultLayout } from "../../clients/ui/src/layout/model.ts";
 import { SESSION_COMMANDS } from "../../clients/ui/src/commands/session-commands.ts";
 import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
@@ -33,8 +35,10 @@ describe("window session commands", () => {
         const registry = new CommandRegistry();
         const routes: unknown[] = [];
         const warnings: Array<{ agentId: string; count: number; confirm: () => void }> = [];
+        const closedViews: string[] = [];
         registerSessionWindowCommands(registry, {
             navigate: (route) => routes.push(route),
+            leaveSession: (contentId) => { closedViews.push(contentId); routes.push({ kind: "home" }); },
             parentRoute: () => parent,
             bridge: () => bridge as DesktopBridge,
             backgroundCommandCount: async (): Promise<BackgroundCommandCountResult> =>
@@ -46,13 +50,15 @@ describe("window session commands", () => {
         publishActiveSession({
             bridge: bridge as DesktopBridge,
             agentId: "crow-1",
+            contentId: "crow-1",
+            pane: "main" as const,
             title: "Crow's nest",
             chat: false,
             watch: initialWatch("crow-1"),
             send: () => undefined,
             start: () => undefined,
         });
-        return { registry, routes, warnings };
+        return { registry, routes, warnings, closedViews };
     }
 
     function lastToast(): string | undefined {
@@ -64,6 +70,7 @@ describe("window session commands", () => {
         const routes: unknown[] = [];
         registerSessionWindowCommands(registry, {
             navigate: (route) => routes.push(route),
+            leaveSession: () => {},
             parentRoute: () => undefined,
             bridge: () => undefined,
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),
@@ -89,7 +96,7 @@ describe("window session commands", () => {
 
     test("@core clone opens the copy and close returns home", async () => {
         const closed: string[] = [];
-        const { registry, routes } = wired({
+        const { registry, routes, closedViews } = wired({
             cloneSession: async () => ({ ok: true, agentId: "crow-2", workspace: "/nests/north", prompt: "" }),
             closeSession: async (agentId) => {
                 closed.push(agentId);
@@ -103,8 +110,17 @@ describe("window session commands", () => {
         registry.execute(SESSION_COMMANDS.close);
         await Bun.sleep(0);
         expect(closed).toEqual(["crow-1"]);
+        expect(closedViews).toEqual(["crow-1"]);
         expect(routes.at(-1)).toEqual({ kind: "home" });
         expect(lastToast()).toBe("Session closed");
+    });
+
+    test("@core a closed primary view is resolved at its current placement", () => {
+        const layout = defaultLayout();
+        const session = { id: "crow-1", container: "core.chat" };
+        expect(sessionViewPlacement({ ...layout, center: session }, "crow-1")).toBe("center");
+        expect(sessionViewPlacement({ ...layout, tabs: [session] }, "crow-1")).toBe("rightPane");
+        expect(sessionViewPlacement({ ...layout, tabs: [session] }, "other")).toBeUndefined();
     });
 
     test("@core uncertain background count closes without a warning", async () => {
@@ -207,6 +223,8 @@ describe("window session commands", () => {
         publishActiveSession({
             bridge: {} as DesktopBridge,
             agentId: "crow-9",
+            contentId: "crow-9",
+            pane: "main" as const,
             title: "Gull rock",
             chat: false,
             watch: initialWatch("crow-9"),

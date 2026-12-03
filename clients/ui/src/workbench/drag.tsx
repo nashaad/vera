@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import type { LocationId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
 
 export type DragPayload =
     | { readonly kind: "view"; readonly id: string }
     | { readonly kind: "container"; readonly id: string }
+    | { readonly kind: "center"; readonly id: string }
     // A tab in the right pane; dropped on another location it moves its container.
     | { readonly kind: "tab"; readonly id: string; readonly container: string };
 
@@ -16,6 +18,10 @@ export function draggedContainer(payload: DragPayload): string | undefined {
 }
 
 export function canDropInLocation(payload: DragPayload, location: LocationId): boolean {
+    if (payload.kind === "center") return false;
+    if (draggedContainer(payload) === CORE_CONTAINERS.chat || (payload.kind === "view" && payload.id === CORE_VIEWS.chat)) {
+        return location === "rightPane";
+    }
     if (payload.kind === "tab" && payload.container === GENERIC_PAGE_KIND) return location === "rightPane";
     return payload.id !== GENERIC_PAGE_KIND;
 }
@@ -26,7 +32,7 @@ interface DragApi {
     readonly hover: string | undefined;
     readonly setHover: (id: string | undefined) => void;
     readonly start: (payload: DragPayload, event: DragEvent) => void;
-    readonly end: () => void;
+    readonly end: (expected?: DragPayload) => void;
 }
 
 const DragContext = createContext<DragApi | undefined>(undefined);
@@ -36,30 +42,77 @@ const MIME = "application/x-vera-layout";
 export function DragProvider({ children }: { readonly children: ReactNode }) {
     const [payload, setPayload] = useState<DragPayload | undefined>(undefined);
     const [hover, setHover] = useState<string | undefined>(undefined);
+    const current = useRef<{ payload: DragPayload; source: Element; timer?: ReturnType<typeof setTimeout>; observer: MutationObserver } | undefined>(undefined);
 
-    const end = useCallback((): void => {
+    const end = useCallback((expected?: DragPayload): void => {
+        const drag = current.current;
+        if (expected !== undefined && drag?.payload !== expected) return;
+        current.current = undefined;
+        if (drag) {
+            clearTimeout(drag.timer);
+            drag.observer.disconnect();
+        }
         setPayload(undefined);
         setHover(undefined);
     }, []);
 
     const start = useCallback((next: DragPayload, event: DragEvent): void => {
+        end();
         event.dataTransfer.setData(MIME, JSON.stringify(next));
-        event.dataTransfer.setData("text/plain", next.id);
+        if (next.kind === "view" || next.kind === "container") event.dataTransfer.setData("text/plain", next.id);
+        else event.dataTransfer.clearData("text/plain");
         event.dataTransfer.effectAllowed = "move";
-        // Changing the DOM inside dragstart cancels the drag, so the targets appear a tick later.
-        setTimeout(() => setPayload(next), 0);
-    }, []);
+        const source = event.currentTarget;
+        const observer = new MutationObserver(() => {
+            if (current.current?.source === source && !source.isConnected) end();
+        });
+        const drag = { payload: next, source, observer, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+        current.current = drag;
+        observer.observe(source.ownerDocument, { childList: true, subtree: true });
+        // Changing the DOM inside dragstart cancels the drag, so publication waits a tick.
+        drag.timer = setTimeout(() => {
+            if (current.current === drag) {
+                if (!source.isConnected) end();
+                else setPayload(next);
+            }
+        }, 0);
+    }, [end]);
 
-    // The dragged element can be gone by the time the drop lands, so dragend may never reach it.
     useEffect(() => {
-        const finish = (): void => {
-            setTimeout(end, 0);
+        const finish = (event: Event): void => {
+            const drag = current.current;
+            if (!drag || (event.type === "dragend" && event.target !== drag.source)) return;
+            setTimeout(() => { if (current.current === drag) end(drag.payload); }, 0);
         };
+        const pointer = (event: MouseEvent): void => {
+            if (event.type === "pointerdown" || event.buttons === 0) finish(event);
+        };
+        const dismiss = (): void => end();
+        const keydown = (event: KeyboardEvent): void => { if (event.key === "Escape") end(); };
+        const visibility = (): void => { if (document.visibilityState === "hidden") end(); };
         window.addEventListener("dragend", finish, true);
         window.addEventListener("drop", finish, true);
+        window.addEventListener("pagehide", dismiss);
+        window.addEventListener("keydown", keydown, true);
+        document.addEventListener("pointerdown", pointer, true);
+        document.addEventListener("pointermove", pointer, true);
+        document.addEventListener("mousemove", pointer, true);
+        document.addEventListener("visibilitychange", visibility);
         return () => {
             window.removeEventListener("dragend", finish, true);
             window.removeEventListener("drop", finish, true);
+            window.removeEventListener("pagehide", dismiss);
+            window.removeEventListener("keydown", keydown, true);
+            document.removeEventListener("pointerdown", pointer, true);
+            document.removeEventListener("pointermove", pointer, true);
+            document.removeEventListener("mousemove", pointer, true);
+            document.removeEventListener("visibilitychange", visibility);
+            const drag = current.current;
+            current.current = undefined;
+            if (drag) {
+                clearTimeout(drag.timer);
+                drag.observer.disconnect();
+            }
         };
     }, [end]);
 
@@ -102,6 +155,10 @@ export function useDropTarget({ id, accepts, onDrop, onOver }: DropOptions): Dro
         over: hover === id,
         props: {
             onDragOver: (event) => {
+                if (!accepts(payload)) {
+                    if (hover === id) setHover(undefined);
+                    return;
+                }
                 event.preventDefault();
                 event.stopPropagation();
                 event.dataTransfer.dropEffect = "move";
@@ -114,10 +171,14 @@ export function useDropTarget({ id, accepts, onDrop, onOver }: DropOptions): Dro
                 if (hover === id) setHover(undefined);
             },
             onDrop: (event) => {
+                if (!accepts(payload)) {
+                    if (hover === id) setHover(undefined);
+                    return;
+                }
                 event.preventDefault();
                 event.stopPropagation();
                 onDrop(payload, event);
-                end();
+                end(payload);
             },
         },
     };

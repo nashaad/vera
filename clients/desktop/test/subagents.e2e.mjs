@@ -312,7 +312,7 @@ try {
             return { top: bounds.top, bottom: bounds.bottom, width: bounds.width };
         };
         return {
-            main: rect("main .session-page .composer-wrap .composer"),
+            main: rect('.live-content-layer [data-placement="center"] .session-page .composer-wrap .composer'),
             side: rect('[data-location="rightPane"] .subagent-detail .composer-wrap .composer'),
         };
     });
@@ -372,7 +372,7 @@ try {
     await detail.getByText(CHILD_REPLY).waitFor({ timeout: 15_000 });
     if ((await tabs().count()) !== 1) throw new Error("The card opened a second Subagents tab.");
     await detail.getByRole("button", { name: "Open chat", exact: true }).click();
-    await page.waitForSelector(`main .transcript-scroll[data-session="${childId}"]`);
+    await page.waitForSelector(`.live-content-layer [data-placement="center"] .transcript-scroll[data-session="${childId}"]`);
 
     console.log("subagents e2e passed");
 } catch (error) {

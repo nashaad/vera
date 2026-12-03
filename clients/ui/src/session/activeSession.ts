@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
+import type { Route } from "../pages/routes.ts";
 import type { SessionWatch } from "./model.ts";
 
 // The session on the page, for the title bar and the right pane, which sit outside the page.
 export interface ActiveSession {
     readonly bridge: DesktopBridge;
     readonly agentId: string;
+    readonly contentId: string;
+    readonly pane: SessionPane;
     readonly title: string;
     // For a chat this is the session's own files folder; show it as Chat, never as a path.
     readonly folder?: string;
@@ -18,6 +21,17 @@ export interface ActiveSession {
     readonly start: () => void;
 }
 
+export interface RightSessionPlacement {
+    readonly visible: boolean;
+    readonly tabs: readonly { readonly id: string }[];
+}
+
+export function sessionForPlacement(route: Route, session: ActiveSession | undefined, rightPane?: RightSessionPlacement): ActiveSession | undefined {
+    if (session === undefined) return undefined;
+    if (route.kind === "session") return route.agentId === session.agentId ? session : undefined;
+    return rightPane?.visible === true && rightPane.tabs.some((tab) => tab.id === session.contentId) ? session : undefined;
+}
+
 let current: ActiveSession | undefined;
 const listeners = new Set<() => void>();
 
@@ -27,8 +41,8 @@ export function publishActiveSession(session: ActiveSession): void {
 }
 
 // Only the page that published a session may clear it, so a page leaving late cannot clear its successor.
-export function clearActiveSession(agentId: string): void {
-    if (current?.agentId !== agentId) return;
+export function clearActiveSession(contentId: string): void {
+    if (current?.contentId !== contentId) return;
     current = undefined;
     for (const listener of listeners) listener();
 }

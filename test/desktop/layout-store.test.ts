@@ -8,6 +8,10 @@ import { defaultLayout, LOCATION_SIZES, MAX_TABS, type LayoutState } from "../..
 import { reduceLayout } from "../../clients/ui/src/layout/reducer.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { forSave, parseLayout } from "../../clients/ui/src/layout/saved.ts";
+import { pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
+import { parseSessionRoute, currentRoute } from "../../clients/ui/src/pages/routes.ts";
+import { PANE_KINDS } from "../../clients/ui/src/registry/core.ts";
+import { initialWorkbenchState, storedWorkbenchSession } from "../../clients/ui/src/workbench/state.ts";
 
 const homes: string[] = [];
 
@@ -302,4 +306,120 @@ test("a damaged tab list falls back to no tabs, bad entries are skipped and a lo
     expect(parsed.tabSeq).toBe(9);
     const many = Array.from({ length: 5000 }, (_, index) => ({ id: `tab.${index + 1}`, container: "c" }));
     expect(parseLayout({ version: 1, tabs: many })!.tabs.length).toBeLessThanOrEqual(MAX_TABS);
+});
+
+const transientKinds = new Set([...PANE_KINDS, ...pageKinds([])].filter((kind) => kind.transientTabs).map((kind) => kind.id));
+const isTransient = (container: string): boolean => transientKinds.has(container);
+
+test("@core durable center and right placements round-trip through the real layout store", () => {
+    const home = trialHome();
+    const path = layoutPath(home);
+    const layout: LayoutState = {
+        ...withTabs("core.files", "core.plan"),
+        center: { id: "tab.40", container: "page:/x/crow/notes" },
+        tabSeq: 40,
+        containerOrder: { sidebar: [], rightPane: ["core.plan", "core.files"], panel: [] },
+    };
+    expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
+    const written = JSON.parse(readFileSync(path, "utf8"));
+    expect(written.center).toEqual(layout.center);
+    expect(written.tabs).toEqual(layout.tabs);
+    const loaded = new LayoutStore(path).load()!;
+    expect(loaded).toEqual(layout);
+    expect(loaded.containerOrder.rightPane).toEqual(["core.plan", "core.files"]);
+});
+
+test("@core transient center placements are omitted from real saved layouts", () => {
+    for (const container of ["core.chat", "core.browser", "core.subagents", "page.generic", "unknown.kind"]) {
+        const path = layoutPath(trialHome());
+        const layout: LayoutState = {
+            ...withTabs("core.files"),
+            center: { id: "tab.20", container, ...(container === "core.chat" ? { restoreSession: true as const } : {}) },
+        };
+        expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
+        const text = readFileSync(path, "utf8");
+        expect(JSON.parse(text).center).toBeUndefined();
+        expect(new LayoutStore(path).load()!.center).toBeUndefined();
+        expect(new LayoutStore(path).load()!.tabs).toEqual(layout.tabs);
+    }
+});
+
+test("transient right tabs are stripped and the active durable neighbor survives a real save", () => {
+    const path = layoutPath(trialHome());
+    const layout: LayoutState = {
+        ...defaultLayout(),
+        center: { id: "center", container: "page:/usage" },
+        tabs: [
+            { id: "files", container: "core.files" },
+            { id: "help", container: "core.chat" },
+            { id: "page", container: "page.generic" },
+            { id: "plan", container: "core.plan" },
+        ],
+        recentTabs: ["page", "help", "plan", "files"],
+        locations: { ...defaultLayout().locations, rightPane: { visible: true, size: 440, active: "page" } },
+    };
+    expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
+    const loaded = new LayoutStore(path).load()!;
+    expect(loaded.center).toEqual(layout.center);
+    expect(loaded.tabs.map((tab) => tab.id)).toEqual(["files", "plan"]);
+    expect(loaded.locations.rightPane.active).toBe("plan");
+    expect(loaded.recentTabs).toEqual(["plan", "files"]);
+});
+
+test("@core a damaged center field drops only itself, including duplicate ids", () => {
+    const right = [{ id: "tab.8", container: "core.files" }];
+    const badCenters: unknown[] = [
+        null, 3, [], {}, { id: "", container: "page:/usage" },
+        { id: "x".repeat(257), container: "page:/usage" },
+        { id: "tab.9", container: "page:usage" },
+        { id: "tab.9", container: "page://outside" },
+        { id: "tab.9", container: "page:/usage?query=1" },
+        { id: "tab.9", container: "page:/usage#fragment" },
+        { id: "tab.9", container: "core.chat" },
+        { id: "tab.9", container: "page.generic" },
+        { id: "tab.8", container: "page:/usage" },
+    ];
+    for (const center of badCenters) {
+        const path = writeSaved(trialHome(), { ...defaultLayout(), tabs: right, center });
+        const loaded = new LayoutStore(path).load()!;
+        expect(loaded.center).toBeUndefined();
+        expect(loaded.tabs).toEqual(right);
+        expect(existsSync(`${path}.bad`)).toBe(false);
+    }
+});
+
+test("a missing center keeps v1 and pre-tab layouts unchanged and centers reserve their ids", () => {
+    const old = new LayoutStore(writeSaved(trialHome(), SAVED_BEFORE_TABS)).load()!;
+    expect(old.center).toBeUndefined();
+    expect(old.tabs).toEqual([{ id: "tab.1", container: "core.plan" }]);
+    const tabbed = new LayoutStore(writeSaved(trialHome(), { ...defaultLayout(), tabs: [{ id: "tab.2", container: "core.files" }] })).load()!;
+    expect(tabbed.center).toBeUndefined();
+    expect(tabbed.tabs).toEqual([{ id: "tab.2", container: "core.files" }]);
+    const center = parseLayout({ ...defaultLayout(), center: { id: "tab.40", container: "page:/usage" }, tabSeq: 2 })!;
+    expect(center.tabSeq).toBe(40);
+    const huge = parseLayout({ ...defaultLayout(), center: { id: `tab.${"9".repeat(250)}`, container: "page:/usage" } })!;
+    expect(Number.isSafeInteger(huge.tabSeq)).toBe(true);
+});
+
+test("@core a restored durable center page takes precedence over a stored session route", () => {
+    const path = layoutPath(trialHome());
+    const saved: LayoutState = { ...withTabs("core.files"), center: { id: "tab.10", container: "page:/usage" }, tabSeq: 10 };
+    expect(new LayoutStore(path).save(forSave(saved, isTransient))).toBe(true);
+    const layout = new LayoutStore(path).load()!;
+    const session = parseSessionRoute(JSON.stringify({ kind: "session", agentId: "crow", title: "Crow map" }))!;
+    const registry = {
+        containers: [{ id: "page:/usage", title: "Usage", icon: "page", location: "rightPane" as const }],
+        views: [{ id: "page:/usage", title: "Usage", container: "page:/usage" }],
+    };
+    const restored = initialWorkbenchState(layout, session, registry);
+    expect(restored.layout.center).toEqual(saved.center);
+    expect(restored.layout.tabs).toEqual(saved.tabs);
+    expect(currentRoute(restored.router)).toEqual({ kind: "extension", path: "/usage", title: "Usage" });
+    expect(storedWorkbenchSession(restored)).toBeUndefined();
+    const unavailable = initialWorkbenchState(layout, session);
+    expect(unavailable.layout.center).toEqual(saved.center);
+    expect(currentRoute(unavailable.router)).toEqual({ kind: "extension", path: "/usage", title: "/usage" });
+    const withoutCenter = initialWorkbenchState(parseLayout({ ...layout, center: { id: "", container: "page:/usage" } })!, session, registry);
+    expect(currentRoute(withoutCenter.router)).toEqual(session);
+    expect(storedWorkbenchSession(withoutCenter)).toBe(JSON.stringify(session));
 });

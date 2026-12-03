@@ -28,13 +28,14 @@ import { IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.
 import { appendPageCaptureText, subscribePageCaptures, type PageCapture } from "./page-captures.ts";
 import { freshRequestId, sendPrompt, type SentPrompt } from "./requests.ts";
 import { NO_ANSWER } from "./slash/run.ts";
-import { arrowUpAction, enterAction, escapeAction, folderMissingNotice, MOVE_TO_FOLDER_LABEL } from "./rules.ts";
+import { enterAction, escapeAction, folderMissingNotice, MOVE_TO_FOLDER_LABEL, promptRecallAction, type PromptRecall } from "./rules.ts";
 import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { useBranch } from "./useBranch.ts";
 import { useDiffComments } from "./useDiffComments.ts";
 import { useFolderMissing } from "./useFolderMissing.ts";
 import { useMoveToFolder } from "./useMoveToFolder.ts";
 import { useMessageAll } from "./useMessageAll.ts";
+import { usePromptHistory } from "./usePromptHistory.ts";
 import { useSessionImages } from "./useImages.ts";
 import { useFiles } from "./useFiles.ts";
 
@@ -58,8 +59,11 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
     const [text, setText] = useState("");
+    const [recall, setRecall] = useState<PromptRecall | undefined>(undefined);
+    const recallCaret = useRef(false);
+    const history = usePromptHistory(watch);
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const { connection, listAgents } = useViewEnvironment();
@@ -121,7 +125,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         setPageCaptures((current) => current.filter((capture) => imageIds.has(capture.key)));
     }, [images]);
     useEffect(() => {
-        if (pane !== "main" || !captureReady) return undefined;
+        if (!primary || !captureReady) return undefined;
         return subscribePageCaptures(agentId, (capture) => {
             if (attachmentCount.current >= IMAGE_LIMIT) return;
             const [image] = add([capture.path]);
@@ -130,21 +134,37 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 setPageCaptures((current) => [...current, { key: image.requestId, number: image.number, capture }]);
             }
         });
-    }, [agentId, add, pane, captureReady]);
+    }, [agentId, add, primary, captureReady]);
     const ready = readyAttachments(images, watch.images);
     const models = useSessionModels(bridge, watch, send, folder);
     const slash = useSlashMenu({
         text,
         setText,
         session: { bridge, agentId, pane, send, attached, running, folder, chat },
+        primary,
         notify: setNotice,
     });
 
     useEffect(() => {
-        if (pane !== "main") return undefined;
+        if (!primary) return undefined;
         const timer = setTimeout(() => bridge.reportComposerDraft(agentId, text), DRAFT_REPORT_MS);
         return () => clearTimeout(timer);
-    }, [bridge, agentId, pane, text]);
+    }, [bridge, agentId, primary, text]);
+
+    useLayoutEffect(() => {
+        if (!recallCaret.current) return;
+        recallCaret.current = false;
+        const box = input.current;
+        if (box !== null) box.setSelectionRange(box.value.length, box.value.length);
+    }, [recall, text]);
+
+    useEffect(() => {
+        if (recall !== undefined && text !== recall.prompts[recall.index]) setRecall(undefined);
+    }, [recall, text]);
+
+    useEffect(() => {
+        if (watch.refused?.requestId !== undefined) history.forget(watch.refused.requestId);
+    }, [history.forget, watch.refused]);
 
     // A refusal of the last prompt sent from here gives the text back and says why.
     useEffect(() => {
@@ -183,12 +203,14 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         const withdrawn = watch.withdrawn;
         if (withdrawn === undefined || withdrawn.requestId !== withdrawing.current) return;
         withdrawing.current = undefined;
+        history.forgetWithdrawn(withdrawn.content);
         setText((current) => (current.trim().length === 0 ? withdrawn.content : `${current}\n${withdrawn.content}`));
-    }, [watch.withdrawn]);
+    }, [history.forgetWithdrawn, watch.withdrawn]);
 
     const startPending = useCallback((pending: PendingPrompt): void => {
         if (pending.slashCommand !== true && pending.images.length === 0 && (pending.files?.length ?? 0) === 0) {
             lastSent.current = sendPrompt(send, pending.text);
+            history.remember(lastSent.current);
             pendingFirst.current = undefined;
             finishCaptureHandoff();
             return;
@@ -197,7 +219,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
         setAutoSend(true);
-    }, [send, add, selected.replace, finishCaptureHandoff]);
+    }, [send, add, selected.replace, finishCaptureHandoff, history.remember]);
 
     // A prompt that was held and not sent goes back into the box with what was attached to it.
     const restorePending = useCallback((pending: PendingPrompt, reason: string): void => {
@@ -318,7 +340,9 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         setNotice(undefined);
         messageAll.clearReport();
         setText("");
+        setRecall(undefined);
         lastSent.current = { ...sendPrompt(send, sentContent, ready.attachmentIds), hasDiffComments: sentComments.length > 0 };
+        history.remember(lastSent.current);
         removeDiffComments(agentId, sentComments.map((comment) => comment.id));
         pendingFirst.current = undefined;
         clear();
@@ -355,13 +379,33 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             if (escapeAction({ composing, empty: empty && images.length === 0 && selected.files.length === 0, queued }) !== "release-one") return;
             event.preventDefault();
             send(releaseQueuedCommand("one"));
-        } else if (event.key === "ArrowUp") {
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
             if (images.length > 0 || selected.files.length > 0) return;
-            if (arrowUpAction({ composing, empty, held }) !== "withdraw") return;
+            const action = promptRecallAction({
+                key: event.key,
+                text,
+                empty,
+                held,
+                composing,
+                modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey,
+                popup: document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-popover]') !== null,
+                selectionStart: event.currentTarget.selectionStart,
+                selectionEnd: event.currentTarget.selectionEnd,
+                prompts: history.prompts,
+                identities: history.identities,
+                ...(recall === undefined ? {} : { recall }),
+            });
+            if (action.kind === "passthrough") return;
             event.preventDefault();
-            const requestId = freshRequestId("withdraw");
-            withdrawing.current = requestId;
-            send(withdrawQueuedCommand(requestId));
+            if (action.kind === "withdraw") {
+                const requestId = freshRequestId("withdraw");
+                withdrawing.current = requestId;
+                send(withdrawQueuedCommand(requestId));
+                return;
+            }
+            recallCaret.current = true;
+            setRecall(action.recall);
+            setText(action.text);
         }
     };
 
@@ -447,7 +491,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             {messageAll.report === undefined ? null : <MessageAllSummary report={messageAll.report} />}
             <ComposerBox
                 text={text}
-                onText={setText}
+                onText={(next) => { setRecall(undefined); setText(next); }}
                 placeholder={placeholder}
                 disabled={!attached || preparing || hold !== undefined}
                 onKeyDown={onKeyDown}

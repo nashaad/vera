@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, type ReactNode } from "react";
+import { act, useRef, useState, type ReactNode } from "react";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { registerSessionCommands, SESSION_COMMANDS } from "../../clients/ui/src/commands/session-commands.ts";
@@ -10,6 +10,7 @@ import type { BackgroundTaskRequest, BackgroundTaskResponse, BackgroundTaskRow }
 import { BackgroundTasks } from "../../clients/ui/src/session/BackgroundTasks.tsx";
 import { closeBackgroundTasks } from "../../clients/ui/src/session/backgroundTasksPanel.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
+import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction } from "../../clients/ui/src/workbench/state.ts";
 
 test("background task panel reads, copies, navigates, stops, clears and loads more", async () => {
     const calls: BackgroundTaskRequest[] = [];
@@ -126,6 +127,15 @@ async function withPanel(
     }
     const environment = { connection: { phase: "attached", sessionRows: [] }, backgroundCommands } as unknown as ViewEnvironment;
     const commands = new CommandRegistry();
+    function TestRouter({ children }: { readonly children: ReactNode }) {
+        const [state, setState] = useState(initialWorkbenchState);
+        const current = useRef(state);
+        const propose = (action: WorkbenchAction) => reduceWorkbench(current.current, action, { containers: [], views: [] });
+        const dispatch = (action: WorkbenchAction) => { current.current = propose(action); setState(current.current); };
+        return <RouterProvider commands={commands} layoutDispatch={(action) => dispatch({ type: "layout", action })}
+            loaded workbench={state} restoredSessionId={undefined} dispatchWorkbench={dispatch}
+            getWorkbench={() => current.current} proposeWorkbench={propose}>{children}</RouterProvider>;
+    }
     let route: ReturnType<typeof useRouter>["route"] | undefined;
     function ObserveRoute(): ReactNode { route = useRouter().route; return null; }
     const container = window.document.createElement("div");
@@ -140,9 +150,9 @@ async function withPanel(
     };
     try {
         await act(async () => root.render(<ViewEnvContext.Provider value={environment}>
-            <RouterProvider commands={commands} layoutDispatch={() => {}}>
+            <TestRouter>
                 <ObserveRoute /><BackgroundTasks />
-            </RouterProvider>
+            </TestRouter>
         </ViewEnvContext.Provider>));
         await run({ window, commands, click, route: () => route });
     } finally {

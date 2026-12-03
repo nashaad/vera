@@ -26,6 +26,15 @@ export class SessionPanes {
         return pipe;
     }
 
+    workspaceFor(agentId: string): string | undefined {
+        for (const [pane, pipe] of this.pipes) {
+            if (pane === "subagent") continue;
+            const workspace = pipe.workspaceFor(agentId);
+            if (workspace !== undefined) return workspace;
+        }
+        return undefined;
+    }
+
     connect(socketPath: string): void {
         this.socketPath = socketPath;
         for (const pipe of this.pipes.values()) pipe.connect(socketPath);

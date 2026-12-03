@@ -855,10 +855,8 @@ ipcMain.handle(CHANNELS.fileRead, async (event, file: unknown): Promise<FilePrev
     return readFilePreview(path);
 });
 
-// The main pane's host-authored attached frame names the session's workspace, so a
-// renderer root and a scan of every known agent are both unnecessary.
 function sessionWorkspace(agentId: string): string | undefined {
-    return sessionPanes.get("main")?.workspaceFor(agentId);
+    return sessionPanes.workspaceFor(agentId);
 }
 
 ipcMain.handle(CHANNELS.fileEditRead, async (event, agentId: unknown, file: unknown): Promise<FileEditRead> => {

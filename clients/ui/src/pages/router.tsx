@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { chatTabs } from "../chat/store.ts";
 import { registerLayoutCommands } from "../commands/layout-commands.ts";
 import { registerNavigationCommands } from "../commands/navigation-commands.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
@@ -7,23 +8,22 @@ import type { CommandRegistry } from "../commands/registry.ts";
 import { ArcDraftWarning } from "./arc/ArcDraftWarning.tsx";
 import { discardArcDraft } from "./arc/draft-guard.ts";
 import { arcNavigationNeedsWarning } from "./arc/guard-navigation.ts";
+import { writeStoredSessionRoute } from "./session-storage.ts";
+import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
 import {
-    canGoBack,
-    canGoForward,
     currentRoute,
-    INITIAL_ROUTER,
-    initialRouterState,
     lastSession,
-    parseSessionRoute,
-    reduceRouter,
-    serializeSessionRoute,
-    SESSION_ROUTE_STORAGE_KEY,
     type Route,
     type RouterAction,
     type SessionRoute,
 } from "./routes.ts";
 
 export interface Router {
+    readonly commands: CommandRegistry;
+    readonly workbench: WorkbenchState;
+    readonly getWorkbench: () => WorkbenchState;
+    readonly moveContent: (action: MoveToCenter | MoveToSide) => void;
+    readonly canMoveContent: (action: MoveToCenter | MoveToSide) => boolean;
     readonly route: Route;
     readonly canBack: boolean;
     readonly canForward: boolean;
@@ -40,81 +40,82 @@ export function useRouter(): Router {
     return router;
 }
 
-function readStoredSessionRoute(): SessionRoute | undefined {
-    if (typeof window === "undefined") return undefined;
-    try {
-        return parseSessionRoute(window.sessionStorage.getItem(SESSION_ROUTE_STORAGE_KEY));
-    } catch {
-        return undefined;
-    }
-}
-
-function writeStoredSessionRoute(route: Route): void {
-    if (typeof window === "undefined") return;
-    try {
-        const value = serializeSessionRoute(route);
-        if (value === undefined) window.sessionStorage.removeItem(SESSION_ROUTE_STORAGE_KEY);
-        else window.sessionStorage.setItem(SESSION_ROUTE_STORAGE_KEY, value);
-    } catch {}
-}
-
 export interface RouterProviderProps {
     readonly commands: CommandRegistry;
+    readonly loaded: boolean;
+    readonly workbench: WorkbenchState;
+    readonly restoredSessionId: string | undefined;
+    readonly dispatchWorkbench: (action: WorkbenchAction) => void;
+    readonly getWorkbench: () => WorkbenchState;
+    readonly proposeWorkbench: (action: WorkbenchAction) => WorkbenchState;
     readonly layoutDispatch: (action: LayoutAction) => void;
     readonly children: ReactNode;
 }
 
-// Back, forward and the page commands all go through the same reducer.
-export function RouterProvider({ commands, layoutDispatch, children }: RouterProviderProps) {
-    const restoredSessionId = useRef<string | undefined>(undefined);
-    const [state, dispatch] = useReducer(reduceRouter, INITIAL_ROUTER, () => {
-        const route = readStoredSessionRoute();
-        restoredSessionId.current = route?.agentId;
-        return initialRouterState(route);
-    });
-    const routeRef = useRef(currentRoute(state));
-    const stateRef = useRef(state);
-    const [pending, setPending] = useState<RouterAction | undefined>();
-    routeRef.current = currentRoute(state);
-    stateRef.current = state;
-    const apply = useCallback((action: RouterAction) => {
-        if (action.type === "navigate") restoredSessionId.current = undefined;
-        dispatch(action);
-    }, []);
-    const navigate = useCallback((action: RouterAction) => {
-        if (arcNavigationNeedsWarning(stateRef.current, action)) {
+export function RouterProvider({ commands, layoutDispatch, loaded, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, children }: RouterProviderProps) {
+    const restored = useRef<string | undefined>(undefined);
+    const initialized = useRef(false);
+    if (loaded && !initialized.current) {
+        initialized.current = true;
+        restored.current = restoredSessionId;
+    }
+    const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const rightAllowed = useRef(rightPaneAllowed(workbench));
+    rightAllowed.current = rightPaneAllowed(workbench);
+    const [pending, setPending] = useState<WorkbenchAction | undefined>();
+    const apply = useCallback((action: WorkbenchAction) => {
+        if (action.type === "router" && action.action.type === "navigate") restored.current = undefined;
+        dispatchWorkbench(action);
+    }, [dispatchWorkbench]);
+    const request = useCallback((action: WorkbenchAction) => {
+        const proposed = proposeWorkbench(action);
+        const current = getWorkbench();
+        if (proposed === current) return;
+        if (arcNavigationNeedsWarning(current.router, proposed.router)) {
             setPending(action);
             return;
         }
         apply(action);
-    }, [apply]);
-    useEffect(() => registerLayoutCommands(commands, layoutDispatch, undefined, () => routeRef.current.kind !== "settings"), [commands, layoutDispatch]);
+    }, [apply, getWorkbench, proposeWorkbench]);
+    const navigate = useCallback((action: RouterAction) => request({ type: "router", action }), [request]);
+    const moveContent = useCallback((action: MoveToCenter | MoveToSide) => request(action), [request]);
+    const canMoveContent = useCallback((action: MoveToCenter | MoveToSide) => proposeWorkbench(action) !== getWorkbench(), [getWorkbench, proposeWorkbench]);
+    useEffect(() => registerLayoutCommands(commands, layoutDispatch, undefined, () => rightAllowed.current), [commands, layoutDispatch]);
     useEffect(() => registerNavigationCommands(commands, navigate), [commands, navigate]);
     useEffect(() => {
-        const route = currentRoute(state);
-        writeStoredSessionRoute(route);
-        if (restoredSessionId.current !== undefined
-            && (route.kind !== "session" || route.agentId !== restoredSessionId.current)) {
-            restoredSessionId.current = undefined;
-        }
-    }, [state]);
+        if (!loaded) return;
+        const route = currentRoute(workbench.router);
+        writeStoredSessionRoute(storedWorkbenchSession(workbench));
+        if (restored.current !== undefined && (route.kind !== "session" || route.agentId !== restored.current)) restored.current = undefined;
+    }, [loaded, workbench]);
     const missingRestoredSession = useCallback((agentId: string) => {
-        if (restoredSessionId.current !== agentId) return;
-        restoredSessionId.current = undefined;
-        dispatch({ type: "reset" });
-    }, []);
+        if (restored.current !== agentId) return;
+        restored.current = undefined;
+        dispatchWorkbench({ type: "router", action: { type: "reset" } });
+    }, [dispatchWorkbench]);
     const router = useMemo<Router>(() => ({
-        route: currentRoute(state),
-        canBack: canGoBack(state),
-        canForward: canGoForward(state),
-        lastSession: lastSession(state),
+        commands,
+        workbench,
+        getWorkbench,
+        moveContent,
+        canMoveContent,
+        route: currentRoute(workbench.router),
+        canBack: proposeWorkbench({ type: "router", action: { type: "back" } }) !== getWorkbench(),
+        canForward: proposeWorkbench({ type: "router", action: { type: "forward" } }) !== getWorkbench(),
+        lastSession: lastSession(workbench.router),
         navigate: (route) => navigate({ type: "navigate", route }),
         missingRestoredSession,
-    }), [state, missingRestoredSession, navigate]);
+    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, missingRestoredSession, navigate, entries]);
     return <RouterContext.Provider value={router}>
         {children}
         {pending === undefined ? null : <ArcDraftWarning title="Leave task?" onCancel={() => setPending(undefined)} onDiscard={() => {
-            if (!discardArcDraft()) return;
+            const proposed = proposeWorkbench(pending);
+            const current = getWorkbench();
+            if (proposed === current) {
+                setPending(undefined);
+                return;
+            }
+            if (arcNavigationNeedsWarning(current.router, proposed.router) && !discardArcDraft()) return;
             setPending(undefined);
             apply(pending);
         }} />}

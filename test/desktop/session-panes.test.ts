@@ -190,6 +190,8 @@ describe("session commands", () => {
         publishActiveSession({
             bridge: {} as DesktopBridge,
             agentId: "agent",
+            contentId: "agent",
+            pane: "main" as const,
             title: "Title",
             chat: false,
             watch: initialWatch("agent"),
@@ -207,6 +209,8 @@ describe("session commands", () => {
         const session = {
             bridge: {} as DesktopBridge,
             agentId: "agent",
+            contentId: "agent",
+            pane: "main" as const,
             title: "Title",
             chat: false,
             watch: initialWatch("agent"),
@@ -230,6 +234,8 @@ describe("session commands", () => {
         publishActiveSession({
             bridge: {} as DesktopBridge,
             agentId: "agent",
+            contentId: "agent",
+            pane: "main" as const,
             title: "Title",
             chat: false,
             watch: initialWatch("agent"),

@@ -19,9 +19,10 @@ import { useTrackFinished } from "../state/finished.ts";
 export interface MainPageProps {
     readonly route: Route;
     readonly platform: string;
+    readonly renderContent?: boolean;
 }
 
-export function MainPage({ route, platform }: MainPageProps) {
+export function MainPage({ route, platform, renderContent = true }: MainPageProps) {
     useTrackFinished();
     const owner = useSyncExternalStore(subscribeDraftCaptureOwner, draftCaptureOwner);
     const ownerVisible = route.kind === "home" && (owner === undefined || route.folder === owner.folder);
@@ -30,11 +31,11 @@ export function MainPage({ route, platform }: MainPageProps) {
     const folder = owner === undefined ? (route.kind === "home" ? route.folder : undefined) : owner.folder;
     return <>
         {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
-        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} />}
+        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} />}
     </>;
 }
 
-function OtherPage({ route }: { readonly route: Exclude<Route, { readonly kind: "home" }> }) {
+function OtherPage({ route, renderContent }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean }) {
     const { navigate } = useRouter();
     switch (route.kind) {
         case "arcTasks":
@@ -45,7 +46,7 @@ function OtherPage({ route }: { readonly route: Exclude<Route, { readonly kind: 
         case "work":
             return <WorkPage />;
         case "session":
-            return <SessionPage key={route.agentId} route={route} />;
+            return renderContent ? <SessionPage key={route.agentId} route={route} /> : null;
         case "search":
             return <SearchPage />;
         case "workspace":
@@ -61,6 +62,6 @@ function OtherPage({ route }: { readonly route: Exclude<Route, { readonly kind: 
         case "coverage":
             return <CoveragePage />;
         case "extension":
-            return <ExtensionPage key={route.path} route={route} />;
+            return renderContent ? <ExtensionPage key={route.path} route={route} /> : null;
     }
 }
