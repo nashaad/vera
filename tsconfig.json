@@ -86,6 +86,7 @@
     "test/extensions/notes/page-search-limits.test.ts",
     "test/extensions/notes/page-navigation-backlinks.test.ts",
     "test/extensions/notes/pager-focus.test.ts",
+    "test/extensions/notes/page-discovery.test.ts",
     "test/extensions/notes/link-notice.test.ts",
     "test/extensions/notes/notes-accessibility.test.ts",
     "test/extensions/notes/history-scroll.test.ts",

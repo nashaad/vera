@@ -1,4 +1,4 @@
-import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
 import type { ImportFiles } from "./import-files.ts";
 
 
@@ -119,7 +119,7 @@ export class NotesApi {
         return this.request("library",{...options,action});
     }
 
-    discover(query: string, offset: number, options: object): Promise<{notes: NoteSummary[]; nextOffset: number | null; sort: string}> {
+    discover(query: string, offset: number, options: object): Promise<{notes: DiscoveryNote[]; nextOffset: number | null; sort: string}> {
         return this.request("discover", {query, offset, ...options});
     }
 

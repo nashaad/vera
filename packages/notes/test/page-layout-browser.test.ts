@@ -63,7 +63,8 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
                 });
             }
             const data: Record<string, unknown> = {
-                list: { notes, next_cursor: null },
+                discover: { notes: notes.map(note => ({ ...note, snippet: "", folder: null })), nextOffset: null, sort: "relevance" },
+                library: [],
                 read: { rev: 2, title: notes.find(note => note.id === body.id)?.title ?? "Crow note", text },
                 conflicts: { conflicts: [], next_before: null },
                 backlinks: { backlinks: [{ id: "other", title: "Harbor backlink", paragraph: 0, block_id: null, rev: 1, text: "Linked to the crow", updated_at: 1 }], next_cursor: null },
@@ -84,12 +85,11 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
         await page.goto(`http://127.0.0.1:${server.port}/`);
-        const rows = page.locator(".notes-row");
+        const rows = page.locator(".notes-list .notes-row");
         await rows.first().click();
         await page.locator(".cm-line").first().waitFor();
-        await page.locator(".notes-backlinks").getByText("Harbor backlink").waitFor({ state: "attached" });
 
-        const search = page.getByRole("searchbox", { name: "Search notes" });
+        const search = page.getByRole("searchbox", { name: "Search words" });
         await search.focus();
         await page.keyboard.press("Tab");
         await page.keyboard.press("Shift+Tab");
@@ -101,7 +101,7 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
             expect(focus).toBeDefined();
             await page.evaluate(color => document.documentElement.style.setProperty("--vera-focus", color!), focus);
             const searchFocus = await search.evaluate(input => {
-                const field = input.closest<HTMLElement>(".notes-search-field")!;
+                const field = input.closest<HTMLElement>(".notes-filterbar")!;
                 const probe = document.createElement("span");
                 probe.style.color = "var(--vera-focus)";
                 field.append(probe);
@@ -155,15 +155,13 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
             const more = page.getByRole("button", { name: "More", exact: true });
             await more.click();
             await checkMenu(page, page.getByRole("menu", { name: "More" }), more);
-            const upload = page.getByRole("button", { name: "Upload", exact: true });
-            await upload.click();
-            await checkMenu(page, page.getByRole("menu", { name: "Upload" }), upload);
             const line = page.locator(".cm-line").first();
             const box = await line.boundingBox();
             if (!box) throw new Error("Missing paragraph layout");
             await page.mouse.click(Math.min(box.x + box.width - 2, width - 2), box.y + box.height / 2, { button: "right" });
             await checkMenu(page, page.locator(".notes-context-menu"));
-            await page.getByRole("tab", { name: "History", exact: true }).click();
+            await more.click();
+            await page.getByRole("menuitem", { name: "History", exact: true }).click();
             await page.locator(".notes-history-diff").waitFor();
             expect(await page.locator(".notes-backlinks").isVisible()).toBe(false);
             const rowLayout = await page.locator(".notes-history-row").first().evaluate(element => {
@@ -179,7 +177,7 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
         }
 
         await page.setViewportSize({ width: 1200, height: 900 });
-        expect(await page.locator('.notes-row[tabindex="0"]').count()).toBe(1);
+        expect(await page.locator('.notes-list .notes-row[tabindex="0"]').count()).toBe(1);
         await rows.first().focus();
         await page.keyboard.press("ArrowDown");
         expect(await rows.nth(1).evaluate(element => element === document.activeElement)).toBe(true);
@@ -189,13 +187,13 @@ async function checkMenu(page: Page, menu: Locator, trigger?: Locator): Promise<
         expect(await rows.last().evaluate(element => element === document.activeElement)).toBe(true);
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.querySelector<HTMLInputElement>(".notes-title")?.value === "Crow note 49");
-        expect(await page.locator('.notes-row[aria-current="true"] .notes-row-title').textContent()).toBe("Crow note 49");
-        await page.locator('.notes-row[tabindex="0"]').focus();
+        expect(await page.locator('.notes-list .notes-row[aria-current="true"] .notes-row-title').textContent()).toBe("Crow note 49");
+        await page.locator('.notes-list .notes-row[tabindex="0"]').focus();
         await page.keyboard.press("Home");
         expect(await rows.first().evaluate(element => element === document.activeElement)).toBe(true);
         await page.keyboard.press("Space");
         await page.waitForFunction(() => document.querySelector<HTMLInputElement>(".notes-title")?.value === "Crow note 00");
-        expect(await page.locator('.notes-row[aria-current="true"] .notes-row-title').textContent()).toBe("Crow note 00");
+        expect(await page.locator('.notes-list .notes-row[aria-current="true"] .notes-row-title').textContent()).toBe("Crow note 00");
         await page.waitForFunction(() => !document.querySelector<HTMLInputElement>(".notes-title")?.disabled);
 
         delaySwitch = true;

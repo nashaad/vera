@@ -60,11 +60,11 @@ test("empty backlinks use muted text and follow refreshes", async () => {
 test("note rows use roving focus without changing selection", async () => {
     const restore = installDOM();
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () => Response.json({ notes: [
+    globalThis.fetch = (async (input: string | URL | Request) => new URL(String(input)).pathname === "/library" ? Response.json([]) : Response.json({ notes: [
         { id: "a", title: "A", updatedAt: 3 },
         { id: "b", title: "B", updatedAt: 2 },
         { id: "c", title: "C", updatedAt: 1 },
-    ], next_cursor: null })) as unknown as typeof fetch;
+    ], nextOffset: null, sort: "relevance" })) as unknown as typeof fetch;
     const root = document.createElement("div");
     document.body.append(root);
     const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
@@ -114,7 +114,7 @@ test("switching disables creation and both old and newly mounted titles", async 
     try {
         await waitFor(() => root.querySelectorAll(".notes-row").length === 2);
         root.querySelector<HTMLButtonElement>(".notes-row")!.click();
-        const create = root.querySelector<HTMLButtonElement>(".notes-button-primary")!;
+        const create = root.querySelector<HTMLButtonElement>(".notes-new-note")!;
         await waitFor(() => root.querySelector<HTMLInputElement>(".notes-title") !== null && !create.disabled);
         holdRead = true;
         holdEditors = true;

@@ -3,6 +3,7 @@ import { boundMenuPosition, sizeMenu } from "./menu.ts";
 export interface ContextMenuItem {
     readonly label: string;
     readonly run: () => void;
+    readonly key?: string;
 }
 
 export function showContextMenu(
@@ -42,6 +43,13 @@ export function showContextMenu(
         button.type = "button";
         button.setAttribute("role", "menuitem");
         button.textContent = item.label;
+        if (item.key !== undefined) {
+            const key = doc.createElement("kbd");
+            key.className = "notes-menu-key";
+            key.textContent = item.key;
+            button.setAttribute("aria-keyshortcuts", item.key);
+            button.append(key);
+        }
         button.addEventListener("click", () => { close(); item.run(); });
         menu.append(button);
         return button;
@@ -51,6 +59,13 @@ export function showContextMenu(
             event.preventDefault();
             event.stopPropagation();
             close();
+            return;
+        }
+        const shortcut = event.metaKey || event.ctrlKey || event.altKey ? -1 : items.findIndex(item => item.key?.toLowerCase() === event.key.toLowerCase());
+        if (shortcut >= 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            buttons[shortcut]?.click();
             return;
         }
         const current = buttons.indexOf(doc.activeElement as HTMLButtonElement);

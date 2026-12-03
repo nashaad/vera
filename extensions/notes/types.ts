@@ -11,6 +11,12 @@ export interface NoteSummary {
     readonly deletedAt: number | null;
 }
 
+export interface DiscoveryNote extends NoteSummary {
+    readonly snippet: string;
+    readonly folder: string | null;
+    path?: string;
+}
+
 export interface NoteDocument extends NoteSummary {
     readonly text: string;
 }

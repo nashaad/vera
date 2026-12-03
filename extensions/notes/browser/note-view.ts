@@ -180,17 +180,6 @@ export class NoteView {
         exportButton.setAttribute("role", "menuitem");
         exportButton.textContent = "Export";
         exportButton.addEventListener("click", () => this.export());
-        const backlinksAction = document.createElement("button");
-        backlinksAction.type = "button";
-        backlinksAction.setAttribute("role", "menuitem");
-        backlinksAction.textContent = "Backlinks";
-        backlinksAction.setAttribute("aria-expanded", "false");
-        backlinksAction.addEventListener("click", () => {
-            const visible = !this.links.backlinks.isConnected;
-            if (visible) this.noteBody.append(this.links.backlinks);
-            else this.links.backlinks.remove();
-            backlinksAction.setAttribute("aria-expanded", String(visible));
-        });
         const historyAction = document.createElement("button");
         historyAction.type = "button";
         historyAction.textContent = "History";
@@ -201,7 +190,7 @@ export class NoteView {
             icon: "more",
             filesLabel: "Upload files into this note",
             folderLabel: "Upload folder into this note",
-            extraItems: [exportButton, backlinksAction, historyAction],
+            extraItems: [exportButton, historyAction],
             upload: files => this.upload(files),
             onCancel: () => this.restoreTitleFocus(),
             onError: error => {
@@ -905,6 +894,12 @@ export class NoteView {
             if (this.transition === pending) this.transition = undefined;
         }
         if (!this.destroyed) this.showNote();
+    }
+
+    // Renames from outside the title field through the same save path.
+    renameTo(title: string): Promise<boolean> {
+        this.title.value = title;
+        return this.saveTitle();
     }
 
     private saveTitle(): Promise<boolean> {
