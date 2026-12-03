@@ -1,21 +1,43 @@
 // Chat tab test for the desktop shell. Run with: node clients/desktop/test/chattab.e2e.mjs
 // Help opens a Chat tab in the right pane while the main pane stays on New Chat. The tile, the "+" launcher
-// and the command palette start Help chats too, the kind stops at its limit, and its tabs are not saved.
+// and the command palette start Help chats too, the kind stops at its limit, and confirmed Help chats are restored.
 
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
-import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial } from "./trial.mjs";
+import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
+import { closeApp, MODIFIER, press, startTrial } from "./trial.mjs";
 
 const FULL = "Close a Chat tab to open another.";
 const LIMIT = 6;
+const QUESTION = "What should the crow keep ready?";
+const REPLY = "The crow keeps the map ready.";
 
 const provider = createServer((request, response) => {
-    request.resume();
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ data: [{ id: "crow-0" }] }));
+    if (request.method === "GET" && request.url.endsWith("/models")) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "crow-0" }] }));
+        return;
+    }
+    let raw = "";
+    request.on("data", (part) => { raw += part; });
+    request.on("end", () => {
+        const body = JSON.parse(raw);
+        if (body.stream === false) {
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(JSON.stringify({
+                id: "reply",
+                model: body.model,
+                choices: [{ index: 0, message: { role: "assistant", content: "Crow map" }, finish_reason: "stop" }],
+                usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+            }));
+            return;
+        }
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(streamChunk(body.model, { role: "assistant", content: REPLY }, "stop"));
+        response.end("data: [DONE]\n\n");
+    });
 });
 
 const trial = startTrial();
@@ -137,17 +159,49 @@ try {
     await page.keyboard.press("Escape");
     if ((await page.locator(".app").getAttribute("data-sessions")) !== sessionCount) throw new Error("Help at the limit created a session.");
 
-    // The saved layout has no Chat tab, and a relaunch brings none back.
-    await until("the layout on disk", async () => {
+    // Confirm each Help tab's session, then check their saved identities and restoration.
+    const opened = [];
+    for (let index = 0; index < LIMIT; index += 1) {
+        const tab = chatTabs().nth(index);
+        const id = await tab.getAttribute("data-tab");
+        if (!id) throw new Error("A Help tab has no identity.");
+        await tab.click();
+        const body = page.locator(`.live-content-layer [data-placement="rightPane"][data-tab-body=${JSON.stringify(id)}]`);
+        await attached(body);
+        const session = await body.locator('[data-session][data-phase="attached"]').first().getAttribute("data-session");
+        if (!session) throw new Error(`Help tab ${id} has no session identity.`);
+        opened.push({ id, session });
+    }
+    if (new Set(opened.map((entry) => entry.session)).size !== LIMIT) throw new Error("Help tabs share a session.");
+    const active = opened[opened.length - 1];
+    await activeBody().locator(".composer-input").fill(QUESTION);
+    await activeBody().locator(".composer-input").press("Enter");
+    await activeBody().getByText(REPLY).waitFor({ timeout: 45_000 });
+    await until("the Help turn to end", async () => (await activeBody().locator(".send-button").getAttribute("data-mode")) === "send");
+    await until("the confirmed Help tabs to be saved", async () => {
         const saved = savedLayout();
-        return saved !== undefined && Array.isArray(saved.tabs);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    if (savedLayout().tabs.some((tab) => tab.container === "core.chat")) throw new Error("A Chat tab was saved with the layout.");
-    await app.close();
+        if (!Array.isArray(saved?.tabs) || saved.locations?.rightPane?.active !== active.id) return false;
+        const entries = saved.tabs.filter((entry) => entry.container === "core.chat");
+        return entries.length === opened.length && opened.every((expected, index) => entries[index].id === expected.id
+            && entries[index].session?.kind === "help" && entries[index].session.agentId === expected.session);
+    }, 45_000);
+    await closeApp(app);
     await boot();
-    await page.waitForSelector("[data-pane-tiles]", { timeout: 15_000 });
-    if (await chatTabs().count() !== 0) throw new Error("A Chat tab came back after the relaunch.");
+    await until("all Help tabs to return", async () => (await chatTabs().count()) === opened.length, 45_000);
+    const ids = await chatTabs().evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-tab")));
+    if (JSON.stringify(ids) !== JSON.stringify(opened.map((entry) => entry.id))) throw new Error(`The restored tabs are ${JSON.stringify(ids)}.`);
+    const restoredActive = page.locator(`${strip} [data-tab=${JSON.stringify(active.id)}][data-container="core.chat"]`);
+    await until("the restored Help tab to be active", async () => (await restoredActive.getAttribute("data-active")) === "true", 45_000);
+    for (const expected of opened) {
+        await page.locator(`${strip} [data-tab=${JSON.stringify(expected.id)}][data-container="core.chat"]`).click();
+        const body = page.locator(`.live-content-layer [data-placement="rightPane"][data-tab-body=${JSON.stringify(expected.id)}]`);
+        await body.locator('.chat-view[data-chat="help"]').waitFor({ timeout: 45_000 });
+        await attached(body);
+        const session = await body.locator('[data-session][data-phase="attached"]').first().getAttribute("data-session");
+        if (session !== expected.session) throw new Error(`Help tab ${expected.id} attached to ${session}, not ${expected.session}.`);
+    }
+    await activeBody().getByText(QUESTION).waitFor({ timeout: 45_000 });
+    await activeBody().getByText(REPLY).waitFor({ timeout: 45_000 });
 
     console.log("chat tab e2e passed");
 } catch (error) {
