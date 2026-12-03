@@ -86,6 +86,15 @@ if (!skipBuild) {
         stdio: "inherit",
     });
     if (built.status !== 0) process.exit(built.status ?? 1);
+    const editor = join(root, "dev", "notes-preview");
+    const steps = existsSync(join(editor, "node_modules")) ? [["run", "build"]] : [["install", "--frozen-lockfile"], ["run", "build"]];
+    for (const step of steps) {
+        const ran = spawnSync(process.execPath, step, { cwd: editor, stdio: "inherit" });
+        if (ran.status !== 0) {
+            console.error(`The Notes editor pane did not build: bun ${step.join(" ")} in ${editor}`);
+            process.exit(ran.status ?? 1);
+        }
+    }
 }
 
 let electron: string;
