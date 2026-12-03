@@ -125,7 +125,7 @@ const RUM_ASK: SketchLine = { you: true, text: 'stow the rum below deck' };
 const COURSE_ASK: SketchLine = { you: true, text: 'plot a course to skull island' };
 const MAP_READ: SketchLine = { you: false, text: 'Read maps/skull-island.md', tool: true };
 const TOO_BIG: SketchLine = { you: false, notice: true, text: 'Model call failed: the conversation is larger than the context window.' };
-const SUMMARIZED: SketchLine = { you: false, notice: true, text: 'Earlier messages were summarized. They are still shown here, but the model now sees the summary instead.' };
+const SUMMARIZED: SketchLine = { you: false, notice: true, text: 'Earlier messages were summarized. They are still shown here, but the model now sees a summary and selected excerpts instead.' };
 
 const DOUBLOON_ASK: SketchLine = { you: true, text: 'count the doubloons in treasure/chest.yaml' };
 const DOUBLOON_READ: SketchLine = { you: false, text: 'Read treasure/chest.yaml', tool: true };

@@ -1245,7 +1245,7 @@ function applyCompaction(
         return appendTuiNotice(
             state,
             droppedNotice ?? ("Earlier messages were summarized. They are still shown here, but "
-                + "the model now sees the summary instead."),
+                + "the model now sees a summary and selected excerpts instead."),
         );
     }
     if (update.outcome === "not_needed") {
