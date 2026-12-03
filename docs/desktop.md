@@ -162,9 +162,11 @@ window.
 - A session page opens when you pick a row in the Sessions view, on Work, on
   Search or on a workspace or device page. Its title is the session's title, as
   its sidebar row shows it. It is described under Session view. A desktop window
-  reload restores the open session page when that session still exists;
-  otherwise it opens New Chat. Other main-area pages start at New Chat after a
-  window reload.
+  reload restores an open session page when that session still exists; otherwise
+  it opens New Chat. An app page with its own pane returns when it was open in
+  the main area, taking precedence over a saved conversation. A generic page is
+  not restored; the window shows a saved main-area conversation if one is
+  available, or New Chat.
 - Plugins shows plugin packages, extensions and skills available for a session
   in one folder. The folder menu picks the
   folder; it starts on the folder of the session last open, stays on it until
@@ -660,10 +662,12 @@ returns to where you last put it. A file that cannot be read is moved to
 `layout.json.bad` and the defaults apply.
 
 The file also holds the right pane's tabs: each tab's kind and order, and which
-one is active. Browser, Chat, Subagents and generic page tabs are not saved, so none
-returns after a restart, and a layout that holds only those tabs comes back with none.
-A tab of an extension page with its own pane is saved and comes back showing the page's list. A layout saved before the
-right pane held tabs opens with one tab, of the container that was active in the
+one is active. Chat tabs holding conversations are saved and return after a
+restart. Help tabs are saved after the host confirms the switch to the help
+agent. Browser, Subagents, `/btw` and generic page tabs are not saved. A tab of
+an extension page with its own pane is saved and comes back showing the page's
+list. A layout saved before the right pane held tabs opens with one tab, of the
+container that was active in the
 pane. A tab saved for a kind that is not registered is ignored, and a tab list
 that cannot be read is dropped and the pane opens with no tabs.
 
@@ -1121,7 +1125,7 @@ A Chat tab shows one session's conversation in the right pane: the transcript,
 the approval and question cards and a composer of its own, the same ones the
 main area uses, except that its approval cards do not offer `Yes, and switch to
 Approve for me`. It needs no session open in the main area and works on New Chat.
-Each tab holds one chat. A Help tab is titled with the chat's name, and `Help` until it has one.
+Each tab holds one conversation. A Help tab is titled with the chat's name, and `Help` until it has one.
 
 Help opens a new Chat tab on a new chat that runs as the help agent. The sidebar's
 Help button, the Help tile, the launcher's Help row, `New Help Chat` in the Help
@@ -1167,8 +1171,11 @@ sidekick tab is titled `Btw`.
 
 Chat tabs are limited to 6. At the limit, Help and `/btw` say `Close a Chat tab
 to open another.` and start nothing, and the launcher disables the Chat row. A
-Chat tab is not saved in the layout, so none returns after a restart. A tab whose
-chat is gone says `This tab holds no chat. Open one from Help or with /btw.`
+conversation moved into a Chat tab returns after a restart. A Help tab returns
+once the host has confirmed the switch to the help agent; a Help tab whose switch
+has not been confirmed is not saved. A `/btw` tab is temporary and does not
+return after a restart. A tab whose chat is gone says
+`This tab holds no chat. Open one from Help or with /btw.`
 
 `/pair` stays in the terminal. The desktop has no peer pane.
 
@@ -2391,8 +2398,9 @@ The chat tab test presses Help on New Chat and checks that the right pane opens 
 Chat tab titled Help holding an attached help chat, that the main area stays on New Chat,
 and that closing the tab brings the tiles back. It starts more chats from the tile,
 the launcher and the command palette, fills the Chat limit and checks Help says so
-without starting a session, and checks the layout on disk holds no Chat tab and
-a relaunch brings none back. The help test answers a question typed at once on the
+without starting a session. It checks confirmed Help tabs and their session IDs
+are saved, then relaunches the window to check the same tabs reattach and a
+conversation returns. The help test answers a question typed at once on the
 Chat tab with a request to open the themes sheet, checks the question reached the
 help agent with the help tools only, and checks another chat is never offered
 them. The btw test runs a session against a local provider and checks that
