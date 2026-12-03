@@ -9,11 +9,10 @@ import { ResultList } from "./discovery-list.ts";
 import { moveRequest, pickMove, type MoveSubject } from "./discovery-move.ts";
 import { DiscoveryParts } from "./discovery-parts.ts";
 import { renameInline } from "./discovery-rename.ts";
-import { SearchPalette } from "./discovery-search-palette.ts";
 import { Tree } from "./discovery-tree.ts";
 import {
     connectionError, PAGE_SIZE, ROOT_TITLE,
-    type Entry, type FilterSet, type FolderRecord, type FolderStep, type Pin, type Row, type SavedSearch,
+    type Entry, type FolderRecord, type FolderStep, type Pin, type Row, type SavedSearch,
 } from "./discovery-types.ts";
 
 export interface DiscoveryActions {
@@ -23,6 +22,8 @@ export interface DiscoveryActions {
     create(folder: string): Promise<boolean>;
     rename(id: string, title: string): Promise<void>;
     error(error?: unknown): void;
+    // Opens the desktop search on the Notes tab. False when no desktop is listening.
+    search(query: string, options: Readonly<Record<string, string>>): boolean;
 }
 
 interface State {
@@ -58,7 +59,6 @@ export class Discovery {
     private readonly search: HTMLButtonElement;
     private readonly sort = document.createElement("select");
     private readonly flat = document.createElement("input");
-    private palette: SearchPalette | undefined;
     private readonly list: ResultList;
     private readonly tree: Tree;
     private readonly body = document.createElement("div");
@@ -93,7 +93,7 @@ export class Discovery {
         const titled = document.createElement("div");
         titled.className = "discovery-heading";
         this.heading.textContent = ROOT_TITLE;
-        this.search = button("", () => this.openSearch(), "notes-search-open");
+        this.search = button("", () => this.openSearch(""), "notes-search-open");
         this.search.append(magnifier());
         this.search.setAttribute("aria-label", "Search notes");
         this.search.title = "Search notes";
@@ -124,7 +124,7 @@ export class Discovery {
             view: () => ({ folder: this.state.folder, selected: this.state.selected, chain: this.chain, rows: this.folderRows, tags: [] }),
             open: (row, newTab) => { void this.openItem(row, newTab); },
             nav: folder => { void this.nav(folder); },
-            tag: tag => { this.openSearch({ include: [tag] }); },
+            tag: tag => { this.openSearch("", { tag }); },
             pin: pin => { void this.openPin(pin); },
             menu: (row, node) => this.menu(row, node, "tree"),
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
@@ -142,7 +142,6 @@ export class Discovery {
     stop(): void {
         this.stopped = true;
         this.ticket++;
-        this.palette?.dialog.close();
         this.tree.stop();
         this.parts.stop();
     }
@@ -355,28 +354,8 @@ export class Discovery {
         }
     }
 
-    private openSearch(filters?: FilterSet, saved?: SavedSearch, folder: FolderStep = this.chain.at(-1)!): void {
-        this.palette?.dialog.close();
-        const palette = new SearchPalette(this.api, {
-            open: async id => {
-                const snapshot = this.snapshot();
-                if (!await this.actions.open(id, true)) return false;
-                this.remember(snapshot);
-                this.markSelected(id);
-                this.crumbs.render(true);
-                return true;
-            },
-            pinned: title => {
-                this.say(`Pinned “${title}”.`);
-                void this.tree.render();
-            },
-            error: error => this.actions.error(error),
-            closed: () => {
-                if (this.palette === palette) this.palette = undefined;
-            },
-        }, { folder, saved, filters });
-        this.palette = palette;
-        palette.show(this.element);
+    private openSearch(query: string, options: Readonly<Record<string, string>> = {}): void {
+        if (!this.actions.search(query, options)) this.say("Search opens in Vera Desktop.");
     }
 
     private async openPin(pin: Pin): Promise<void> {
@@ -389,16 +368,9 @@ export class Discovery {
             this.say("This saved search can no longer be read.");
             return;
         }
-        let folder: FolderStep = ROOT;
-        if (saved.folder) {
-            try {
-                folder = (await this.api.library<FolderStep[]>("path", { folder: saved.folder })).at(-1) ?? ROOT;
-            } catch (error) {
-                this.actions.error(connectionError(error));
-                return;
-            }
-        }
-        this.openSearch(undefined, saved, { id: folder.id, title: folder.title });
+        const options: Record<string, string> = { method: saved.method === "semantic" ? "semantic" : "keyword" };
+        if (saved.sort) options.sort = saved.sort;
+        this.openSearch(typeof saved.query === "string" ? saved.query : "", options);
     }
 
     private move(row: Row): void {

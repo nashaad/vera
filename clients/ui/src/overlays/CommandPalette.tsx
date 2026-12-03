@@ -175,7 +175,7 @@ export function CommandPalette({ mode, commands, onClose }: CommandPaletteProps)
 }
 
 export interface PaletteRowProps {
-    readonly mode: "commands" | "sessions" | "pick";
+    readonly mode: "commands" | "sessions" | "pick" | "items";
     readonly entry: RankedItem;
     readonly selected: boolean;
     readonly onHover: () => void;
@@ -193,6 +193,7 @@ export function PaletteRow({ mode, entry, selected, onHover, onRun }: PaletteRow
             data-command={mode === "commands" ? item.id : undefined}
             data-session={mode === "sessions" ? item.id : undefined}
             data-pick={mode === "pick" ? item.id : undefined}
+            data-item={mode === "items" ? item.id : undefined}
             onMouseEnter={onHover}
             onClick={onRun}
         >
@@ -201,6 +202,7 @@ export function PaletteRow({ mode, entry, selected, onHover, onRun }: PaletteRow
                 {labelSegments(item.label, entry.indices).map((segment, index) => (
                     <span key={index} className={segment.hit ? "palette-hit" : undefined}>{segment.text}</span>
                 ))}
+                {item.snippet === undefined ? null : <span className="palette-row-snippet">{item.snippet}</span>}
             </span>
             {item.detail === "" ? null : <span className="palette-row-detail">{item.detail}</span>}
             {item.age === "" ? null : <span className="palette-row-age">{item.age}</span>}

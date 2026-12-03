@@ -37,8 +37,8 @@ function writeFlags(home: string, text: string): string {
 test("@core every optional part has one flag, and core parts have none", () => {
     expect([...FLAG_KEYS].sort()).toEqual([
         "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics",
-        "doctor", "extensions", "failures", "files", "nudges", "output", "plan", "review", "search", "showReasoning",
-        "tour", "work",
+        "doctor", "extensions", "failures", "files", "nudges", "output", "plan", "review", "search", "searchAll",
+        "showReasoning", "tour", "work",
     ]);
     expect(FLAG_SPECS.map((spec) => spec.key).sort()).toEqual([...FLAG_KEYS].sort());
 });
@@ -64,7 +64,7 @@ test("@core only parts with an auto condition offer auto", () => {
     const withoutAuto = FLAG_SPECS.filter((spec) => !spec.auto).map((spec) => spec.key).sort();
     expect(withoutAuto).toEqual([
         "browser", "buildLine", "configure", "coverage", "devices", "diagnostics", "extensions", "failures", "nudges",
-        "showReasoning", "tour",
+        "searchAll", "showReasoning", "tour",
     ]);
 });
 

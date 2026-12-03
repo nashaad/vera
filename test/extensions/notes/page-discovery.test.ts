@@ -13,6 +13,7 @@ let originalFetch: typeof fetch;
 let folders: FakeFolder[];
 let notes: FakeNote[];
 let pins: FakePin[];
+let desktop: FakeDesktop;
 let calls: Call[];
 let root: HTMLElement;
 let stop: (() => void) | undefined;
@@ -59,7 +60,7 @@ function library(body: Record<string, unknown>): Response {
             note.folder = folder;
             return json({});
         }
-        case "tags": return json([]);
+        case "tags": return json([{ title: "harbor", total: 1 }]);
         default: throw new Error(`Unexpected library action ${String(body.action)}`);
     }
 }
@@ -112,7 +113,8 @@ beforeEach(() => {
     }) as typeof fetch;
     root = document.createElement("div");
     document.body.append(root);
-    stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
+    desktop = new FakeDesktop();
+    stop = mount(root, { api: "http://localhost/", desktop });
 });
 
 afterEach(async () => {
@@ -248,40 +250,6 @@ test("opening a folder shows its page, and Back returns to the note that was ope
     expect(root.querySelector(".notes-folder-page")).toBeNull();
 });
 
-test("the search palette sends the words, previews the selection and opens it with Enter", async () => {
-    await waitFor(() => row("Harbor log") !== undefined);
-    root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
-    const palette = root.querySelector<HTMLDialogElement>(".notes-palette")!;
-    expect(palette.open).toBe(true);
-    const input = palette.querySelector<HTMLInputElement>(".notes-palette-input")!;
-    await waitFor(() => palette.querySelectorAll(".notes-palette-row").length === 3);
-    expect(calls.filter(call => call.name === "discover").at(-1)!.body).toMatchObject({ query: "", sort: "modifiedDesc", paths: true });
-    input.value = "drift";
-    input.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await waitFor(() => palette.querySelectorAll(".notes-palette-row").length === 1);
-    const last = calls.filter(call => call.name === "discover").at(-1)!.body;
-    expect(last).toMatchObject({ query: "drift", descendants: false, paths: true, method: "keyword", sort: "relevance" });
-    expect("folder" in last).toBe(false);
-    expect(palette.querySelector(".notes-palette-path")!.textContent).toBe("Notes");
-    await waitFor(() => palette.querySelector(".notes-palette-preview h2")?.textContent === "Drift log");
-    key(input, "Enter");
-    await waitFor(() => root.querySelector<HTMLInputElement>(".notes-title")?.value === "Drift log");
-    await waitFor(() => !palette.isConnected);
-});
-
-test("Title only sends the words as a title filter", async () => {
-    await waitFor(() => row("Harbor log") !== undefined);
-    root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
-    const palette = root.querySelector<HTMLDialogElement>(".notes-palette")!;
-    const input = palette.querySelector<HTMLInputElement>(".notes-palette-input")!;
-    input.value = "harbor";
-    byText("Aa Title only", palette)!.click();
-    await waitFor(() => calls.some(call => call.name === "discover" && call.body.title === "harbor"));
-    expect(calls.filter(call => call.name === "discover").at(-1)!.body).toMatchObject({ query: "", title: "harbor" });
-    key(input, "Escape");
-    expect(palette.isConnected).toBe(false);
-});
-
 test("turning off every part in View hides Discovery, and the toggle brings it back", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     const layout = root.querySelector<HTMLElement>(".notes-layout")!;
@@ -392,28 +360,36 @@ test("a background tab closes without loading, and + adds an empty tab", async (
     expect(tabTitles()).toEqual(["Quay log", "*New tab"]);
 });
 
-test("a palette click only previews; double-click or Open opens the note in a new tab", async () => {
+test("@core search, a tag and a saved search open the desktop search on the Notes tab", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
+    expect(desktop.searches).toEqual([{ tab: "notes", query: "", options: {} }]);
+    const mode = root.querySelector<HTMLSelectElement>('select[aria-label="Navigation view"]')!;
+    mode.value = "tags";
+    mode.dispatchEvent(new window.Event("change"));
+    const items = root.querySelector(".notes-tree-items")!;
+    await waitFor(() => byText("#harbor (1)", items) !== undefined);
+    byText("#harbor (1)", items)!.click();
+    expect(desktop.searches.at(-1)).toEqual({ tab: "notes", query: "", options: { tag: "harbor" } });
+    pins.push({ id: "s1", title: "Logs", kind: "search", value: JSON.stringify({ folder: "f1", query: "log", filters: { include: ["x"] }, method: "semantic", sort: "titleAsc" }) });
+    mode.value = "pins";
+    mode.dispatchEvent(new window.Event("change"));
+    await waitFor(() => byText("Logs", items) !== undefined);
+    byText("Logs", items)!.click();
+    await waitFor(() => desktop.searches.length === 3);
+    expect(desktop.searches.at(-1)).toEqual({ tab: "notes", query: "log", options: { method: "semantic", sort: "titleAsc" } });
+    expect(root.querySelector(".notes-palette")).toBeNull();
+});
+
+test("@core the desktop opens a note by id in a new reading tab", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     row("Harbor log")!.click();
     await waitFor(() => openTitle() === "Harbor log");
-    root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
-    const palette = root.querySelector<HTMLDialogElement>(".notes-palette")!;
-    await waitFor(() => palette.querySelectorAll(".notes-palette-row").length === 3);
-    const option = (title: string) => Array.from(palette.querySelectorAll<HTMLElement>(".notes-palette-row"))
-        .find(item => item.querySelector(".notes-palette-title")!.textContent === title)!;
-    option("Quay log").click();
-    await waitFor(() => palette.querySelector(".notes-palette-preview h2")?.textContent === "Quay log");
-    expect(palette.open).toBe(true);
-    expect(openTitle()).toBe("Harbor log");
-    palette.querySelector<HTMLButtonElement>(".notes-palette-open")!.click();
-    await waitFor(() => openTitle() === "Quay log");
+    expect(await desktop.openHandler!({ note: "n3" })).toBe(true);
+    expect(openTitle()).toBe("Quay log");
     expect(tabTitles()).toEqual(["Harbor log", "*Quay log"]);
-    root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
-    const again = root.querySelector<HTMLDialogElement>(".notes-palette")!;
-    await waitFor(() => again.querySelectorAll(".notes-palette-row").length === 3);
-    const drift = Array.from(again.querySelectorAll<HTMLElement>(".notes-palette-row"))
-        .find(item => item.querySelector(".notes-palette-title")!.textContent === "Drift log")!;
-    drift.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
-    await waitFor(() => openTitle() === "Drift log");
-    expect(tabTitles()).toEqual(["Harbor log", "Quay log", "*Drift log"]);
+    expect(await desktop.openHandler!({ page: "x" })).toBe(false);
+    stop?.();
+    stop = undefined;
+    expect(desktop.openHandler).toBeUndefined();
 });

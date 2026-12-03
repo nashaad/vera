@@ -111,6 +111,16 @@ import { measureStorage, previewStorageCleanup, runStorageCleanup } from "./stor
 import { isStorageAgeDays, isStorageCleanupArea } from "../../ui/src/protocol/storage.ts";
 import { readFolderCustomizations } from "./customization-requests.ts";
 import { searchArgument, searchSessions } from "./search-requests.ts";
+import {
+    listArtifacts,
+    listSchedules,
+    noteIdArgument,
+    notesPinArgument,
+    notesSearchArgument,
+    pinNotesSearch,
+    previewNote,
+    searchNotes,
+} from "./palette-requests.ts";
 import { callArc } from "./arc-requests.ts";
 import { isArcArgument } from "./arc-ipc.ts";
 import { prepareSkillsFolder } from "./skills-folder.ts";
@@ -1057,6 +1067,29 @@ ipcMain.handle(CHANNELS.sessionsSearch, (event, request: unknown) => {
     const parsed = searchArgument(request);
     if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "That search could not be sent." };
     return searchSessions(hostSocketPath, parsed);
+});
+ipcMain.handle(CHANNELS.notesSearch, (event, request: unknown) => {
+    const parsed = notesSearchArgument(request);
+    if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "That search could not be sent." };
+    return searchNotes(hostSocketPath, parsed);
+});
+ipcMain.handle(CHANNELS.notesPreview, (event, id: unknown) => {
+    const parsed = noteIdArgument(id);
+    if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "Preview unavailable." };
+    return previewNote(hostSocketPath, parsed);
+});
+ipcMain.handle(CHANNELS.notesPin, (event, request: unknown) => {
+    const parsed = notesPinArgument(request);
+    if (!fromWindow(event) || parsed === undefined) return { ok: false, reason: "The search could not be pinned." };
+    return pinNotesSearch(hostSocketPath, parsed);
+});
+ipcMain.handle(CHANNELS.artifactsList, (event) => {
+    if (!fromWindow(event)) return { ok: false, reason: "Artifacts did not answer." };
+    return listArtifacts(hostSocketPath);
+});
+ipcMain.handle(CHANNELS.schedulesList, (event) => {
+    if (!fromWindow(event)) return { ok: false, reason: "The host did not list its schedules." };
+    return listSchedules(hostSocketPath);
 });
 ipcMain.handle(CHANNELS.arc, async (event, name: unknown, params: unknown) => {
     const argument = { name, params };

@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import type { CommandRegistry } from "../commands/registry.ts";
 import { AgentSheet } from "./AgentSheet.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
+import { SearchPalette } from "./SearchPalette.tsx";
 import { ConfigureSheet } from "./ConfigureSheet.tsx";
 import { DiagnosticsSheet } from "./DiagnosticsSheet.tsx";
 import { DoctorSheet } from "./DoctorSheet.tsx";
@@ -24,7 +25,7 @@ export function Overlays({ commands }: { readonly commands: CommandRegistry }) {
     const onClose = useCallback(() => closeOverlay(), []);
     return (
         <>
-            {overlay === "palette" ? <CommandPalette mode="commands" commands={commands} onClose={onClose} /> : null}
+            {overlay === "palette" ? <SearchPalette commands={commands} onClose={onClose} /> : null}
             {overlay === "sessions" ? <CommandPalette mode="sessions" commands={commands} onClose={onClose} /> : null}
             {overlay === "shortcuts" ? <ShortcutsSheet onClose={onClose} /> : null}
             {overlay === "agent" ? <AgentSheet onClose={onClose} /> : null}

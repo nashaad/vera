@@ -39,6 +39,15 @@ import type {
     SessionSearchResult,
     SessionPane,
 } from "../../ui/src/protocol/bridge.ts";
+import type {
+    ArtifactListResult,
+    NotesPinRequest,
+    NotesPinResult,
+    NotesPreviewResult,
+    NotesSearchRequest,
+    NotesSearchResult,
+    ScheduleListResult,
+} from "../../ui/src/protocol/palette-sources.ts";
 import type { UpdateAction, UpdateState } from "../../ui/src/protocol/updates.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
@@ -227,6 +236,16 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.assignmentsAll, provider, model)) as AssignAllResult,
     searchSessions: async (request: SessionSearchRequest) =>
         (await ipcRenderer.invoke(CHANNELS.sessionsSearch, request)) as SessionSearchResult,
+    searchNotes: async (request: NotesSearchRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.notesSearch, request)) as NotesSearchResult,
+    previewNote: async (id: string) =>
+        (await ipcRenderer.invoke(CHANNELS.notesPreview, id)) as NotesPreviewResult,
+    pinNotesSearch: async (request: NotesPinRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.notesPin, request)) as NotesPinResult,
+    listArtifacts: async () =>
+        (await ipcRenderer.invoke(CHANNELS.artifactsList)) as ArtifactListResult,
+    listSchedules: async () =>
+        (await ipcRenderer.invoke(CHANNELS.schedulesList)) as ScheduleListResult,
     readExtensionFailures: async () =>
         (await ipcRenderer.invoke(CHANNELS.extensionFailures)) as ExtensionFailuresResult,
     measureStorage: async (refresh: boolean) =>

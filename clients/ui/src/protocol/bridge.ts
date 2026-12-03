@@ -1,5 +1,14 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
+import type {
+    ArtifactListResult,
+    NotesPinRequest,
+    NotesPinResult,
+    NotesPreviewResult,
+    NotesSearchRequest,
+    NotesSearchResult,
+    ScheduleListResult,
+} from "./palette-sources.ts";
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
@@ -424,6 +433,12 @@ export interface DesktopBridge {
     assignToAll(provider: string, model: string): Promise<AssignAllResult>;
     // Searches what was said in the home's sessions; titles are not searched.
     searchSessions(request: SessionSearchRequest): Promise<SessionSearchResult>;
+    // The palette's other tabs. Notes and Artifacts go through the annex, Scheduled through the host.
+    searchNotes(request: NotesSearchRequest): Promise<NotesSearchResult>;
+    previewNote(id: string): Promise<NotesPreviewResult>;
+    pinNotesSearch(request: NotesPinRequest): Promise<NotesPinResult>;
+    listArtifacts(): Promise<ArtifactListResult>;
+    listSchedules(): Promise<ScheduleListResult>;
     // Extensions the host tried to load at start and could not.
     readExtensionFailures(): Promise<ExtensionFailuresResult>;
     // The agents a session created in a folder would offer, or in a chat when there is no folder.

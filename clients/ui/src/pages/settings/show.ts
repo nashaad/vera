@@ -39,6 +39,7 @@ export const SHOW_ROWS: readonly ShowRow[] = [
     { key: "nudges", name: OVERLAY_COMMANDS.nudges.title, description: "The standing nudges sheet and its command." },
     { key: "extensions", name: OVERLAY_COMMANDS.extensions.title, description: "The extensions sheet and its command." },
     { key: "buildLine", name: "Host build", description: "The host build line at the foot of the sidebar." },
+    { key: "searchAll", name: "All in the palette", description: "The All tab in the palette, which searches every kind at once." },
 ];
 
 export function choicesFor(spec: FlagSpec): readonly FlagChoice[] {

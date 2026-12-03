@@ -8,6 +8,9 @@ import { useWorkbench } from "../workbench/context.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { useRouter } from "../pages/router.tsx";
 import { requestPaneDraft, usePaneContextProvider, usePaneContextScope } from "../workbench/pane-context.tsx";
+import { searchKindOf } from "../overlays/search-kinds.ts";
+import { openSearchOn, searchOptionsOf } from "../overlays/search-start.ts";
+import { listenForPageShow, type PageShowQuery } from "./page-show.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -77,6 +80,26 @@ export function useAnnexPaneContext(
         let token: string | undefined;
         let identity: FrameIdentity | undefined;
         let pending: PendingRequest | undefined;
+        let stopListening: (() => void) | undefined;
+        const shows = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly resolve: (shown: boolean) => void }>();
+        const endShows = (): void => {
+            stopListening?.();
+            stopListening = undefined;
+            for (const show of shows.values()) {
+                clearTimeout(show.timer);
+                show.resolve(false);
+            }
+            shows.clear();
+        };
+        const listen = (): void => {
+            if (stopListening !== undefined) return;
+            stopListening = listenForPageShow(path, (id: string, query: PageShowQuery) => new Promise<boolean>((resolve) => {
+                if (!valid() || token === undefined) { resolve(false); return; }
+                const timer = setTimeout(() => { shows.delete(id); resolve(false); }, REQUEST_TIMEOUT_MS);
+                shows.set(id, { timer, resolve });
+                element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query }, origin);
+            }));
+        };
         const cancel = (reason: string): void => {
             if (pending === undefined) return;
             clearTimeout(pending.timer);
@@ -91,6 +114,7 @@ export function useAnnexPaneContext(
             return valid() ? result : undefined;
         };
         const disconnect = (): void => {
+            endShows();
             if (token !== undefined) {
                 element.contentWindow?.postMessage({ channel: CHANNEL, kind: "disconnect", token }, origin);
             }
@@ -126,6 +150,21 @@ export function useAnnexPaneContext(
                     if (!sameDocument(expectedIdentity, current)) { void begin(); return; }
                     identity = current;
                     setReady(message.hasContext as boolean);
+                    listen();
+                });
+            } else if (message.kind === "show-result" && typeof message.id === "string") {
+                const show = shows.get(message.id);
+                if (show !== undefined) {
+                    shows.delete(message.id);
+                    clearTimeout(show.timer);
+                    show.resolve(message.shown === true);
+                }
+            } else if (message.kind === "search" && typeof message.tab === "string" && typeof message.query === "string" && message.query.length <= 1000) {
+                const kind = searchKindOf(message.tab);
+                const query = message.query;
+                const options = searchOptionsOf(message.options);
+                if (kind !== undefined && options !== undefined) void verify().then((current) => {
+                    if (valid() && token === expectedToken && sameDocument(expectedIdentity, current)) openSearchOn(kind, query, options);
                 });
             } else if (message.kind === "open" && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
                 const id = message.id;

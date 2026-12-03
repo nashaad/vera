@@ -5,6 +5,19 @@ export interface VeraAnnexContextItem {
     readonly text: string;
 }
 
+export type VeraAnnexOpenQuery = Readonly<Record<string, string>>;
+
+// Answers whether the page showed what the query names.
+export type VeraAnnexOpenHandler = (query: VeraAnnexOpenQuery) => boolean | Promise<boolean>;
+
+export interface VeraAnnexSearchRequest {
+    // A tab of the desktop's search palette, such as "notes".
+    readonly tab: string;
+    readonly query?: string;
+    // Settings the tab reads, such as Notes' method, sort and tag.
+    readonly options?: Readonly<Record<string, string>>;
+}
+
 export type VeraAnnexContextProvider = () => VeraAnnexContextItem | undefined | Promise<VeraAnnexContextItem | undefined>;
 
 export interface VeraAnnexDesktopContext {
@@ -13,4 +26,9 @@ export interface VeraAnnexDesktopContext {
     offerDraft(text: string): void;
     saveFile(suggestedName: string, prepare: () => Promise<string>): Promise<"saved" | "cancelled">;
     openPage(target: VeraAnnexPageTarget): Promise<boolean>;
+    // The desktop asks the page to show something, with the same query a page link would carry.
+    // A request that arrives before a handler is set waits for one.
+    setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void;
+    // Opens the desktop's search palette on a tab. False when the desktop is not listening.
+    openSearch(request: VeraAnnexSearchRequest): boolean;
 }

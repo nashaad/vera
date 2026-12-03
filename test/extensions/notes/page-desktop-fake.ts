@@ -1,9 +1,16 @@
-import type { VeraAnnexContextProvider, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+import type {
+    VeraAnnexContextProvider,
+    VeraAnnexDesktopContext,
+    VeraAnnexOpenHandler,
+    VeraAnnexSearchRequest,
+} from "../../../src/sdk/annex-page-context.ts";
 
 export class FakeDesktop implements VeraAnnexDesktopContext {
     provider: VeraAnnexContextProvider | undefined;
     providerCalls = 0;
     readonly drafts: string[] = [];
+    readonly searches: VeraAnnexSearchRequest[] = [];
+    openHandler: VeraAnnexOpenHandler | undefined;
     private available = false;
     private readonly listeners = new Set<(available: boolean) => void>();
 
@@ -30,6 +37,15 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
 
     async openPage(): Promise<boolean> {
         return false;
+    }
+
+    setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void {
+        this.openHandler = handler;
+    }
+
+    openSearch(request: VeraAnnexSearchRequest): boolean {
+        this.searches.push(request);
+        return true;
     }
 
     setDraftAvailable(available: boolean): void {

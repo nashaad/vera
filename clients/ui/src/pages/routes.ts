@@ -46,6 +46,8 @@ export interface ExtensionRoute {
 export interface ArcTasksRoute {
     readonly kind: "arcTasks";
     readonly savedFilterId?: number;
+    // Opens the list filtered to this project's key; ignored with a saved filter.
+    readonly project?: number;
 }
 
 export interface ArcTaskRoute {
@@ -113,7 +115,7 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
 };
 
 export function sameRoute(left: Route, right: Route): boolean {
-    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.savedFilterId === right.savedFilterId;
+    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.savedFilterId === right.savedFilterId && left.project === right.project;
     if (left.kind === "arcTask") return right.kind === "arcTask" && left.taskId === right.taskId;
     if (left.kind === "session") return right.kind === "session" && left.agentId === right.agentId;
     if (left.kind === "workspace") return right.kind === "workspace" && left.folder === right.folder;

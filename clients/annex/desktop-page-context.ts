@@ -1,12 +1,23 @@
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
 import { pageTargetQuery, type VeraAnnexPageTarget } from "../../src/sdk/annex-page-open.ts";
-import type { VeraAnnexDesktopContext, VeraAnnexContextProvider } from "../../src/sdk/annex-page-context.ts";
+import type {
+    VeraAnnexContextProvider,
+    VeraAnnexDesktopContext,
+    VeraAnnexOpenHandler,
+    VeraAnnexOpenQuery,
+} from "../../src/sdk/annex-page-context.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const MAX_OUTSTANDING = 8;
 const SAVE_CHANNEL = "vera-pane-save-v1";
 const SAVE_TIMEOUT_MS = 120_000;
+const MAX_SEARCH_CHARS = 1000;
 const encoder = new TextEncoder();
+
+function openQuery(value: unknown): VeraAnnexOpenQuery | undefined {
+    const query = pageTargetQuery(value);
+    return query === undefined ? undefined : Object.fromEntries(new URLSearchParams(query));
+}
 
 interface PendingPage {
     readonly timer: ReturnType<typeof setTimeout>;
@@ -34,6 +45,23 @@ export function setupDesktopPageContext(target: Window = window): {
         clearTimeout(current.timer);
         post({ channel: SAVE_CHANNEL, kind: "cancel", id: current.id });
         current.reject(error);
+    };
+    let openHandler: VeraAnnexOpenHandler | undefined;
+    // One request at most waits for a handler; a newer one replaces it.
+    let waitingOpen: { readonly token: string; readonly id: string; readonly query: VeraAnnexOpenQuery } | undefined;
+    const answerOpen = (request: { readonly token: string; readonly id: string; readonly query: VeraAnnexOpenQuery }): void => {
+        const handler = openHandler;
+        if (handler === undefined) {
+            if (waitingOpen !== undefined) post({ channel: CHANNEL, kind: "show-result", token: waitingOpen.token, id: waitingOpen.id, shown: false });
+            waitingOpen = request;
+            return;
+        }
+        void Promise.resolve().then(() => handler(request.query)).then(
+            (shown) => shown === true,
+            () => false,
+        ).then((shown) => {
+            if (!disposed && token === request.token) post({ channel: CHANNEL, kind: "show-result", token: request.token, id: request.id, shown });
+        });
     };
     const pendingPages = new Map<string, PendingPage>();
     const cancelPages = (): void => {
@@ -122,6 +150,13 @@ export function setupDesktopPageContext(target: Window = window): {
             outstanding.clear();
             cancelPages();
             setDraftAvailable(false);
+            return;
+        }
+        if (message.kind === "show" && token !== undefined && message.token === token
+            && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
+            const query = openQuery(message.query);
+            if (query === undefined) post({ channel: CHANNEL, kind: "show-result", token, id: message.id, shown: false });
+            else answerOpen({ token, id: message.id, query });
             return;
         }
         if (message.kind === "open-result" && token !== undefined && message.token === token && typeof message.id === "string") {
@@ -220,6 +255,23 @@ export function setupDesktopPageContext(target: Window = window): {
                     return Promise.resolve(false);
                 }
             },
+            setOpenHandler(handler) {
+                if (disposed) return;
+                openHandler = typeof handler === "function" ? handler : undefined;
+                const waiting = waitingOpen;
+                if (openHandler === undefined || waiting === undefined) return;
+                waitingOpen = undefined;
+                if (waiting.token === token) answerOpen(waiting);
+            },
+            openSearch(request) {
+                if (disposed || token === undefined || request === null || typeof request !== "object") return false;
+                const query = request.query ?? "";
+                const options = openQuery(request.options);
+                if (typeof request.tab !== "string" || request.tab.length === 0 || request.tab.length > 64
+                    || typeof query !== "string" || query.length > MAX_SEARCH_CHARS || options === undefined) return false;
+                post({ channel: CHANNEL, kind: "search", token, tab: request.tab, query, options });
+                return true;
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");
@@ -236,6 +288,8 @@ export function setupDesktopPageContext(target: Window = window): {
             cancelPages();
             setDraftAvailable(false);
             draftListeners.clear();
+            openHandler = undefined;
+            waitingOpen = undefined;
             target.removeEventListener("message", onMessage);
         },
     };

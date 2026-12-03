@@ -25,7 +25,7 @@ try {
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     hostPid = await trial.waitForHost();
     await page.locator('[data-extension-page="/x/vera.notes/notes"]').click({ timeout: 45_000 });
-    const notes = page.frameLocator('main[data-page="extension"] iframe.browser-frame');
+    const notes = page.frameLocator('iframe.browser-frame[src*="/x/vera.notes/notes"]');
     await notes.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     let inner;
     await until("Notes page", () => {
@@ -50,9 +50,8 @@ try {
             if (!response.ok) throw new Error(`Note creation failed: ${response.status}`);
         }, { url: prefix, title, text });
     }
-    const search = notes.getByLabel("Search notes");
-    await search.fill("crow");
-    await search.fill("");
+    await page.locator("[data-page-reload]").first().click();
+    await notes.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
     for (const [title, text] of [["Source A", "Crow alpha"], ["Source B", "Crow bravo"], ["Source C", "Crow charlie"]]) {
         await notes.locator(".notes-row", { hasText: title }).first().click({ timeout: 30_000 });
         await until(`${title} opens`, async () => await notes.locator(".notes-title").inputValue() === title);

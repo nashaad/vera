@@ -31,8 +31,6 @@ export function installStyle(): void {
         .notes-search::placeholder { color: var(--vera-text-muted); opacity: 1; }
         .notes-page .notes-search:focus-visible { outline: 0; }
         .notes-layout { display: grid; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(9rem, 16%) minmax(calc(var(--vera-space) * 40), calc(var(--vera-space) * 55)) minmax(0, 1fr); gap: calc(var(--vera-space) * 4); }
-        .notes-filter-picker:popover-open {display:flex;gap:.4em}
-        .notes-filter-picker {color:var(--vera-text);background:var(--vera-surface-raised);border:1px solid var(--vera-border);border-radius:var(--vera-radius)}
         .notes-page button:not([class]) {background:var(--vera-surface-raised);color:var(--vera-text);border:0;border-radius:var(--vera-radius-sm);padding:.35em .55em}
         .notes-layout aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
         .notes-list { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }

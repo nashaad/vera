@@ -78,6 +78,7 @@ class NotesPage {
             create: folder => this.create(folder),
             rename: (id, title) => this.rename(id, title),
             error: error => this.showError(error),
+            search: (query, options) => this.desktop.openSearch({ tab: "notes", query, options }),
         }, layout);
         const column = document.createElement("div");
         column.className = "notes-editor-column";
@@ -91,6 +92,7 @@ class NotesPage {
     }
 
     start(): void {
+        this.desktop.setOpenHandler(query => query.note === undefined ? false : this.open(query.note, null, undefined, undefined, undefined, true));
         this.discovery.start();
     }
 
@@ -111,6 +113,7 @@ class NotesPage {
     stop(): void {
         this.stopped = true;
         this.desktop.setContextProvider(undefined);
+        this.desktop.setOpenHandler(undefined);
         this.picker?.destroy();
         this.discovery.stop();
         const active = this.active;

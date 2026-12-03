@@ -24,9 +24,11 @@ interface TasksViewProps {
     readonly source?: ArcSavedFilterSource;
     readonly arc?: ArcSource;
     readonly saved?: OpenedSavedTaskView;
+    readonly project?: number;
 }
 
-function TasksView({ onOpenTask, source, arc, saved }: TasksViewProps) {
+function TasksView({ onOpenTask, source, arc, saved, project }: TasksViewProps) {
+    const initialFilter = saved?.filter ?? (project === undefined ? undefined : { project });
     const [display, setDisplay] = useArcDisplay("tasks", saved?.display);
     const saveFilter = source === undefined ? undefined : async (name: string, filter: ArcTaskListOptions, view: ArcDisplaySettings): Promise<void> => {
         const input = savedTaskInput(name, filter, view);
@@ -41,14 +43,14 @@ function TasksView({ onOpenTask, source, arc, saved }: TasksViewProps) {
             onDisplayChange={setDisplay}
             onOpenTask={onOpenTask}
             onSaveFilter={saveFilter}
-            initialFilter={saved?.filter}
+            initialFilter={initialFilter}
         /> : <ArcTasksPage
             rows={{ state: "unknown" }}
             display={display}
             onDisplayChange={setDisplay}
             onOpenTask={onOpenTask}
             onSaveFilter={saveFilter}
-            initialFilter={saved?.filter}
+            initialFilter={initialFilter}
         />}
     </>;
 }
@@ -126,7 +128,8 @@ function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; read
         if (route.savedFilterId !== undefined) {
             return <SavedTasks key={route.savedFilterId} id={route.savedFilterId} source={sources.savedFilters} arc={sources.arc} onOpenTask={onOpenTask} />;
         }
-        return <TasksView onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc} />;
+        return <TasksView key={route.project ?? ""} onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc}
+            project={route.project} />;
     }
     if (route.kind === "arcProjects") return <Projects source={sources.arc} />;
     if (route.kind === "arcTodos") return <Todos source={sources.todos} />;

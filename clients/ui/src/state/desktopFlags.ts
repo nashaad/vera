@@ -36,6 +36,7 @@ export const FLAG_KEYS = [
     "nudges",
     "extensions",
     "buildLine",
+    "searchAll",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];
@@ -73,6 +74,7 @@ export const FLAG_SPECS: readonly FlagSpec[] = [
     developerPart("nudges"),
     developerPart("extensions"),
     developerPart("buildLine"),
+    developerPart("searchAll"),
 ];
 
 export function defaultFlags(packaged: boolean): DesktopFlags {
