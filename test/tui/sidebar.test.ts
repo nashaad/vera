@@ -93,7 +93,7 @@ test("tab strip renders selection colors and quiet spacing only in the sidebar",
         sidebar.setTabs([{ id: "a", title: "Crow", kind: "chat" }, { id: "b", title: "Map", kind: "document", attention: true }], "a");
         await setup.flush();
         const lines = setup.captureCharFrame().split("\n");
-        expect(lines[1]!.slice(76)).toContain("▸Crow");
+        expect(lines[1]!.slice(76)).toContain(" Crow");
         expect(lines[1]!.slice(76)).toContain("! Map");
         expect(lines[1]![119]).toBe("+");
         expect(lines[2]!.slice(76).trim()).toBe("");
@@ -101,11 +101,11 @@ test("tab strip renders selection colors and quiet spacing only in the sidebar",
         const strip = sidebar.body.findDescendantById("sidebar-tabs")!;
         const selected = strip.getChildren()[0] as TextRenderable;
         const other = strip.getChildren()[2] as TextRenderable;
-        expect(selected.fg.toInts()).toEqual(RGBA.fromHex("#ffffff").toInts());
-        expect(other.fg.toInts()).toEqual(RGBA.fromHex("#888888").toInts());
+        expect(selected.bg.toInts()).toEqual(RGBA.fromHex("#68a8f7").toInts());
+        expect(other.fg.toInts()).toEqual(RGBA.fromHex("#ffffff").toInts());
         sidebar.setTabs([], undefined);
         await setup.flush();
-        expect(setup.captureCharFrame()).not.toContain("▸Crow");
+        expect(setup.captureCharFrame()).not.toContain(" Crow");
     } finally { setup.renderer.destroy(); }
 });
 
@@ -146,7 +146,7 @@ test("narrow tab overflow retains selected tab and both hidden markers", async (
         await setup.flush();
         const row = setup.captureCharFrame().split("\n")[1]!.slice(31);
         expect(row).toContain("‹");
-        expect(row).toContain("▸Crow10");
+        expect(row).toContain(" Crow10");
         expect(row).toContain("›");
         expect(row).toContain("+");
         expect(sidebar.body.findDescendantById("sidebar-tabs")!.getChildren().length).toBeLessThanOrEqual(8);

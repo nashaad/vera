@@ -1,5 +1,7 @@
 import { BoxRenderable, TextAttributes, TextRenderable, type CliRenderer, type MouseEvent } from "@opentui/core";
 
+import { TUI_ELEMENT } from "./palette.ts";
+
 export interface TuiRightPaneTab {
     readonly id: string;
     readonly title: string;
@@ -40,7 +42,7 @@ function titleAtWidth(title: string, width: number): string {
 
 export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRightPaneTabs {
     const { renderer } = options;
-    const box = new BoxRenderable(renderer, { id: "sidebar-tabs", height: 1, flexDirection: "row", flexShrink: 0, overflow: "hidden", marginBottom: 1 });
+    const box = new BoxRenderable(renderer, { id: "sidebar-tabs", height: 1, flexDirection: "row", flexShrink: 0, overflow: "hidden" });
     let theme = options.theme;
     let tabs: readonly TuiRightPaneTab[] = [];
     let selectedId: string | undefined;
@@ -48,7 +50,7 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
     let start = 0;
     let pressed: string | undefined;
 
-    function button(label: string, cells: number, key: string, action: () => void, selected = false): TextRenderable {
+    function button(label: string, cells: number, key: string, action: () => void, selected?: boolean): TextRenderable {
         const text = new TextRenderable(renderer, {
             content: label,
             width: cells,
@@ -56,7 +58,8 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
             flexShrink: 0,
             selectable: false,
             wrapMode: "none",
-            fg: selected ? theme.text : theme.muted,
+            fg: selected ? "#101218" : selected === false ? theme.text : theme.muted,
+            bg: selected ? "#68a8f7" : selected === false ? TUI_ELEMENT : undefined,
             attributes: selected ? TextAttributes.BOLD : undefined,
         });
         text.onMouseDown = (event: MouseEvent) => {
@@ -81,27 +84,30 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
         for (const child of box.getChildren()) child.destroyRecursively();
         box.width = width;
         if (width === 0) return;
-        const opener = width >= 36 ? "Open +" : "+";
+        const opener = "+";
         const available = width - opener.length;
-        const overflow = tabs.length * 8 > available;
+        const overflow = tabs.length * 10 > available;
         const controls = overflow && available >= 5 ? 2 : 0;
         const room = available - controls;
-        const count = Math.min(tabs.length, room < 3 ? 0 : Math.max(1, Math.floor(room / 8)));
+        const count = Math.min(tabs.length, room < 4 ? 0 : Math.max(1, Math.floor(room / 10)));
         start = Math.max(0, Math.min(start, Math.max(0, tabs.length - count)));
         if (controls) box.add(button("‹", 1, "previous", () => { start = Math.max(0, start - 1); render(); }));
-        const tabWidth = count ? Math.min(18, Math.floor(room / count)) : 0;
+        const tabWidth = count ? Math.min(13, Math.floor(room / count)) : 0;
+        let used = controls;
         for (let index = start; index < start + count; index++) {
             const tab = tabs[index]!;
             const selected = tab.id === selectedId;
-            const labelWidth = tabWidth - 1;
+            const labelWidth = Math.max(1, tabWidth - 2);
             const title = titleAtWidth((tab.attention ? "! " : "") + tab.title, Math.max(1, labelWidth - 1));
-            const label = `${selected ? "▸" : " "}${title}`;
-            const padded = label + " ".repeat(Math.max(0, labelWidth - Bun.stringWidth(label)));
-            box.add(button(padded, labelWidth, `select:${tab.id}`, () => options.onSelect(tab.id), selected));
-            box.add(button("×", 1, `close:${tab.id}`, () => options.onClose(tab.id), selected));
+            const label = " " + title + " ".repeat(Math.max(0, labelWidth - 1 - Bun.stringWidth(title)));
+            const cells = Math.min(labelWidth, Bun.stringWidth(label));
+            used += cells + 2;
+            box.add(button(label, cells, `select:${tab.id}`, () => options.onSelect(tab.id), selected));
+            const close = button("×", 1, `close:${tab.id}`, () => options.onClose(tab.id), selected);
+            close.marginRight = 1;
+            box.add(close);
         }
         if (controls) box.add(button("›", 1, "next", () => { start = Math.min(tabs.length - count, start + 1); render(); }));
-        const used = controls + count * tabWidth;
         const gap = available - used;
         if (gap > 0) box.add(new BoxRenderable(renderer, { width: gap, height: 1, flexShrink: 0 }));
         box.add(button(opener, opener.length, "add", options.onAdd));

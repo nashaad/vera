@@ -221,8 +221,8 @@ export function renderStatus(rt: TuiRuntime): void {
     rt.keysCardView.box.visible = rt.keysCardOpen && !anyOverlayOpen(rt) && !rt.sessionSwitchPending;
     if (rt.keysCardView.box.visible) {
         const turn: TuiKeysCardTurn = !turnRunningNow(statusState) ? "idle" : focusedAbort ? "stopping" : "working";
-        // At most half the screen, so the composer and some transcript stay in view.
-        const maxLines = Math.floor(rt.renderer.height / 2) - TUI_KEYS_CARD_CHROME_ROWS;
+        // Reserve space for the composer and the conversation above the card.
+        const maxLines = Math.max(Math.floor(rt.renderer.height / 2), rt.renderer.height - 13) - TUI_KEYS_CARD_CHROME_ROWS;
         rt.keysCardView.update(turn, dialWidth, maxLines);
     }
     const dialBackground = parseColor(TUI_HUD?.background ?? TUI_PANEL);

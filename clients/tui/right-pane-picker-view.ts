@@ -1,6 +1,6 @@
 import { BoxRenderable, TextRenderable, type RenderContext } from "@opentui/core";
 import type { VeraClientPickerRow } from "../../src/sdk/extensions.ts";
-import { TUI_ACCENT, TUI_MUTED, TUI_PANEL, TUI_SELECTION_TEXT, TUI_TEXT } from "./palette.ts";
+import { TUI_ACCENT, TUI_ELEMENT, TUI_MUTED, TUI_PANEL, TUI_TEXT } from "./palette.ts";
 import { RIGHT_PANE_PICKER_LIMIT } from "./right-pane-picker-model.ts";
 
 interface PickerLine {
@@ -45,7 +45,7 @@ export function createRightPanePickerView(renderer: RenderContext, width: number
             }
             lines.push({ text: row.label, row: index }, { text: row.description ?? "", row: index, detail: true });
         });
-        const bodyHeight = Math.max(0, h - 5);
+        const bodyHeight = Math.max(0, h - 4);
         const cursor = lines.findIndex((line) => line.row === selected);
         if (cursor < offset) offset = cursor;
         if (cursor >= offset + bodyHeight) offset = cursor - bodyHeight + 1;
@@ -65,21 +65,20 @@ export function createRightPanePickerView(renderer: RenderContext, width: number
             }
             return `${result}…`;
         };
-        if (h > 0) add("", TUI_TEXT);
-        if (h > 1) add(` ${fit("Open in sidebar", Math.max(0, w - 2))}`, TUI_TEXT);
-        if (h > 2) add("", TUI_TEXT);
+        if (h > 0) add(` ${fit("Open in sidebar", Math.max(0, w - 2))}`, TUI_TEXT);
+        if (h > 1) add("", TUI_TEXT);
         for (let i = 0; i < bodyHeight; i++) {
             const line = lines[offset + i];
             if (!line) { add("", TUI_TEXT); continue; }
             const active = line.row !== undefined && line.row === selected;
-            hitRows[i + 3] = line.row;
-            const prefix = line.row === undefined ? " " : line.detail ? "   " : active ? " ▌ " : "   ";
+            hitRows[i + 2] = line.row;
+            const prefix = line.row === undefined ? " " : line.detail ? "   " : active ? " › " : "   ";
             const text = prefix + fit(line.text, Math.max(0, w - Bun.stringWidth(prefix) - 1));
             const content = active ? text + " ".repeat(Math.max(0, w - Bun.stringWidth(text))) : text;
-            add(content, active ? TUI_SELECTION_TEXT : line.detail || line.row === undefined ? TUI_MUTED : TUI_TEXT, active ? TUI_ACCENT : TUI_PANEL);
+            add(content, active && !line.detail ? TUI_ACCENT : line.detail || line.row === undefined ? TUI_MUTED : TUI_TEXT, active ? TUI_ELEMENT : TUI_PANEL);
         }
-        if (h > 3) add("", TUI_TEXT);
-        if (h > 4) add(` ${fit("enter open · esc back · ↑↓ move · p path", Math.max(0, w - 2))}`, TUI_MUTED);
+        if (h > 2) add("", TUI_TEXT);
+        if (h > 3) add(` ${fit("enter open · esc back · ↑↓ move · p path", Math.max(0, w - 2))}`, TUI_MUTED);
     }
     const view: RightPanePickerView = {
         surface,

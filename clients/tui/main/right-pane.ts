@@ -277,7 +277,9 @@ export function selectRightPaneTab(rt: TuiRuntime, id: string): void {
 export function cycleRightPaneTab(rt: TuiRuntime, direction: -1 | 1): void {
     closeRightPanePicker(rt);
     saveScroll(rt);
-    if (rt.rightPane.cycle(direction) !== undefined) {
+    const tab = rt.rightPane.cycle(direction);
+    if (tab !== undefined) {
+        rt.rightPane.documentFocused = tab.kind !== "chat";
         persistRightPane(rt);
         showSelected(rt);
     }
@@ -433,19 +435,20 @@ export async function openRightPaneLocalFile(rt: TuiRuntime, path: string): Prom
     if (rt.shuttingDown) return;
     closeRightPanePicker(rt);
     try {
-        await displayRightPaneFile(rt, path);
+        await displayRightPaneFile(rt, path, true);
     } catch (error) {
         rt.state = appendTuiError(rt.state, error instanceof Error ? error.message : String(error));
         renderState(rt);
     }
 }
 
-export async function displayRightPaneFile(rt: TuiRuntime, path: string): Promise<boolean> {
+export async function displayRightPaneFile(rt: TuiRuntime, path: string, focus = false): Promise<boolean> {
     const absolute = resolveTuiLocalFilePath(path, rt.client.workspace ?? process.cwd());
     saveScroll(rt);
     const tab = /\.(?:png|jpe?g|gif|webp)$/i.test(absolute)
         ? rt.rightPane.openImage(absolute)
         : rt.rightPane.openDocument(absolute);
+    rt.rightPane.documentFocused = focus;
     persistRightPane(rt);
     renderRightPaneTabs(rt);
     if (tab.kind === "image") await showRightPaneImage(rt, tab);

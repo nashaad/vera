@@ -5,7 +5,10 @@ import { activeTuiKeymap, TUI_KEYMAP, tuiChordLabel, tuiKeyChordLabel, type TuiK
 import { TUI_ACCENT, TUI_HUD, TUI_MUTED, TUI_PANEL, TUI_TEXT } from "./palette.ts";
 import { setTextContent } from "./text-content.ts";
 
+type KeyGroup = "Session" | "Sidebar" | "Transcript" | "Controls";
+
 export interface TuiKeysCardRow {
+    readonly group?: KeyGroup;
     readonly chord: string;
     readonly label: string;
 }
@@ -31,29 +34,53 @@ const CARD_LABELS: Readonly<Record<string, string>> = {
 // shows here without a second list to update. Every turn has the same row
 // count, so the card keeps its shape when a turn starts or ends.
 export function tuiKeysCardRows(turn: TuiKeysCardTurn): TuiKeysCardRow[] {
-    const rows: TuiKeysCardRow[] = [stopRow(turn)];
+    const rows: TuiKeysCardRow[] = [{ ...stopRow(turn), group: "Session" }];
     for (const binding of activeTuiKeymap()) {
         if (!CARD_SCOPES.includes(binding.scope) || binding.hint === undefined || binding.hint === "") continue;
         if (HIDDEN.has(binding.id)) continue;
         rows.push({
+            group: keyGroup(binding.id),
             chord: tuiKeyChordLabel(binding.id),
             label: CARD_LABELS[binding.id] ?? hintLabel(binding.id, binding.hint, binding.description),
         });
     }
     const prefix = tuiKeyChordLabel("open_model_prefix");
     rows.push(
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_sidebar")}`, label: "sidebar" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_open")}`, label: "models" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_keys")}`, label: "this card" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_detach")}`, label: "detach" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_file")}`, label: "files" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_pane_focus")}`, label: "pane focus" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_next")}`, label: "next tab" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_prev")}`, label: "previous tab" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_close")}`, label: "close tab" },
-        { chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_retry")}`, label: "retry tab" },
+        { group: "Session", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_sidebar")}`, label: "sessions sidebar" },
+        { group: "Controls", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_open")}`, label: "models" },
+        { group: "Controls", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_keys")}`, label: "this card" },
+        { group: "Session", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_detach")}`, label: "detach" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_file")}`, label: "open list" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_pane_focus")}`, label: "pane focus" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_next")}`, label: "next tab" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_prev")}`, label: "previous tab" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_close")}`, label: "close tab" },
+        { group: "Sidebar", chord: `${prefix} ${tuiKeyChordLabel("model_prefix_tab_retry")}`, label: "retry tab" },
+        { group: "Sidebar", chord: "← / →", label: "tabs in file view" },
+        { group: "Sidebar", chord: "esc", label: "file ↔ list" },
     );
     return rows;
+}
+
+function keyGroup(id: string): KeyGroup {
+    switch (id) {
+        case "toggle_workspace_sidebar":
+        case "cycle_live_session_prev":
+        case "cycle_live_session_next":
+        case "workspace_new_session":
+        case "restart_host":
+        case "search_sessions":
+        case "close_session":
+            return "Session";
+        case "toggle_tool_details":
+        case "toggle_thinking":
+        case "jump_to_bottom":
+        case "search_conversation":
+        case "jump.open":
+            return "Transcript";
+        default:
+            return "Controls";
+    }
 }
 
 function stopRow(turn: TuiKeysCardTurn): TuiKeysCardRow {
@@ -81,7 +108,7 @@ function hintLabel(id: string, hint: string, description: string): string {
 }
 
 export interface TuiKeysCardLayout {
-    readonly lines: readonly (readonly { readonly chord: string; readonly label: string }[])[];
+    readonly lines: readonly (readonly TuiKeysCardRow[])[];
     readonly chordColumns: number;
     readonly cellColumns: number;
 }
@@ -110,6 +137,19 @@ export function layoutTuiKeysCard(
     const natural = chordColumns + 2 + labelColumns;
     const columns = Math.max(1, Math.min(3, Math.floor((width + CELL_GAP) / (natural + CELL_GAP))));
     const cellColumns = Math.min(natural, Math.floor((width - CELL_GAP * (columns - 1)) / columns));
+    if (rows.some((row) => row.group !== undefined)) {
+        const stacks = Array.from({ length: columns }, (): TuiKeysCardRow[] => []);
+        for (const group of ["Session", "Sidebar", "Transcript", "Controls"] as const) {
+            const members = rows.filter((row) => row.group === group);
+            if (!members.length) continue;
+            const stack = stacks.reduce((a, b) => a.length <= b.length ? a : b);
+            if (stack.length) stack.push({ chord: "", label: "" });
+            stack.push({ chord: "", label: group }, ...members);
+        }
+        const height = Math.min(Math.max(...stacks.map((stack) => stack.length)), Math.max(1, fit.maxLines ?? Infinity));
+        const lines = Array.from({ length: height }, (_, i) => stacks.map((stack) => stack[i] ?? { chord: "", label: "" }));
+        return { lines, chordColumns, cellColumns };
+    }
     const height = Math.min(Math.ceil(rows.length / columns), Math.max(1, fit.maxLines ?? Infinity));
     const lines = Array.from({ length: height }, (_unused, line) =>
         Array.from({ length: columns }, (_unused, column) => rows[column * height + line])
@@ -163,6 +203,11 @@ export function createTuiKeysCardView(renderer: RenderContext): TuiKeysCardView 
             const chunks = [fg(accent)("Keys"), fg(muted)("\n\n")];
             layout.lines.forEach((line, index) => {
                 line.forEach((row, column) => {
+                    if (!row.chord) {
+                        const heading = fitLabel(row.label, layout.cellColumns);
+                        chunks.push(fg(accent)(heading.padEnd(column === line.length - 1 ? 0 : layout.cellColumns + CELL_GAP)));
+                        return;
+                    }
                     const label = fitLabel(row.label, labelColumns);
                     const pad = column === line.length - 1
                         ? ""

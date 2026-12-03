@@ -5,32 +5,24 @@ import { activeTuiKeymap, installTuiKeymap } from "../../clients/tui/keymap.ts";
 
 test("idle leads with the quit press instead of the stop keys", () => {
     const rows = tuiKeysCardRows("idle");
-    expect(rows[0]).toEqual({ chord: "Ctrl+C Ctrl+C", label: "quit" });
-    expect(rows[1]).toEqual({ chord: "Ctrl+P", label: "commands" });
+    expect(rows[0]).toMatchObject({ chord: "Ctrl+C Ctrl+C", label: "quit" });
+    expect(rows[1]).toMatchObject({ chord: "Ctrl+P", label: "commands" });
     expect(rows.map((row) => row.label)).not.toContain("stop");
     expect(rows.map((row) => row.chord)).not.toContain("Ctrl+X");
-    expect(rows.slice(-9)).toEqual([
-        { chord: "Ctrl+X b", label: "sidebar" },
-        { chord: "Ctrl+X m", label: "models" },
-        { chord: "Ctrl+X h", label: "this card" },
-        { chord: "Ctrl+X d", label: "detach" },
-        { chord: "Ctrl+X f", label: "files" },
-        { chord: "Ctrl+X o", label: "pane focus" },
-        { chord: "Ctrl+X n", label: "next tab" },
-        { chord: "Ctrl+X p", label: "previous tab" },
-        { chord: "Ctrl+X w", label: "close tab" },
+    expect(rows.filter((row) => row.group === "Sidebar").map((row) => row.label)).toEqual([
+        "open list", "pane focus", "next tab", "previous tab", "close tab", "retry tab", "tabs in file view", "file ↔ list",
     ]);
 });
 
 test("a running turn leads with one stop row for Esc and Ctrl+C", () => {
     const rows = tuiKeysCardRows("working");
-    expect(rows[0]).toEqual({ chord: "esc or Ctrl+C", label: "stop" });
+    expect(rows[0]).toMatchObject({ chord: "esc or Ctrl+C", label: "stop" });
     expect(rows.filter((row) => row.label === "stop")).toHaveLength(1);
 });
 
 test("while stopping, Ctrl+C reads quit, since one more press quits", () => {
     const rows = tuiKeysCardRows("stopping");
-    expect(rows[0]).toEqual({ chord: "Ctrl+C", label: "quit" });
+    expect(rows[0]).toMatchObject({ chord: "Ctrl+C", label: "quit" });
     expect(rows.map((row) => row.label)).not.toContain("stop");
 });
 
@@ -41,7 +33,7 @@ test("every turn has the same rows after the first, so nothing shifts", () => {
 });
 
 test("Ctrl+W reads park, apart from the card's own close line", () => {
-    expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+W", label: "park" });
+    expect(tuiKeysCardRows("idle")).toContainEqual(expect.objectContaining({ chord: "Ctrl+W", label: "park" }));
 });
 
 test("a running turn names Ctrl+X h as the way to close, since Escape stops", () => {
@@ -51,7 +43,7 @@ test("a running turn names Ctrl+X h as the way to close, since Escape stops", ()
 });
 
 test("a bare-chord hint gets a short label, not its description", () => {
-    expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+End", label: "follow bottom" });
+    expect(tuiKeysCardRows("idle")).toContainEqual(expect.objectContaining({ chord: "Ctrl+End", label: "follow bottom" }));
 });
 
 test("a remapped key shows its new chord", () => {
@@ -61,8 +53,8 @@ test("a remapped key shows its new chord", () => {
             binding.id === "open_palette" ? { ...binding, keys: ["ctrl+k"] }
                 : binding.id === "model_prefix_file" ? { ...binding, keys: ["z"] } : binding
         ));
-        expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+K", label: "commands" });
-        expect(tuiKeysCardRows("idle")).toContainEqual({ chord: "Ctrl+X z", label: "files" });
+        expect(tuiKeysCardRows("idle")).toContainEqual(expect.objectContaining({ chord: "Ctrl+K", label: "commands" }));
+        expect(tuiKeysCardRows("idle")).toContainEqual(expect.objectContaining({ chord: "Ctrl+X z", label: "open list" }));
     } finally {
         installTuiKeymap(original);
     }

@@ -185,7 +185,7 @@ export async function showRightPaneImage(rt: TuiRuntime, tab: TuiRightPaneImage)
         && imageLoads.get(rt) === load
         && rt.rightPane.selectedId === tab.id;
     rt.sidebar.setComposer?.(undefined);
-    rt.sidebar.setDocumentFocused(false);
+    rt.sidebar.setDocumentFocused(rt.rightPane.documentFocused);
     clearSidebarEntryNodes(rt);
     rt.rightPaneDocumentNode?.destroyRecursively();
     rt.rightPaneDocumentNode = undefined;

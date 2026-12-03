@@ -208,6 +208,16 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         renderStatus(rt);
         return;
     }
+    if (rt.rightPane.documentFocused && rt.sidebar.isShown() && !anyOverlayOpen(rt)
+        && !rt.sessionSwitchPending && !rt.reconnectBootQuestion && !rt.onboardingWizard
+        && !key.ctrl && !key.meta && !key.shift && !key.super && !key.hyper
+        && (key.name === "escape" || key.name === "left" || key.name === "right")) {
+        key.preventDefault();
+        key.stopPropagation();
+        if (key.name === "escape") void openRightPanePicker(rt);
+        else cycleRightPaneTab(rt, key.name === "left" ? -1 : 1);
+        return;
+    }
     if (rt.reconnectBootQuestion !== undefined) {
         const question = rt.reconnectBootQuestion;
         const result = rt.questionView.handleKey(question.update, key);

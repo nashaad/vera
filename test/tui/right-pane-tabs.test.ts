@@ -15,7 +15,7 @@ test("tab strip renders selection, close controls and a pinned plus", async () =
         view.update([{ id: "a", title: "Crow" }, { id: "b", title: "Ship" }], "a", 30);
         await setup.flush();
         const frame = setup.captureCharFrame().split("\n")[0]!;
-        expect(frame).toContain("▸Crow");
+        expect(frame).toContain(" Crow      ×  Ship      ×");
         expect(frame[29]).toBe("+");
         await setup.mockMouse.click(frame.indexOf("Ship"), 0);
         await setup.mockMouse.click(frame.indexOf("×"), 0);
@@ -61,7 +61,7 @@ test("overflow keeps nodes bounded and can reach hidden tabs", async () => {
         expect(setup.captureCharFrame()).not.toBe(first);
         view.update(tabs, "999", 16);
         await setup.flush();
-        expect(setup.captureCharFrame()).toContain("▸");
+        expect(setup.captureCharFrame()).toContain("Crow 999");
         expect(setup.captureCharFrame()[15]).toBe("+");
     } finally { setup.renderer.destroy(); }
 });

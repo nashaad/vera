@@ -33,6 +33,10 @@ test("opens and closes a local Markdown path in the right pane", async () => {
         const opened = session.captureVisiblePane();
         expect(opened).toContain("ship.md");
         expect(opened).toContain("The tide is high.");
+        session.sendKey("Escape");
+        await session.waitForVisiblePane("Open in sidebar");
+        session.sendKey("Escape");
+        await session.waitForVisiblePane("The tide is high.");
         session.sendKey("C-x");
         session.sendText("o");
         await session.settle();
@@ -164,7 +168,7 @@ test("opens a related conversation from the sidebar picker", async () => {
         await session.waitForVisiblePane("Harbor chat");
         session.sendKey("Down");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("Harbor chat");
+        await session.waitForVisiblePane("Ask a follow-up question");
         await session.settle();
         session.sendText("Follow up");
         session.sendKey("Enter");

@@ -7,7 +7,7 @@ import { defaultVeraConfigPath } from "../../../src/config.ts";
 import { createTuiCatalogRefreshDependencies } from "../../support/tui-catalog-refresh-child.ts";
 import { startTuiTestSession } from "../../support/tui-harness.ts";
 
-const hint = "m Models · h Keys · b Sidebar · d Detach · f Files · o Pane focus · esc cancel";
+const hint = "m Models · h Keys · b Sidebar · d Detach · f Open in sidebar · o Pane focus · esc cancel";
 const home = () => mkdtempSync(join(tmpdir(), "vera-model-shortcut-"));
 
 test("Ctrl+X then M opens models from Home after waiting, without creating a conversation", async () => {
@@ -144,8 +144,11 @@ test("on a short, narrow screen the keys card keeps to half the height", async (
         const close = lines.findIndex((line) => line.includes("esc close"));
         expect(title).toBeGreaterThanOrEqual(0);
         expect(close - title + 4).toBeLessThanOrEqual(12);
-        expect(lines.findIndex((line) => line.includes("╭"))).toBeGreaterThan(close);
-        expect(lines.findIndex((line) => line.includes("╰"))).toBeGreaterThan(close);
-        expect(pane).toContain("Ctrl+X h keys");
+        const composerTop = lines.findIndex((line) => line.includes("╭"));
+        const composerBottom = lines.findIndex((line) => line.includes("╰"));
+        expect(composerTop).toBeGreaterThanOrEqual(0);
+        expect(composerBottom).toBeGreaterThan(composerTop);
+        expect(composerBottom).toBeLessThan(title);
+        expect(pane).toContain("/help every key");
     } finally { await session.close(); }
 }, 15_000);

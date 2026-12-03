@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseColor } from "@opentui/core";
-import { TUI_ACCENT } from "../../clients/tui/palette.ts";
+import { TUI_ELEMENT } from "../../clients/tui/palette.ts";
 import { createTestRenderer } from "@opentui/core/testing";
 import { createRightPanePickerView } from "../../clients/tui/right-pane-picker-view.ts";
 import { buildRightPanePicker } from "../../clients/tui/right-pane-picker-model.ts";
@@ -21,11 +21,11 @@ test("sidebar picker renders grouped two-line rows and a monochrome cursor", asy
         const frame = setup.captureCharFrame();
         const first = frame.split("\n").findIndex((line) => line.includes("+ New side chat"));
         for (const line of setup.captureSpans().lines.slice(first, first + 2)) {
-            const highlighted = line.spans.filter((span) => span.bg.toInts().join() === parseColor(TUI_ACCENT).toInts().join());
+            const highlighted = line.spans.filter((span) => span.bg.toInts().join() === parseColor(TUI_ELEMENT).toInts().join());
             expect(highlighted.reduce((width, span) => width + Bun.stringWidth(span.text), 0)).toBe(44);
         }
         expect(frame).toContain("Open in sidebar");
-        expect(frame).toContain("▌ + New side chat");
+        expect(frame).toContain("› + New side chat");
         expect(frame).toContain("Start from this conversation");
         expect(frame).toContain("Side chats  1");
         expect(frame).toContain("Subagents  1");
@@ -35,7 +35,7 @@ test("sidebar picker renders grouped two-line rows and a monochrome cursor", asy
         expect(view.select()).toBe("new-chat");
         view.move("down");
         await setup.renderOnce();
-        expect(setup.captureCharFrame()).toContain("▌ Crow's map");
+        expect(setup.captureCharFrame()).toContain("› Crow's map");
         expect(view.select()).toBe("side-chat:crow");
     } finally { view.destroy(); setup.renderer.destroy(); }
 });
@@ -49,10 +49,10 @@ test("sidebar picker scrolls selection and resizes without losing it", async () 
         for (let i = 0; i < 10; i++) view.move("down");
         await setup.renderOnce();
         expect(view.select()).toBe("file:/ship/map.ts");
-        expect(setup.captureCharFrame()).toContain("▌ map.ts");
+        expect(setup.captureCharFrame()).toContain("› map.ts");
         view.resize(28, 10);
         await setup.renderOnce();
-        expect(setup.captureCharFrame()).toContain("▌ map.ts");
+        expect(setup.captureCharFrame()).toContain("› map.ts");
         expect(view.select()).toBe("file:/ship/map.ts");
         view.move("up");
         expect(view.select()).toBe("subagent:mate");
