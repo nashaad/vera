@@ -470,8 +470,7 @@ function buildDecorations(view: EditorView): DecorationSet {
             if (checked) {
               push(itemLine.from, itemLine.from, LINE.taskDone, -10);
             }
-            // Mark the bullet itself faintly.
-            push(bulletStart, cbStart, MARK.bullet, 4);
+            push(bulletStart, cbStart, activeLines.has(itemLine.number) ? MARK.bullet : HIDE, 5);
           }
           return;
         }

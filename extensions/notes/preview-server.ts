@@ -9,9 +9,9 @@ export function activatePage(page: VeraAnnexPageApi): () => void {
     let id: string;
     let version = 0;
     page.route("editor", () => new Response(Bun.file(new URL("live.html", preview))));
-    for (const route of ["state", "history", "save", "resolve"]) {
+    for (const route of ["state", "history", "save", "resolve", "restore"]) {
         page.route(route, async (request, url) => {
-            if (route === "save" || route === "resolve") {
+            if (route === "save" || route === "resolve" || route === "restore") {
                 if (request.method !== "POST" || request.headers.get("origin") !== url.origin || request.headers.get("content-type") !== "application/json") {
                     return new Response(null, { status: 403 });
                 }
@@ -27,7 +27,9 @@ export function activatePage(page: VeraAnnexPageApi): () => void {
                 const data = await request.json();
                 const result = route === "save"
                     ? store.save({ id, baseRev: data.baseRev, text: data.text, author: "person" })
-                    : store.resolve({ conflict: data.conflict, choice: data.choice, author: "person" });
+                    : route === "restore"
+                        ? store.restore({ id, rev: data.rev, author: "person" })
+                        : store.resolve({ conflict: data.conflict, choice: data.choice, author: "person" });
                 version++;
                 return Response.json(result);
             } catch (error) {
