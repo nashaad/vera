@@ -5,6 +5,7 @@ import {
 } from "../../clients/tui/main.ts";
 import { createInProcessChannel } from "../../src/engine/message-channel.ts";
 import { runHeadlessLoop } from "../../src/engine/run-turn.ts";
+import { HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../src/host/capabilities.ts";
 import {
     emptyUsage,
     type AssistantMessage,
@@ -70,6 +71,13 @@ export function createTuiChildDependencies(
         },
         async detach(): Promise<void> {},
         close(): void {},
+        supportsHostCapability: (capability) =>
+            capability === HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+        async sendIfCapable(command, capability) {
+            if (capability !== HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED) return false;
+            await this.send(command);
+            return true;
+        },
     };
 
     let doctorChecks = 0;

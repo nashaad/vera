@@ -16,7 +16,7 @@ import { focusedAgentClient, hostOwnsPromptQueue, setSidebarFocused } from "../m
 import { workerFreeAction } from "../main/chrome.ts";
 import { hostedAgentAddressing } from "../main/sidebar-pane.ts";
 import { resumePendingImageSubmit, submitPrompt } from "../main/submit-prompt.ts";
-import { activeComposerContext, clientForComposerContext, type TuiComposerContext } from "./composer-context.ts";
+import { activeComposerContext, clientForComposerContext, composerContextMatchesClient, type TuiComposerContext } from "./composer-context.ts";
 import { adoptFallbackSessionTitle } from "./chrome.ts";
 import { appendTuiNotice, beginTuiTurn, queueTuiPrompt, userEntryShows } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
@@ -95,8 +95,8 @@ export function capturePromptOrigin(
         client,
         main: rt.client,
         side: attachment?.pane ?? rt.hostedSidebar.pane,
-        mention: attachment?.mention ?? rt.hostedSidebar.mention,
-        addressing: hostedAgentAddressing(rt),
+        mention: attachment === undefined ? rt.hostedSidebar.mention : attachment.mention,
+        addressing: hostedAgentAddressing(rt, attachment),
         revision: draft.revision,
         text: draft.composer.expandedText().trim(),
     };
@@ -104,8 +104,17 @@ export function capturePromptOrigin(
 
 export function promptOriginIsCurrent(rt: TuiRuntime, origin: TuiPromptOrigin): boolean {
     return !rt.shuttingDown && rt.client === origin.main && origin.draft.isCurrent()
+        && composerContextMatchesClient(rt, origin.draft, origin.client)
         && (origin.client === origin.main
             || rt.hostedSidebar.attachments.some((item) => item.pane.client === origin.client));
+}
+
+export function restorePromptOrigin(rt: TuiRuntime, origin: TuiPromptOrigin, clearedRevision: number, text: string): boolean {
+    if (!promptOriginIsCurrent(rt, origin)
+        || origin.draft.revision !== clearedRevision
+        || origin.draft.composer.plainText.length !== 0) return false;
+    origin.draft.composer.setComposerText(text);
+    return true;
 }
 
 export function clearSubmittedOrigin(rt: TuiRuntime, origin: TuiPromptOrigin, prompt: string): void {
@@ -124,6 +133,17 @@ export function clearSubmittedOrigin(rt: TuiRuntime, origin: TuiPromptOrigin, pr
     draft.submitAfterImageAttachment = false;
 }
 
+function originTuiState(rt: TuiRuntime, origin: TuiPromptOrigin) {
+    return origin.client === origin.main ? rt.state : origin.side?.state.state ?? rt.state;
+}
+
+function appendOriginNotice(rt: TuiRuntime, origin: TuiPromptOrigin, text: string): void {
+    const next = appendTuiNotice(originTuiState(rt, origin), text);
+    if (origin.client === origin.main) rt.state = next;
+    else if (origin.side !== undefined) origin.side.state.state = next;
+    renderState(rt);
+}
+
 export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin = capturePromptOrigin(rt)): boolean {
     const side = origin.side;
     if (side === undefined || origin.main.agentId === undefined) return false;
@@ -137,8 +157,7 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
         origin.addressing,
     );
     if (route.kind === "unknown") {
-        rt.state = appendTuiNotice(rt.state, `No open agent named @${route.mention}`);
-        renderState(rt);
+        appendOriginNotice(rt, origin, `No open agent named @${route.mention}`);
         return true;
     }
     if (route.kind === "focus") {
@@ -154,7 +173,7 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
     if (!sendsToSidebar && sendsToMain && origin.client === origin.main && route.text === prompt) return false;
     if (!sendsToSidebar && !sendsToMain) return true;
     const images = [...origin.draft.pendingImages];
-    rt.sidebarPromptSubmitting = true;
+    origin.draft.sidebarPromptSubmitting = true;
     void (async () => {
         const needSideCopy = sendsToSidebar && origin.client !== side.client;
         const needMainCopy = sendsToMain && origin.client !== origin.main;
@@ -218,9 +237,9 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
         clearSubmittedOrigin(rt, origin, prompt);
     })().catch((error: unknown) => {
         if (!promptOriginIsCurrent(rt, origin)) return;
-        rt.state = appendTuiNotice(rt.state, error instanceof Error ? error.message : String(error));
+        appendOriginNotice(rt, origin, error instanceof Error ? error.message : String(error));
     }).finally(() => {
-        rt.sidebarPromptSubmitting = false;
+        origin.draft.sidebarPromptSubmitting = false;
         if (!rt.shuttingDown) renderState(rt);
     });
     return true;
@@ -279,14 +298,14 @@ export function settlePromptAttachment(rt: TuiRuntime, source: TuiAgentClient, u
 }
 
 export function offerMessageToExtensions(rt: TuiRuntime, prompt: string, origin = capturePromptOrigin(rt)): void {
-    rt.messageInterceptPending = true;
+    origin.draft.messageInterceptPending = true;
     renderStatus(rt);
     void rt.clientExtensionRegistry!.interceptMessage({
         text: prompt,
-        workspace: origin.main.workspace ?? process.cwd(),
+        workspace: origin.client.workspace ?? origin.main.workspace ?? process.cwd(),
         imageCount: origin.draft.pendingImages.length,
     }).then((decision) => {
-        rt.messageInterceptPending = false;
+        origin.draft.messageInterceptPending = false;
         if (!promptOriginIsCurrent(rt, origin)) return;
         if (decision.kind === "handled") {
             clearSubmittedOrigin(rt, origin, prompt);
@@ -294,8 +313,7 @@ export function offerMessageToExtensions(rt: TuiRuntime, prompt: string, origin 
             return;
         }
         if (origin.draft.revision !== origin.revision) {
-            rt.state = appendTuiNotice(rt.state, "The draft changed while the message was being checked. Press Enter to send it.");
-            renderState(rt);
+            appendOriginNotice(rt, origin, "The draft changed while the message was being checked. Press Enter to send it.");
             return;
         }
         submitPrompt(rt,
@@ -305,19 +323,18 @@ export function offerMessageToExtensions(rt: TuiRuntime, prompt: string, origin 
             origin,
         );
     }).catch((error: unknown) => {
-        rt.messageInterceptPending = false;
+        origin.draft.messageInterceptPending = false;
         if (!promptOriginIsCurrent(rt, origin)) return;
-        rt.state = appendTuiNotice(rt.state, error instanceof Error ? error.message : String(error));
-        renderState(rt);
+        appendOriginNotice(rt, origin, error instanceof Error ? error.message : String(error));
     });
 }
 
 export function attachPastedImage(rt: TuiRuntime, path: string): void {
     const origin = capturePromptOrigin(rt);
+    if (!promptOriginIsCurrent(rt, origin)) return;
     const { draft } = origin;
     if (draft.pendingImages.length + filePathMentions(draft.composer.expandedText()).length >= FILE_COUNT_LIMIT) {
-        rt.state = appendTuiNotice(rt.state, "A message can have up to 8 files.");
-        renderState(rt);
+        appendOriginNotice(rt, origin, "A message can have up to 8 files.");
         return;
     }
     const requestId = randomUUID();
@@ -365,8 +382,7 @@ export function attachPastedImage(rt: TuiRuntime, path: string): void {
         draft.pendingImages.splice(index, 1);
         draft.submitAfterImageAttachment = false;
         draft.composer.removeImageChip(requestId);
-        rt.state = appendTuiNotice(rt.state, `Could not attach image: ${error instanceof Error ? error.message : String(error)}`);
-        renderState(rt);
+        appendOriginNotice(rt, origin, `Could not attach image: ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 

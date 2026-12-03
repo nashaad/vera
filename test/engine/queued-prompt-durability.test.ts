@@ -123,7 +123,7 @@ test("a failed queue write rejects the prompt without acknowledging it", async (
     router.finishTurn();
 });
 
-test("a failed withdrawal keeps the prompt queued and allows another attempt", async () => {
+test("@core a failed withdrawal keeps the prompt queued and allows another attempt", async () => {
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const observed: EngineEvent[] = [];
@@ -140,9 +140,22 @@ test("a failed withdrawal keeps the prompt queued and allows another attempt", a
     await Bun.sleep(5);
     channel.client.send({ type: "withdraw_queued_prompt", requestId: "first" });
     await Bun.sleep(5);
-    expect(observed).toContainEqual({ type: "notice", key: "queue_withdraw_failed", count: 1, text: "Could not recall the queued prompt." });
+    expect(observed).toContainEqual({ type: "notice", key: "queue_withdraw_failed", count: 1, requestId: "first", text: "Could not recall the queued prompt." });
     channel.client.send({ type: "withdraw_queued_prompt", requestId: "second" });
     await Bun.sleep(5);
     expect(observed).toContainEqual({ type: "prompt_withdrawn", requestId: "second", content: "held" });
     router.finishTurn();
+});
+
+test("@core an empty withdrawal notice identifies its request", async () => {
+    const channel = createInProcessChannel();
+    const events = new EngineEventBus();
+    const observed: EngineEvent[] = [];
+    events.subscribe((event) => observed.push(event));
+    new InboundCommandRouter(channel.engine, events);
+    channel.client.send({ type: "withdraw_queued_prompt", requestId: "empty-recall" });
+    await Bun.sleep(5);
+    expect(observed).toContainEqual({
+        type: "notice", key: "queue_withdraw_empty", count: 1, requestId: "empty-recall",
+    });
 });

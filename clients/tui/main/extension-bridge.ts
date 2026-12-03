@@ -9,6 +9,7 @@ import { updateTuiHelpCommands } from "../help.ts";
 import { anyOverlayOpen, describeModelPatch, focusActiveSurface, modelPatchSubject, renderCommandSuggestions, renderState, reportConnectionError, showStatusNotice } from "../main.ts";
 import { focusedAgentClient } from "../main/agents-dials.ts";
 import { invocationIsStale } from "./extension-invocation.ts";
+import { restorePromptOrigin } from "./prompt-routing.ts";
 import { adoptFallbackSessionTitle, coreHelpCommands, registeredPaletteEntries } from "../main/chrome.ts";
 import { startTuiExtensionPicker, type TuiExtensionPickerAction } from "../settings-picker.ts";
 import { appendTuiError, appendTuiNotice, beginTuiTurn, queueTuiPrompt } from "../state.ts";
@@ -469,13 +470,12 @@ export function receiveSkillInvocation(rt: TuiRuntime,
         }
     >,
 ): void {
-    const prompt = rt.pendingSkillInvocations.get(update.requestId);
-    if (prompt === undefined) return;
+    const pending = rt.pendingSkillInvocations.get(update.requestId);
+    if (pending === undefined) return;
     rt.pendingSkillInvocations.delete(update.requestId);
-    rt.promptSubmitting = rt.pendingSkillInvocations.size > 0;
+    pending.origin.draft.promptSubmitting = false;
     if (update.type === "skill_invocation_rejected") {
-        if (rt.composer.plainText.length === 0) {
-            rt.composer.setComposerText(prompt);
+        if (restorePromptOrigin(rt, pending.origin, pending.clearedRevision, pending.prompt)) {
             renderCommandSuggestions(rt);
         }
         rt.state = appendTuiError(rt.state, update.reason);
@@ -496,11 +496,12 @@ export function receiveSkillInvocation(rt: TuiRuntime,
 }
 
 export function failPendingSkillInvocations(rt: TuiRuntime): void {
-    const prompt = rt.pendingSkillInvocations.values().next().value;
+    const pending = [...rt.pendingSkillInvocations.values()];
     rt.pendingSkillInvocations.clear();
-    rt.promptSubmitting = false;
-    if (prompt !== undefined && rt.composer.plainText.length === 0) {
-        rt.composer.setComposerText(prompt);
-        renderCommandSuggestions(rt);
+    let restored = false;
+    for (const invocation of pending) {
+        invocation.origin.draft.promptSubmitting = false;
+        restored = restorePromptOrigin(rt, invocation.origin, invocation.clearedRevision, invocation.prompt) || restored;
     }
+    if (restored) renderCommandSuggestions(rt);
 }

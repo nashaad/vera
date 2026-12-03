@@ -13,6 +13,7 @@ import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingProm
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
 import { useViewEnvironment } from "../views/env.tsx";
+import { PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../session/model.ts";
 import { abortCommand, releaseQueuedCommand, withdrawQueuedCommand } from "../session/wire.ts";
 import type { SessionComposerProps } from "./Composer.tsx";
 import { ApprovalPill } from "./ApprovalPill.tsx";
@@ -39,6 +40,14 @@ import { useSessionImages } from "./useImages.ts";
 import { useFiles } from "./useFiles.ts";
 
 const IMAGES_WAITING = "The images are still attaching.";
+const WITHDRAWAL_UNAVAILABLE = "Recalling a queued prompt needs the current resident host";
+const WITHDRAWAL_FAILED = "Could not recall the queued prompt.";
+
+interface PendingWithdrawal {
+    readonly requestId: string;
+    readonly content: string;
+    readonly attachmentIds: readonly string[];
+}
 const NO_FILES = "Could not attach this file.";
 const MODEL_REFUSED = "Vera could not start this session on the model you chose, so the prompt was not sent.";
 
@@ -77,7 +86,8 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         recipient?.complete();
         setCaptureReady(true);
     }, []);
-    const withdrawing = useRef<string | undefined>(undefined);
+    const withdrawing = useRef<PendingWithdrawal | undefined>(undefined);
+    const reattached = useRef(false);
     const input = useRef<HTMLTextAreaElement>(null);
     const [landed, setLanded] = useState(0);
     // A New Chat prompt waits here until the session has switched to the model chosen for it.
@@ -104,7 +114,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         setAutoSend(false);
         finishCaptureHandoff();
     }, [finishCaptureHandoff]);
-    const { images, add, remove, clear } = useSessionImages(send, watch.images, onRefused);
+    const { images, add, restore, remove, clear } = useSessionImages(send, watch.images, onRefused);
     const previousImages = useRef(images);
     const selected = useFiles(bridge, folder, chat, images.length, add, setNotice);
     const attachmentCount = useRef(0);
@@ -173,13 +183,46 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         box.setSelectionRange(box.value.length, box.value.length);
     }, [landed]);
 
-    // A prompt taken back out of the queue lands in the box to edit.
+    // A prompt taken back out of the queue lands in the box to edit, with its images.
     useEffect(() => {
-        const withdrawn = watch.withdrawn;
-        if (withdrawn === undefined || withdrawn.requestId !== withdrawing.current) return;
+        const pending = withdrawing.current;
+        if (pending === undefined) return;
+        const withdrawn = watch.withdrawals.findLast((candidate) => candidate.requestId === pending.requestId);
+        if (withdrawn !== undefined) {
+            withdrawing.current = undefined;
+            setText((current) => (current.trim().length === 0 ? withdrawn.content : `${current}\n${withdrawn.content}`));
+            restore(withdrawn.attachmentIds ?? pending.attachmentIds);
+            return;
+        }
+        const notice = watch.withdrawalNotices.findLast((candidate) => candidate.requestId === pending.requestId);
+        if (notice === undefined) return;
         withdrawing.current = undefined;
-        setText((current) => (current.trim().length === 0 ? withdrawn.content : `${current}\n${withdrawn.content}`));
-    }, [watch.withdrawn]);
+        setNotice(notice.text ?? WITHDRAWAL_FAILED);
+    }, [watch.withdrawals, watch.withdrawalNotices, restore]);
+
+    // A reconnect whose first queue snapshot still holds this prompt means the request never landed.
+    // An absent prompt is left pending: only a correlated result may say it was withdrawn.
+    useEffect(() => {
+        if (watch.phase === "closed" || watch.phase === "failed") {
+            if (withdrawing.current !== undefined) reattached.current = true;
+            return;
+        }
+        if (!watch.loaded) {
+            if (withdrawing.current !== undefined) reattached.current = true;
+            return;
+        }
+        if (!reattached.current) return;
+        reattached.current = false;
+        const pending = withdrawing.current;
+        if (pending === undefined) return;
+        // Identical prompts make the snapshot ambiguous; only a unique match proves the write never landed.
+        const stillQueued = watch.queue.filter((prompt) => prompt.state === "held"
+            && prompt.content === pending.content
+            && sameAttachmentIds(prompt.attachmentIds ?? [], pending.attachmentIds));
+        if (stillQueued.length !== 1) return;
+        withdrawing.current = undefined;
+        setNotice(WITHDRAWAL_FAILED);
+    }, [watch.phase, watch.loaded, watch.queue]);
 
     const startPending = useCallback((pending: PendingPrompt): void => {
         if (pending.slashCommand !== true && pending.images.length === 0 && (pending.files?.length ?? 0) === 0) {
@@ -354,8 +397,19 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             if (images.length > 0 || selected.files.length > 0) return;
             if (arrowUpAction({ composing, empty, held }) !== "withdraw") return;
             event.preventDefault();
+            if (withdrawing.current !== undefined) return;
+            if (!watch.capabilities.includes(PROMPT_QUEUE_WITHDRAW_CORRELATED)) {
+                setNotice(WITHDRAWAL_UNAVAILABLE);
+                return;
+            }
+            const newest = watch.queue.findLast((prompt) => prompt.state === "held");
+            if (newest === undefined) return;
             const requestId = freshRequestId("withdraw");
-            withdrawing.current = requestId;
+            withdrawing.current = {
+                requestId,
+                content: newest.content,
+                attachmentIds: newest.attachmentIds ?? [],
+            };
             send(withdrawQueuedCommand(requestId));
         }
     };
@@ -463,4 +517,8 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             />
         </div>
     );
+}
+
+function sameAttachmentIds(left: readonly string[], right: readonly string[]): boolean {
+    return left.length === right.length && left.every((id, index) => id === right[index]);
 }

@@ -91,6 +91,11 @@ export interface AttachedAgentClient {
     /** Stop, update and restart events as the host sends them. */
     onStopWait(listener: (event: HostStopWaitEvent) => void): () => void;
     send(command: ClientCommand): Promise<void>;
+    /**
+     * Sends only when the attachment that will receive the command has negotiated the capability.
+     * False means nothing was sent; use it where a reconnect must not deliver the command to an older host.
+     */
+    sendIfCapable?(command: ClientCommand, capability: string): Promise<boolean>;
     receive(signal?: AbortSignal): Promise<AgentUpdate>;
     requestHistoryPage(
         before: string,
@@ -448,6 +453,10 @@ function createAttachedClient(
                     pending.reject(error instanceof Error ? error : new Error(String(error)));
                 });
             });
+        },
+        sendIfCapable(command, capability): Promise<boolean> {
+            if (!negotiatedCapabilities.includes(capability)) return Promise.resolve(false);
+            return this.send(command).then(() => true);
         },
         receive(signal): Promise<AgentUpdate> {
             return updates.receive(signal).then((update) => {

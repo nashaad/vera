@@ -4,6 +4,7 @@ import { isConfigurationRequiredUiRequestUpdate, type AgentUpdate } from "../../
 import type { IdentifiedTuiAgentClient } from "../agent-client.ts";
 import { resolveTuiHostedAgentAddressing, type TuiHostedAgentAddressing } from "../agent-message-routing.ts";
 import type { TuiAgentPane } from "../agent-pane.ts";
+import type { TuiHostedSidebarAttachment } from "../hosted-sidebar-agent.ts";
 import { createTuiDiff } from "../diff.ts";
 import { adoptReportedPermission } from "../dials.ts";
 import { createTuiGutterEntry, tuiGutterContent, tuiGutterWidth } from "../gutter.ts";
@@ -11,6 +12,7 @@ import { defaultModelChangeNotice, isSettingsRetryTrigger, modelPickerActionOpti
 import { hostOwnsPromptQueue, modelSettingsForOpenPicker, setSidebarFocused } from "../main/agents-dials.ts";
 import { settleQueueRecall } from "./queue-recall.ts";
 import { composerContextForClient } from "./composer-context.ts";
+import { restorePromptOrigin } from "./prompt-routing.ts";
 import { historyUserPrompts } from "../../shared/history-window.ts";
 import { openRightPaneLocalFile } from "./right-pane.ts";
 import { wizardTookModelSettings } from "./onboarding-wizard-ops.ts";
@@ -29,14 +31,16 @@ import { createTuiUserEntry } from "../user-entry.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { BoxRenderable, MarkdownRenderable, TextRenderable, type Renderable } from "@opentui/core";
 
-export function hostedAgentAddressing(rt: TuiRuntime): TuiHostedAgentAddressing {
-    const declared = rt.clientExtensionRegistry
-        ?.experimentalHostedAgentAddressing(rt.hostedSidebar.owner);
+export function hostedAgentAddressing(rt: TuiRuntime, attachment?: TuiHostedSidebarAttachment): TuiHostedAgentAddressing {
+    const pane = attachment === undefined ? rt.hostedSidebar.pane : attachment.pane;
+    const owner = attachment === undefined ? rt.hostedSidebar.owner : attachment.owner;
+    const mention = attachment === undefined ? rt.hostedSidebar.mention : attachment.mention;
+    const declared = rt.clientExtensionRegistry?.experimentalHostedAgentAddressing(owner);
     return resolveTuiHostedAgentAddressing({
         declared,
-        hasSidebar: rt.hostedSidebar.pane !== undefined,
-        sidebarMention: rt.hostedSidebar.mention,
-        sidebarAgentId: rt.hostedSidebar.pane?.agentId,
+        hasSidebar: pane !== undefined,
+        sidebarMention: mention,
+        sidebarAgentId: pane?.agentId,
     });
 }
 
@@ -206,10 +210,11 @@ export function renderSidebarAgent(rt: TuiRuntime,
 export function repaintSidebarForTheme(rt: TuiRuntime): void {
     rt.sidebar.setTheme(sidebarTheme(rt), rt.markdownStyle);
     if (rt.rightPane.selected?.kind === "document") {
-        if (rt.rightPaneDocumentNode !== undefined) {
-            rt.rightPaneDocumentNode.fg = rt.theme.text;
-            if (rt.rightPaneDocumentNode instanceof MarkdownRenderable) {
-                rt.rightPaneDocumentNode.syntaxStyle = rt.markdownStyle;
+        const node = rt.rightPaneDocumentNode;
+        if (node !== undefined && "fg" in node) {
+            node.fg = rt.theme.text;
+            if (node instanceof MarkdownRenderable) {
+                node.syntaxStyle = rt.markdownStyle;
             }
         }
         return;
@@ -266,42 +271,37 @@ export function handleSidebarAgentUpdate(rt: TuiRuntime,
             pane.client,
         );
     }
-    if (
-        (update.type === "session_name"
-            || update.type === "session_name_rejected")
-        && update.requestId === rt.pendingSidebarSessionRename?.requestId
-    ) {
-        const pending = rt.pendingSidebarSessionRename;
-        rt.pendingSidebarSessionRename = undefined;
-        if (update.type === "session_name") {
-            if (visible) rt.sidebarSessionTitle = update.name ?? undefined;
-            pane.state.state = appendTuiNotice(
-                pane.state.state,
-                update.name === null
-                    ? "session name cleared"
-                    : `session renamed: ${update.name}`,
-            );
-            if (rt.workspaceSidebar !== undefined) {
-                refreshWorkspaceSidebarRoster(rt);
+    if (update.type === "session_name" || update.type === "session_name_rejected") {
+        const draft = composerContextForClient(rt, pane.client);
+        const pending = draft?.pendingRename;
+        if (draft !== undefined && pending !== undefined && update.requestId === pending.requestId) {
+            draft.pendingRename = undefined;
+            if (update.type === "session_name") {
+                if (visible) rt.sidebarSessionTitle = update.name ?? undefined;
+                pane.state.state = appendTuiNotice(
+                    pane.state.state,
+                    update.name === null
+                        ? "session name cleared"
+                        : `session renamed: ${update.name}`,
+                );
+                if (rt.workspaceSidebar !== undefined) {
+                    refreshWorkspaceSidebarRoster(rt);
+                }
+                if (rt.settingsPicker?.kind === "session") {
+                    void refreshSessionPicker(rt);
+                }
+            } else {
+                if (pending.client === pane.client && pending.commandText !== undefined
+                    && pending.origin !== undefined && pending.clearedRevision !== undefined) {
+                    restorePromptOrigin(rt, pending.origin, pending.clearedRevision, pending.commandText);
+                }
+                pane.state.state = appendTuiError(
+                    pane.state.state,
+                    update.reason === "invalid"
+                        ? "Session name must be 1 to 200 UTF-8 bytes"
+                        : "Could not rename this conversation",
+                );
             }
-            if (rt.settingsPicker?.kind === "session") {
-                void refreshSessionPicker(rt);
-            }
-        } else {
-            const draft = composerContextForClient(rt, pane.client);
-            if (
-                pending.commandText !== undefined
-                && draft !== undefined
-                && draft.composer.expandedText().length === 0
-            ) {
-                draft.composer.setComposerText(pending.commandText);
-            }
-            pane.state.state = appendTuiError(
-                pane.state.state,
-                update.reason === "invalid"
-                    ? "Session name must be 1 to 200 UTF-8 bytes"
-                    : "Could not rename this conversation",
-            );
         }
     }
     if (update.type === "turn_finished") {

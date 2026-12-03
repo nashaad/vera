@@ -27,6 +27,7 @@ import { appendTuiError, appendTuiNotice, appendTuiNoticeCard, tuiNoticeCardLine
 import { focusActiveSurface } from "./focus-switch.ts";
 import { renderState } from "./render-state.ts";
 import type { TuiRuntime } from "./runtime.ts";
+import { activeComposerContext } from "./composer-context.ts";
 
 const EXTENSION_NOTICE_KEY = "extensions";
 
@@ -380,13 +381,14 @@ function runExtensionSettings(rt: TuiRuntime, command: string): void {
     const previous = rt.extensionsList;
     if (!previous || rt.extensionCommandPending || !rt.clientExtensionRegistry) return;
     rt.extensionsList = undefined;
-    rt.extensionCommandPending = true;
+    const draft = activeComposerContext(rt);
+    draft.extensionCommandPending = true;
     renderState(rt);
     void rt.clientExtensionRegistry.invokeCommand(command, "", rt.client.workspace ?? process.cwd())
         .catch((error) => {
             if (!rt.shuttingDown) rt.state = appendTuiError(rt.state, error instanceof Error ? error.message : "Extension settings failed.");
         }).finally(() => {
-            rt.extensionCommandPending = false;
+            draft.extensionCommandPending = false;
             if (rt.shuttingDown) return;
             const selected = previous.rows[previous.selectedIndex];
             rt.extensionsList = { ...loadExtensionsList(rt, selected?.id), screen: "detail" };

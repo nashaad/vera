@@ -63,8 +63,10 @@ Side conversations and read-only Markdown files share the right pane. To open a
 Markdown file, press Ctrl+X, release Ctrl, then F, or click the pane's `+`.
 Choose a file mentioned in the conversation or enter a local `.md` path. The
 file opens rendered and cannot be edited there. Selecting a local text or image
-link in the transcript also opens a read-only tab. This build shows a message
-instead of an image preview.
+link in the transcript also opens a read-only tab. An image tab draws a still
+preview in color when the terminal has Unicode block characters; otherwise it
+shows the path and a message. An animated GIF keeps its first frame, and an
+animated WebP cannot be decoded here.
 
 Ctrl+X then O changes focus between the main conversation and the right pane.
 Ctrl+X then N or P selects the next or previous tab, W closes the selected tab,

@@ -48,7 +48,7 @@ import { randomUUID } from "node:crypto";
 import { PromptRejectedError } from "../../../src/host/attached-client.ts";
 import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 import { activeComposerContext, withComposerContext, type TuiComposerContext } from "./composer-context.ts";
-import { capturePromptOrigin, clearSubmittedOrigin, promptOriginIsCurrent, type TuiPromptOrigin } from "./prompt-routing.ts";
+import { capturePromptOrigin, clearSubmittedOrigin, promptOriginIsCurrent, releaseDroppedImage, restorePromptOrigin, type TuiPromptOrigin } from "./prompt-routing.ts";
 
 // Skill files are editable from /plugins, so closing it refreshes the catalog.
 const SKILL_CATALOG_EDITING_COMMANDS = new Set(["plugins", "customize"]);
@@ -78,6 +78,7 @@ export function submitPrompt(rt: TuiRuntime,
         withComposerContext(rt, origin.draft, () => submitPrompt(rt, interceptedText, injectedPrefix, filePrepared, origin));
         return;
     }
+    const pendingRename = origin.client === rt.client ? rt.pendingSessionRename : origin.draft.pendingRename;
     disarmQuit(rt);
     clearSearchLanding(rt);
     rt.flightRecorder?.record({
@@ -88,8 +89,7 @@ export function submitPrompt(rt: TuiRuntime,
         surface: activeFlightSurface(rt),
         blocked: rt.promptSubmitting
             || rt.sessionSwitchPending
-            || rt.pendingSessionRename
-            || rt.pendingSidebarSessionRename
+            || pendingRename
             || rt.extensionCommandPending
             || rt.sidebarPromptSubmitting
             || rt.messageInterceptPending,
@@ -97,8 +97,7 @@ export function submitPrompt(rt: TuiRuntime,
     if (
         rt.promptSubmitting
         || rt.sessionSwitchPending
-        || rt.pendingSessionRename
-        || rt.pendingSidebarSessionRename
+        || pendingRename
         || rt.extensionCommandPending
         || rt.sidebarPromptSubmitting
         || rt.messageInterceptPending
@@ -173,17 +172,10 @@ export function submitPrompt(rt: TuiRuntime,
         && !rt.extensionCommandsLoaded
         && rt.client.listExtensionCommands !== undefined
     ) {
-        const homeClient = rt.client;
-        const heldPrompt = prompt;
         void loadExtensionCommands(rt).then((loaded) => {
-            if (
-                !loaded
-                || rt.shuttingDown
-                || rt.client !== homeClient
-            ) {
-                return;
-            }
-            submitPrompt(rt, heldPrompt);
+            if (!loaded || !promptOriginIsCurrent(rt, origin)
+                || origin.draft.revision !== origin.revision) return;
+            submitPrompt(rt, prompt, undefined, undefined, origin);
         });
         return;
     }
@@ -219,8 +211,7 @@ export function submitPrompt(rt: TuiRuntime,
     }
     if (
         commandAction !== undefined
-        && rt.sidebar.isFocused()
-        && rt.hostedSidebar.pane !== undefined
+        && origin.client !== origin.main
         && tuiCommandScope(commandAction) === "main_session"
     ) {
         rt.composer.clearComposer();
@@ -761,7 +752,7 @@ export function submitPrompt(rt: TuiRuntime,
                 commandAction.origin === "direct"
                 && extension.id === commandAction.source,
         );
-        if (rt.state.working && commandAction.origin === "host") {
+        if (focusedAgentState(rt).working && commandAction.origin === "host") {
             rt.state = appendTuiNotice(
                 rt.state,
                 "Extension commands are available when the agent is idle",
@@ -771,10 +762,10 @@ export function submitPrompt(rt: TuiRuntime,
         }
         const composerMatchesPrompt =
             rt.composer.expandedText().trim() === prompt;
-        rt.composer.rememberSubmittedText(prompt);
-        if (interceptedText === undefined || composerMatchesPrompt) {
-            rt.composer.clearComposer();
-        }
+        origin.draft.composer.rememberSubmittedText(prompt);
+        const clearedComposer = interceptedText === undefined || composerMatchesPrompt;
+        if (clearedComposer) origin.draft.composer.clearComposer();
+        const extensionClearedRevision = origin.draft.revision;
         renderCommandSuggestions(rt);
         if (
             (commandAction.origin === "direct"
@@ -786,9 +777,9 @@ export function submitPrompt(rt: TuiRuntime,
                         && command.name === PLUGIN_BROWSER_COMMAND
                     ))))
             || (commandAction.origin === "host"
-                && rt.client.runExtensionCommand === undefined)
+                && origin.client.runExtensionCommand === undefined)
         ) {
-            rt.composer.setComposerText(prompt);
+            if (clearedComposer) restorePromptOrigin(rt, origin, extensionClearedRevision, prompt);
             rt.state = appendTuiError(
                 rt.state,
                 `${commandAction.source}: command unavailable`,
@@ -796,13 +787,13 @@ export function submitPrompt(rt: TuiRuntime,
             renderState(rt);
             return;
         }
-        rt.extensionCommandPending = true;
-        rt.extensionCommandActivity = `running /${commandAction.command}`;
+        origin.draft.extensionCommandPending = true;
+        origin.draft.extensionCommandActivity = `running /${commandAction.command}`;
         renderStatus(rt);
-        const extensionSubmittedImages = [...rt.pendingImages];
-        const extensionInvocation = captureExtensionInvocation(rt);
+        const extensionSubmittedImages = [...origin.draft.pendingImages];
+        const extensionInvocation = captureExtensionInvocation(rt, origin.client);
         const invocation = commandAction.origin === "host"
-            ? rt.client.runExtensionCommand!(
+            ? origin.client.runExtensionCommand!(
                 commandAction.command,
                 commandAction.argumentsText,
             )
@@ -833,19 +824,27 @@ export function submitPrompt(rt: TuiRuntime,
                 const submitted = new Set(
                     extensionSubmittedImages.map((image) => image.requestId),
                 );
-                rt.pendingImages = rt.pendingImages.filter(
-                    (image) => !submitted.has(image.requestId),
-                );
+                if (promptOriginIsCurrent(rt, origin)) {
+                    for (const image of origin.draft.pendingImages) {
+                        if (submitted.has(image.requestId)) releaseDroppedImage(rt, image.requestId);
+                    }
+                    origin.draft.pendingImages = origin.draft.pendingImages.filter(
+                        (image) => !submitted.has(image.requestId),
+                    );
+                }
             }
-            if (rt.shuttingDown || result === undefined) {
+            if (result === undefined || !promptOriginIsCurrent(rt, origin)) {
                 return;
             }
             if (dropsLateResult(rt, extensionInvocation, result.body.kind)) {
                 return;
             }
-            if (commandAction.origin === "host" && extensionInvocation.target.agentId === rt.client.agentId
-                && "extensionState" in result && result.extensionState !== undefined) {
-                rt.state = { ...rt.state, extensionState: result.extensionState };
+            if (commandAction.origin === "host" && "extensionState" in result && result.extensionState !== undefined) {
+                if (origin.client === origin.main) {
+                    rt.state = { ...rt.state, extensionState: result.extensionState };
+                } else if (origin.side?.client === origin.client) {
+                    origin.side.state.state = { ...origin.side.state.state, extensionState: result.extensionState };
+                }
             }
             if (result.body.kind === "client_action") {
                 if (result.body.action === "show_help") {
@@ -875,14 +874,17 @@ export function submitPrompt(rt: TuiRuntime,
                 rt.state,
                 `${commandAction.source}/${commandAction.command}: ${message}`,
             );
-            if (rt.composer.plainText.length === 0) {
-                rt.composer.setComposerText(prompt);
+            if (clearedComposer && restorePromptOrigin(rt, origin, extensionClearedRevision, prompt)) {
+                const submitted = new Set(extensionSubmittedImages.map((image) => image.requestId));
+                for (const image of origin.draft.pendingImages) {
+                    if (submitted.has(image.requestId)) origin.draft.composer.attachImageChip(image.requestId);
+                }
                 renderCommandSuggestions(rt);
             }
         }).finally(() => {
+            origin.draft.extensionCommandPending = false;
+            origin.draft.extensionCommandActivity = undefined;
             if (!rt.shuttingDown) {
-                rt.extensionCommandPending = false;
-                rt.extensionCommandActivity = undefined;
                 renderState(rt);
                 focusActiveSurface(rt);
                 if (
@@ -913,10 +915,11 @@ export function submitPrompt(rt: TuiRuntime,
     }
     if (commandAction?.type === "invoke_skill") {
         const requestId = randomUUID();
-        rt.composer.rememberSubmittedText(prompt);
-        rt.composer.clearComposer();
-        rt.pendingSkillInvocations.set(requestId, prompt);
-        rt.promptSubmitting = true;
+        origin.draft.composer.rememberSubmittedText(prompt);
+        origin.draft.composer.clearComposer();
+        const clearedRevision = origin.draft.revision;
+        rt.pendingSkillInvocations.set(requestId, { prompt, origin, clearedRevision });
+        origin.draft.promptSubmitting = true;
         renderCommandSuggestions(rt);
         renderStatus(rt);
         void rt.client.send({
@@ -928,11 +931,8 @@ export function submitPrompt(rt: TuiRuntime,
             if (!rt.pendingSkillInvocations.delete(requestId) || rt.shuttingDown) {
                 return;
             }
-            rt.promptSubmitting = rt.pendingSkillInvocations.size > 0;
-            if (rt.composer.plainText.length === 0) {
-                rt.composer.setComposerText(prompt);
-                renderCommandSuggestions(rt);
-            }
+            origin.draft.promptSubmitting = false;
+            if (restorePromptOrigin(rt, origin, clearedRevision, prompt)) renderCommandSuggestions(rt);
             rt.state = appendTuiError(
                 rt.state,
                 error instanceof Error ? error.message : String(error),
@@ -1289,10 +1289,11 @@ export function submitPrompt(rt: TuiRuntime,
         return;
     }
     if (commandAction?.type === "compact_session") {
-        rt.composer.clearComposer();
+        origin.draft.composer.clearComposer();
+        const clearedRevision = origin.draft.revision;
         void rt.client.send({ type: "compact", requestId: randomUUID() })
             .catch((error) => {
-                rt.composer.setComposerText(prompt);
+                if (restorePromptOrigin(rt, origin, clearedRevision, prompt)) renderCommandSuggestions(rt);
                 reportConnectionError(rt, error);
             });
         showStatusNotice(rt, "summarizing earlier messages…");
@@ -1304,22 +1305,21 @@ export function submitPrompt(rt: TuiRuntime,
     }
     if (commandAction?.type === "update_session_name") {
         const requestId = randomUUID();
-        rt.composer.clearComposer();
-        const target = focusedAgentClient(rt);
+        origin.draft.composer.clearComposer();
+        const clearedRevision = origin.draft.revision;
+        const target = origin.client;
         if (target !== rt.client) {
-            rt.pendingSidebarSessionRename = { requestId, commandText: prompt, client: target };
+            origin.draft.pendingRename = { requestId, commandText: prompt, client: target, origin, clearedRevision };
             void target.send({
                 type: "update_session_name",
                 requestId,
                 name: commandAction.name,
             }).catch((error) => {
-                if (rt.pendingSidebarSessionRename?.requestId !== requestId) {
+                if (origin.draft.pendingRename?.requestId !== requestId) {
                     return;
                 }
-                rt.pendingSidebarSessionRename = undefined;
-                if (promptOriginIsCurrent(rt, origin) && origin.draft.composer.expandedText().length === 0) {
-                    origin.draft.composer.setComposerText(prompt);
-                }
+                origin.draft.pendingRename = undefined;
+                if (restorePromptOrigin(rt, origin, clearedRevision, prompt)) renderCommandSuggestions(rt);
                 reportConnectionError(rt, error);
             });
             showStatusNotice(rt, 
@@ -1329,7 +1329,7 @@ export function submitPrompt(rt: TuiRuntime,
             );
             return;
         }
-        rt.pendingSessionRename = { requestId, commandText: prompt };
+        rt.pendingSessionRename = { requestId, commandText: prompt, origin, clearedRevision };
         void target.send({
             type: "update_session_name",
             requestId,
@@ -1337,9 +1337,7 @@ export function submitPrompt(rt: TuiRuntime,
         }).catch((error) => {
             if (rt.pendingSessionRename?.requestId !== requestId) return;
             rt.pendingSessionRename = undefined;
-            if (promptOriginIsCurrent(rt, origin) && origin.draft.composer.expandedText().length === 0) {
-                origin.draft.composer.setComposerText(prompt);
-            }
+            if (restorePromptOrigin(rt, origin, clearedRevision, prompt)) renderCommandSuggestions(rt);
             reportConnectionError(rt, error);
         });
         showStatusNotice(rt, 
@@ -1412,13 +1410,13 @@ export function submitPrompt(rt: TuiRuntime,
             }
             const draft = origin.text;
             const imageCount = origin.draft.pendingImages.length;
-            rt.promptSubmitting = true;
+            origin.draft.promptSubmitting = true;
             void tuiFileLocation(rt, agentId).then(async (location) => {
                 const content = await prepareTuiFileText(prompt, location, imageCount);
-                rt.promptSubmitting = false;
+                origin.draft.promptSubmitting = false;
                 if (promptOriginIsCurrent(rt, origin)) submitPrompt(rt, prompt, injectedPrefix, { content, draft }, origin);
             }).catch((error) => {
-                rt.promptSubmitting = false;
+                origin.draft.promptSubmitting = false;
                 if (!promptOriginIsCurrent(rt, origin)) return;
                 rt.state = appendTuiNotice(rt.state, fileErrorMessage(error));
                 renderState(rt);
@@ -1441,7 +1439,7 @@ export function submitPrompt(rt: TuiRuntime,
     const attachmentIds = attachments.map((attachment) => attachment.id);
     if (attachmentIds.length > 0) {
         const queueing = rt.state.working || rt.state.queuedPrompts.length > 0;
-        rt.promptSubmitting = true;
+        origin.draft.promptSubmitting = true;
         renderStatus(rt);
         rt.flightRecorder?.record({ type: "submit_dispatched" });
         void origin.main.send({
@@ -1450,7 +1448,7 @@ export function submitPrompt(rt: TuiRuntime,
             attachmentIds,
         }).then(() => {
             rt.flightRecorder?.record({ type: "submit_accepted" });
-            rt.promptSubmitting = false;
+            origin.draft.promptSubmitting = false;
             if (!promptOriginIsCurrent(rt, origin)) return;
             clearSubmittedOrigin(rt, origin, prompt);
             if (rt.state.lateSubagentUpdates !== undefined) {
@@ -1478,20 +1476,20 @@ export function submitPrompt(rt: TuiRuntime,
                 type: "submit_failed",
                 error: error instanceof Error ? error.message : String(error),
             });
-            rt.promptSubmitting = false;
+            origin.draft.promptSubmitting = false;
             if (promptOriginIsCurrent(rt, origin)) reportPromptSendError(rt, error);
         });
         return;
     }
     const queueing = rt.state.working || rt.state.queuedPrompts.length > 0;
-    rt.promptSubmitting = true;
+    origin.draft.promptSubmitting = true;
     rt.flightRecorder?.record({ type: "submit_dispatched" });
     void origin.main.send({
         type: "prompt",
         content: prompt,
     }).then(() => {
         rt.flightRecorder?.record({ type: "submit_accepted" });
-        rt.promptSubmitting = false;
+        origin.draft.promptSubmitting = false;
         if (!promptOriginIsCurrent(rt, origin)) return;
         clearSubmittedOrigin(rt, origin, prompt);
         if (rt.state.lateSubagentUpdates !== undefined) {
@@ -1514,7 +1512,7 @@ export function submitPrompt(rt: TuiRuntime,
         renderState(rt);
     }).catch((error) => {
         rt.flightRecorder?.record({ type: "submit_failed", error: error instanceof Error ? error.message : String(error) });
-        rt.promptSubmitting = false;
+        origin.draft.promptSubmitting = false;
         if (promptOriginIsCurrent(rt, origin)) reportPromptSendError(rt, error);
     });
 }

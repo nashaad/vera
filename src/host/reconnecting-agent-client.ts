@@ -251,6 +251,17 @@ export function createReconnectingAgentClient(
                 throw error;
             });
         },
+        sendIfCapable(command, capability): Promise<boolean> {
+            if (closed) return Promise.reject(new Error("Agent attachment is closed"));
+            const target = reconnectInFlight === undefined
+                ? Promise.resolve(current)
+                : reconnectInFlight;
+            return target.then(async (attached) => {
+                if (!attached.supportsHostCapability(capability)) return false;
+                await attached.send(command);
+                return true;
+            });
+        },
         requestHistoryPage(before, signal) {
             if (closed) {
                 return Promise.reject(new Error("Agent attachment is closed"));

@@ -6,6 +6,7 @@ import {
     HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
+    HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
     HOST_CAPABILITY_SESSION_MOVE,
     HOST_CAPABILITY_SESSION_ROUTING,
     negotiateHostCapabilities,
@@ -39,6 +40,15 @@ test("every client requests the background command count", () => {
         [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
         HOST_CAPABILITIES,
     )).toEqual([HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT]);
+});
+
+test("@core correlated prompt recall is negotiated with the worker", () => {
+    expect(HOST_CAPABILITIES).toContain(HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED);
+    expect(CLIENT_CAPABILITIES).toContain(HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED);
+    expect(parseHostCapabilities([HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED]))
+        .toEqual([HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED]);
+    expect(negotiateHostCapabilities([HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED], []))
+        .toEqual([]);
 });
 
 test("negotiation preserves request order and returns only shared capabilities", () => {

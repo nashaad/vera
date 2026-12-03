@@ -7,7 +7,14 @@ import type { TuiRuntime } from "./runtime.ts";
 export interface TuiComposerContext {
     readonly composer: TuiComposer;
     pendingImages: TuiRuntime["pendingImages"];
+    pendingQuote: TuiRuntime["pendingQuote"];
+    pendingRename: TuiRuntime["pendingSidebarSessionRename"];
     submitAfterImageAttachment: boolean;
+    promptSubmitting: boolean;
+    sidebarPromptSubmitting: boolean;
+    messageInterceptPending: boolean;
+    extensionCommandPending: boolean;
+    extensionCommandActivity: string | undefined;
     readonly signal: AbortSignal;
     readonly revision: number;
     isCurrent(): boolean;
@@ -15,7 +22,14 @@ export interface TuiComposerContext {
 
 interface ComposerState {
     pendingImages: TuiRuntime["pendingImages"];
+    pendingQuote: TuiRuntime["pendingQuote"];
+    pendingRename: TuiRuntime["pendingSidebarSessionRename"];
     submitAfterImageAttachment: boolean;
+    promptSubmitting: boolean;
+    sidebarPromptSubmitting: boolean;
+    messageInterceptPending: boolean;
+    extensionCommandPending: boolean;
+    extensionCommandActivity: string | undefined;
     context?: TuiComposerContext;
     revision: number;
 }
@@ -48,8 +62,22 @@ function legacyContext(rt: TuiRuntime): TuiComposerContext {
         get composer() { return rt.composer; },
         get pendingImages() { return rt.pendingImages; },
         set pendingImages(value) { rt.pendingImages = value; },
+        get pendingQuote() { return rt.pendingQuote; },
+        set pendingQuote(value) { rt.pendingQuote = value; },
+        get pendingRename() { return rt.pendingSidebarSessionRename; },
+        set pendingRename(value) { rt.pendingSidebarSessionRename = value; },
         get submitAfterImageAttachment() { return rt.submitAfterImageAttachment; },
         set submitAfterImageAttachment(value) { rt.submitAfterImageAttachment = value; },
+        get promptSubmitting() { return rt.promptSubmitting; },
+        set promptSubmitting(value) { rt.promptSubmitting = value; },
+        get sidebarPromptSubmitting() { return rt.sidebarPromptSubmitting; },
+        set sidebarPromptSubmitting(value) { rt.sidebarPromptSubmitting = value; },
+        get messageInterceptPending() { return rt.messageInterceptPending; },
+        set messageInterceptPending(value) { rt.messageInterceptPending = value; },
+        get extensionCommandPending() { return rt.extensionCommandPending; },
+        set extensionCommandPending(value) { rt.extensionCommandPending = value; },
+        get extensionCommandActivity() { return rt.extensionCommandActivity; },
+        set extensionCommandActivity(value) { rt.extensionCommandActivity = value; },
         signal: controller.signal,
         revision: 0,
         isCurrent: () => !controller.signal.aborted,
@@ -64,8 +92,22 @@ function mainContext(registry: ContextRegistry, composer: TuiComposer, state: Co
         composer,
         get pendingImages() { return state.pendingImages; },
         set pendingImages(value) { state.pendingImages = value; },
+        get pendingQuote() { return state.pendingQuote; },
+        set pendingQuote(value) { state.pendingQuote = value; },
+        get pendingRename() { return state.pendingRename; },
+        set pendingRename(value) { state.pendingRename = value; },
         get submitAfterImageAttachment() { return state.submitAfterImageAttachment; },
         set submitAfterImageAttachment(value) { state.submitAfterImageAttachment = value; },
+        get promptSubmitting() { return state.promptSubmitting; },
+        set promptSubmitting(value) { state.promptSubmitting = value; },
+        get sidebarPromptSubmitting() { return state.sidebarPromptSubmitting; },
+        set sidebarPromptSubmitting(value) { state.sidebarPromptSubmitting = value; },
+        get messageInterceptPending() { return state.messageInterceptPending; },
+        set messageInterceptPending(value) { state.messageInterceptPending = value; },
+        get extensionCommandPending() { return state.extensionCommandPending; },
+        set extensionCommandPending(value) { state.extensionCommandPending = value; },
+        get extensionCommandActivity() { return state.extensionCommandActivity; },
+        set extensionCommandActivity(value) { state.extensionCommandActivity = value; },
         signal: controller.signal,
         get revision() { return state.revision + composer.editRevision; },
         isCurrent: () => !controller.signal.aborted && !registry.disposed && registry.main === context,
@@ -73,17 +115,32 @@ function mainContext(registry: ContextRegistry, composer: TuiComposer, state: Co
     return context;
 }
 
+function composerState(pendingImages: TuiRuntime["pendingImages"] = [], submitAfterImageAttachment = false): ComposerState {
+    return {
+        pendingImages, pendingQuote: undefined, pendingRename: undefined, submitAfterImageAttachment, revision: 0,
+        promptSubmitting: false, sidebarPromptSubmitting: false, messageInterceptPending: false,
+        extensionCommandPending: false, extensionCommandActivity: undefined,
+    };
+}
+
 export function initializeComposerContexts(rt: TuiRuntime, options: TuiComposerContextOptions): void {
     if (registries.has(rt)) return;
     const composer = rt.composer;
-    const state: ComposerState = { pendingImages: rt.pendingImages, submitAfterImageAttachment: rt.submitAfterImageAttachment, revision: 0 };
+    const state = composerState(rt.pendingImages, rt.submitAfterImageAttachment);
+    state.pendingQuote = rt.pendingQuote;
+    state.pendingRename = rt.pendingSidebarSessionRename;
+    state.promptSubmitting = rt.promptSubmitting ?? false;
+    state.sidebarPromptSubmitting = rt.sidebarPromptSubmitting ?? false;
+    state.messageInterceptPending = rt.messageInterceptPending ?? false;
+    state.extensionCommandPending = rt.extensionCommandPending ?? false;
+    state.extensionCommandActivity = rt.extensionCommandActivity;
     const registry: ContextRegistry = {
         main: undefined as unknown as TuiComposerContext,
         mainController: new AbortController(),
         chats: new Set(),
         release: options.release,
         disposed: false,
-        sides: new TuiRightPaneComposers<ComposerState>(rt.renderer, () => ({ pendingImages: [], submitAfterImageAttachment: false, revision: 0 }),
+        sides: new TuiRightPaneComposers<ComposerState>(rt.renderer, () => composerState(),
             (owner) => { if (owner.state.context !== undefined) withComposerContext(rt, owner.state.context, () => options.onSubmit(owner.state.context!)); },
             (owner, path) => { if (owner.state.context !== undefined) withComposerContext(rt, owner.state.context, () => options.onImagePathPaste(owner.state.context!, path)); }),
     };
@@ -97,10 +154,45 @@ export function initializeComposerContexts(rt: TuiRuntime, options: TuiComposerC
             get: () => activeComposerContext(rt).pendingImages,
             set: (value: TuiRuntime["pendingImages"]) => { activeComposerContext(rt).pendingImages = value; },
         },
+        pendingQuote: {
+            configurable: true,
+            get: () => activeComposerContext(rt).pendingQuote,
+            set: (value: TuiRuntime["pendingQuote"]) => { activeComposerContext(rt).pendingQuote = value; },
+        },
+        pendingSidebarSessionRename: {
+            configurable: true,
+            get: () => activeComposerContext(rt).pendingRename,
+            set: (value: TuiRuntime["pendingSidebarSessionRename"]) => { activeComposerContext(rt).pendingRename = value; },
+        },
         submitAfterImageAttachment: {
             configurable: true,
             get: () => activeComposerContext(rt).submitAfterImageAttachment,
             set: (value: boolean) => { activeComposerContext(rt).submitAfterImageAttachment = value; },
+        },
+        promptSubmitting: {
+            configurable: true,
+            get: () => activeComposerContext(rt).promptSubmitting,
+            set: (value: boolean) => { activeComposerContext(rt).promptSubmitting = value; },
+        },
+        sidebarPromptSubmitting: {
+            configurable: true,
+            get: () => activeComposerContext(rt).sidebarPromptSubmitting,
+            set: (value: boolean) => { activeComposerContext(rt).sidebarPromptSubmitting = value; },
+        },
+        messageInterceptPending: {
+            configurable: true,
+            get: () => activeComposerContext(rt).messageInterceptPending,
+            set: (value: boolean) => { activeComposerContext(rt).messageInterceptPending = value; },
+        },
+        extensionCommandPending: {
+            configurable: true,
+            get: () => activeComposerContext(rt).extensionCommandPending,
+            set: (value: boolean) => { activeComposerContext(rt).extensionCommandPending = value; },
+        },
+        extensionCommandActivity: {
+            configurable: true,
+            get: () => activeComposerContext(rt).extensionCommandActivity,
+            set: (value: string | undefined) => { activeComposerContext(rt).extensionCommandActivity = value; },
         },
     });
     initializers.set(registry, options.onCreate);
@@ -133,8 +225,22 @@ export function openComposerContext(rt: TuiRuntime, chat: TuiRightPaneChat): Tui
         composer: owner.composer,
         get pendingImages() { return state.pendingImages; },
         set pendingImages(value) { state.pendingImages = value; },
+        get pendingQuote() { return state.pendingQuote; },
+        set pendingQuote(value) { state.pendingQuote = value; },
+        get pendingRename() { return state.pendingRename; },
+        set pendingRename(value) { state.pendingRename = value; },
         get submitAfterImageAttachment() { return state.submitAfterImageAttachment; },
         set submitAfterImageAttachment(value) { state.submitAfterImageAttachment = value; },
+        get promptSubmitting() { return state.promptSubmitting; },
+        set promptSubmitting(value) { state.promptSubmitting = value; },
+        get sidebarPromptSubmitting() { return state.sidebarPromptSubmitting; },
+        set sidebarPromptSubmitting(value) { state.sidebarPromptSubmitting = value; },
+        get messageInterceptPending() { return state.messageInterceptPending; },
+        set messageInterceptPending(value) { state.messageInterceptPending = value; },
+        get extensionCommandPending() { return state.extensionCommandPending; },
+        set extensionCommandPending(value) { state.extensionCommandPending = value; },
+        get extensionCommandActivity() { return state.extensionCommandActivity; },
+        set extensionCommandActivity(value) { state.extensionCommandActivity = value; },
         signal: owner.signal,
         get revision() { return state.revision + owner.composer.editRevision; },
         isCurrent: () => !owner.signal.aborted && registry.sides.get(chat) === owner && !registry.disposed,
@@ -179,6 +285,10 @@ export function clientForComposerContext(rt: TuiRuntime, context: TuiComposerCon
     return undefined;
 }
 
+export function composerContextMatchesClient(rt: TuiRuntime, context: TuiComposerContext, client: TuiAgentClient): boolean {
+    return !registries.has(rt) || clientForComposerContext(rt, context) === client;
+}
+
 export function composerContextForClient(rt: TuiRuntime, client: TuiAgentClient): TuiComposerContext | undefined {
     const registry = registries.get(rt);
     if (registry === undefined) return legacyContext(rt);
@@ -206,7 +316,7 @@ export function resetComposerContexts(rt: TuiRuntime, preserveSidebar = false): 
     registry.mainController.abort();
     for (const image of previous.pendingImages) registry.release(image.requestId);
     registry.mainController = new AbortController();
-    const state: ComposerState = { pendingImages: [], submitAfterImageAttachment: false, revision: 0 };
+    const state = composerState();
     registry.main = mainContext(registry, previous.composer, state);
     states.set(registry.main, state);
     rt.sidebar?.setFocused(false);

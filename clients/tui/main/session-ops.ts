@@ -250,7 +250,6 @@ export async function openSwitchDestination(rt: TuiRuntime,
  * handled the request.
  */
 export function requestFocusedPaneClose(rt: TuiRuntime): boolean {
-    if (blockQueueRecallDeparture(rt)) return true;
     const owner = rt.hostedSidebar.owner;
     if (owner === undefined || rt.hostedSidebar.pane === undefined) {
         return false;
@@ -258,17 +257,18 @@ export function requestFocusedPaneClose(rt: TuiRuntime): boolean {
     if (!rt.sidebar.isFocused()) {
         return false;
     }
+    if (blockQueueRecallDeparture(rt, [rt.hostedSidebar.pane.client])) return true;
     return rt.clientExtensionRegistry?.requestPaneClose(owner) ?? false;
 }
 
 export function requestCloseSession(rt: TuiRuntime): void {
-    if (blockQueueRecallDeparture(rt)) return;
     if (isWorkerFreeClient(rt.client) || rt.sessionSwitchPending) {
         return;
     }
     if (requestFocusedPaneClose(rt)) {
         return;
     }
+    if (blockQueueRecallDeparture(rt)) return;
     const source = rt.client;
     void currentBackgroundCommandCount(
         rt.dependencies.listSessionPage,
@@ -538,7 +538,8 @@ export function requestCreateSession(
         readonly sourceDisposition?: TuiSessionLeaveDisposition;
     } = {},
 ): void {
-    if (blockQueueRecallDeparture(rt)) return;
+    const clearingSidebar = rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined;
+    if (blockQueueRecallDeparture(rt, clearingSidebar ? [focusedAgentClient(rt)] : undefined)) return;
     if (isHomeClient(rt.client) || isWorkerFreeClient(rt.client)) {
         beginCreateSession(
             rt,
@@ -603,13 +604,12 @@ export function beginCreateSession(rt: TuiRuntime,
     draft?: () => TuiDraft | undefined,
     onReady?: () => void,
 ): void {
-    if (blockQueueRecallDeparture(rt)) return;
-    rt.settingsPickerView.surface.visible = false;
-    rt.composer.clearComposer();
-    rt.composer.focus();
     const clearingSidebar = rt.sidebar.isFocused()
         && rt.hostedSidebar.pane !== undefined;
     const sourceClient = focusedAgentClient(rt);
+    if (blockQueueRecallDeparture(rt, clearingSidebar ? [sourceClient] : undefined)) return;
+    rt.settingsPickerView.surface.visible = false;
+    rt.composer.focus();
     const homePermission = isHomeClient(sourceClient) ? rt.state.approvalMode : undefined;
     const homeName = isHomeClient(sourceClient) ? rt.homeSessionName : undefined;
     const homeEffort = isHomeClient(sourceClient)
@@ -647,6 +647,10 @@ export function beginCreateSession(rt: TuiRuntime,
         );
         renderState(rt);
         return;
+    }
+    const typed = rt.composer.expandedText().trim();
+    if (typed.length > 0 && rt.commandRegistry.dispatch(typed)?.type === "create_session") {
+        rt.composer.clearComposer();
     }
     rt.sessionSwitchPending = true;
     rt.sessionSwitchActivity = "starting new session…";
@@ -788,7 +792,7 @@ export function beginSessionResume(rt: TuiRuntime,
         renderState(rt);
         return;
     }
-    if (blockQueueRecallDeparture(rt)) return;
+    if (blockQueueRecallDeparture(rt, openingInSidebar ? [sourceClient] : undefined)) return;
     if (rt.dependencies.resumeSession === undefined) {
         rt.state = appendTuiError(rt.state, "Switching sessions is unavailable");
         rt.settingsPickerView.surface.visible = false;

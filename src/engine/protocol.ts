@@ -279,8 +279,7 @@ export interface ReleaseQueuedPromptsCommand {
 /**
  * Take the newest held queued prompt back out of the queue.
  *
- * Answered with `prompt_withdrawn` carrying the same `requestId`, or with the
- * `queue_withdraw_empty` notice when no prompt is held.
+ * The withdrawn prompt or withdrawal notice carries the same `requestId`.
  */
 export interface WithdrawQueuedPromptCommand {
     readonly type: "withdraw_queued_prompt";
@@ -865,6 +864,7 @@ export interface NoticeUpdate {
     readonly type: "notice";
     readonly key: string;
     readonly count: number;
+    readonly requestId?: string;
     /** Id of the extension that raised it. */
     readonly source?: string;
     readonly facts?: NoticeFacts;
@@ -1955,6 +1955,7 @@ export function createProtocolEncoder(
                 type: "notice",
                 key: event.key,
                 count: event.count,
+                ...(event.requestId === undefined ? {} : { requestId: event.requestId }),
                 ...(event.text === undefined ? {} : { text: event.text }),
                 ...(event.source === undefined ? {} : { source: event.source }),
                 ...(event.facts === undefined ? {} : { facts: event.facts }),

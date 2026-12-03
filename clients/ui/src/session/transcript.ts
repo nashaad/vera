@@ -2,7 +2,7 @@ import { mergeModelSettingsReply } from "../models/settings.ts";
 import { stopCauseText } from "../../../shared/stop-cause-text.ts";
 import { toolFailed } from "../../../shared/tool-exit.ts";
 import type { AgentRunStatus, Block, NoticeTone, Presentation, SessionWatch, ToolCall, ToolState } from "./model.ts";
-import { MAX_HISTORY_BLOCKS, MAX_IMAGE_REPLIES } from "./model.ts";
+import { MAX_HISTORY_BLOCKS, MAX_IMAGE_REPLIES, MAX_WITHDRAWAL_EVENTS } from "./model.ts";
 import { foldLive, keyFor, retryAfter } from "./live.ts";
 import { EMPTY_TURN_TEXT, compactionNotice, failureText, failureTitle, substitutionText } from "./notices.ts";
 import { addRequest, closeRequest } from "./requests.ts";
@@ -177,7 +177,10 @@ export function initialWatch(agentId: string): SessionWatch {
         status: "idle",
         hasOlder: false,
         loadingOlder: false,
+        capabilities: [],
         queue: [],
+        withdrawals: [],
+        withdrawalNotices: [],
         images: [],
         requests: [],
     };
@@ -188,7 +191,12 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
         case "attach_failed":
             return { ...state, phase: "failed", error: attachFailure(message.reason), failedReason: message.reason };
         case "attached":
-            return { ...state, phase: "attached", ...(message.background === undefined ? {} : { background: message.background }) };
+            return {
+                ...state,
+                phase: "attached",
+                capabilities: message.capabilities ?? [],
+                ...(message.background === undefined ? {} : { background: message.background }),
+            };
         case "history":
             return {
                 ...state,
@@ -216,7 +224,23 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
         case "prompt_queue":
             return { ...state, queue: message.queue };
         case "prompt_withdrawn":
-            return { ...state, withdrawn: { requestId: message.requestId, content: message.content } };
+            return {
+                ...state,
+                withdrawals: [...state.withdrawals, {
+                    requestId: message.requestId,
+                    content: message.content,
+                    ...(message.attachmentIds === undefined ? {} : { attachmentIds: message.attachmentIds }),
+                }].slice(-MAX_WITHDRAWAL_EVENTS),
+            };
+        case "withdrawal_notice":
+            return {
+                ...state,
+                withdrawalNotices: [...state.withdrawalNotices, {
+                    requestId: message.requestId,
+                    key: message.key,
+                    ...(message.text === undefined ? {} : { text: message.text }),
+                }].slice(-MAX_WITHDRAWAL_EVENTS),
+            };
         case "image_reply":
             return { ...state, images: [...state.images, message.reply].slice(-MAX_IMAGE_REPLIES) };
         case "prompt_refused": {

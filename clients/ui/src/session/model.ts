@@ -159,6 +159,7 @@ export type AgentRunStatus = "idle" | "working" | "waiting";
 
 export interface QueuedPrompt {
     readonly content: string;
+    readonly attachmentIds?: readonly string[];
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
 }
@@ -166,7 +167,19 @@ export interface QueuedPrompt {
 export interface WithdrawnPrompt {
     readonly requestId: string;
     readonly content: string;
+    readonly attachmentIds?: readonly string[];
 }
+
+export interface WithdrawalNotice {
+    readonly requestId: string;
+    readonly key: "queue_withdraw_empty" | "queue_withdraw_failed";
+    readonly text?: string;
+}
+
+// Mirrors HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED; the shared UI never imports host source.
+export const PROMPT_QUEUE_WITHDRAW_CORRELATED = "prompt-queue.withdraw-correlated.v1";
+
+export const MAX_WITHDRAWAL_EVENTS = 8;
 
 export interface RefusedPrompt {
     readonly requestId?: string;
@@ -318,9 +331,12 @@ export interface SessionWatch {
     readonly olderBefore?: string;
     readonly loadingOlder: boolean;
     readonly title?: string;
+    readonly capabilities: readonly string[];
     readonly queue: readonly QueuedPrompt[];
-    // The last prompt taken back out of the queue, for the composer to restore.
-    readonly withdrawn?: WithdrawnPrompt;
+    // Recent prompts taken back out of the queue, newest last, bounded by MAX_WITHDRAWAL_EVENTS.
+    readonly withdrawals: readonly WithdrawnPrompt[];
+    // Correlated refusals of this window's queued-prompt withdrawals, newest last.
+    readonly withdrawalNotices: readonly WithdrawalNotice[];
     // The last prompt the session would not take.
     readonly refused?: RefusedPrompt;
     // Answers to this window's image attachments, newest last, capped at MAX_IMAGE_REPLIES.

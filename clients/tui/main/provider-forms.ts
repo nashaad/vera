@@ -27,6 +27,7 @@ import { appendTuiError, appendTuiNotice } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
 import { openRightPaneDocument } from "./right-pane.ts";
+import { composerContextForClient } from "./composer-context.ts";
 
 export function forgetProvider(rt: TuiRuntime, 
     providerId: string,
@@ -414,19 +415,26 @@ export function applySessionRenamePromptTransition(rt: TuiRuntime,
         } else if (
             prompt.target.sessionId === rt.hostedSidebar.pane?.agentId
         ) {
-            const requestId = randomUUID();
             const target = rt.hostedSidebar.pane;
-            rt.pendingSidebarSessionRename = { requestId };
+            const draft = composerContextForClient(rt, target.client);
+            if (draft === undefined || draft.pendingRename !== undefined) {
+                rt.state = appendTuiError(rt.state, "Could not rename this conversation right now");
+                renderState(rt);
+                focusActiveSurface(rt);
+                return;
+            }
+            const requestId = randomUUID();
+            draft.pendingRename = { requestId, client: target.client };
             void target.client.send({
                 type: "update_session_name",
                 requestId,
                 name: transition.submitted,
             }).catch((error) => {
-                if (rt.pendingSidebarSessionRename?.requestId !== requestId) {
+                if (draft.pendingRename?.requestId !== requestId) {
                     return;
                 }
-                rt.pendingSidebarSessionRename = undefined;
-                reportConnectionError(rt, error);
+                draft.pendingRename = undefined;
+                if (draft.isCurrent()) reportConnectionError(rt, error);
             });
         } else {
             void performSessionRename(rt, 

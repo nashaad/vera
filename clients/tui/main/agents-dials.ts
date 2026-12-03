@@ -20,6 +20,7 @@ import { loadModelPickerPreferences } from "../theme-preference.ts";
 import { beginCreateSession, currentDraft } from "./session-ops.ts";
 import { registerRightPaneChat } from "./right-pane.ts";
 import { blockQueueRecallDeparture, flushDeferredQueueRecall } from "./queue-recall.ts";
+import { activeComposerContext, clientForComposerContext } from "./composer-context.ts";
 
 export async function openExtensionAgent(rt: TuiRuntime, 
     extensionId: string,
@@ -33,7 +34,7 @@ export async function openExtensionAgent(rt: TuiRuntime,
     signal?: AbortSignal,
 ): Promise<void> {
     signal?.throwIfAborted();
-    if (blockQueueRecallDeparture(rt)) {
+    if (pane === "main" && blockQueueRecallDeparture(rt)) {
         await next.detach().catch(() => next.close());
         return;
     }
@@ -78,6 +79,8 @@ export async function openExtensionAgent(rt: TuiRuntime,
 }
 
 export function focusedAgentClient(rt: TuiRuntime): TuiAgentClient {
+    const mapped = clientForComposerContext(rt, activeComposerContext(rt));
+    if (mapped !== undefined) return mapped;
     return rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined
         ? rt.hostedSidebar.pane.client
         : rt.client;
@@ -95,6 +98,11 @@ export function isCurrentExtensionComposeTarget(rt: TuiRuntime,
 }
 
 export function focusedAgentState(rt: TuiRuntime): TuiState {
+    const mapped = clientForComposerContext(rt, activeComposerContext(rt));
+    if (mapped !== undefined && mapped === rt.client) return rt.state;
+    if (mapped !== undefined) {
+        return rt.hostedSidebar.attachments.find((item) => item.pane.client === mapped)?.pane.state.state ?? rt.state;
+    }
     return rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined
         ? rt.hostedSidebar.pane.state.state
         : rt.state;

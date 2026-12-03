@@ -272,6 +272,7 @@ test("stdio frames updates after its attached marker", async () => {
             workspace: "/workspace",
             protocol_version: HOST_PROTOCOL_VERSION,
             build_id: thisProcessBuildId(),
+            capabilities: [],
         },
         {
             type: "background_agents",
@@ -397,6 +398,90 @@ test("stdio forwards the current work index and later pushes", async () => {
     ]);
 });
 
+test("stdio refuses a queued-prompt withdrawal when the attachment lacks correlated results", async () => {
+    const client = new FakeAttachedAgentClient();
+    let output = "";
+    await runAttachedStdioBridge(
+        Readable.from([
+            '{"type":"withdraw_queued_prompt","requestId":"withdraw-1"}\n',
+            '{"type":"detach"}\n',
+        ]),
+        { write: (text) => output += text },
+        client,
+    );
+
+    expect(client.sent).toEqual([]);
+    expect(output.split("\n").filter(Boolean).map((line) => JSON.parse(line))).toContainEqual({
+        type: "stdio_rejected",
+        line: 1,
+        reason: "queued prompt recall needs a host that correlates withdrawal results",
+    });
+});
+
+test("stdio refuses a withdrawal when its attachment cannot check and send atomically", async () => {
+    const client = new FakeAttachedAgentClient();
+    client.capabilities = ["prompt-queue.withdraw-correlated.v1"];
+    (client as { sendIfCapable?: unknown }).sendIfCapable = undefined;
+    let output = "";
+    await runAttachedStdioBridge(
+        Readable.from([
+            '{"type":"withdraw_queued_prompt","requestId":"withdraw-1"}\n',
+            '{"type":"detach"}\n',
+        ]),
+        { write: (text) => output += text },
+        client,
+    );
+
+    expect(client.sent).toEqual([]);
+    expect(output.split("\n").filter(Boolean).map((line) => JSON.parse(line))).toContainEqual({
+        type: "stdio_rejected",
+        line: 1,
+        reason: "queued prompt recall needs a host that correlates withdrawal results",
+    });
+});
+
+test("stdio forwards a correlated withdrawal and its result unchanged", async () => {
+    const client = new FakeAttachedAgentClient();
+    client.capabilities = ["prompt-queue.withdraw-correlated.v1"];
+    const input = new Readable({ read() {} });
+    let output = "";
+    let sawWithdrawn!: () => void;
+    let sawCommand!: () => void;
+    const withdrawnWritten = new Promise<void>((resolve) => sawWithdrawn = resolve);
+    const commandSent = new Promise<void>((resolve) => sawCommand = resolve);
+    client.onCommand((command) => {
+        if (command.type === "withdraw_queued_prompt") sawCommand();
+    });
+    const run = runAttachedStdioBridge(input, {
+        write: (text) => {
+            output += text;
+            if (text.includes('"type":"prompt_withdrawn"')) sawWithdrawn();
+        },
+    }, client);
+
+    input.push('{"type":"withdraw_queued_prompt","requestId":"withdraw-1"}\n');
+    await commandSent;
+    client.updates.push({
+        type: "prompt_withdrawn",
+        requestId: "withdraw-1",
+        content: "redo",
+        attachmentIds: ["image-1"],
+        seq: 2,
+    });
+    await withdrawnWritten;
+    input.push('{"type":"detach"}\n');
+    await run;
+
+    expect(client.sent).toContainEqual({ type: "withdraw_queued_prompt", requestId: "withdraw-1" });
+    expect(output.split("\n").filter(Boolean).map((line) => JSON.parse(line))).toContainEqual({
+        type: "prompt_withdrawn",
+        requestId: "withdraw-1",
+        content: "redo",
+        attachmentIds: ["image-1"],
+        seq: 2,
+    });
+});
+
 test("stdio forwards UI requests and responses unchanged", async () => {
     const client = new FakeAttachedAgentClient();
     const input = new Readable({ read() {} });
@@ -467,6 +552,7 @@ test("stdio forwards extension command responses", async () => {
             workspace: "/workspace",
             protocol_version: HOST_PROTOCOL_VERSION,
             build_id: thisProcessBuildId(),
+            capabilities: [],
         },
         {
             type: "background_agents",
@@ -581,6 +667,9 @@ test("stdio drives a real resident host turn and leaves the agent running", asyn
                 workspace,
                 protocol_version: HOST_PROTOCOL_VERSION,
                 build_id: thisProcessBuildId(),
+                capabilities: expect.arrayContaining([
+                    "prompt-queue.withdraw-correlated.v1",
+                ]),
             });
             expect(frames.some((frame) => frame.type === "context"
                 && typeof (frame.measurement as { capacity?: unknown })?.capacity === "number"))
@@ -846,7 +935,7 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
     readonly agentId = "agent-1";
     readonly workspace = "/workspace";
     readonly lastSequence = undefined;
-    readonly capabilities: readonly string[] = [];
+    capabilities: string[] = [];
     private currentBackgroundAgents: BackgroundAgentsSnapshot = {
         running: 0,
         children: [],
@@ -872,8 +961,8 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
         }
     }
 
-    supportsHostCapability(): boolean {
-        return false;
+    supportsHostCapability(capability: string): boolean {
+        return this.capabilities.includes(capability);
     }
 
     requestHistoryPage(): Promise<never> {
@@ -947,6 +1036,11 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
         this.sent.push(command);
         for (const listener of this.commandListeners) listener(command);
         return Promise.resolve();
+    }
+
+    sendIfCapable(command: ClientCommand, capability: string): Promise<boolean> {
+        if (!this.supportsHostCapability(capability)) return Promise.resolve(false);
+        return this.send(command).then(() => true);
     }
 
     receive(signal?: AbortSignal): Promise<AgentUpdate> {

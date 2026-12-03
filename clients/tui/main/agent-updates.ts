@@ -6,7 +6,7 @@ import { adoptReportedPermission } from "../dials.ts";
 import { adoptFallbackSessionTitle, applyTerminalTitle, refreshTerminalTitle } from "../main/chrome.ts";
 import { isSettingsRetryTrigger, noticeRepeatedModelFailure, requestAgentSettings, retryMissingAgentSettings } from "../main/diagnostics-ops.ts";
 import { settleWizardVerification, wizardTookCatalogRefresh, wizardTookModelSettings } from "../main/onboarding-wizard-ops.ts";
-import { capturePromptOrigin, releaseDroppedImage, settlePromptAttachment } from "../main/prompt-routing.ts";
+import { capturePromptOrigin, releaseDroppedImage, restorePromptOrigin, settlePromptAttachment } from "../main/prompt-routing.ts";
 import { resumePendingImageSubmit, submitPrompt } from "../main/submit-prompt.ts";
 import { mainComposerContext } from "./composer-context.ts";
 import { syncTuiPreferencesList } from "../preferences-list.ts";
@@ -157,12 +157,8 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                         applyTerminalTitle(rt);
                     }
                 } else {
-                    const composer = mainComposerContext(rt).composer;
-                    if (
-                        pending?.commandText !== undefined
-                        && composer.expandedText().length === 0
-                    ) {
-                        composer.setComposerText(pending.commandText);
+                    if (pending?.commandText !== undefined && pending.origin !== undefined && pending.clearedRevision !== undefined) {
+                        restorePromptOrigin(rt, pending.origin, pending.clearedRevision, pending.commandText);
                     }
                     rt.state = appendTuiError(
                         rt.state,

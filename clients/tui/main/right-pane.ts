@@ -18,6 +18,7 @@ import { rememberOpenPaneGroup, renderSidebarAgent } from "./sidebar-pane.ts";
 import { requestAgentSettings } from "./diagnostics-ops.ts";
 import { blockQueueRecallDeparture } from "./queue-recall.ts";
 import { closeComposerContext, openComposerContext } from "./composer-context.ts";
+import { showRightPaneImage } from "./right-pane-image.ts";
 import type { TuiRuntime } from "./runtime.ts";
 
 const ENTER_PATH = "\0enter-path";
@@ -152,7 +153,7 @@ function showSelected(rt: TuiRuntime, focusChat = true): void {
         return;
     }
     if (tab.kind === "image") {
-        showUnavailable(rt, `Inline image preview is not available in this build. Open this file in an image viewer:\n${tab.path}`);
+        void showRightPaneImage(rt, tab);
         return;
     }
     if (!rt.hostedSidebar.attachments.some((item) => item.pane.agentId === tab.agentId)) {

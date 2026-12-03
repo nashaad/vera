@@ -130,6 +130,7 @@ export type WireEntry =
 export interface AttachedMessage {
     readonly type: "attached";
     readonly background?: BackgroundAgents;
+    readonly capabilities?: readonly string[];
 }
 
 export interface AttachFailedMessage {
@@ -298,6 +299,15 @@ export interface PromptWithdrawnMessage {
     readonly type: "prompt_withdrawn";
     readonly requestId: string;
     readonly content: string;
+    readonly attachmentIds?: readonly string[];
+}
+
+// A notice correlated to this window's queued-prompt withdrawal by its request id.
+export interface WithdrawalNoticeMessage {
+    readonly type: "withdrawal_notice";
+    readonly requestId: string;
+    readonly key: "queue_withdraw_empty" | "queue_withdraw_failed";
+    readonly text?: string;
 }
 
 // From `prompt_admission` with status rejected, or from `prompt_rejected`.
@@ -360,6 +370,7 @@ export type SessionMessage =
     | SessionShowMessage
     | PromptQueueMessage
     | PromptWithdrawnMessage
+    | WithdrawalNoticeMessage
     | PromptRefusedMessage
     | ImageReplyMessage
     | UiRequestMessage
@@ -433,7 +444,12 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
     switch (type) {
         case "attached": {
             const background = parseBackground(value.background_agents);
-            return background === undefined ? { type: "attached" } : { type: "attached", background };
+            const capabilities = stringArrayOf(value.capabilities);
+            return {
+                type: "attached",
+                ...(background === undefined ? {} : { background }),
+                ...(capabilities === undefined ? {} : { capabilities }),
+            };
         }
         case "attach_failed":
             return parseAttachFailed(value);
@@ -457,7 +473,20 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             const requestId = str(value.requestId);
             const content = str(value.content);
             if (requestId === undefined || content === undefined) return undefined;
-            return { type: "prompt_withdrawn", requestId, content };
+            const attachmentIds = stringArrayOf(value.attachmentIds);
+            return {
+                type: "prompt_withdrawn",
+                requestId,
+                content,
+                ...(attachmentIds === undefined ? {} : { attachmentIds }),
+            };
+        }
+        case "notice": {
+            const requestId = str(value.requestId);
+            const key = value.key;
+            if (requestId === undefined || (key !== "queue_withdraw_empty" && key !== "queue_withdraw_failed")) return undefined;
+            const text = str(value.text);
+            return { type: "withdrawal_notice", requestId, key, ...(text === undefined ? {} : { text }) };
         }
         case "prompt_admission":
             return value.status === "rejected"
@@ -727,9 +756,20 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
     const out: QueuedPrompt[] = [];
     for (const item of value) {
         if (!isRecord(item) || typeof item.content !== "string") continue;
-        out.push({ content: item.content, state: item.state === "released" ? "released" : "held" });
+        const attachmentIds = stringArrayOf(item.attachmentIds);
+        out.push({
+            content: item.content,
+            state: item.state === "released" ? "released" : "held",
+            ...(attachmentIds === undefined ? {} : { attachmentIds }),
+        });
     }
     return out;
+}
+
+// Host capability names and attachment IDs are non-empty; a malformed list is treated as absent.
+function stringArrayOf(value: unknown): string[] | undefined {
+    if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.length > 0)) return undefined;
+    return [...value];
 }
 
 function entriesOf(value: unknown): WireEntry[] | undefined {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { TuiAgentClient } from "../../../clients/tui/main.ts";
 import { AsyncQueue } from "../../../src/engine/async-queue.ts";
 import type { AgentUpdate, ClientCommand } from "../../../src/engine/protocol.ts";
+import { HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../../src/host/capabilities.ts";
 import { createTuiChildDependencies } from "../../support/tui-child.ts";
 import { startTuiTestSession } from "../../support/tui-harness.ts";
 
@@ -114,6 +115,13 @@ test("a recalled prompt brings its image back and resubmits it", async () => {
         },
         async detach(): Promise<void> {},
         close(): void {},
+        supportsHostCapability: (capability) =>
+            capability === HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+        async sendIfCapable(command, capability) {
+            if (capability !== HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED) return false;
+            await this.send(command);
+            return true;
+        },
     };
     const session = await startTuiTestSession({
         home,

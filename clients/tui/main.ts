@@ -1178,7 +1178,7 @@ export async function startTui(
         string,
         (catalog: TuiAgentCatalog | undefined) => void
     >();
-    rt.pendingSkillInvocations = new Map<string, string>();
+    rt.pendingSkillInvocations = new Map();
     rt.messageInterceptPending = false;
     rt.standingNudgesProfileDirectory = veraProfileDirectory();
     rt.standingNudgeRules = readStandingNudgeRules(rt);

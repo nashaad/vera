@@ -284,11 +284,13 @@ Manual: `docs/skills.md`, `docs/rules.md`.
 
 ## Extensions
 Command hooks, BTW, Diff, and Context ship as included extensions. Their behavior remains in extensions. No side conversation starts on launch, and hook executables run only when configured. Context also provides `/dashboard`; disabling `vera.context` removes both commands.
-`/btw` opens a read-only side conversation that can refer to the primary conversation (`docs/included-extensions.md`).
+`/btw` opens a read-only side conversation that can refer to the primary conversation, and focuses it even when a file tab is selected (`docs/included-extensions.md`).
 `/btw close` closes the side conversation (`docs/included-extensions.md`).
 In the terminal, `/pair` opens a peer conversation with ask permissions (`docs/included-extensions.md`).
 In the terminal, use the right pane for side conversations and local files (`docs/included-extensions.md`).
 In the terminal, select a local text file link in the transcript to open it read-only in the right pane (`docs/included-extensions.md`).
+In the terminal, select an image link in the transcript to open a read-only preview tab in the right pane (`docs/included-extensions.md`).
+Durable side chats and file tabs reopen in their saved order, a tab that cannot reopen stays available to retry, and each side chat has its own composer (`docs/included-extensions.md`).
 In the terminal, Ctrl+X then F opens the Markdown file picker (`docs/keybindings.md`).
 In the terminal, Ctrl+X then O changes focus between the main conversation and the right pane (`docs/keybindings.md`).
 In the terminal, Ctrl+X then N or P selects a right-pane tab (`docs/keybindings.md`).

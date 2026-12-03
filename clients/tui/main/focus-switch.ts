@@ -22,9 +22,9 @@ import type { TuiTimelinePickerTransition } from "../timeline-picker.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { ReconnectBudget } from "./reconnect-budget.ts";
 import { createReconnectBoot } from "./reconnect-boot.ts";
-import { blockQueueRecallDeparture, cancelPendingQueueRecall } from "./queue-recall.ts";
-import { composerContextForClient, mainComposerContext } from "./composer-context.ts";
-import { releaseDroppedImage } from "./prompt-routing.ts";
+import { blockQueueRecallDeparture, markPendingQueueRecallsUnknown } from "./queue-recall.ts";
+import { forEachSideComposerContext, mainComposerContext } from "./composer-context.ts";
+import { releaseDroppedImage, restorePromptOrigin } from "./prompt-routing.ts";
 
 export function activeOverlayFocus(rt: TuiRuntime): (() => void) | undefined {
     if (rt.reconnectBootQuestion !== undefined) {
@@ -722,27 +722,23 @@ export function settleLostHost(rt: TuiRuntime, reason: string): void {
         mainDraft.composer.removeImageChip(image.requestId);
     }
     mainDraft.pendingImages = [];
-    cancelPendingQueueRecall(rt);
+    // A withdrawal in flight may already have removed its prompt; only a later result may restore it.
+    markPendingQueueRecallsUnknown(rt);
     mainDraft.submitAfterImageAttachment = false;
     const interruptedRename = rt.pendingSessionRename;
     rt.pendingSessionRename = undefined;
     const interruptedSidebarRename = rt.pendingSidebarSessionRename;
     rt.pendingSidebarSessionRename = undefined;
-    if (
-        interruptedRename?.commandText !== undefined
-        && mainDraft.composer.expandedText().length === 0
-    ) {
-        mainDraft.composer.setComposerText(interruptedRename.commandText);
-    }
-    const sideDraft = interruptedSidebarRename?.client === undefined
-        ? undefined
-        : composerContextForClient(rt, interruptedSidebarRename.client);
-    if (
-        interruptedSidebarRename?.commandText !== undefined
-        && sideDraft !== undefined
-        && sideDraft.composer.expandedText().length === 0
-    ) {
-        sideDraft.composer.setComposerText(interruptedSidebarRename.commandText);
+    const interruptedRenames = [interruptedRename, interruptedSidebarRename];
+    forEachSideComposerContext(rt, (draft) => {
+        interruptedRenames.push(draft.pendingRename);
+        draft.pendingRename = undefined;
+    });
+    for (const pending of interruptedRenames) {
+        if (pending?.commandText !== undefined && pending.origin !== undefined
+            && pending.clearedRevision !== undefined) {
+            restorePromptOrigin(rt, pending.origin, pending.clearedRevision, pending.commandText);
+        }
     }
     rt.pendingUiRequest = undefined;
     rt.queuedUiRequests.length = 0;

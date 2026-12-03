@@ -859,6 +859,7 @@ export class InboundCommandRouter {
                 type: "notice",
                 key: "queue_withdraw_empty",
                 count: 1,
+                requestId,
             });
             return;
         }
@@ -872,6 +873,7 @@ export class InboundCommandRouter {
             this.queuedTurns.splice(Math.min(index, this.queuedTurns.length), 0, withdrawn!);
             this.events.emit({
                 type: "notice", key: "queue_withdraw_failed", count: 1,
+                requestId,
                 text: "Could not recall the queued prompt.",
             });
             return;
