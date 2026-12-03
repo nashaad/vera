@@ -4140,7 +4140,7 @@ test("an unsuccessful drop names the action and preserves its reason", () => {
     }
 });
 
-test("a summary still uses its existing notice", () => {
+test("a summary shows the summary notice", () => {
     const state = applyAgentUpdate(createTuiState(), {
         type: "compaction",
         phase: "finished",
@@ -4148,8 +4148,8 @@ test("a summary still uses its existing notice", () => {
         outcome: "compacted",
         seq: 1,
     });
-    expect(state.entries.at(-1)?.text).toContain("Earlier messages were summarized.");
-    expect(state.entries.at(-1)?.text).not.toContain("dropped");
+    expect(state.entries.at(-1)?.text).toBe("Earlier messages were summarized. They are still shown here, "
+        + "but the model now sees a summary and selected excerpts instead.");
 });
 
 test("dropping an admission takes its checklist entry with it", () => {

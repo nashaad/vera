@@ -38,7 +38,17 @@ test("@core model requests match the recorded requests before and after a compac
     const { sent } = await run;
     expect(sent.length).toBe(4);
     const workspace = temporaryDirectories[0]!;
-    const normalized = JSON.stringify(sent.map((request) => request.messages), null, 1)
+    const history = sent[2]?.messages[0];
+    expect(history?.role).toBe("user");
+    expect(history?.internal).toBe(true);
+    const texts = history?.content.flatMap((block) => block.type === "text" ? [block.text] : []) ?? [];
+    expect(texts[0]).toStartWith("This session has been compacted.");
+    expect(texts[0]).toContain(`${workspace}/session.jsonl`);
+    expect(texts[1]).toBe("User:\nfirst question");
+    expect(texts[2]).toBe("You:\none");
+    const second = `second question ${"sea shanty ".repeat(4_000)}`;
+    expect(texts[3]).toBe(`User:\n${second.slice(0, 3_000)}\n[${second.length - 8_000} characters omitted here. The full message is in the session log.]\n${second.slice(-5_000)}`);
+    const normalized = JSON.stringify(sent.map((request) => request.messages.filter((message) => message !== history)), null, 1)
         .replaceAll(workspace, "<workspace>")
         .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>")
         .replace(/scratch directory: [^\\]+/g, "scratch directory: <scratch>")

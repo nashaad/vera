@@ -22,13 +22,12 @@ test("the word budget is capped however much room the window has", async () => {
     expect(summaryWordBudget(2_000)).toBeLessThan(MAX_SUMMARY_WORDS);
 });
 
-test("the projection is one message that says what it is", async () => {
-    // Without the label the next turn reads a description of the work as a
-    // fresh instruction to do it again.
+test("the projection places the history before the labelled summary", async () => {
     const { proposal } = await compact(span(), () => "the note");
 
-    expect(proposal.projection.length).toBe(1);
-    const message = proposal.projection[0];
+    expect(proposal.projection.length).toBe(2);
+    expect(text(proposal.projection[0])).toStartWith("This session has been compacted.");
+    const message = proposal.projection[1];
     expect(message?.role).toBe("user");
     expect(text(message)).toContain("summary of the earlier part");
     expect(text(message)).toContain("the note");
@@ -150,7 +149,7 @@ async function compact(
         },
         new AbortController().signal,
     );
-    const match = /roughly (\d+) words/.exec(prompt);
+    const match = /at most (\d+) words/.exec(prompt);
     return { proposal, prompt, words: Number(match?.[1] ?? 0) };
 }
 
@@ -171,7 +170,8 @@ function span(): ModelMessage[] {
             role: "tool_result",
             toolCallId: "call_1",
             toolName: "read",
-            content: [{ type: "text", text: "file contents" }],
+            // Long enough that both question copies fit within a quarter of the span.
+            content: [{ type: "text", text: "file contents\n" + "line of the file\n".repeat(120) }],
             isError: false,
         },
         user("last question"),

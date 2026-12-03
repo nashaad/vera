@@ -14,6 +14,8 @@ export interface CompactionRequest {
     readonly targetTokens: number;
     readonly models: Readonly<Record<string, CompleteText>>;
     readonly summaryWordCap?: number;
+    readonly sessionLogPath?: string;
+    readonly carriedMessageIndex?: number;
     // Leading messages of `messages` that repeat the previous projection rather than new history.
     readonly previousProjectionCount?: number;
 }
@@ -178,6 +180,15 @@ function promptKey(message: UserMessage): string {
 
 function isTextBlock(block: UserContent): block is TextContent {
     return block.type === "text";
+}
+
+export const COMPACTED_HISTORY_FIRST_SENTENCE = "This session has been compacted.";
+
+export function isCompactedHistory(message: ModelMessage | undefined): message is UserMessage {
+    return message?.role === "user"
+        && message.internal === true
+        && message.content[0]?.type === "text"
+        && message.content[0].text.startsWith(COMPACTED_HISTORY_FIRST_SENTENCE);
 }
 
 export function startsTurn(message: ModelMessage): message is UserMessage {
