@@ -470,16 +470,23 @@ async function attemptCompaction(
     const carried = options.pendingPrompt === true || flagged
         ? undefined
         : carriedMessage(active, plan, previousBoundary, targetTokens, options);
+    const carriedMessageIndex = carried === undefined
+        ? -1
+        : carried.index <= previousBoundary
+            ? previousProjection.findIndex((message) => projectionHoldsPrompt([message], carried.message))
+            : previousProjection.length + carried.index - previousBoundary - 1;
     const request: CompactionRequest = {
         messages: deepFreeze(structuredClone(span) as ModelMessage[]),
         targetTokens: rawTokens(
             carried === undefined
                 ? targetTokens
-                : targetTokens - contextTokens([carried], options),
+                : targetTokens - contextTokens([carried.message], options),
             options,
         ),
         models: options.models,
         previousProjectionCount: previousProjection.length,
+        sessionLogPath: store.path,
+        ...(carriedMessageIndex < 0 ? {} : { carriedMessageIndex }),
         ...(options.summaryWordCap === undefined
             ? {}
             : { summaryWordCap: options.summaryWordCap }),
@@ -502,8 +509,8 @@ async function attemptCompaction(
             );
         }
         // A projection that already holds the prompt gets no second copy.
-        if (carried !== undefined && !projectionHoldsPrompt(projection, carried)) {
-            projection = [...projection, carried];
+        if (carried !== undefined && !projectionHoldsPrompt(projection, carried.message)) {
+            projection = [...projection, carried.message];
         }
         proposalModel = proposal.model;
         proposalProvider = proposal.provider;
@@ -645,7 +652,7 @@ function carriedMessage(
     previousBoundary: number,
     targetTokens: number,
     options: CompactionSchedulerOptions,
-): UserMessage | undefined {
+): { readonly index: number; readonly message: UserMessage } | undefined {
     const held = unansweredSteerInSpan(
         active,
         previousBoundary,
@@ -664,7 +671,7 @@ function carriedMessage(
         return undefined;
     }
     return targetTokens - contextTokens([copy], options) >= MIN_SUMMARY_TOKENS
-        ? copy
+        ? { index: chosen.index, message: copy }
         : undefined;
 }
 

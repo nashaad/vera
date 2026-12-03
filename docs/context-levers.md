@@ -29,11 +29,15 @@ step intact. Full output remains in the session and spill files when available.
 Another pass waits until context has fallen to 35% of the window or less.
 Each trim changes the part of the conversation the provider has cached, so the
 provider re-reads everything after it at the full input price. If the context
-still passes 82%, the summary rung replaces older messages with one summary
-when it can. Your last two messages stay as they were when they fit. When the
-current turn alone is too big to keep, its work is summarized too, but your
-latest message stays word for word next to the summary. Images in it are not
-kept.
+still passes 82%, the summary rung replaces older material with a summary and,
+when they fit, selected excerpts. The history carries text from your messages,
+Vera's closing replies, and questions you answered. Long excerpts can be cut,
+and older excerpts can be dropped to make room. When none fit, the context
+carries the summary without excerpts. Attachments are not included in the
+excerpts. The original messages remain in the conversation.
+Your last two turns stay as they were when they fit. When the current turn
+alone is too big to keep, its work is summarized too, and the prompt it is
+working on can be carried as a text-only copy.
 
 Compaction follows a ladder. The first rung writes a summary with the summary
 model. If that cannot make room, the next rung drops the oldest messages and

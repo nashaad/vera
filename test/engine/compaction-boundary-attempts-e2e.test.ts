@@ -7,6 +7,7 @@ import {
     bindCompaction,
     BUNDLED_COMPACTION_STRATEGIES,
 } from "../../src/engine/compaction-binding.ts";
+import { isCompactedHistory } from "../../src/engine/compaction.ts";
 import {
     fullSummaryStrategy,
     FULL_SUMMARY_MODEL_SLOT,
@@ -66,7 +67,7 @@ test("a session whose newest turn alone overflows still compacts, on disk", asyn
 
     const context = store.modelContext();
     expect(context.length).toBeLessThan(before);
-    expect(firstText(context)).toContain("first");
+    expect(noteText(context)).toContain("first");
     assertToolCallsPaired(context, "The compacted context");
 
     // The durable half: what a resumed session would send.
@@ -89,7 +90,7 @@ test("the file list is carried forward from the tool calls, not the prose", asyn
         new AbortController().signal,
     );
 
-    const note = firstText(store.modelContext());
+    const note = noteText(store.modelContext());
     expect(note).toContain("# Files");
     expect(note).toContain("Changed:\n- src/edited.ts");
     expect(note).toContain("src/read-1.ts");
@@ -107,7 +108,7 @@ test("a second compaction updates the first note instead of re-summarizing it", 
         new AbortController().signal,
     );
     // The first pass is asked to write a note, so it gets no prior one.
-    expect(promptOf(first[0])).not.toContain("<note>");
+    expect(promptOf(first[0])).not.toContain("<summary>");
 
     await appendToolRound(store, 2, "src/later.ts");
     await appendUser(store, "and now this");
@@ -123,14 +124,14 @@ test("a second compaction updates the first note instead of re-summarizing it", 
     const prompt = promptOf(second[0]);
     // Anchored: the previous note is handed over as a note to update, and the
     // span it already stood for is not sent again.
-    expect(prompt).toContain("<note>");
+    expect(prompt).toContain("<summary>");
     expect(prompt).toContain("first");
     expect(prompt).not.toContain("src/read-1.ts");
     expect(prompt).toContain("src/later.ts");
 
     // The mechanical list survives the update even though the model rewrote
     // the prose around it.
-    const note = firstText(store.modelContext());
+    const note = noteText(store.modelContext());
     expect(note).toContain("src/edited.ts");
     expect(note).toContain("src/later.ts");
 });
@@ -152,7 +153,7 @@ test("the summarizer never sees the strategy's own file block as prose", async (
         new AbortController().signal,
     );
 
-    const note = between(promptOf(second[0]), "<note>", "</note>");
+    const note = between(promptOf(second[0]), "<summary>", "</summary>");
     // The block is rebuilt by code each time, so handing it to the model would
     // invite it to edit a list it does not own.
     expect(note).not.toContain("# Files");
@@ -192,7 +193,7 @@ test("retained_user_turns reaches the boundary attempts from a resolved config p
 
     expect(result.outcome).toBe("compacted");
     const users = store.modelContext()
-        .filter((message) => message.role === "user");
+        .filter((message) => message.role === "user" && !isCompactedHistory(message));
     // The note plus exactly one retained turn.
     expect(users.length).toBe(2);
 });
@@ -374,10 +375,18 @@ function pressure(store: SessionStore, capacity: number) {
     };
 }
 
-function firstText(context: readonly ModelMessage[]): string {
-    const block = context[0]?.content[0];
-    return block !== undefined && block.type === "text" ? block.text : "";
+// A history message can come before the note.
+function noteText(context: readonly ModelMessage[]): string {
+    for (const message of context) {
+        const block = message.content[0];
+        if (message.role === "user" && block?.type === "text" && block.text.startsWith(SUMMARY_PREFIX)) {
+            return block.text;
+        }
+    }
+    return "";
 }
+
+const SUMMARY_PREFIX = "This is a summary of the earlier part of this session";
 
 function promptOf(request: ModelRequest | undefined): string {
     const block = request?.messages[0]?.content[0];
@@ -420,7 +429,7 @@ test("a summarizer's own Files heading does not truncate the note it anchors on"
     );
 
     // Everything below the model's heading survived into the anchor.
-    const note = between(promptOf(second[0]), "<note>", "</note>");
+    const note = between(promptOf(second[0]), "<summary>", "</summary>");
     expect(note).toContain("# Open");
     expect(note).toContain("Which approach?");
 });
@@ -443,7 +452,7 @@ test("a path holding a comma survives the round trip whole", async () => {
         new AbortController().signal,
     );
 
-    const note = firstText(store.modelContext());
+    const note = noteText(store.modelContext());
     expect(note).toContain("- src/data/a,b.csv");
     // The halves of a split path would show up as files of their own.
     expect(note).not.toContain("- src/data/a\n");
