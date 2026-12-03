@@ -226,6 +226,7 @@ interface PendingConfigurationRequired {
 }
 
 export interface InboundPrompt extends PromptCommand {
+    readonly toolOwner?: string;
     readonly queuedPromptId?: string;
 }
 
@@ -266,6 +267,7 @@ interface QueuedSelect extends Partial<QueuedTurnContext> {
 
 interface QueuedSkillInvocation extends QueuedTurnContext {
     readonly skillInvocation: {
+        readonly toolOwner?: string;
         readonly requestId: string;
         readonly name: string;
         readonly argumentsText: string;
@@ -1613,6 +1615,7 @@ export class InboundCommandRouter {
                     const settings = this.options.readModelSettings?.();
                     this.enqueueTurn({
                         skillInvocation: {
+                            toolOwner: command.toolOwner,
                             requestId: command.requestId,
                             name: command.name,
                             argumentsText: command.argumentsText,
@@ -2051,6 +2054,7 @@ export class InboundCommandRouter {
             prompt: {
                 type: "prompt",
                 content: prompt,
+                toolOwner: invocation.toolOwner,
             },
             userInvokedSkill: name,
             ...(modelSettings === undefined

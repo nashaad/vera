@@ -19,7 +19,7 @@ import { applyTuiUiRequestUpdate } from "../ui-request-queue.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
 import { refreshProviderPicker } from "./model-pickers.ts";
-import { settleQueueRecall } from "./queue-recall.ts";
+import { settleQueueRecall, isRetainingQueueRecall, finishRetainedQueueRecall } from "./queue-recall.ts";
 import { clearTranscriptAnchorPadding } from "./transcript-nodes.ts";
 import { HostConnectionClosedError } from "../../../src/host/connection.ts";
 import { historyUserPrompts, historyWindowFirstUserText } from "../../shared/history-window.ts";
@@ -32,8 +32,14 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
     const generation = rt.clientGeneration;
     const source = rt.client;
     try {
-        while (!rt.shuttingDown && generation === rt.clientGeneration) {
+        while (!rt.shuttingDown && (generation === rt.clientGeneration || isRetainingQueueRecall(rt, source))) {
             const received = await source.receive();
+            if (rt.shuttingDown) return;
+            if (generation !== rt.clientGeneration) {
+                if (!isRetainingQueueRecall(rt, source)) return;
+                settleQueueRecall(rt, received, source);
+                continue;
+            }
             if (receiveCustomizationSources(source, received)) continue;
             if (
                 received.type === "notice"
@@ -738,6 +744,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
             }
         }
     } catch (error) {
+        finishRetainedQueueRecall(rt, source);
         if (generation === rt.clientGeneration) {
             const pending = rt.pendingExtensionReveal;
             if (pending !== undefined) {

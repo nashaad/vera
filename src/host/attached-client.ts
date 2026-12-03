@@ -1,3 +1,5 @@
+import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
+import type { ProvidedClientTool } from "./client-tool-wire.ts";
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type {
@@ -53,6 +55,7 @@ export interface AttachAgentOptions {
     // Only the load test sets this; the default keeps the 64 MiB ceiling.
     readonly maxLineBytes?: number;
     readonly maxPendingUpdates?: number;
+    readonly clientTools?: readonly ProvidedClientTool[];
     readonly requestedCapabilities?: readonly string[];
     readonly afterSequence?: number;
     readonly signal?: AbortSignal;
@@ -85,7 +88,7 @@ export interface AttachedAgentClient {
     readonly sessionTitle: string | undefined;
     onSessionTitle(listener: (title: string | undefined) => void): () => void;
     /** Hears a request to open a screen, as an id from the show target list. Only a client that negotiated a show capability gets one. */
-    onSessionShow(listener: (target: string) => void): () => void;
+    onSessionShow(listener: (target: string, confirm?: (opened: boolean) => void) => void): () => void;
     /** The open stop or update wait, undefined when none is open or the attachment did not negotiate `host.stop-wait.v1`. */
     readonly stopWait: HostStopWaitResponse | undefined;
     /** Stop, update and restart events as the host sends them. */
@@ -208,7 +211,7 @@ export async function attachAgent(
     );
     // Attach is pages only: every attach asks for history paging.
     const requestedCapabilities = parseHostCapabilities([
-        ...new Set([...(options.requestedCapabilities ?? []), HOST_CAPABILITY_AGENT_HISTORY_PAGING]),
+        ...new Set([...(options.requestedCapabilities ?? []), ...(options.clientTools?.length ? [HOST_CAPABILITY_CLIENT_TOOLS] : []), HOST_CAPABILITY_AGENT_HISTORY_PAGING]),
     ]);
     if (requestedCapabilities === undefined) {
         throw new Error("Requested host capabilities are invalid");
@@ -229,6 +232,7 @@ export async function attachAgent(
         await connection.send({
             type: "attach",
             agent_id: options.agentId,
+            ...(options.clientTools?.length ? { client_tools: options.clientTools.map(({ definition, permissionInputs }) => ({ definition, permissionInputs })) } : {}),
             ...(options.interactive === true
                 ? {
                     attachment_kind: "interactive" as const,
@@ -298,6 +302,7 @@ export async function attachAgent(
             maxPendingUpdates,
             options.afterSequence,
             options.socketPath,
+            options.clientTools ?? [],
         );
     } catch (error) {
         connection.close();
@@ -316,6 +321,7 @@ function createAttachedClient(
     maxPendingUpdates: number,
     initialSequence: number | undefined,
     socketPath: string,
+    clientTools: readonly ProvidedClientTool[],
 ): AttachedAgentClient {
     const updates = new AsyncQueue<AgentUpdate>();
     let backgroundAgents = initialBackgroundAgents;
@@ -330,7 +336,7 @@ function createAttachedClient(
     const sessionTitleListeners = new Set<
         (title: string | undefined) => void
     >();
-    const sessionShowListeners = new Set<(target: string) => void>();
+    const sessionShowListeners = new Set<(target: string, confirm?: (opened: boolean) => void) => void>();
     let isClosed = false;
     let failed = initiallyFailed;
     let isDetaching = false;
@@ -729,6 +735,7 @@ function createAttachedClient(
                 if (receiveSessionTitle(value)) {
                     continue;
                 }
+                if (receiveClientToolCall(value)) continue;
                 if (receiveSessionShow(value)) {
                     continue;
                 }
@@ -1109,6 +1116,30 @@ function createAttachedClient(
         return true;
     }
 
+    function receiveClientToolCall(value: unknown): boolean {
+        const call = asRecord(value);
+        if (call?.type !== "client_tool_call") return false;
+        const input = asRecord(call.input);
+        const requestId = call.request_id;
+        if (!negotiatedCapabilities.includes(HOST_CAPABILITY_CLIENT_TOOLS) || typeof requestId !== "string"
+            || typeof call.name !== "string" || !input) throw new Error("Invalid client tool request");
+        const tool = clientTools.find((candidate) => candidate.definition.name === call.name);
+        const unavailable = { output: "The client tool is unavailable.", isError: true };
+        const show = (target: string): Promise<boolean> => new Promise((resolve) => {
+            if (sessionShowListeners.size === 0 || isClosed) return resolve(false);
+            const timer = setTimeout(() => resolve(false), 7500);
+            const confirm = (opened: boolean) => { clearTimeout(timer); resolve(opened); };
+            for (const listener of sessionShowListeners) {
+                try { listener(target, confirm); } catch { confirm(false); }
+            }
+        });
+        void Promise.resolve().then(() => tool?.run(input, { workspace, show }) ?? unavailable)
+            .catch(() => unavailable).then((result) => {
+                if (!isClosed) return connection.send({ type: "client_tool_reply", request_id: requestId, output: result.output, isError: result.isError });
+            }).catch(() => undefined);
+        return true;
+    }
+
     function receiveSessionShow(value: unknown): boolean {
         const record = asRecord(value);
         if (record?.type !== "session_show") {
@@ -1121,12 +1152,8 @@ function createAttachedClient(
         ) {
             throw new Error("Host sent an invalid show request");
         }
-        for (const listener of [...sessionShowListeners]) {
-            try {
-                listener(record.target);
-            } catch {
-                // A listener that throws must not close the attachment.
-            }
+        for (const listener of sessionShowListeners) {
+            try { listener(record.target); } catch { continue; }
         }
         return true;
     }

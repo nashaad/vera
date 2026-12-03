@@ -59,11 +59,11 @@ attachments survive restart, and the conversation is available in `/resume`.
 
 ### Work with the right pane
 
-Side conversations and read-only Markdown files share the right pane. To open a
-Markdown file, press Ctrl+X, release Ctrl, then F, or click the pane's `+`.
+Side conversations and read-only Markdown files share the right pane. Ask Vera to open a local file in the sidebar, press Ctrl+X then F, or click
+`Open +` in the tab bar. A request made in chat opens the file in the terminal
+that sent it. Desktop and headless turns omit the terminal sidebar tool.
 The sidebar lists related chats and files mentioned in the conversation. Choose
-a file or enter a local path. The
-file opens rendered and cannot be edited there. Selecting a local text or image
+a file or enter a local path. Markdown opens rendered and read-only. Selecting a local text or image
 link in the transcript also opens a read-only tab. An image tab uses terminal
 graphics when available, or colored Unicode blocks when supported. Otherwise it
 shows the path and a message. An animated GIF keeps its first frame, and an

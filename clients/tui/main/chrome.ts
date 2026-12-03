@@ -329,7 +329,6 @@ export function positionCommandSuggestions(rt: TuiRuntime): void {
     const bottom = composerSlotHeight(rt)
         + rt.composerMarginRows
         + rt.experimentalTuiHost.bottomInsetRows()
-        + (rt.composerTipText.visible ? 1 : 0)
         + (rt.quoteText.visible ? 1 : 0)
         + (rt.heldAddressText.visible ? 1 : 0)
         + rt.agentNoticeRows

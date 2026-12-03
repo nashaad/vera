@@ -37,7 +37,7 @@ import { randomUUID } from "node:crypto";
 import { requestPermissionsChange } from "./pool-admission.ts";
 import { resetHistoryPaging } from "./history-paging.ts";
 import { cancelExtensionReveal } from "./extension-reveal.ts";
-import { blockQueueRecallDeparture } from "./queue-recall.ts";
+import { blockQueueRecallDeparture, flushDeferredQueueRecall, retainQueueRecall } from "./queue-recall.ts";
 import { clearRightPane, closeRightPanePicker, persistRightPane, restoreRightPane } from "./right-pane.ts";
 import { mainComposerContext, resetComposerContexts } from "./composer-context.ts";
 
@@ -46,11 +46,18 @@ export function switchToClient(rt: TuiRuntime,
     draft?: TuiDraft,
     options: { readonly preserveSidebar?: boolean; readonly preserveReconnectTranscript?: boolean } = {},
 ): void {
-    if (blockQueueRecallDeparture(rt)) return;
     closeRightPanePicker(rt);
     recordSessionSwitchOutcome(rt, "completed");
     const previous = rt.client;
     cancelExtensionReveal(rt);
+    const detachPrevious = () => { void previous.detach().catch(() => previous.close()); };
+    const keptPrevious = retainQueueRecall(rt, previous, detachPrevious);
+    const keptSides = new Set<TuiAgentClient>();
+    if (!options.preserveSidebar) {
+        for (const { pane } of rt.hostedSidebar.attachments) {
+            if (retainQueueRecall(rt, pane.client, () => { void pane.detach().catch(() => pane.close()); })) keptSides.add(pane.client);
+        }
+    }
     setSidebarFocused(rt, false);
     resetComposerContexts(rt, options.preserveSidebar === true);
     if (options.preserveReconnectTranscript !== true) mainComposerContext(rt).composer.clearRecoveredPrompts();
@@ -80,13 +87,13 @@ export function switchToClient(rt: TuiRuntime,
         rt.flightRecorder?.sessionEntered(next.agentId);
     }
     setTuiWorkspaceRoot(next.workspace ?? process.cwd());
-    void previous.detach().catch(() => previous.close());
+    if (!keptPrevious) detachPrevious();
 
     if (options.preserveSidebar !== true) {
         const previousSidebarAgents = rt.hostedSidebar.releaseAll();
         for (const attached of previousSidebarAgents) {
             rejectPendingExtensionSettingsFor(rt, attached.client, new Error("The conversation changed"));
-            void attached.detach().catch(() => attached.close());
+            if (!keptSides.has(attached.client)) void attached.detach().catch(() => attached.close());
         }
         clearRightPane(rt);
         clearSidebarEntryNodes(rt);
@@ -460,7 +467,6 @@ function runHomeRestartAction(
 }
 
 export function returnToHome(rt: TuiRuntime): void {
-    if (blockQueueRecallDeparture(rt)) return;
     if (isHomeClient(rt.client) || rt.sessionSwitchPending) return;
     rt.homeTypedText = undefined;
     rt.homeSubmitPending = false;
@@ -793,7 +799,7 @@ export function beginSessionResume(rt: TuiRuntime,
         renderState(rt);
         return;
     }
-    if (blockQueueRecallDeparture(rt, openingInSidebar ? [sourceClient] : undefined)) return;
+
     if (rt.dependencies.resumeSession === undefined) {
         rt.state = appendTuiError(rt.state, "Switching sessions is unavailable");
         rt.settingsPickerView.surface.visible = false;
@@ -847,6 +853,7 @@ export function beginSessionResume(rt: TuiRuntime,
                 sourceClient,
                 sourceDisposition,
                 sourceCompanions,
+                true,
             );
         } catch (error) {
             discardSwitchTarget(rt, next);
@@ -953,6 +960,7 @@ export function beginSessionResume(rt: TuiRuntime,
         if (rt.shuttingDown) return;
         if (armedNow) rt.backOriginId = undefined;
         rt.sessionSwitchPending = false;
+        flushDeferredQueueRecall(rt, focusedAgentClient(rt));
         rt.state = appendTuiError(
             rt.state,
             `Could not switch conversation: ${

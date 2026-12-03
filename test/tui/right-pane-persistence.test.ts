@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,7 +21,7 @@ function withHome(run: (home: string) => void): void {
 
 function diskPath(home: string, id: string): string {
     const hash = createHash("sha256").update(id).digest("hex");
-    return join(home, "tui", "right-pane", `${hash}.json`);
+    return join(home, "machine", "tui", "right-pane", `${hash}.json`);
 }
 
 const layout: TuiPersistedRightPaneLayout = {
@@ -41,7 +41,7 @@ test("@core right pane store preserves mixed order, selection and empty tombston
         expect(persistedRightPaneTabId(layout.tabs[0]!)).toBe("chat:crow");
         expect(persistedRightPaneTabId(layout.tabs[1]!)).toBe("document:/deck/map.md");
         expect(statSync(diskPath(home, "main")).mode & 0o777).toBe(0o600);
-        expect(readdirSync(join(home, "tui", "right-pane"))).toHaveLength(1);
+        expect(readdirSync(join(home, "machine", "tui", "right-pane"))).toHaveLength(1);
         saveTuiRightPaneLayout("main", { tabs: [] }, home);
         expect(loadTuiRightPaneLayout("main", home)).toEqual({ tabs: [] });
     });
@@ -76,8 +76,8 @@ test("session hashes isolate layouts and prevent path traversal", () => {
         saveTuiRightPaneLayout("other", { tabs: [] }, home);
         expect(loadTuiRightPaneLayout(id, home)).toEqual(layout);
         expect(loadTuiRightPaneLayout("other", home)).toEqual({ tabs: [] });
-        expect(readdirSync(home)).toEqual(["tui"]);
-        expect(readdirSync(join(home, "tui", "right-pane"))).toHaveLength(2);
+        expect(readdirSync(home)).toEqual(["machine"]);
+        expect(readdirSync(join(home, "machine", "tui", "right-pane"))).toHaveLength(2);
         expect(() => saveTuiRightPaneLayout("", layout, home)).toThrow();
     });
 });
@@ -133,5 +133,19 @@ test("enforces tab, string and serialized byte limits on writes and reads", () =
             expect(() => loadTuiRightPaneLayout("main", home)).toThrow();
             saveTuiRightPaneLayout("main", { tabs }, home);
         }
+    });
+});
+
+test("@core a reopened terminal recovers its latest saved layout after home cleanup", () => {
+    withHome((home) => {
+        const hash = createHash("sha256").update("main").digest("hex") + ".json";
+        for (const [folder, value] of [["tui-2", layout], ["tui", { tabs: [] }]] as const) {
+            const dir = join(home, "machine", "leftover", folder, "right-pane");
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, hash), JSON.stringify(value));
+        }
+        expect(loadTuiRightPaneLayout("main", home)).toEqual(layout);
+        saveTuiRightPaneLayout("main", { tabs: [] }, home);
+        expect(loadTuiRightPaneLayout("main", home)).toEqual({ tabs: [] });
     });
 });

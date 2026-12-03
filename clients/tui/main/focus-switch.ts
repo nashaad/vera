@@ -22,7 +22,7 @@ import type { TuiTimelinePickerTransition } from "../timeline-picker.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { ReconnectBudget } from "./reconnect-budget.ts";
 import { createReconnectBoot } from "./reconnect-boot.ts";
-import { blockQueueRecallDeparture, markPendingQueueRecallsUnknown } from "./queue-recall.ts";
+import { hasLiveQueueRecall, blockQueueRecallDeparture, markPendingQueueRecallsUnknown } from "./queue-recall.ts";
 import { forEachSideComposerContext, mainComposerContext } from "./composer-context.ts";
 import { releaseDroppedImage, restorePromptOrigin } from "./prompt-routing.ts";
 
@@ -265,8 +265,9 @@ export async function leaveSwitchSource(rt: TuiRuntime,
     source: TuiAgentClient,
     disposition: TuiSessionLeaveDisposition,
     companions: readonly TuiAgentClient[] = [],
+    allowRecallSwitch = false,
 ): Promise<TuiSessionLeaveResult> {
-    if (blockQueueRecallDeparture(rt, [...companions, source])) {
+    if (!allowRecallSwitch && blockQueueRecallDeparture(rt, [...companions, source])) {
         throw new Error("Wait for the queued prompt to return before switching conversations");
     }
     const seen = new Set<TuiAgentClient>();
@@ -274,6 +275,10 @@ export async function leaveSwitchSource(rt: TuiRuntime,
     for (const candidate of [...companions, source]) {
         if (seen.has(candidate)) continue;
         seen.add(candidate);
+        if (allowRecallSwitch && hasLiveQueueRecall(rt, candidate)) {
+            if (candidate === source) sourceResult = { sourceOutcome: "retained", remainingInteractiveClients: 1 };
+            continue;
+        }
         if (isWorkerFreeClient(candidate)) {
             const result = {
                 sourceOutcome: "detached" as const,

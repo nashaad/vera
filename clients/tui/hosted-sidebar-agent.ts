@@ -28,6 +28,7 @@ export interface TuiHostedSidebarAttachment {
 
 export interface TuiHostedSidebarAgentOptions {
     onUpdate(update: AgentUpdate, pane: SidebarPane): void;
+    onShow?(client: IdentifiedTuiAgentClient, target: string, confirm?: (opened: boolean) => void): void;
     onFailure(error: Error, pane: SidebarPane): void;
     renderNotice?: TuiNoticeRenderer;
 }
@@ -174,6 +175,7 @@ export class TuiHostedSidebarAgent {
             pane: new TuiAgentPane({
                 client: request.client,
                 onUpdate: this.options.onUpdate,
+                onShow: this.options.onShow,
                 onFailure: this.options.onFailure,
                 renderNotice: this.options.renderNotice,
             }),

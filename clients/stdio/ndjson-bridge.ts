@@ -194,6 +194,10 @@ export async function runAttachedStdioBridge(
                     await detach();
                     return;
                 }
+                if (message.type === "client_tool_reply") {
+                    writeJson(output, { type: "stdio_rejected", line: lineNumber, reason: "client tool replies belong to the providing attachment" });
+                    continue;
+                }
                 if (message.type === "release_attachment") {
                     writeJson(output, {
                         type: "stdio_rejected",

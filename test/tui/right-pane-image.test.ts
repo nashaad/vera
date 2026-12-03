@@ -168,11 +168,13 @@ test("an image preview fits inside the available cells without distortion", () =
     expect(() => fitTuiImagePreview(0, 4, 2, 1)).toThrow("must be positive");
 });
 
-test("an image preview requires color and Unicode block characters", () => {
+test("the block preview supports every terminal width method with color", () => {
     expect(terminalShowsImagePreview({ capabilities: null } as unknown as CliRenderer)).toBe(true);
-    expect(terminalShowsImagePreview({
-        capabilities: { unicode: "unicode", rgb: true, ansi256: true },
-    } as unknown as CliRenderer)).toBe(true);
+    for (const unicode of ["wcwidth", "unicode", "unicode-wide"]) {
+        expect(terminalShowsImagePreview({
+            capabilities: { unicode, rgb: false, ansi256: true },
+        } as unknown as CliRenderer)).toBe(true);
+    }
     expect(terminalShowsImagePreview({
         capabilities: { unicode: "unicode", rgb: false, ansi256: false },
     } as unknown as CliRenderer)).toBe(false);

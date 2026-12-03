@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname, isAbsolute, relative, sep } from "node:path";
 import type { VeraClientPickerRequest, VeraClientPickerRow } from "../../src/sdk/extensions.ts";
 
 export const RIGHT_PANE_PICKER_LIMIT = 100;
@@ -12,6 +12,7 @@ export interface RightPanePickerSession {
 export interface RightPanePickerInput {
     readonly sideChats: readonly RightPanePickerSession[];
     readonly subagents: readonly RightPanePickerSession[];
+    readonly workspace?: string;
     readonly files: readonly string[];
 }
 
@@ -52,7 +53,12 @@ export function buildRightPanePicker(input: RightPanePickerInput): RightPanePick
         const id = `file:${path}`;
         if (!path || targets.has(id)) continue;
         targets.set(id, { kind: "file", path });
-        rows.push({ id, label: basename(path), description: dirname(path), heading: "Files" });
+        const directory = dirname(path);
+        const local = input.workspace === undefined ? undefined : relative(input.workspace, directory);
+        const description = local !== undefined && !isAbsolute(local) && local !== ".." && !local.startsWith(".." + sep)
+            ? local || "."
+            : directory;
+        rows.push({ id, label: basename(path), description, heading: "Files" });
         count++;
     }
     return {

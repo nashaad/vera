@@ -339,7 +339,7 @@ import { createTuiUserEntry, repaintTuiUserEntry } from "./user-entry.ts";
 import { updateTuiToolHeader, updateTuiToolRow } from "./tool-row.ts";
 import { type ExtensionInvocation, type PoolChangeUndo, type TuiAgentCatalog, type TuiRuntime } from "./main/runtime.ts";
 import { applyTerminalTitle, fallbackSessionTitle, adoptFallbackSessionTitle, refreshTerminalTitle, toggleMainHeader, toggleSidebarHeader, readStandingNudgeRules, adoptStandingNudgesState, isSearchLanding, markSearchLanding, clearSearchLanding, refreshKeymap, coreHelpCommands, registeredPaletteEntries, workerFreeAction, createMarkdownStyle, clearSidebarEntryNodes, closeSidebarPane, composerSlotHeight, setSurfaceBottomInsets, setComposerMargin, positionCommandSuggestions, resizeComposer } from "./main/chrome.ts";
-import { recallNewestQueuedPrompt } from "./main/queue-recall.ts";
+import { closeRetainedQueueRecalls, finishRetainedQueueRecall, isRetainingQueueRecall, recallNewestQueuedPrompt, settleQueueRecall } from "./main/queue-recall.ts";
 import { openExtensionAgent, focusedAgentClient, isCurrentExtensionComposeTarget, focusedAgentState, modelSettingsForAgent, modelSettingsForOpenPicker, dialPool, committedDialPair, openDials, openAgentPicker, describeAgentRow, selectAgent, requestAgentCatalog, stopAutoModeAnimation, startAutoModeAnimation, closeDials, closeTransientOverlaysForUiRequest, commitDials, setSidebarFocused, focusedUiRequest, focusedAbortRequested, focusedAgentCanAbort, abortFocusedAgent, releaseFocusedQueuedPrompts, hostOwnsPromptQueue, visibleMentions } from "./main/agents-dials.ts";
 import { hostedAgentAddressing, sidebarTranscriptWidth, mainTranscriptWidth, rememberOpenPaneGroup, forgetPersistedAgentPane, createTuiEntryNode, renderSidebarAgent, repaintSidebarForTheme, handleSidebarAgentUpdate, sidebarTheme } from "./main/sidebar-pane.ts";
 import { applyTranscriptScroll, handleKeypress } from "./main/keypress.ts";
@@ -371,7 +371,7 @@ import { showStatusNotice, showModeToast, hideModeToast, stopModeToastTimers, mo
 import { renderStatus } from "./main/render-status.ts";
 import { startStatusTimer } from "./main/animation-level.ts";
 import { setTerminalFocused, streamRenderIntervalMs } from "./main/terminal-focus.ts";
-import { watchSessionShow } from "./main/show-target.ts";
+import { handleSidebarFileTarget, watchSessionShow } from "./main/show-target.ts";
 import { startUpdateChecks, stopUpdateChecks } from "./main/update-ops.ts";
 import type { TuiUpdateDependencies } from "./update-state.ts";
 import { installedTuiUpdates } from "./update-dependencies.ts";
@@ -1265,7 +1265,12 @@ export async function startTui(
     rt.rightPane = new TuiRightPaneState();
     rt.rightPaneDocumentNode = undefined;
     rt.hostedSidebar = new TuiHostedSidebarAgent({
+        onShow: (source, target, confirm) => { handleSidebarFileTarget(rt, source, target, confirm); },
         onUpdate(update, current) {
+            if (isRetainingQueueRecall(rt, current.client)) {
+                settleQueueRecall(rt, update, current.client);
+                return;
+            }
             handleSidebarAgentUpdate(rt, update, current);
             if (rt.rightPane.selected?.kind !== "chat" || rt.rightPane.selected.agentId !== current.agentId) {
                 if (update.type === "ui_request" || update.type === "ui_request_closed") renderRightPaneTabs(rt);
@@ -1280,6 +1285,10 @@ export async function startTui(
             }
         },
         onFailure(error, current) {
+            if (isRetainingQueueRecall(rt, current.client)) {
+                finishRetainedQueueRecall(rt, current.client);
+                return;
+            }
             rejectPendingExtensionSettingsFor(rt, current.client, error);
             current.state.state = appendTuiError(current.state.state, `Connection failed: ${error.message}`);
             if (current === rt.hostedSidebar.pane
@@ -1904,7 +1913,6 @@ export async function startTui(
         wrapMode: "none",
         visible: row <= footerRowCount(rt.footerLayout),
     }));
-    for (const row of rt.footerRows) rt.statusBand.add(row);
 
     rt.tipsConfig = loadOptionalVeraConfig();
     // Model pages fall back to this copy if config.json breaks before they first open.
@@ -1929,6 +1937,9 @@ export async function startTui(
         paddingLeft: 0,
         visible: false,
     });
+
+    rt.statusBand.add(rt.composerTipText);
+    for (const row of rt.footerRows) rt.statusBand.add(row);
 
     rt.quoteText = new TextRenderable(rt.renderer, {
         id: "pending-quote",
@@ -2339,6 +2350,7 @@ export async function startTui(
             }
         },
     });
+    let previousSplitWidth = 0;
     rt.sidebar = createTuiSidebar({
         renderer: rt.renderer,
         transcript: rt.upper,
@@ -2398,6 +2410,11 @@ export async function startTui(
         },
         onLayoutChanged: () => {
             resizeRightPanePicker(rt);
+            const splitWidth = rt.sidebar.layout() === "split" ? rt.sidebar.width() : 0;
+            if (rt.clientSurfaceReady && previousSplitWidth !== splitWidth) {
+                previousSplitWidth = splitWidth;
+                renderStatus(rt);
+            }
             renderJumpToBottom(rt);
             renderSidebarJump(rt);
             layoutModeToastBand(rt);
@@ -2746,7 +2763,7 @@ export async function startTui(
     rt.app.add(rt.footerEditorView.surface);
     rt.app.add(rt.providerForgetConfirmView.surface);
     rt.app.add(rt.overridesResetConfirmView.surface);
-    rt.app.add(rt.composerTipText);
+
     rt.app.add(rt.experimentalTuiHost.footer);
     rt.app.add(rt.experimentalTuiHost.composerAdornment);
     rt.app.add(rt.heldAddressText);
@@ -2786,6 +2803,7 @@ export async function startTui(
         rt.stopWatchingTerminal();
         rt.flightRecorder?.record({ type: "renderer_destroyed" });
         rt.shuttingDown = true;
+        closeRetainedQueueRecalls(rt);
         closeRightPanePicker(rt);
         rt.cancelReconnectBoot?.();
         cancelExtensionReveal(rt);

@@ -36,6 +36,7 @@ export const HOST_CAPABILITY_STOP_WAIT = "host.stop-wait.v1";
 export const HOST_CAPABILITY_RESTART_RECORDS = "host.restart-records.v1";
 export const HOST_CAPABILITY_SESSION_MOVE = "session.move.v1";
 export const HOST_CAPABILITY_SESSION_SHOW_WINDOW = "session.show-window.v1";
+export const HOST_CAPABILITY_CLIENT_TOOLS = "session.client-tools.v1";
 export const HOST_CAPABILITY_SESSION_SHOW_TERMINAL = "session.show-terminal.v1";
 export const HOST_CAPABILITY_STORAGE = "storage.manage.v1";
 
@@ -67,6 +68,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_SESSION_MOVE,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
+    HOST_CAPABILITY_CLIENT_TOOLS,
     HOST_CAPABILITY_STORAGE,
 ] as const;
 
@@ -79,6 +81,7 @@ const REQUESTED_BY_NAME: readonly string[] = [
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
+    HOST_CAPABILITY_CLIENT_TOOLS,
 ];
 
 export const CLIENT_CAPABILITIES: readonly string[] = HOST_CAPABILITIES.filter(

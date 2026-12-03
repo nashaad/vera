@@ -104,7 +104,12 @@ export function createRightPanePickerView(renderer: RenderContext, width: number
             draw();
             return id;
         },
-        resize(nextWidth, nextHeight) { width = nextWidth; height = nextHeight; draw(); },
+        resize(nextWidth, nextHeight) {
+            if (width === nextWidth && height === nextHeight) return;
+            width = nextWidth;
+            height = nextHeight;
+            draw();
+        },
         destroy() { if (!destroyed) { destroyed = true; surface.destroy(); } },
     };
     draw();

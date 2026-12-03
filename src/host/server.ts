@@ -1,3 +1,5 @@
+import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
+import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
@@ -1088,6 +1090,7 @@ function receiveConnection(
     }
     armDeadline();
     let attachment: AgentAttachment | undefined;
+    let clientToolCalls: AttachmentToolCalls | undefined;
     let forwarded: Socket | undefined;
     let forwardBlocked = false;
     let attachedAgent: ResidentAgent | undefined;
@@ -1134,6 +1137,7 @@ function receiveConnection(
         stopWatchingRoster = undefined;
         stopWatchingStopWait?.();
         stopWatchingStopWait = undefined;
+        clientToolCalls?.close();
         stopWatchingShow?.();
         stopWatchingShow = undefined;
         attachment?.detach();
@@ -1277,12 +1281,17 @@ function receiveConnection(
             }).then(() => socket.end(), () => socket.destroy());
             return;
         }
+        if (message.type === "client_tool_reply") {
+            clientToolCalls?.receive(message);
+            return;
+        }
         if (message.type === "detach") {
             finished = true;
             stopWatchingRoster?.();
             stopWatchingRoster = undefined;
             stopWatchingStopWait?.();
             stopWatchingStopWait = undefined;
+            clientToolCalls?.close();
             stopWatchingShow?.();
             stopWatchingShow = undefined;
             const detachedAgentId = attachedAgentId;
@@ -1335,6 +1344,7 @@ function receiveConnection(
             stopWatchingRoster = undefined;
             stopWatchingStopWait?.();
             stopWatchingStopWait = undefined;
+            clientToolCalls?.close();
             stopWatchingShow?.();
             stopWatchingShow = undefined;
             const releasedAgentId = attachedAgentId;
@@ -2731,9 +2741,12 @@ function receiveConnection(
         }
         let attached: AgentAttachment;
         try {
+            if (negotiated.includes(HOST_CAPABILITY_CLIENT_TOOLS) && request.client_tools?.length) {
+                clientToolCalls = new AttachmentToolCalls(request.client_tools, (call) => send(call, () => !finished && attachment !== undefined));
+            }
             attached = agent.attach(request.after_seq, CLIENT_ATTACHMENT_QUEUE_LIMITS, {
                 reasoningProgress: negotiated.includes(HOST_CAPABILITY_AGENT_REASONING_PROGRESS),
-            });
+            }, clientToolCalls);
         } catch {
             if (lease !== undefined) {
                 void interactiveAttachments.detach(lease, agent.id).then((roots) => {

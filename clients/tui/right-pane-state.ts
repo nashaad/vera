@@ -59,6 +59,7 @@ export class TuiRightPaneState {
         },
     ): TuiRightPaneChat {
         const id = `chat:${agentId}`;
+        if (title === agentId && metadata.owner === "vera.tui.agent-attachments") title = "Side chat";
         const previous = this.items.find((tab) => tab.id === id);
         if (previous?.kind === "chat") {
             previous.title = title;

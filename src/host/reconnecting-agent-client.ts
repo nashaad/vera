@@ -33,6 +33,7 @@ export interface ReconnectingAgentOptions {
     readonly clientId?: string;
     readonly failOnDisconnect?: boolean;
     /** Defaults to CLIENT_CAPABILITIES. History paging is always requested. */
+    readonly clientTools?: readonly import("./client-tool-wire.ts").ProvidedClientTool[];
     readonly requestedCapabilities?: readonly string[];
     readonly initialLocation?: ReadyAgentLocation;
 }
@@ -82,6 +83,7 @@ export async function attachReconnectingAgent(
             socketPath,
             agentId: options.agentId,
             requestedCapabilities,
+            clientTools: options.clientTools,
             ...(options.interactive === true
                 ? { interactive: true, clientId: options.clientId }
                 : {}),
@@ -447,10 +449,11 @@ export function createReconnectingAgentClient(
         }
     }
 
-    function publishSessionShow(target: string): void {
+    function publishSessionShow(target: string, confirm?: (opened: boolean) => void): void {
+        if (sessionShowListeners.size === 0) confirm?.(false);
         for (const listener of sessionShowListeners) {
             try {
-                listener(target);
+                listener(target, confirm);
             } catch {
             }
         }

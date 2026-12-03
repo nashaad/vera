@@ -1,3 +1,5 @@
+import type { ClientToolServices } from "../tools/client-tools.ts";
+import type { RegisteredToolDefinition, ToolOutput } from "../tools/types.ts";
 import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import type { WorkRowFacts } from "./protocol.ts";
@@ -122,6 +124,11 @@ interface QueuedCommand {
     readonly countsTowardLimit: boolean;
 }
 
+export interface AttachmentTools {
+    readonly definitions: readonly RegisteredToolDefinition[];
+    run(name: string, input: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ToolOutput>;
+}
+
 export interface AgentAttachment
     extends MessageChannel<ClientCommand, AgentUpdate> {
     receivePending(signal?: AbortSignal): Promise<PendingAttachmentUpdate>;
@@ -132,6 +139,18 @@ export class ResidentAgent {
     readonly id: string;
     readonly workspace: string;
     readonly engine: MessageChannel<AgentUpdate, EngineCommand>;
+
+    private readonly attachmentTools = new Map<string, AttachmentTools>();
+    readonly clientTools: ClientToolServices = {
+        list: async (owner) => this.attachmentTools.get(owner)?.definitions ?? [],
+        run: async (owner, name, input, signal) => {
+            const tools = this.attachmentTools.get(owner);
+            if (!tools?.definitions.some((tool) => tool.definition.name === name)) {
+                return { kind: "output", output: "The submitting client is unavailable.", isError: true };
+            }
+            return tools.run(name, input, signal);
+        },
+    };
 
     private readonly inbound = new AsyncQueue<QueuedCommand>();
     private readonly attachments = new Map<string, AttachmentUpdateQueue>();
@@ -223,6 +242,7 @@ export class ResidentAgent {
         afterSequence?: number,
         limits?: AttachmentQueueLimits,
         filter?: AttachmentFilter,
+        tools?: AttachmentTools,
     ): AgentAttachment {
         if (this.isClosed) {
             throw new ResidentAgentClosedError();
@@ -245,6 +265,7 @@ export class ResidentAgent {
         let attached = true;
         this.issuedAttachmentIds.add(attachmentId);
         this.attachments.set(attachmentId, outgoing);
+        if (tools?.definitions.length) this.attachmentTools.set(attachmentId, tools);
         this.notifyAttachmentChanged(true);
         if (afterSequence === undefined || afterSequence <= this.checkpoint.seq) {
             outgoing.push(this.currentStatus === "idle"
@@ -305,7 +326,9 @@ export class ResidentAgent {
                 if (command.type === "prompt") this.pendingPromptCommands += 1;
                 try {
                     this.inbound.push({
-                        command: isTimelineCommand(command)
+                        command: command.type === "prompt" || command.type === "invoke_skill"
+                            ? { ...clone(command), toolOwner: this.attachmentTools.has(attachmentId) ? attachmentId : undefined }
+                            : isTimelineCommand(command)
                             ? {
                                 type: "owned_timeline_command",
                                 ownerId: attachmentId,
@@ -348,6 +371,7 @@ export class ResidentAgent {
                 }
                 attached = false;
                 this.attachments.delete(attachmentId);
+                this.attachmentTools.delete(attachmentId);
                 this.notifyAttachmentChanged(this.attachments.size > 0);
                 this.abortImageAttachments(attachmentId);
                 outgoing.fail(new AgentDetachedError(), {
@@ -610,6 +634,7 @@ export class ResidentAgent {
             outgoing.fail(error, { discardBuffered });
         }
         this.attachments.clear();
+        this.attachmentTools.clear();
         this.notifyAttachmentChanged(false);
         for (const ownerId of this.imageAttachmentTasks.keys()) {
             this.abortImageAttachments(ownerId);

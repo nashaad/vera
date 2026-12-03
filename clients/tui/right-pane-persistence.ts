@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { mkdirSync, opendirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
-import { veraProfileDirectory } from "../../src/profile-paths.ts";
+import { veraMachineDirectoryIn, veraProfileDirectory } from "../../src/profile-paths.ts";
 import { readRegularFileTextSync } from "../../src/store/regular-file.ts";
 import { MAX_RIGHT_PANE_TABS, type TuiRightPaneState } from "./right-pane-state.ts";
 
@@ -132,15 +132,42 @@ export function loadTuiRightPaneLayout(
     mainAgentId: string,
     directory = veraProfileDirectory(),
 ): TuiPersistedRightPaneLayout | undefined {
-    const path = layoutPath(mainAgentId, directory);
-    let text: string;
+    const machine = veraMachineDirectoryIn(directory);
+    const relative = layoutPath(mainAgentId, "");
+    const current = readLayout(join(machine, relative)) ?? readLayout(join(directory, relative));
+    if (current !== undefined) return current;
+    const leftover = join(machine, "leftover");
+    let entries;
     try {
-        text = readRegularFileTextSync(path, MAX_LAYOUT_BYTES);
+        entries = opendirSync(leftover);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
         throw error;
     }
-    return validateLayout(JSON.parse(text));
+    let latest = 0;
+    let saved: TuiPersistedRightPaneLayout | undefined;
+    try {
+        for (let entry = entries.readSync(); entry; entry = entries.readSync()) {
+            const match = /^tui(?:-([0-9]+))?$/.exec(entry.name);
+            if (!match || !entry.isDirectory()) continue;
+            const version = Number(match[1] ?? 1);
+            if (version <= latest || !Number.isSafeInteger(version)) continue;
+            const candidate = readLayout(join(leftover, entry.name, "right-pane", basename(relative)));
+            if (candidate !== undefined) { latest = version; saved = candidate; }
+        }
+    } finally {
+        entries.closeSync();
+    }
+    return saved;
+}
+
+function readLayout(path: string): TuiPersistedRightPaneLayout | undefined {
+    try {
+        return validateLayout(JSON.parse(readRegularFileTextSync(path, MAX_LAYOUT_BYTES)));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+    }
 }
 
 export function saveTuiRightPaneLayout(
@@ -148,12 +175,12 @@ export function saveTuiRightPaneLayout(
     layout: TuiPersistedRightPaneLayout,
     directory = veraProfileDirectory(),
 ): void {
-    const path = layoutPath(mainAgentId, directory);
+    const path = layoutPath(mainAgentId, veraMachineDirectoryIn(directory));
     const text = JSON.stringify(validateLayout(layout));
     if (Buffer.byteLength(text, "utf8") > MAX_LAYOUT_BYTES) {
         throw new Error("Right pane layout exceeds size limit");
     }
-    const parent = join(directory, "tui", "right-pane");
+    const parent = dirname(path);
     mkdirSync(parent, { recursive: true, mode: 0o700 });
     const temporary = join(parent, `.${randomUUID()}.tmp`);
     try {

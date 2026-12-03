@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -49,7 +49,8 @@ test("opens and closes a local Markdown path in the right pane", async () => {
 test("offers a Markdown file mentioned in the conversation", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-right-pane-ref-"));
     const path = join(home, "reference.md");
-    writeFileSync(path, "# Referenced harbor\n");
+    writeFileSync(path, "# Referenced harbor\n\n" + "Dock inventory\n\n".repeat(80));
+    mkdirSync(join(home, ".local"));
     const session = await startTuiTestSession({
         home,
         width: 120,
@@ -62,7 +63,7 @@ test("offers a Markdown file mentioned in the conversation", async () => {
                 mode: "auto",
                 initialUpdates: [{
                     type: "history",
-                    entries: [{ kind: "user", text: `Read ${path}` }],
+                    entries: [{ kind: "user", text: `Read ${path} in 2.7s under ${home}/.local` }],
                     seq: 0,
                 }],
             }),
@@ -74,6 +75,13 @@ test("offers a Markdown file mentioned in the conversation", async () => {
         session.sendText("f");
         await session.waitForVisiblePane("Open in sidebar");
         const frame = session.captureVisiblePane();
+        expect(frame).toContain("Files  1");
+        const hints = frame.split("\n").find((line) => line.includes("enter open"));
+        expect(hints).toContain("esc back");
+        expect(hints).not.toContain("Ctrl+P");
+        const divider = hints!.indexOf("│");
+        expect(divider).toBeGreaterThan(0);
+        expect(frame.split("\n").some((line) => line.slice(divider).includes("Ctrl+P commands"))).toBe(false);
         expect(frame).toContain("Enter a path");
         expect(frame).toContain("reference.md");
         const lines = frame.split("\n");
@@ -118,7 +126,8 @@ test("opens and focuses a new side chat while a document is open", async () => {
         session.sendText("f");
         await session.waitForVisiblePane("Open in sidebar");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("side-chat");
+        await session.waitForVisiblePane("Ask a follow-up question");
+        expect(session.captureVisiblePane()).toContain("Side chat");
         session.sendText("Question for the side chat");
         session.sendKey("Enter");
         await session.settle();

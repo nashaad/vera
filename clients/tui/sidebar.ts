@@ -71,6 +71,7 @@ export interface TuiSidebar {
     cycleLayout(): "main" | "split" | "sidebar";
     setFocused(focused: boolean): void;
     setDocumentFocused(focused: boolean): void;
+    setComposerStatus(text: string): void;
     setComposer(composer: Renderable | undefined): void;
     setPicker(picker: Renderable | undefined): void;
     pickerBounds(): { x: number; y: number; width: number; height: number };
@@ -242,6 +243,9 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     sidebarColumn.add(panel);
     const pickerHost = new BoxRenderable(renderer, {
         id: "sidebar-picker-host",
+        flexBasis: 0,
+        minHeight: 0,
+        onSizeChange: () => { if (mountedPicker !== undefined) options.onLayoutChanged?.(); },
         width: "100%",
         flexGrow: 1,
         overflow: "hidden",
@@ -258,11 +262,15 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         borderColor: theme.inactive,
         paddingLeft: 1,
         paddingRight: 1,
-        marginBottom: 2,
         visible: false,
         onMouseDown: () => options.onComposerFocus?.(),
     });
     sidebarColumn.add(composerHost);
+    const composerStatus = new TextRenderable(renderer, {
+        width: "100%", height: 1, flexShrink: 0, marginBottom: 1,
+        fg: theme.muted, selectable: false, visible: false,
+    });
+    sidebarColumn.add(composerStatus);
     let mountedComposer: Renderable | undefined;
 
     const mainColumn = new BoxRenderable(renderer, {
@@ -461,12 +469,15 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             options.onLayoutChanged?.();
         },
         isFocused: () => focused,
+        setComposerStatus(text): void {
+            setTextContent(composerStatus, text ? ` ${text}` : "");
+        },
         setComposer(composer): void {
             if (mountedComposer === composer) return;
             if (mountedComposer !== undefined) composerHost.remove(mountedComposer);
             mountedComposer = composer;
             if (composer !== undefined) composerHost.add(composer);
-            composerHost.visible = composer !== undefined && mountedPicker === undefined;
+            composerStatus.visible = composerHost.visible = composer !== undefined && mountedPicker === undefined;
             options.onLayoutChanged?.();
         },
         setPicker(picker): void {
@@ -476,7 +487,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             if (picker !== undefined) pickerHost.add(picker);
             pickerHost.visible = picker !== undefined;
             panel.visible = picker === undefined;
-            composerHost.visible = mountedComposer !== undefined && picker === undefined;
+            composerStatus.visible = composerHost.visible = mountedComposer !== undefined && picker === undefined;
             paintTabs();
             options.onLayoutChanged?.();
         },
@@ -600,6 +611,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             header.fg = theme.muted;
             mainHeader.fg = theme.muted;
             composerHost.borderColor = theme.inactive;
+            composerStatus.fg = theme.muted;
             divider.borderColor = dragging
                 ? theme.handleActive
                 : theme.handle;

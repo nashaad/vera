@@ -41,6 +41,8 @@ export class TuiRightPaneComposers<State> {
                 : (path) => owner.apply((current) => this.onImagePathPaste?.(current, path)),
             `right-pane-composer-${++this.nextId}`,
         );
+        composer.placeholder = chat.mention && chat.mention !== chat.agentId
+            ? `Message ${chat.mention}…` : "Ask a follow-up question…";
         owner = {
             chat, composer, state, signal: controller.signal,
             apply: (action) => {

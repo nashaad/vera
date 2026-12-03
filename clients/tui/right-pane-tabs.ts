@@ -81,7 +81,8 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
         for (const child of box.getChildren()) child.destroyRecursively();
         box.width = width;
         if (width === 0) return;
-        const available = width - 1;
+        const opener = width >= 36 ? "Open +" : "+";
+        const available = width - opener.length;
         const overflow = tabs.length * 8 > available;
         const controls = overflow && available >= 5 ? 2 : 0;
         const room = available - controls;
@@ -103,7 +104,7 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
         const used = controls + count * tabWidth;
         const gap = available - used;
         if (gap > 0) box.add(new BoxRenderable(renderer, { width: gap, height: 1, flexShrink: 0 }));
-        box.add(button("+", 1, "add", options.onAdd));
+        box.add(button(opener, opener.length, "add", options.onAdd));
     }
 
     return {

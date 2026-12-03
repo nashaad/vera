@@ -56,8 +56,7 @@ export function terminalShowsImagePreview(renderer: CliRenderer): boolean {
     const capabilities = renderer.capabilities;
     if (capabilities === null) return true;
     if (capabilities.kitty_graphics && capabilities.multiplexer === "none" && renderer.resolution !== null) return true;
-    return capabilities.unicode === "unicode"
-        && (capabilities.rgb || capabilities.ansi256);
+    return capabilities.rgb || capabilities.ansi256;
 }
 
 export async function loadTuiImagePreview(

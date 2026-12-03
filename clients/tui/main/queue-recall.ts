@@ -57,17 +57,58 @@ function recallKey(target: TuiAgentClient): string | TuiAgentClient {
     return target.agentId ?? target;
 }
 
-function hasCurrentPendingRecall(rt: TuiRuntime, target: TuiAgentClient): boolean {
+export function hasLiveQueueRecall(rt: TuiRuntime, target: TuiAgentClient): boolean {
     for (const pending of recallTargets.get(rt)?.values() ?? []) {
         if (pending.target === target && !pending.unknown) return true;
     }
     return false;
 }
 
+const retainedClients = new WeakMap<TuiRuntime, Map<TuiAgentClient, () => void>>();
+
+export function retainQueueRecall(rt: TuiRuntime, client: TuiAgentClient, release: () => void): boolean {
+    const key = recallKey(client);
+    const deferred = deferredRecalls.get(rt)?.get(key);
+    if (deferred?.target === client) {
+        rememberRecoveredRecall(rt, client, deferred.update);
+        deferredRecalls.get(rt)?.delete(key);
+    }
+    if (!hasLiveQueueRecall(rt, client)) return false;
+    let retained = retainedClients.get(rt);
+    if (!retained) {
+        retained = new Map();
+        retainedClients.set(rt, retained);
+    }
+    retained.set(client, release);
+    return true;
+}
+
+export function isRetainingQueueRecall(rt: TuiRuntime, client: TuiAgentClient): boolean {
+    return retainedClients.get(rt)?.has(client) === true;
+}
+
+export function finishRetainedQueueRecall(rt: TuiRuntime, client: TuiAgentClient): void {
+    const retained = retainedClients.get(rt);
+    const release = retained?.get(client);
+    if (!retained || !release) return;
+    retained.delete(client);
+    for (const pending of recallTargets.get(rt)?.values() ?? []) {
+        if (pending.target === client) pending.unknown = true;
+    }
+    release();
+}
+
+export function closeRetainedQueueRecalls(rt: TuiRuntime): void {
+    for (const client of retainedClients.get(rt)?.keys() ?? []) {
+        finishRetainedQueueRecall(rt, client);
+        client.close();
+    }
+}
+
 export function blockQueueRecallDeparture(rt: TuiRuntime, clients?: readonly TuiAgentClient[]): boolean {
     for (const [requestId, pending] of recallTargets.get(rt) ?? []) {
         // An unknown outcome has already left its chat; a later result is parked for recovery.
-        if (pending.unknown) continue;
+        if (pending.unknown || isRetainingQueueRecall(rt, pending.target)) continue;
         if (!pending.draft.isCurrent()) {
             recallTargets.get(rt)?.delete(requestId);
         } else if (clients === undefined || clients.includes(pending.target)) {
@@ -93,7 +134,7 @@ export function recallNewestQueuedPrompt(rt: TuiRuntime): boolean {
     const held = focusedAgentState(rt).queuedPrompts.some((prompt) => prompt.state === "held");
     if (
         !held
-        || hasCurrentPendingRecall(rt, target)
+        || hasLiveQueueRecall(rt, target)
         || deferredRecalls.get(rt)?.has(recallKey(target)) === true
         || rt.sessionSwitchPending
         || anyOverlayOpen(rt)
@@ -112,6 +153,10 @@ export function recallNewestQueuedPrompt(rt: TuiRuntime): boolean {
         if (oldest.done === true || !oldest.value[1].unknown) break;
         pending.delete(oldest.value[0]);
     }
+    if (pending.size >= MAX_PENDING_RECALLS) {
+        showStatusNotice(rt, "Previous queued prompts are still being recalled");
+        return true;
+    }
     pending.set(requestId, { target, draft, requestId, unknown: false });
     const command = { type: "withdraw_queued_prompt" as const, requestId };
     // The reconnecting client rechecks the capability on the attachment that receives the command.
@@ -121,12 +166,14 @@ export function recallNewestQueuedPrompt(rt: TuiRuntime): boolean {
     void send.then((sent) => {
         if (sent) return;
         pending.delete(requestId);
+        finishRetainedQueueRecall(rt, target);
         if (draft.isCurrent()) showStatusNotice(rt, "Recalling a queued prompt needs the current resident host");
     }).catch((error: unknown) => {
         const owner = pending.get(requestId);
         if (owner === undefined) return;
         // A failed write may still have reached the host; keep the outcome until a result says otherwise.
         owner.unknown = true;
+        finishRetainedQueueRecall(rt, target);
         if (draft.isCurrent()) reportConnectionError(rt, error);
     });
     return true;
@@ -137,18 +184,26 @@ export function settleQueueRecall(rt: TuiRuntime, update: AgentUpdate, source: T
         ? update.requestId
         : undefined;
     const owner = requestId === undefined ? undefined : recallTargets.get(rt)?.get(requestId);
+    if (owner && recallKey(owner.target) !== recallKey(source)) return;
     if (owner !== undefined && update.type === "notice" && (update.key === "queue_withdraw_empty" || update.key === "queue_withdraw_failed")) {
         recallTargets.get(rt)?.delete(owner.requestId);
     } else if (owner !== undefined && update.type === "prompt_withdrawn") {
         recallTargets.get(rt)?.delete(owner.requestId);
-        settleRecalledPrompt(rt, owner, update, source);
+        if (isRetainingQueueRecall(rt, owner.target)) {
+            rememberRecoveredRecall(rt, owner.target, update);
+            const current = focusedAgentClient(rt);
+            if (recallKey(current) === recallKey(owner.target)) flushRecoveredQueueRecalls(rt, current);
+        } else settleRecalledPrompt(rt, owner, update, source);
     }
+    if (owner && !hasLiveQueueRecall(rt, owner.target)) finishRetainedQueueRecall(rt, owner.target);
     flushRecoveredQueueRecalls(rt, source);
 }
 
 // Keeps withdrawals that were in flight when the host connection dropped; a later result can still settle them.
 export function markPendingQueueRecallsUnknown(rt: TuiRuntime): void {
-    for (const pending of recallTargets.get(rt)?.values() ?? []) pending.unknown = true;
+    for (const pending of recallTargets.get(rt)?.values() ?? []) {
+        if (!isRetainingQueueRecall(rt, pending.target)) pending.unknown = true;
+    }
     const deferred = deferredRecalls.get(rt);
     if (deferred === undefined) return;
     for (const item of deferred.values()) rememberRecoveredRecall(rt, item.target, item.update);
@@ -160,6 +215,7 @@ export function cancelPendingQueueRecall(rt: TuiRuntime): void {
 }
 
 export function flushDeferredQueueRecall(rt: TuiRuntime, target: TuiAgentClient): void {
+    if (rt.sessionSwitchPending) return;
     const pending = deferredRecalls.get(rt);
     const key = recallKey(target);
     const deferred = pending?.get(key);
@@ -183,7 +239,7 @@ function settleRecalledPrompt(
         if (owner.unknown) rememberRecoveredRecall(rt, owner.target, update);
         return;
     }
-    if (focusedAgentClient(rt) !== source || activeComposerContext(rt) !== owner.draft) {
+    if (rt.sessionSwitchPending || focusedAgentClient(rt) !== source || activeComposerContext(rt) !== owner.draft) {
         recallMap(deferredRecalls, rt).set(recallKey(owner.target), { target: owner.target, draft: owner.draft, update });
         return;
     }

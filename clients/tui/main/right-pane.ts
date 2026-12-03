@@ -1,4 +1,5 @@
 import { MarkdownRenderable, TextRenderable } from "@opentui/core";
+import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { requireIdentifiedTuiAgentClient } from "../agent-client.ts";
 import { installTuiMarkdownLinkHandlers, openTuiLink } from "../markdown-links.ts";
@@ -24,6 +25,7 @@ import { blockQueueRecallDeparture } from "./queue-recall.ts";
 import { closeComposerContext, openComposerContext } from "./composer-context.ts";
 import { showRightPaneImage } from "./right-pane-image.ts";
 import { newRightPaneChat } from "./right-pane-new-chat.ts";
+import { renderStatus } from "./render-status.ts";
 import { showStatusNotice } from "./notices.ts";
 import type { TuiRuntime } from "./runtime.ts";
 
@@ -46,6 +48,7 @@ export function closeRightPanePicker(rt: TuiRuntime, id?: string): void {
     if (!picker.wasShown && rt.rightPane.selected === undefined) rt.sidebar.close();
     rt.composer.focus();
     rt.renderer.requestRender();
+    if (!rt.shuttingDown) renderStatus(rt);
     picker.resolve(id);
 }
 
@@ -97,6 +100,7 @@ function requestRightPanePicker(rt: TuiRuntime, rows: readonly VeraClientPickerR
         };
         rt.composer.blur();
         rt.sidebar.setPicker(view.surface);
+        renderStatus(rt);
         rt.renderer.requestRender();
     });
 }
@@ -124,6 +128,7 @@ function destroyDocument(rt: TuiRuntime): void {
 
 export function renderRightPaneTabs(rt: TuiRuntime): void {
     const attachments = rt.hostedSidebar.attachments;
+    rt.sidebar.content.stickyScroll = rt.rightPane.selected?.kind === "chat" || rt.rightPane.selected === undefined;
     rt.sidebar.setTabs(rt.rightPane.tabs.map((tab) => ({
         ...tab,
         attention: tab.kind === "chat" && attachments.some((item) =>
@@ -184,7 +189,8 @@ async function showDocument(rt: TuiRuntime, tab: Extract<TuiRightPaneTab, { kind
                 content: text,
                 syntaxStyle: rt.markdownStyle,
                 fg: rt.theme.text,
-                width: "100%",
+                alignSelf: "stretch",
+                marginRight: 1,
                 renderBefore() {
                     installTuiMarkdownLinkHandlers(this, openTuiLink, (path) => {
                         if (!selectedDocument(rt, tab.id, generation)) return;
@@ -195,7 +201,8 @@ async function showDocument(rt: TuiRuntime, tab: Extract<TuiRightPaneTab, { kind
             : new TextRenderable(rt.renderer, {
                 content: text,
                 fg: rt.theme.text,
-                width: "100%",
+                alignSelf: "stretch",
+                marginRight: 1,
                 wrapMode: "word",
                 selectable: true,
             });
@@ -426,16 +433,25 @@ export async function openRightPaneLocalFile(rt: TuiRuntime, path: string): Prom
     if (rt.shuttingDown) return;
     closeRightPanePicker(rt);
     try {
-        const absolute = resolveTuiLocalFilePath(path, rt.client.workspace ?? process.cwd());
-        saveScroll(rt);
-        if (/\.(?:png|jpe?g|gif|webp)$/i.test(absolute)) rt.rightPane.openImage(absolute);
-        else rt.rightPane.openDocument(absolute);
-        persistRightPane(rt);
-        showSelected(rt);
+        await displayRightPaneFile(rt, path);
     } catch (error) {
         rt.state = appendTuiError(rt.state, error instanceof Error ? error.message : String(error));
         renderState(rt);
     }
+}
+
+export async function displayRightPaneFile(rt: TuiRuntime, path: string): Promise<boolean> {
+    const absolute = resolveTuiLocalFilePath(path, rt.client.workspace ?? process.cwd());
+    saveScroll(rt);
+    const tab = /\.(?:png|jpe?g|gif|webp)$/i.test(absolute)
+        ? rt.rightPane.openImage(absolute)
+        : rt.rightPane.openDocument(absolute);
+    persistRightPane(rt);
+    renderRightPaneTabs(rt);
+    if (tab.kind === "image") await showRightPaneImage(rt, tab);
+    else await showDocument(rt, tab);
+    return !rt.shuttingDown && rt.rightPane.selected === tab && rt.sidebar.isShown()
+        && !tab.unavailable && rt.rightPaneDocumentNode !== undefined;
 }
 
 function openPathPrompt(rt: TuiRuntime): void {
@@ -469,6 +485,10 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
             if (found.size >= TUI_MARKDOWN_REFERENCE_LIMIT) break;
         }
     }
+    const files = await Promise.all([...found].map(async (path) => {
+        try { return (await stat(path)).isFile() ? path : undefined; }
+        catch { return undefined; }
+    }));
     let sessions: Awaited<ReturnType<NonNullable<TuiRuntime["dependencies"]["listSessionPage"]>>>["agents"] = [];
     let moreSessions = false;
     try {
@@ -487,7 +507,8 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     const model = buildRightPanePicker({
         sideChats: sessions.filter((agent) => primary !== undefined && agent.forked_from === primary && agent.parent_id === undefined).map(project),
         subagents: sessions.filter((agent) => primary !== undefined && agent.parent_id === primary).map(project),
-        files: [...found],
+        workspace,
+        files: files.filter((path) => path !== undefined),
     });
     const rows = [...model.request.rows, { id: ENTER_PATH, label: "Enter a path", description: "Open another local file" }];
     if (moreSessions) showStatusNotice(rt, "Sidebar lists related conversations from the 100 most recent");
@@ -500,7 +521,7 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     if (target.kind === "new-chat") {
         const created = await newRightPaneChat(rt, {
             activate(pane) { pane.start(); requestAgentSettings(rt, pane.client); },
-            present(id) { registerRightPaneChat(rt, id, id); showSelected(rt); },
+            present(id) { registerRightPaneChat(rt, id, "Side chat"); showSelected(rt); },
         });
         if (created.outcome === "failed" && !rt.shuttingDown && rt.clientGeneration === generation) {
             rt.state = appendTuiError(rt.state, created.message);
