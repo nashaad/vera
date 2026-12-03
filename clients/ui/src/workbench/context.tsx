@@ -12,6 +12,8 @@ export interface WorkbenchApi {
     // Commands the show flags have taken out of the palette, menus and slash list.
     readonly hidden: ReadonlySet<string>;
     readonly openMenu: (entries: readonly MenuEntry[], at: { readonly x: number; readonly y: number }) => void;
+    // The annex path the center shows when it shows a page.
+    readonly centerPage?: string;
 }
 
 export const WorkbenchContext = createContext<WorkbenchApi | undefined>(undefined);

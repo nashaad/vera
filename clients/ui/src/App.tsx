@@ -19,6 +19,7 @@ import { Overlays } from "./overlays/Overlays.tsx";
 import { createArcSource } from "./pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
+import { currentRoute } from "./pages/routes.ts";
 import { RouterProvider } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
 import { ReopenSession } from "./session/ReopenSession.tsx";
@@ -91,9 +92,11 @@ export function App() {
         return () => { live = false; };
     }, [state.phase]);
     const banner = bannerFor(state);
+    const route = currentRoute(workbench.router);
+    const centerPage = workbench.layout.center !== undefined && route.kind === "extension" ? route.path : undefined;
     return (
         <ArcSourcesProvider sources={arcSources}>
-        <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
+        <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden} centerPage={centerPage}>
             <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
             <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={environment}>

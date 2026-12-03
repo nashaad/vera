@@ -4,6 +4,7 @@ import { defaultLayout, MAX_TABS, type RegistrySnapshot } from "../../clients/ui
 import { nextTabId } from "../../clients/ui/src/layout/tabs.ts";
 import { registerArcDraft, discardArcDraft } from "../../clients/ui/src/pages/arc/draft-guard.ts";
 import { arcNavigationNeedsWarning } from "../../clients/ui/src/pages/arc/guard-navigation.ts";
+import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { currentRoute, type ExtensionRoute, type SessionRoute } from "../../clients/ui/src/pages/routes.ts";
 import {
     initialWorkbenchState,
@@ -188,9 +189,35 @@ test("@core capacity is checked on insertions and swaps without evictions", () =
     expect(swapped.layout.tabs.filter((tab) => tab.container === CHAT)).toHaveLength(6);
 
     let pageLimit = apply(initialWorkbenchState(), navigate(usage));
-    for (let index = 0; index < 3; index += 1) pageLimit = apply(pageLimit, open(USAGE, `page.${index}`));
+    for (let index = 0; index < 3; index += 1) {
+        pageTabs.show(`page.${index}`, `/usage?range=${index}`);
+        pageLimit = apply(pageLimit, open(USAGE, `page.${index}`));
+    }
+    expect(pageLimit.layout.tabs).toHaveLength(3);
     pageLimit = apply(pageLimit, open(CHAT, "chat"));
     expect(apply(pageLimit, toSide(pageLimit, { tab: "chat", route: help }))).toBe(pageLimit);
+    pageTabs.reset();
+});
+
+test("@core a page shows in one place: the center or one right pane tab", () => {
+    let state = apply(initialWorkbenchState(), navigate(session), open(USAGE, "usage"));
+    const before = state.layout;
+    state = apply(state, navigate(usage));
+    expect(state.layout.center?.container).toBe(CHAT);
+    expect(state.layout.tabs.map((tab) => tab.id)).toEqual(before.tabs.map((tab) => tab.id));
+    expect(state.layout.locations.rightPane.active).toBe("usage");
+    expect(state.focus).toEqual({ tab: "usage" });
+
+    let centered = apply(initialWorkbenchState(), navigate(usage));
+    expect(centered.layout.center?.container).toBe(USAGE);
+    expect(apply(centered, open(USAGE, "again"))).toBe(centered);
+    pageTabs.show("other", "/usage?range=week");
+    centered = apply(centered, open(USAGE, "other"));
+    expect(centered.layout.tabs.map((tab) => tab.id)).toEqual(["other"]);
+    centered = apply(centered, navigate(session), navigate(usage));
+    expect(centered.layout.center?.container).toBe(CHAT);
+    expect(centered.layout.locations.rightPane.active).toBe("other");
+    pageTabs.reset();
 });
 
 test("@core stale identities, unsupported kinds and duplicate ids never change placement", () => {

@@ -164,6 +164,20 @@ test("page requests reuse the same dedicated or generic page across queries, eve
     }
 });
 
+test("@core a page the center shows is not opened again in the right pane", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = Object.assign(harness(), { centerPage: `${page.path}?note=one` });
+        const before = host.layout.tabTotal;
+        expect(openPageTab(host, page, `${page.path}?note=one`)).toBe("shown");
+        expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
+        openAnnexPath(host, page, page.path);
+        expect(host.layout.tabTotal).toBe(before);
+        expect(openListedPage(host, page, `${page.path}?note=two`)).toBe(true);
+        expect(host.layout.tabTotal).toBe(before + 1);
+    }
+});
+
 test("a page request never navigates its caller's tab", () => {
     for (const page of [NEST, PLAIN]) {
         pageTabs.reset();
