@@ -44,7 +44,7 @@ export function renderState(rt: TuiRuntime): void {
         ? new StyledText([])
         : new StyledText([
             fg(TUI_ACCENT)(
-                `${" ".repeat(rt.appearance.composerTipIndent)}Tip `,
+                `${" ".repeat(Math.max(0, rt.appearance.composerTipIndent - rt.composerContentIndent))}Tip `,
             ),
             fg(TUI_MUTED)(rt.composerTip),
         ]));
@@ -53,7 +53,9 @@ export function renderState(rt: TuiRuntime): void {
     renderHeldAddress(rt);
     rt.composer.placeholder = rt.extensionAddressee === undefined
         ? rt.sidebar.isFocused() && rt.hostedSidebar.mention !== undefined
-            ? `Message ${rt.hostedSidebar.mention}\u2026`
+            ? rt.hostedSidebar.mention === rt.hostedSidebar.pane?.agentId
+                ? "Ask a follow-up question…"
+                : `Message ${rt.hostedSidebar.mention}\u2026`
             : COMPOSER_PLACEHOLDER
         : `Message ${rt.extensionAddressee}\u2026`;
     renderPendingQuote(rt);

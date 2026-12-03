@@ -1,3 +1,4 @@
+import type { ClientToolServices } from "../tools/client-tools.ts";
 
 import type { AgentSnapshot } from "../agents/snapshot.ts";
 import type { AgentDefinition } from "../agents/definition.ts";
@@ -187,6 +188,7 @@ export interface RunHeadlessLoopServices {
     readonly reviewLog?: ReviewLog;
     readonly hooks?: ToolHooks;
     readonly processRegistry?: ManagedProcessRegistry;
+    readonly clientTools?: ClientToolServices;
     readonly extensionTools?: readonly RegisteredTool[];
     readonly compaction?: SessionCompactionOptions;
     readonly toolResults?: ToolResultLimits;

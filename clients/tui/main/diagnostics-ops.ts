@@ -8,8 +8,8 @@ import { currentBuildFacts, renderTuiDiagnostics, type TuiDiagnosticsSnapshot } 
 import type { DialogRowPointer } from "../dialog-chrome.ts";
 import { isHomeClient } from "../home-client.ts";
 import { readLatestHostStartupTiming } from "../host-startup-diagnostics.ts";
-import { FAILURE_REPORT_PROMPT, FAILURE_REPORT_SUMMARY_TOKENS, POINTER_HOVER_DELAY_MS, elapsedWorkingTime, raisedModelFailureSignatures, renderState, reportConnectionError, requestExtensionOneshot, requireIdentifiedClient } from "../main.ts";
-import { openExtensionAgent } from "../main/agents-dials.ts";
+import { FAILURE_REPORT_PROMPT, FAILURE_REPORT_SUMMARY_TOKENS, POINTER_HOVER_DELAY_MS, elapsedWorkingTime, raisedModelFailureSignatures, renderState, reportConnectionError, requestExtensionOneshot } from "../main.ts";
+import { restoreRightPane } from "./right-pane.ts";
 import { handleKeypress } from "../main/keypress.ts";
 import { admitHealthRung, expiredOAuthProvider, hasConfiguredProvider, healthRungsOf, runProviderHealthCheck, type HealthRung } from "../provider-health.ts";
 import { appendTuiError, appendTuiNotice, type TuiState } from "../state.ts";
@@ -161,38 +161,7 @@ export function requestSessionSettings(rt: TuiRuntime): void {
 }
 
 export async function restorePersistedAgentPane(rt: TuiRuntime): Promise<void> {
-    const mainAgentId = rt.client.agentId;
-    if (rt.dependencies.attachAgent === undefined) return;
-    try {
-        await rt.hostedPanePersistence.restore(mainAgentId, {
-            attach: async (agentId) =>
-                requireIdentifiedClient(
-                    await rt.dependencies.attachAgent!(agentId),
-                ),
-            isCurrent: () =>
-                !rt.shuttingDown && rt.client.agentId === mainAgentId,
-            adopt: (saved, next) =>
-                openExtensionAgent(rt, 
-                    saved.owner,
-                    next,
-                    "sidebar",
-                    false,
-                    saved.mention,
-                    "durable",
-                    undefined,
-                    saved.statusLabel,
-                ),
-        });
-    } catch (error) {
-        if (rt.shuttingDown || rt.client.agentId !== mainAgentId) return;
-        rt.state = appendTuiError(
-            rt.state,
-            `Could not restore paired pane: ${
-                error instanceof Error ? error.message : String(error)
-            }`,
-        );
-        renderState(rt);
-    }
+    await restoreRightPane(rt);
 }
 
 export function diagnosticsSnapshot(rt: TuiRuntime): TuiDiagnosticsSnapshot {

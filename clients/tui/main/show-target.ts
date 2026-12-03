@@ -1,3 +1,5 @@
+import { sidebarFilePath } from "../../../src/help/sidebar-file-target.ts";
+import { displayRightPaneFile } from "./right-pane.ts";
 import { SHOW_TARGETS, findShowTarget } from "../../../src/help/show-targets.ts";
 import type { TuiAgentClient } from "../agent-client.ts";
 import { openSettingsDestination } from "./provider-forms.ts";
@@ -58,8 +60,21 @@ export function watchSessionShow(
     runners: Readonly<Record<string, TerminalShowRunner>> = TERMINAL_SHOW_RUNNERS,
 ): void {
     rt.stopWatchingSessionShow?.();
-    rt.stopWatchingSessionShow = next.onSessionShow?.((id) => {
+    rt.stopWatchingSessionShow = next.onSessionShow?.((id, confirm) => {
         if (rt.client !== next || rt.shuttingDown) return;
-        showTerminalTarget(rt, id, runners);
+        if (!handleSidebarFileTarget(rt, next, id, confirm)) showTerminalTarget(rt, id, runners);
     });
+}
+
+
+export function handleSidebarFileTarget(rt: TuiRuntime, source: TuiAgentClient, target: string, confirm?: (opened: boolean) => void): boolean {
+    const path = sidebarFilePath(target);
+    if (path === undefined) return false;
+    const visible = rt.client === source || (rt.rightPane.selected?.kind === "chat" && rt.hostedSidebar.pane?.client === source);
+    if (!confirm || !visible || rt.shuttingDown || anyOverlayOpen(rt) || !rt.clientSurfaceReady) {
+        confirm?.(false);
+        return true;
+    }
+    void displayRightPaneFile(rt, path).then(confirm, () => confirm(false));
+    return true;
 }

@@ -9,6 +9,7 @@ import { renderedExtensionNotice, type TuiNoticeRenderer } from "./extension-not
 
 export interface TuiAgentPaneClient {
     readonly agentId: string;
+    onSessionShow?(listener: (target: string, confirm?: (opened: boolean) => void) => void): () => void;
     send(command: ClientCommand): Promise<void>;
     receive(signal?: AbortSignal): Promise<AgentUpdate>;
     detach(): Promise<void>;
@@ -32,6 +33,7 @@ export interface TuiAgentPaneOptions<Client extends TuiAgentPaneClient> {
         pane: TuiAgentPane<Client>,
     ) => void;
     readonly onFailure?: (error: Error, pane: TuiAgentPane<Client>) => void;
+    readonly onShow?: (client: Client, target: string, confirm?: (opened: boolean) => void) => void;
     readonly renderNotice?: TuiNoticeRenderer;
 }
 
@@ -42,12 +44,14 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
     private readonly onUpdate: TuiAgentPaneOptions<Client>["onUpdate"];
     private readonly onFailure: TuiAgentPaneOptions<Client>["onFailure"];
     private readonly renderNotice: TuiNoticeRenderer | undefined;
+    private readonly stopWatchingShow?: () => void;
     private readonly controller = new AbortController();
     private readonly pendingImages = new Map<string, PendingImageAttachment>();
     private pump: Promise<void> | undefined;
 
     constructor(options: TuiAgentPaneOptions<Client>) {
         this.client = options.client;
+        if (options.onShow) this.stopWatchingShow = this.client.onSessionShow?.((target, confirm) => options.onShow!(this.client, target, confirm));
         this.state.state = { ...this.state.state, sessionId: options.client.agentId };
         this.onUpdate = options.onUpdate;
         this.onFailure = options.onFailure;
@@ -90,18 +94,25 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
     }
 
     async detach(): Promise<void> {
-        this.controller.abort();
-        resetHistoryPagingState(this.state.historyPaging, false);
-        this.rejectPendingImages("Agent detached while attaching an image");
+        this.stopReceiving("Agent detached while attaching an image");
         await this.pump;
         await this.client.detach();
     }
 
+    prepareForShutdown(): void {
+        this.stopReceiving("Agent closed while attaching an image");
+    }
+
     close(): void {
+        this.prepareForShutdown();
+        this.client.close();
+    }
+
+    private stopReceiving(message: string): void {
+        this.stopWatchingShow?.();
         this.controller.abort();
         resetHistoryPagingState(this.state.historyPaging, false);
-        this.rejectPendingImages("Agent closed while attaching an image");
-        this.client.close();
+        this.rejectPendingImages(message);
     }
 
     private async receiveUpdates(): Promise<void> {

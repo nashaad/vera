@@ -1,3 +1,5 @@
+import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./client-tool-wire.ts";
+import type { RegisteredToolDefinition } from "../tools/types.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ModelOperation, ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
@@ -648,6 +650,7 @@ export interface AgentLocationChangedResponse {
 }
 
 export interface AttachRequest {
+    readonly client_tools?: readonly RegisteredToolDefinition[];
     readonly type: "attach";
     readonly agent_id: string;
     /** Interactive attachments participate in the host's stop-if-last rule. */
@@ -1239,6 +1242,7 @@ export type HostRequest =
     | StorageRequest
     | AttachRequest;
 export type AttachedClientMessage =
+    | ClientToolReply
     | ClientCommand
     | DetachRequest
     | ReleaseAttachmentRequest
@@ -1313,6 +1317,7 @@ export type HostResponse =
     | BackgroundAgentsResponse
     | WorkIndexResponse
     | SessionTitleResponse
+    | ClientToolCall
     | SessionShowResponse
     | AttachFailedResponse
     | DetachedResponse
@@ -1941,11 +1946,14 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             || (Number.isSafeInteger(value.after_seq)
                 && (value.after_seq as number) >= 0))
     ) {
+        const clientTools = value.client_tools === undefined ? undefined : parseClientTools(value.client_tools);
+        if (value.client_tools !== undefined && clientTools === undefined) return undefined;
         const requestedCapabilities = value.requested_capabilities === undefined
             ? undefined
             : parseHostCapabilities(value.requested_capabilities);
         return {
             type: "attach",
+            ...(clientTools === undefined ? {} : { client_tools: clientTools }),
             agent_id: value.agent_id,
             ...(value.attachment_kind === undefined
                 ? {}
@@ -2068,6 +2076,10 @@ export function parseAttachedClientMessage(
     source: string,
 ): AttachedClientMessage | undefined {
     const value = parseJsonObject(source);
+    if (value?.type === "client_tool_reply" && isRequestId(value.request_id) && typeof value.output === "string"
+        && value.output.length <= 65536 && typeof value.isError === "boolean") {
+        return { type: "client_tool_reply", request_id: value.request_id, output: value.output, isError: value.isError };
+    }
     if (value?.type === "detach") {
         return { type: "detach" };
     }

@@ -48,6 +48,7 @@ import type {
     VeraClientAgentMessageRequest,
     VeraClientAgentRef,
     VeraClientVisibleAgent,
+    VeraClientAttachedAgent,
     VeraClientExperimentalHostedAgentAddressing,
     VeraClientComposeFocusResult,
     VeraClientComposeWriteResult,
@@ -280,6 +281,7 @@ export interface ClientExtensionSessionsAdapter {
 
 export interface ClientExtensionAgentsAdapter {
     visible(extensionId: string): readonly VeraClientVisibleAgent[];
+    attached?(extensionId: string): readonly VeraClientAttachedAgent[];
     create(
         extensionId: string,
         request: VeraClientAgentCreateRequest,
@@ -1343,6 +1345,10 @@ async function activateClientExtension(
         agents: Object.freeze({
             visible(): readonly VeraClientVisibleAgent[] {
                 return requireAgents().visible(options.id)
+                    .map((agent) => structuredClone(agent));
+            },
+            attached(): readonly VeraClientAttachedAgent[] {
+                return (requireAgents().attached?.(options.id) ?? [])
                     .map((agent) => structuredClone(agent));
             },
             declareExperimentalAddressing(

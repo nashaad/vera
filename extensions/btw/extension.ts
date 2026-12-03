@@ -2,12 +2,12 @@ import {
     decideSidekickSync,
     SIDEKICK_APPROVAL_MODE,
     SIDEKICK_BUSY_NOTICE,
-    SIDEKICK_LIFETIME,
     SIDEKICK_MENTION,
     sidekickBranchOptions,
 } from "../../src/sidekick/branch.ts";
 
 const SIDEKICK = SIDEKICK_MENTION;
+const SIDEKICK_LIFETIME = "durable";
 const PEER = "peer";
 
 /** These commands are policy; Vera owns hosted agents, attachment, and rendering. */
@@ -63,6 +63,9 @@ export function activateClient(vera: any): void {
         fresh: boolean = false,
     ): Promise<string> {
         let agentId = fresh ? undefined : (agents[mention]
+            ?? vera.agents.attached().find((agent: { mention?: string }) =>
+                agent.mention === mention
+            )?.agentId
             ?? vera.agents.visible().find((agent: { mention?: string }) =>
                 agent.mention === mention
             )?.agentId);
@@ -227,14 +230,6 @@ export function activateClient(vera: any): void {
         keys: ["ctrl+\\", "ctrl+/", "ctrl+_"],
         run() {
             vera.experimentalTui.agentSurface.cycleLayout();
-        },
-    });
-    vera.keybindings.register({
-        id: "switch-agent-pane",
-        description: "Switch focus between visible agents",
-        keys: ["ctrl+g"],
-        run() {
-            vera.experimentalTui.agentSurface.toggleFocus();
         },
     });
 

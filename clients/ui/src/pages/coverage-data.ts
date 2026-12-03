@@ -51,7 +51,7 @@ export const COVERAGE: readonly CoveragePhase[] = [
             partial("A slash menu lists the built-in, extension and skill commands", "Some built-ins say Not implemented yet"),
             inWindow("Dropped files become removable chips on the message"),
             inWindow("Pasted text goes into the box and does not send"),
-            inTerminal("Ctrl+G moves focus between conversation panes", "The window has no pane focus key"),
+            inTerminal("Ctrl+X then O moves focus between conversation panes", "The window has no pane focus key"),
         ],
     },
     {

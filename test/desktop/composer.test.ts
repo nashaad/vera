@@ -14,6 +14,7 @@ import {
     type PromptRecallAction,
     type PromptRecallContext,
 } from "../../clients/ui/src/composer/rules.ts";
+import { imageState, readyAttachments } from "../../clients/ui/src/composer/images.ts";
 import { sendPrompt } from "../../clients/ui/src/composer/requests.ts";
 import { createWatchEnd } from "../../clients/ui/src/session/watchEnd.ts";
 import { takePendingPrompt, setPendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts";
@@ -124,6 +125,14 @@ describe("escapeAction", () => {
         expect(escapeAction({ composing: false, empty: false, queued: true })).toBe("passthrough");
         expect(escapeAction({ composing: false, empty: true, queued: false })).toBe("passthrough");
         expect(escapeAction({ composing: true, empty: true, queued: true })).toBe("passthrough");
+    });
+});
+
+describe("restored images", () => {
+    test("@core a recalled image is already attached and ready to send", () => {
+        const recalled = { requestId: "recalled-1", number: 2, name: "Image 2", attachmentId: "image-2" };
+        expect(imageState(recalled, [])).toEqual({ kind: "attached", attachmentId: "image-2" });
+        expect(readyAttachments([recalled], [])).toEqual({ kind: "ready", attachmentIds: ["image-2"] });
     });
 });
 

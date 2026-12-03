@@ -507,6 +507,11 @@ export interface VeraClientVisibleAgent {
     readonly mention?: string;
 }
 
+export interface VeraClientAttachedAgent {
+    readonly agentId: string;
+    readonly mention?: string;
+}
+
 export interface VeraClientAgentCreateRequest {
     readonly pane: VeraClientAgentPane;
     readonly attachmentLifetime?: VeraClientAgentAttachmentLifetime;
@@ -568,6 +573,7 @@ export interface VeraClientExperimentalHostedAgentAddressing {
 /** Hosted-agent operations; the client owns attachment and presentation. */
 export interface VeraClientExtensionAgents {
     visible(): readonly VeraClientVisibleAgent[];
+    attached(): readonly VeraClientAttachedAgent[];
     /** Sets the aliases for the extension's currently visible agent surface. */
     declareExperimentalAddressing(
         addressing: VeraClientExperimentalHostedAgentAddressing,

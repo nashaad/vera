@@ -19,7 +19,7 @@ if (metadata.width !== 3 || metadata.height !== 2 || metadata.mediaType !== "ima
 }
 
 const openTuiUrl = pathToFileURL(
-    join(root, "node_modules", "@opentui", "core", "testing.js"),
+    join(root, "node_modules", "@opentui", "core", "testing.bun.js"),
 ).href;
 const { createTestRenderer } = await import(openTuiUrl);
 const setup = await createTestRenderer({ width: 20, height: 4 });

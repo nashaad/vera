@@ -217,6 +217,18 @@ test("sidebar image attachment resolves through the pane update pump", async () 
     await pane.detach();
 });
 
+test("@core preparing a pane for shutdown rejects pending images without closing its client", async () => {
+    const sideClient = client("side");
+    const pane = new TuiAgentPane({ client: sideClient });
+    pane.start();
+    const attachment = pane.attachImage("request-1", "/tmp/screenshot.png", new AbortController().signal);
+    pane.prepareForShutdown();
+    await expect(attachment).rejects.toThrow("Agent closed while attaching an image");
+    expect(sideClient.detached).toEqual([]);
+    await pane.detach();
+    expect(sideClient.detached).toEqual(["side"]);
+});
+
 test("sidebar image rejection is visible and a later attachment can succeed", async () => {
     const sideClient = client("side");
     const pane = new TuiAgentPane({ client: sideClient });

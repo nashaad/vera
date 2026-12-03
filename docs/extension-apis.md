@@ -63,6 +63,9 @@ snapshot without a host request. Pass an agent reference to read a visible
 agent instead, regardless of focus. `agents.visible()` requires the
 `client.agents` capability.
 
+`agents.attached()` returns the current conversation's sidebar attachments
+owned by the calling extension, including tabs that are not selected.
+
 ```ts
 const focused = vera.context.current();
 const main = vera.agents.visible().find((agent) => agent.pane === "main");

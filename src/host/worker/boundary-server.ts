@@ -313,6 +313,21 @@ export function createWorkerBoundaryServer(
                         ) ?? [];
                     return { contributions };
                 }
+                case "clientTools.list": {
+                    const { owner } = body as { owner: string };
+                    return await services.clientTools?.list(owner) ?? [];
+                }
+                case "clientTools.run": {
+                    const request = body as { owner: string; name: string; input: Record<string, unknown>; callId: string };
+                    const controller = new AbortController();
+                    cancellers.set(request.callId, controller);
+                    try {
+                        return await services.clientTools?.run(request.owner, request.name, request.input, controller.signal)
+                            ?? { kind: "output", output: "Client tools are unavailable.", isError: true };
+                    } finally {
+                        cancellers.delete(request.callId);
+                    }
+                }
                 case "tool.execute": {
                     const request = body as {
                         readonly callId: string;

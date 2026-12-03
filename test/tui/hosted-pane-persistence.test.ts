@@ -83,6 +83,26 @@ test("an ephemeral sidebar removes stale durable relationships", () => {
     expect(savedPanes.at(-1)).toEqual(["main", undefined]);
 });
 
+test("@core forgetting a closed pair preserves unrelated legacy records", () => {
+    let pane: TuiPersistedAgentPane | undefined = {
+        mainAgentId: "main", sidebarAgentId: "crow", owner: "captain",
+    };
+    let groups: readonly (readonly [string, string])[] = [["main", "crow"], ["other", "raven"]];
+    const persistence = new TuiHostedPanePersistence({
+        groups,
+        loadPane: () => pane,
+        savePane: (_id, value) => { pane = value; },
+        saveGroups: (value) => { groups = value; },
+    });
+    persistence.forgetPair("main", "raven");
+    expect(pane?.sidebarAgentId).toBe("crow");
+    expect(groups).toEqual([["main", "crow"], ["other", "raven"]]);
+    persistence.forgetPair("main", "crow");
+    expect(pane).toBeUndefined();
+    expect(groups).toEqual([["other", "raven"]]);
+    expect(persistence.groups).toEqual(groups);
+});
+
 test("preference failures do not prevent in-memory pane grouping", () => {
     const persistence = new TuiHostedPanePersistence({
         groups: [],

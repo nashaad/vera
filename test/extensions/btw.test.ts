@@ -19,7 +19,6 @@ async function start(visible: readonly {
     const mounted: any[] = [];
     const rawMounted: any[] = [];
     let layoutCycles = 0;
-    let focusToggles = 0;
     let focused: "primary" | "secondary" = "primary";
     const registry = await startClientExtensionRegistry({
         extensions: [{ path: EXTENSION, enabled: true, config: null }],
@@ -87,7 +86,6 @@ async function start(visible: readonly {
                     return true;
                 },
                 toggleFocus() {
-                    focusToggles += 1;
                     return true;
                 },
             },
@@ -124,7 +122,6 @@ async function start(visible: readonly {
         mounted,
         rawMounted,
         layoutCycles: () => layoutCycles,
-        focusToggles: () => focusToggles,
         focus(pane: "primary" | "secondary") {
             focused = pane;
         },
@@ -143,7 +140,7 @@ test("bare btw creates and opens a readonly hosted sidekick", async () => {
             mention: "sidekick",
             workspace: "/workspace",
             approvalMode: "readonly",
-            attachmentLifetime: "ephemeral",
+            attachmentLifetime: "durable",
             statusLabel: "btw",
             source: { type: "branch", agentId: "main" },
             hideInheritedMessages: true,
@@ -225,7 +222,7 @@ test("btw close detaches the sidekick pane without creating another session", as
     await harness.registry.close();
 });
 
-test("btw owns pane controls without mounting client chrome", async () => {
+test("btw owns layout control without registering pane switching", async () => {
     const harness = await start();
     await harness.registry.invokeCommand("btw", "", "/workspace");
 
@@ -234,12 +231,8 @@ test("btw owns pane controls without mounting client chrome", async () => {
         "cycle-agent-layout",
         "/workspace",
     );
-    await harness.registry.invokeKeybinding(
-        "switch-agent-pane",
-        "/workspace",
-    );
     expect(harness.layoutCycles()).toBe(1);
-    expect(harness.focusToggles()).toBe(1);
+    expect(harness.registry.keybindings().some((binding: { id: string }) => binding.id === "switch-agent-pane")).toBe(false);
     await harness.registry.close();
 });
 
@@ -449,7 +442,7 @@ test("another btw reopens the same sidekick instead of creating one", async () =
             agentId: "side-1",
             pane: "sidebar",
             mention: "sidekick",
-            attachmentLifetime: "ephemeral",
+            attachmentLifetime: "durable",
             statusLabel: "btw",
         },
     });

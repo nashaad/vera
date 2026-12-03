@@ -16,7 +16,7 @@ import { IDLE_KEYS_HINT, QUESTION_HINT, READY_HINT, STOPPING_HINT, WORKING_HINT,
 import { focusedAbortRequested, focusedAgentClient, focusedAgentState, focusedUiRequest } from "../main/agents-dials.ts";
 import { setComposerMargin } from "../main/chrome.ts";
 import { activityAnimationNow, animationLevelNow, syncStatusTimer } from "./animation-level.ts";
-import { paneHeaderText, quitArmedNow, renderHeldAddress, renderJumpToBottom, renderPendingQuote, renderSidebarJump } from "../main/notices.ts";
+import { quitArmedNow, renderHeldAddress, renderJumpToBottom, renderPendingQuote, renderSidebarJump } from "../main/notices.ts";
 import { tuiRetryLineFromActivity, type TuiRetryLine } from "../retry-line.ts";
 import { anyOverlayOpen } from "../main/render-state.ts";
 import { animateLiveThinking, animateLiveToolHeaders } from "../main/transcript-nodes.ts";
@@ -61,43 +61,21 @@ export function renderStatus(rt: TuiRuntime): void {
         }
     }
     const uiRequest = focusedUiRequest(rt);
+    const side = rt.hostedSidebar.pane?.state;
+    const sideStatus = side?.pendingUiRequest ? "waiting" : side?.abortRequested ? "stopping"
+        : side?.state.working ? "working" : READY_HINT;
+    rt.sidebar.setComposerStatus(sideStatus);
     const focusedSide = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
     const focusedAbort = focusedAbortRequested(rt);
     const focusedActivity = focusedSide?.state.activity ?? rt.activity;
     const focusedElapsed = focusedSide?.state.elapsedWorkingTime()
         ?? elapsedWorkingTime(rt);
-    const layout = rt.sidebar.layout();
-    const sideState = rt.hostedSidebar.pane?.state.state;
-    const paneHeadersVisible = !anyOverlayOpen(rt);
-    const sideWidth = rt.sidebar.width();
     const railInset = rt.workspaceSidebarView.railColumns() ?? 0;
-    const mainWidth = Math.max(1, rt.renderer.width - sideWidth - 1);
-    rt.sidebar.setMainHeader(!paneHeadersVisible || !rt.mainHeaderVisible
-        ? undefined
-        : rt.hostedSidebar.pane !== undefined
-        ? paneHeaderText(rt, 
-            "Vera",
-            rt.state.approvalMode,
-            rt.state.modelSettings,
-            layout === "split" ? mainWidth : rt.renderer.width,
-            layout === "split",
-        )
-        : undefined);
-    rt.sidebar.setHeader(
-        paneHeadersVisible
-            && rt.sidebarHeaderVisible
-            && rt.hostedSidebar.pane !== undefined
-            && sideState !== undefined
-        ? paneHeaderText(rt, 
-            rt.sidebarSessionTitle
-                ?? rt.hostedSidebar.mention
-                ?? rt.hostedSidebar.pane!.agentId,
-            sideState.approvalMode,
-            sideState.modelSettings,
-            layout === "split" ? sideWidth : rt.renderer.width,
-            layout === "split",
-        )
-        : undefined);
+    const sidebarInset = rt.sidebar.layout() === "split" && rt.sidebar.isShown() ? rt.sidebar.width() + 1 : 0;
+    const footerWidth = Math.max(1, rt.renderer.width - railInset - sidebarInset);
+    rt.statusBand.width = footerWidth;
+    rt.sidebar.setMainHeader(undefined);
+    rt.sidebar.setHeader(undefined);
     renderPendingQuote(rt);
     renderHeldAddress(rt);
     renderJumpToBottom(rt);
@@ -183,21 +161,19 @@ export function renderStatus(rt: TuiRuntime): void {
                 || rt.extensionCommandPending
             ? TUI_ACCENT
             : TUI_MUTED;
-    const hostedControls = rt.hostedSidebar.pane === undefined
+    const paneLabel = rt.hostedSidebar.modeLabel ?? (rt.hostedSidebar.mention === rt.hostedSidebar.pane?.agentId
+        ? "side chat" : rt.hostedSidebar.mention ?? "side chat");
+    const hostedControls = rt.hostedSidebar.pane === undefined || (rt.rightPane.selected !== undefined && rt.rightPane.selected.kind !== "chat")
         ? []
         : [
-            `${rt.hostedSidebar.modeLabel ?? rt.hostedSidebar.mention ?? "agent"} mode`,
+            `${paneLabel} mode`,
             rt.sidebar.layout() === "split"
                 ? "split"
                 : rt.sidebar.layout() === "sidebar"
-                ? `${rt.hostedSidebar.modeLabel ?? rt.hostedSidebar.mention ?? "agent"} only`
+                ? `${paneLabel} only`
                 : "vera only",
             "Ctrl+\\ layout",
-            ...(rt.sidebar.layout() === "split"
-                ? [rt.sidebar.isFocused()
-                    ? "Ctrl+G vera"
-                    : `Ctrl+G ${rt.hostedSidebar.mention ?? rt.hostedSidebar.pane.agentId}`]
-                : []),
+            ...(rt.sidebar.layout() === "split" ? ["Ctrl+X O focus"] : []),
         ];
     const placeIdle = !focusedAbort
         && !statusState.working
@@ -226,7 +202,7 @@ export function renderStatus(rt: TuiRuntime): void {
         : "";
     const dialWidth = Math.max(
         1,
-        rt.renderer.width - rt.composerHorizontalInset - railInset,
+        footerWidth - rt.composerHorizontalInset,
     );
     const stripLines = rt.dialStrip === undefined
         ? undefined
@@ -358,7 +334,7 @@ export function renderStatus(rt: TuiRuntime): void {
                         : { fallbackTo: statusState.modelFallback.to }),
                 },
                 rt.workIndex?.needs_you ?? 0,
-                Math.max(1, rt.renderer.width - rt.composerHorizontalInset - railInset),
+                Math.max(1, footerWidth - rt.composerHorizontalInset),
             )
         : [[{
                 tone: "muted",
@@ -373,12 +349,12 @@ export function renderStatus(rt: TuiRuntime): void {
     const runningNames = rt.runningBackgroundAgentNames.map((name) =>
         truncateFooterLine(
             `* ${name}`,
-            Math.min(72, rt.renderer.width - rt.composerHorizontalInset - railInset),
+            Math.min(72, footerWidth - rt.composerHorizontalInset),
         )
     );
     const cardWidth = Math.max(
         1,
-        rt.renderer.width - rt.composerHorizontalInset - railInset,
+        footerWidth - rt.composerHorizontalInset,
     );
     const nudgeIndicator = isHomeClient(rt.client) || isWorkerFreeClient(rt.client)
         ? undefined
@@ -426,14 +402,14 @@ export function renderStatus(rt: TuiRuntime): void {
         ? RESTARTING_NOTICE_TEXT
         : updateProgressText(
             rt.update?.run,
-            rt.renderer.width - rt.composerHorizontalInset - railInset - rt.composerContentIndent,
+            footerWidth - rt.composerHorizontalInset - rt.composerContentIndent,
         ) ?? stopWaitNoticeText(rt.stopWait);
     const stopRow = stopNotice === undefined
         ? []
         : [fg(TUI_ACCENT)(
             " ".repeat(Math.max(
                 0,
-                rt.renderer.width - rt.composerHorizontalInset - railInset
+                footerWidth - rt.composerHorizontalInset
                     - stopNotice.length - rt.composerContentIndent,
             )) + `${noticeIndent}${stopNotice}\n`,
         )];
@@ -477,7 +453,7 @@ export function renderStatus(rt: TuiRuntime): void {
     rt.agentNoticeText.visible = rt.agentNoticeRows > 0;
     const modelPrefixHint = isJsonlViewClient(rt.client)
         ? `${tuiKeyHint("model_prefix_sidebar")} · ${tuiKeyHint("model_prefix_detach")} · esc cancel`
-        : `${tuiKeyHint("model_prefix_open")} · ${tuiKeyHint("model_prefix_keys")} · ${tuiKeyHint("model_prefix_sidebar")} · ${tuiKeyHint("model_prefix_detach")} · esc cancel`;
+        : `${tuiKeyHint("model_prefix_open")} · ${tuiKeyHint("model_prefix_keys")} · ${tuiKeyHint("model_prefix_sidebar")} · ${tuiKeyHint("model_prefix_detach")} · ${tuiKeyHint("model_prefix_file")} · ${tuiKeyHint("model_prefix_pane_focus")} · esc cancel`;
     const workerFree = isWorkerFreeClient(rt.client);
     const showStrip = !workerFree;
     const footerContents = footerItemContents({
@@ -521,7 +497,7 @@ export function renderStatus(rt: TuiRuntime): void {
             fg(statusChunkColor(chunk))(chunk.text)
         )));
     });
-    setComposerMargin(rt, footerRowCount(rt.footerLayout));
+    setComposerMargin(rt, footerRowCount(rt.footerLayout) + (rt.composerTipText.visible ? 1 : 0));
     syncStatusTimer(rt);
 }
 

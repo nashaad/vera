@@ -403,6 +403,11 @@ describe("prompt queue", () => {
             promptQueue: { prompts: [{ content: "next", state: "held" }], draining: false },
         }));
         expect(watch.queue).toEqual([{ content: "next", state: "held" }]);
+        const withImages = reduceWatch(initialWatch("a"), line({
+            type: "prompt_queue",
+            queue: { prompts: [{ content: "next", state: "held", attachmentIds: ["image-1"] }], draining: false },
+        }));
+        expect(withImages.queue).toEqual([{ content: "next", state: "held", attachmentIds: ["image-1"] }]);
         watch = reduceWatch(watch, line({
             type: "prompt_queue",
             seq: 3,
@@ -419,9 +424,45 @@ describe("prompt queue", () => {
         expect(reduceWatch(queued, line({ type: "history", entries: [] })).queue).toEqual([]);
     });
 
-    test("a withdrawn prompt is kept for the composer", () => {
-        const watch = reduceWatch(initialWatch("a"), line({ type: "prompt_withdrawn", requestId: "w1", content: "redo", seq: 4 }));
-        expect(watch.withdrawn).toEqual({ requestId: "w1", content: "redo" });
+    test("a withdrawn prompt is kept for the composer with its images", () => {
+        const watch = reduceWatch(initialWatch("a"), line({
+            type: "prompt_withdrawn",
+            requestId: "w1",
+            content: "redo",
+            attachmentIds: ["image-1"],
+            seq: 4,
+        }));
+        expect(watch.withdrawals).toEqual([{ requestId: "w1", content: "redo", attachmentIds: ["image-1"] }]);
+        expect(parseSessionLine(JSON.stringify({
+            type: "prompt_withdrawn", requestId: "w2", content: "redo", attachmentIds: [""],
+        }))).toEqual({ type: "prompt_withdrawn", requestId: "w2", content: "redo" });
+    });
+
+    test("a correlated withdrawal notice is kept for the composer and an unrelated notice is ignored", () => {
+        const watch = reduceWatch(initialWatch("a"), line({
+            type: "notice",
+            key: "queue_withdraw_failed",
+            count: 1,
+            requestId: "w2",
+            text: "Could not recall the queued prompt.",
+            seq: 5,
+        }));
+        expect(watch.withdrawalNotices).toEqual([{
+            requestId: "w2",
+            key: "queue_withdraw_failed",
+            text: "Could not recall the queued prompt.",
+        }]);
+        expect(parseSessionLine(JSON.stringify({ type: "notice", key: "queue_withdraw_failed", count: 1, seq: 6 }))).toBeUndefined();
+        expect(parseSessionLine(JSON.stringify({ type: "notice", key: "context_trimmed", count: 1, requestId: "w3", seq: 7 }))).toBeUndefined();
+    });
+
+    test("an attached frame carries the negotiated capabilities for the composer", () => {
+        const watch = reduceWatch(initialWatch("a"), line({
+            type: "attached",
+            agent_id: "a",
+            capabilities: ["prompt-queue.withdraw-correlated.v1"],
+        }));
+        expect(watch.capabilities).toEqual(["prompt-queue.withdraw-correlated.v1"]);
     });
 
     test("a rejected admission and a prompt rejection both mark the prompt refused", () => {

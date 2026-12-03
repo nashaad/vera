@@ -1,11 +1,12 @@
+import type { TuiAgentClient } from "../agent-client.ts";
 import { focusedAgentClient } from "./agents-dials.ts";
 import { abortError, hasEarlierHistory, loadEarlierHistory } from "./history-paging.ts";
 import type { ExtensionInvocation, TuiRuntime } from "./runtime.ts";
 
 /** Records the client an extension call runs against and the conversation it started in. */
-export function captureExtensionInvocation(rt: TuiRuntime): ExtensionInvocation {
+export function captureExtensionInvocation(rt: TuiRuntime, target: TuiAgentClient = focusedAgentClient(rt)): ExtensionInvocation {
     return {
-        target: focusedAgentClient(rt),
+        target,
         conversationGeneration: rt.conversationGeneration,
     };
 }

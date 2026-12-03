@@ -66,11 +66,10 @@ export async function assembleRunnableRelease(
     copyInto(modules, join(releaseRoot, "node_modules"));
     const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
     const parserSource = readFileSync(parserWorker, "utf8");
-    if (!parserSource.includes('"web-tree-sitter"') || !parserSource.includes('"web-tree-sitter/tree-sitter.wasm"')) {
+    if (!parserSource.includes('"web-tree-sitter/tree-sitter.wasm"')) {
         throw new Error(`Unexpected OpenTUI parser worker at ${parserWorker}`);
     }
     writeFileSync(parserWorker, parserSource
-        .replaceAll('"web-tree-sitter"', '"../../web-tree-sitter/tree-sitter.js"')
         .replaceAll('"web-tree-sitter/tree-sitter.wasm"', '"../../web-tree-sitter/tree-sitter.wasm"'));
     const sdkPackage = join(releaseRoot, "node_modules", "vera");
     mkdirSync(sdkPackage, { recursive: true });

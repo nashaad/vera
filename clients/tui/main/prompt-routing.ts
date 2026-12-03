@@ -2,20 +2,22 @@ import { prepareTuiFileText, tuiFileLocation } from "../file-preparation.ts";
 import { filePathMentions } from "../file-paths.ts";
 import { fileErrorMessage } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
-import type { AttachmentRef } from "../../../src/engine/protocol.ts";
-import type { IdentifiedTuiAgentClient } from "../agent-client.ts";
-import { routeTuiAgentMessage } from "../agent-message-routing.ts";
+import type { AgentUpdate, AttachmentRef } from "../../../src/engine/protocol.ts";
+import type { IdentifiedTuiAgentClient, TuiAgentClient } from "../agent-client.ts";
+import { routeTuiAgentMessage, type TuiHostedAgentAddressing } from "../agent-message-routing.ts";
 import type { TuiAgentPane } from "../agent-pane.ts";
 import { isPluginBrowserAction, type TuiCommandCatalogEntry } from "../commands.ts";
 import { materializeDroppedImage } from "../dropped-image.ts";
 import { pastedImagePaths } from "../image-path.ts";
 import { isJsonlViewClient } from "../jsonl-view-client.ts";
 import { isHomeClient } from "../home-client.ts";
-import { focusActiveSurface, renderCommandSuggestions, renderState, renderStatus, sendCommand } from "../main.ts";
-import { hostOwnsPromptQueue, setSidebarFocused } from "../main/agents-dials.ts";
+import { focusActiveSurface, renderCommandSuggestions, renderState, renderStatus } from "../main.ts";
+import { focusedAgentClient, hostOwnsPromptQueue, setSidebarFocused } from "../main/agents-dials.ts";
 import { workerFreeAction } from "../main/chrome.ts";
 import { hostedAgentAddressing } from "../main/sidebar-pane.ts";
-import { submitPrompt } from "../main/submit-prompt.ts";
+import { resumePendingImageSubmit, submitPrompt } from "../main/submit-prompt.ts";
+import { activeComposerContext, clientForComposerContext, composerContextMatchesClient, type TuiComposerContext } from "./composer-context.ts";
+import { adoptFallbackSessionTitle } from "./chrome.ts";
 import { appendTuiNotice, beginTuiTurn, queueTuiPrompt, userEntryShows } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
@@ -69,222 +71,318 @@ export function availableCommandCompletion(rt: TuiRuntime, input: string): strin
         : undefined;
 }
 
-export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string): boolean {
-    const side = rt.hostedSidebar.pane;
-    if (side === undefined || rt.client.agentId === undefined) return false;
+export interface TuiPromptOrigin {
+    readonly draft: TuiComposerContext;
+    readonly client: TuiAgentClient;
+    readonly main: TuiAgentClient;
+    readonly side: TuiAgentPane<IdentifiedTuiAgentClient> | undefined;
+    readonly mention: string | undefined;
+    readonly addressing: TuiHostedAgentAddressing;
+    readonly revision: number;
+    readonly text: string;
+}
+
+export function capturePromptOrigin(
+    rt: TuiRuntime,
+    draft = activeComposerContext(rt),
+    client = clientForComposerContext(rt, draft) ?? focusedAgentClient(rt),
+): TuiPromptOrigin {
+    const attachment = client === rt.client
+        ? undefined
+        : rt.hostedSidebar.attachments.find((item) => item.pane.client === client);
+    return {
+        draft,
+        client,
+        main: rt.client,
+        side: attachment?.pane ?? rt.hostedSidebar.pane,
+        mention: attachment === undefined ? rt.hostedSidebar.mention : attachment.mention,
+        addressing: hostedAgentAddressing(rt, attachment),
+        revision: draft.revision,
+        text: draft.composer.expandedText().trim(),
+    };
+}
+
+export function promptOriginIsCurrent(rt: TuiRuntime, origin: TuiPromptOrigin): boolean {
+    return !rt.shuttingDown && rt.client === origin.main && origin.draft.isCurrent()
+        && composerContextMatchesClient(rt, origin.draft, origin.client)
+        && (origin.client === origin.main
+            || rt.hostedSidebar.attachments.some((item) => item.pane.client === origin.client));
+}
+
+export function restorePromptOrigin(rt: TuiRuntime, origin: TuiPromptOrigin, clearedRevision: number, text: string): boolean {
+    if (!promptOriginIsCurrent(rt, origin)
+        || origin.draft.revision !== clearedRevision
+        || origin.draft.composer.plainText.length !== 0) return false;
+    origin.draft.composer.setComposerText(text);
+    return true;
+}
+
+export function clearSubmittedOrigin(rt: TuiRuntime, origin: TuiPromptOrigin, prompt: string): void {
+    const { draft } = origin;
+    if (!promptOriginIsCurrent(rt, origin)
+        || draft.revision !== origin.revision
+        || draft.composer.expandedText().trim() !== origin.text) return;
+    const images = draft.pendingImages;
+    draft.composer.rememberSubmittedPrompt({
+        text: prompt,
+        attachmentIds: images.flatMap((image) => image.id === undefined ? [] : [image.id]),
+    });
+    draft.composer.clearComposer();
+    for (const image of images) releaseDroppedImage(rt, image.requestId);
+    draft.pendingImages = [];
+    draft.submitAfterImageAttachment = false;
+}
+
+function originTuiState(rt: TuiRuntime, origin: TuiPromptOrigin) {
+    return origin.client === origin.main ? rt.state : origin.side?.state.state ?? rt.state;
+}
+
+function appendOriginNotice(rt: TuiRuntime, origin: TuiPromptOrigin, text: string): void {
+    const next = appendTuiNotice(originTuiState(rt, origin), text);
+    if (origin.client === origin.main) rt.state = next;
+    else if (origin.side !== undefined) origin.side.state.state = next;
+    renderState(rt);
+}
+
+export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin = capturePromptOrigin(rt)): boolean {
+    const side = origin.side;
+    if (side === undefined || origin.main.agentId === undefined) return false;
     const route = routeTuiAgentMessage(
         prompt,
-        rt.sidebar.isFocused() ? "sidebar" : "main",
+        origin.client === origin.main ? "main" : "sidebar",
         [
-            { agentId: rt.client.agentId, pane: "main" },
-            {
-                agentId: side.agentId,
-                pane: "sidebar",
-                mention: rt.hostedSidebar.mention ?? side.agentId,
-            },
+            { agentId: origin.main.agentId, pane: "main" },
+            { agentId: side.agentId, pane: "sidebar", mention: origin.mention ?? side.agentId },
         ],
-        hostedAgentAddressing(rt),
+        origin.addressing,
     );
     if (route.kind === "unknown") {
-        rt.state = appendTuiNotice(rt.state, `No open agent named @${route.mention}`);
-        renderState(rt);
+        appendOriginNotice(rt, origin, `No open agent named @${route.mention}`);
         return true;
     }
     if (route.kind === "focus") {
+        clearSubmittedOrigin(rt, origin, prompt);
         setSidebarFocused(rt, route.pane === "sidebar");
-        rt.composer.rememberSubmittedText(prompt);
-        rt.composer.clearComposer();
+        rt.composer.focus();
         renderCommandSuggestions(rt);
         renderState(rt);
         return true;
     }
-    const sendsToSidebar = route.targets.some(
-        (target) => target.pane === "sidebar",
-    );
+    const sendsToSidebar = route.targets.some((target) => target.pane === "sidebar");
     const sendsToMain = route.targets.some((target) => target.pane === "main");
-    if (sendsToSidebar) {
-        const submittedImages = [...rt.pendingImages];
-        const imagePaths = rt.pendingImages.flatMap((image) =>
-            image.path === undefined ? [] : [image.path]
-        );
-        if (imagePaths.length !== rt.pendingImages.length) {
-            rt.state = appendTuiNotice(
-                rt.state,
-                "Every sidebar image needs a readable source path",
-            );
-            renderState(rt);
-            return true;
+    if (!sendsToSidebar && sendsToMain && origin.client === origin.main && route.text === prompt) return false;
+    if (!sendsToSidebar && !sendsToMain) return true;
+    const images = [...origin.draft.pendingImages];
+    origin.draft.sidebarPromptSubmitting = true;
+    void (async () => {
+        const needSideCopy = sendsToSidebar && origin.client !== side.client;
+        const needMainCopy = sendsToMain && origin.client !== origin.main;
+        const paths = images.flatMap((image) => image.path === undefined ? [] : [image.path]);
+        if ((needSideCopy || needMainCopy) && paths.length !== images.length) {
+            throw new Error("Images sent to another conversation need a readable source path.");
         }
-        const controller = new AbortController();
-        rt.sidebarPromptSubmitting = true;
-        void attachImagesToSidebar(rt, side, imagePaths, controller.signal)
-            .then(async (attachments) => {
-                if (rt.shuttingDown) return;
-                let sentText = route.text;
-                if (filePathMentions(sentText).length > 0) {
-                    try {
-                        const location = await tuiFileLocation(rt, side.agentId);
-                        sentText = await prepareTuiFileText(sentText, location, attachments.length);
-                    } catch (error) {
-                        throw new Error(fileErrorMessage(error));
-                    }
-                }
-                await side.client.send({
-                    type: "prompt",
-                    content: sentText,
-                    ...(attachments.length === 0
-                        ? {}
-                        : {
-                            attachmentIds: attachments.map(
-                                (attachment) => attachment.id,
-                            ),
-                        }),
-                });
-                const queueing = side.state.state.working
-                    || side.state.state.queuedPrompts.length > 0;
-                if (
-                    !userEntryShows(
-                        side.state.state.entries.at(-1),
-                        sentText,
-                        attachments,
-                    )
-                ) {
-                    side.state.state = queueing
-                        ? hostOwnsPromptQueue(rt, side.client)
-                            ? side.state.state
-                            : queueTuiPrompt(side.state.state, sentText)
-                        : beginTuiTurn(
-                            side.state.state,
-                            sentText,
-                            attachments,
-                        );
-                } else if (!queueing) {
-                    side.state.state = {
-                        ...side.state.state,
-                        working: true,
-                    };
-                }
-                if (!queueing) {
-                    side.state.workingSince ??= Date.now();
-                    side.state.phaseSince ??= side.state.workingSince;
-                    side.state.quietSince = Date.now();
-                    side.state.activity = "thinking";
-                }
-                if (sendsToMain) {
-                    rt.sidebarPromptSubmitting = false;
-                    submitPrompt(rt, route.text);
-                    return;
-                }
-                if (rt.shuttingDown) return;
-                if (rt.composer.expandedText().trim() === prompt) {
-                    rt.composer.rememberSubmittedText(prompt);
-                    rt.composer.clearComposer();
-                }
-                const sent = new Set(
-                    submittedImages.map((image) => image.requestId),
-                );
-                rt.pendingImages = rt.pendingImages.filter(
-                    (image) => !sent.has(image.requestId),
-                );
-            })
-            .catch((error) => {
-                side.state.state = {
-                    ...side.state.state,
-                    working: false,
-                };
-                side.state.workingSince = undefined;
-                side.state.phaseSince = undefined;
-                side.state.quietSince = undefined;
-                rt.state = appendTuiNotice(
-                    rt.state,
-                    error instanceof Error ? error.message : String(error),
-                );
-                renderState(rt);
-            }).finally(() => {
-                rt.sidebarPromptSubmitting = false;
-                renderState(rt);
-            });
-        return true;
-    }
-    if (sendsToMain && route.text === prompt) return false;
-    if (sendsToMain) {
-        submitPrompt(rt, route.text);
-        return true;
-    }
-    rt.composer.rememberSubmittedText(prompt);
-    rt.composer.clearComposer();
-    rt.pendingImages = [];
-    renderCommandSuggestions(rt);
-    renderState(rt);
+        const own = images.map((image) => ({ id: image.id!, ...(image.name === undefined ? {} : { name: image.name }) }));
+        const sideImages = !sendsToSidebar ? [] : needSideCopy
+            ? await attachImagesToSidebar(rt, side, paths, origin.draft.signal)
+            : own;
+        const mainImages = !sendsToMain ? [] : needMainCopy
+            ? await Promise.all(paths.map((path) => attachImageToMain(rt, origin, path)))
+            : own;
+        const prepare = async (agentId: string | undefined, count: number): Promise<string> => {
+            if (filePathMentions(route.text).length === 0) return route.text;
+            if (agentId === undefined) throw new Error("The session folder is not available.");
+            try {
+                return await prepareTuiFileText(route.text, await tuiFileLocation(rt, agentId), count);
+            } catch (error) {
+                throw new Error(fileErrorMessage(error));
+            }
+        };
+        const sideText = sendsToSidebar ? await prepare(side.agentId, sideImages.length) : "";
+        const mainText = sendsToMain ? await prepare(origin.main.agentId, mainImages.length) : "";
+        if (!promptOriginIsCurrent(rt, origin)) return;
+        if (sendsToSidebar && !rt.hostedSidebar.attachments.some((item) => item.pane === side)) return;
+        if (sendsToSidebar) {
+            await side.client.send({ type: "prompt", content: sideText, ...(sideImages.length === 0 ? {} : { attachmentIds: sideImages.map((image) => image.id) }) });
+            if (!promptOriginIsCurrent(rt, origin)) return;
+            const queueing = side.state.state.working || side.state.state.queuedPrompts.length > 0;
+            if (!userEntryShows(side.state.state.entries.at(-1), sideText, sideImages)) {
+                side.state.state = queueing
+                    ? hostOwnsPromptQueue(rt, side.client) ? side.state.state : queueTuiPrompt(side.state.state, sideText)
+                    : beginTuiTurn(side.state.state, sideText, sideImages);
+            } else if (!queueing) side.state.state = { ...side.state.state, working: true };
+            if (!queueing) {
+                side.state.workingSince ??= Date.now();
+                side.state.phaseSince ??= side.state.workingSince;
+                side.state.quietSince = Date.now();
+                side.state.activity = "thinking";
+            }
+        }
+        if (sendsToMain) {
+            await origin.main.send({ type: "prompt", content: mainText, ...(mainImages.length === 0 ? {} : { attachmentIds: mainImages.map((image) => image.id) }) });
+            if (!promptOriginIsCurrent(rt, origin)) return;
+            const queueing = rt.state.working || rt.state.queuedPrompts.length > 0;
+            if (!userEntryShows(rt.state.entries.at(-1), mainText, mainImages)) {
+                rt.state = queueing
+                    ? hostOwnsPromptQueue(rt, origin.main) ? rt.state : queueTuiPrompt(rt.state, mainText)
+                    : beginTuiTurn(rt.state, mainText, mainImages);
+            } else if (!queueing) rt.state = { ...rt.state, working: true };
+            if (!queueing) {
+                rt.workingSince ??= Date.now();
+                rt.phaseSince ??= rt.workingSince;
+                rt.quietSince = Date.now();
+                rt.activity = "thinking";
+            }
+            adoptFallbackSessionTitle(rt, mainText);
+        }
+        clearSubmittedOrigin(rt, origin, prompt);
+    })().catch((error: unknown) => {
+        if (!promptOriginIsCurrent(rt, origin)) return;
+        appendOriginNotice(rt, origin, error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+        origin.draft.sidebarPromptSubmitting = false;
+        if (!rt.shuttingDown) renderState(rt);
+    });
     return true;
 }
 
-export async function attachImagesToSidebar(rt: TuiRuntime, 
+export async function attachImagesToSidebar(rt: TuiRuntime,
     side: TuiAgentPane<IdentifiedTuiAgentClient>,
     imagePaths: readonly string[],
     signal: AbortSignal,
 ): Promise<readonly AttachmentRef[]> {
-    return Promise.all(imagePaths.map((path) =>
-        side.attachImage(randomUUID(), path, signal)
-    ));
+    return Promise.all(imagePaths.map((path) => side.attachImage(randomUUID(), path, signal)));
 }
 
-export function offerMessageToExtensions(rt: TuiRuntime, prompt: string): void {
-    rt.messageInterceptPending = true;
+interface PendingMainImage {
+    readonly client: TuiAgentClient;
+    readonly resolve: (attachment: AttachmentRef) => void;
+    readonly reject: (error: Error) => void;
+}
+
+const pendingMainImages = new WeakMap<TuiRuntime, Map<string, PendingMainImage>>();
+
+async function attachImageToMain(rt: TuiRuntime, origin: TuiPromptOrigin, path: string): Promise<AttachmentRef> {
+    origin.draft.signal.throwIfAborted();
+    const requestId = randomUUID();
+    const completion = Promise.withResolvers<AttachmentRef>();
+    let pending = pendingMainImages.get(rt);
+    if (pending === undefined) {
+        pending = new Map();
+        pendingMainImages.set(rt, pending);
+    }
+    pending.set(requestId, { client: origin.main, resolve: completion.resolve, reject: completion.reject });
+    const abort = () => completion.reject(new Error("Image attachment was cancelled"));
+    const timer = setTimeout(() => completion.reject(new Error("Image attachment timed out")), 30_000);
+    origin.draft.signal.addEventListener("abort", abort, { once: true });
+    try {
+        const [, attachment] = await Promise.all([
+            origin.main.send({ type: "attach_image", requestId, path }),
+            completion.promise,
+        ]);
+        return attachment;
+    } finally {
+        clearTimeout(timer);
+        origin.draft.signal.removeEventListener("abort", abort);
+        pending.delete(requestId);
+        if (pending.size === 0) pendingMainImages.delete(rt);
+    }
+}
+
+export function settlePromptAttachment(rt: TuiRuntime, source: TuiAgentClient, update: AgentUpdate): boolean {
+    if (update.type !== "image_attached" && update.type !== "image_attachment_rejected") return false;
+    const pending = pendingMainImages.get(rt)?.get(update.requestId);
+    if (pending === undefined || pending.client !== source) return false;
+    if (update.type === "image_attached") pending.resolve(update.attachment);
+    else pending.reject(new Error(update.error));
+    return true;
+}
+
+export function offerMessageToExtensions(rt: TuiRuntime, prompt: string, origin = capturePromptOrigin(rt)): void {
+    origin.draft.messageInterceptPending = true;
     renderStatus(rt);
     void rt.clientExtensionRegistry!.interceptMessage({
         text: prompt,
-        workspace: rt.client.workspace ?? process.cwd(),
-        imageCount: rt.pendingImages.length,
+        workspace: origin.client.workspace ?? origin.main.workspace ?? process.cwd(),
+        imageCount: origin.draft.pendingImages.length,
     }).then((decision) => {
-        rt.messageInterceptPending = false;
-        if (rt.shuttingDown) return;
+        origin.draft.messageInterceptPending = false;
+        if (!promptOriginIsCurrent(rt, origin)) return;
         if (decision.kind === "handled") {
-            if (rt.composer.expandedText().trim() === prompt) {
-                rt.composer.rememberSubmittedText(prompt);
-                rt.composer.clearComposer();
-            }
+            clearSubmittedOrigin(rt, origin, prompt);
             renderState(rt);
             return;
         }
-        submitPrompt(rt, 
+        if (origin.draft.revision !== origin.revision) {
+            appendOriginNotice(rt, origin, "The draft changed while the message was being checked. Press Enter to send it.");
+            return;
+        }
+        submitPrompt(rt,
             decision.kind === "replace" ? decision.text : prompt,
             decision.kind === "replace" ? decision.injectedPrefix : undefined,
+            undefined,
+            origin,
         );
-    }).catch((error) => {
-        rt.messageInterceptPending = false;
-        if (rt.shuttingDown) return;
-        rt.state = appendTuiNotice(
-            rt.state,
-            error instanceof Error ? error.message : String(error),
-        );
-        renderState(rt);
+    }).catch((error: unknown) => {
+        origin.draft.messageInterceptPending = false;
+        if (!promptOriginIsCurrent(rt, origin)) return;
+        appendOriginNotice(rt, origin, error instanceof Error ? error.message : String(error));
     });
 }
 
 export function attachPastedImage(rt: TuiRuntime, path: string): void {
-    if (rt.pendingImages.length + filePathMentions(rt.composer.expandedText()).length >= FILE_COUNT_LIMIT) {
-        rt.state = appendTuiNotice(rt.state, "A message can have up to 8 files.");
-        renderState(rt);
+    const origin = capturePromptOrigin(rt);
+    if (!promptOriginIsCurrent(rt, origin)) return;
+    const { draft } = origin;
+    if (draft.pendingImages.length + filePathMentions(draft.composer.expandedText()).length >= FILE_COUNT_LIMIT) {
+        appendOriginNotice(rt, origin, "A message can have up to 8 files.");
         return;
     }
     const requestId = randomUUID();
-    rt.pendingImages.push({ requestId, path });
-    rt.composer.attachImageChip(requestId);
+    draft.pendingImages.push({ requestId, path });
+    draft.composer.attachImageChip(requestId);
     focusActiveSurface(rt);
     renderState(rt);
-    void materializeDroppedImage(path).then(({ path: taken, source, release }) => {
-        if (!rt.pendingImages.some((image) => image.requestId === requestId)) {
-            void release();
+    void (async () => {
+        const materialized = await materializeDroppedImage(path);
+        if (!promptOriginIsCurrent(rt, origin)
+            || !draft.pendingImages.some((image) => image.requestId === requestId)) {
+            await materialized.release();
             return;
         }
-        rt.droppedImageReleases.set(requestId, release);
-        sendCommand(rt, {
-            type: "attach_image",
-            requestId,
-            path: taken,
-            ...(source === taken ? {} : { sourcePath: source }),
-        });
+        rt.droppedImageReleases.set(requestId, materialized.release);
+        const image = draft.pendingImages.find((item) => item.requestId === requestId);
+        if (image !== undefined) image.path = materialized.source;
+        if (origin.client === origin.main) {
+            await origin.main.send({
+                type: "attach_image",
+                requestId,
+                path: materialized.path,
+                ...(materialized.source === materialized.path ? {} : { sourcePath: materialized.source }),
+            });
+            return;
+        }
+        const side = origin.side;
+        if (side === undefined || side.client !== origin.client) throw new Error("The conversation is no longer attached.");
+        const attached = await side.attachImage(requestId, materialized.path, draft.signal);
+        releaseDroppedImage(rt, requestId);
+        if (!promptOriginIsCurrent(rt, origin)) return;
+        const index = draft.pendingImages.findIndex((item) => item.requestId === requestId);
+        if (index === -1) return;
+        draft.pendingImages[index] = { ...draft.pendingImages[index]!, id: attached.id, name: attached.name };
+        if (draft.submitAfterImageAttachment && draft.pendingImages.every((item) => item.id !== undefined)) {
+            draft.submitAfterImageAttachment = false;
+            queueMicrotask(() => resumePendingImageSubmit(rt, draft));
+        }
+        renderState(rt);
+    })().catch((error: unknown) => {
+        releaseDroppedImage(rt, requestId);
+        if (!promptOriginIsCurrent(rt, origin)) return;
+        const index = draft.pendingImages.findIndex((item) => item.requestId === requestId);
+        if (index === -1) return;
+        draft.pendingImages.splice(index, 1);
+        draft.submitAfterImageAttachment = false;
+        draft.composer.removeImageChip(requestId);
+        appendOriginNotice(rt, origin, `Could not attach image: ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 

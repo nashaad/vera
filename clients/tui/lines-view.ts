@@ -280,7 +280,7 @@ export function createTuiLinesView(
                 + (state.chip === undefined ? 0 : 1);
             inputActive = state.input !== undefined;
             inputFocused = inputActive && state.input?.focused !== false;
-            inputField.parent?.remove(inputField.id);
+            inputField.parent?.remove(inputField);
             for (const node of nodes) node.destroyRecursively();
             nodes = [];
             const add = (node: Renderable): void => {

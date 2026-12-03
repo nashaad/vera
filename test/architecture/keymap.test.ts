@@ -81,9 +81,7 @@ const GRANDFATHERED_SILENT_BINDINGS = new Set([
     "verification_coverage", "verification_nudge_dismiss",
     "interrupt",
     "toggle_thinking",
-    "toggle_session_header",
     "cycle_agent_layout",
-    "switch_pane",
     "toggle_workspace_sidebar",
     "cycle_live_session_prev",
     "cycle_live_session_next",
@@ -285,7 +283,6 @@ test("no binding claims the tmux prefix", () => {
 
 /** The bindings the workspace side bar adds. */
 const WORKSPACE_BINDINGS = [
-    "switch_pane",
     "toggle_workspace_sidebar",
 ];
 
@@ -309,7 +306,7 @@ test("a workspace chord is free in every scope it can be reached from", () => {
 
 test("the workspace chords resolve to their own bindings", () => {
     expect(tuiBindingId("global", { name: "g", ctrl: true }))
-        .toBe("switch_pane");
+        .toBeUndefined();
     expect(tuiBindingId("global", { name: "e", ctrl: true }))
         .toBe("toggle_workspace_sidebar");
 });

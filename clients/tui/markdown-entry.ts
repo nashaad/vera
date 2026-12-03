@@ -9,6 +9,7 @@ import {
     installTuiMarkdownLinkHandlers,
     openTuiLink,
     type TuiLinkOpener,
+    type TuiLocalLinkOpener,
 } from "./markdown-links.ts";
 
 export function tuiMarkdownEntryContent(entry: TuiTranscriptEntry): string {
@@ -24,6 +25,7 @@ export function createTuiMarkdownEntry(
     marginTop: number,
     streaming = false,
     openLink: TuiLinkOpener = openTuiLink,
+    openLocalLink?: TuiLocalLinkOpener,
 ): MarkdownRenderable | undefined {
     if (entry.kind !== "assistant" && entry.kind !== "notification") {
         return undefined;
@@ -42,7 +44,7 @@ export function createTuiMarkdownEntry(
         marginTop,
         renderBefore() {
             if (openLink === undefined) return;
-            installTuiMarkdownLinkHandlers(this, openLink);
+            installTuiMarkdownLinkHandlers(this, openLink, openLocalLink);
         },
     });
 }

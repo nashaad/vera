@@ -8,7 +8,7 @@ import { visibleTuiAgentMentions } from "../agent-message-routing.ts";
 import { isCurrentTuiExtensionComposeTarget, type TuiExtensionComposeTarget } from "../client-extension-compose.ts";
 import { AUTO_MODE_ANIMATION_DURATION_MS } from "../dial-paint.ts";
 import { dialAccessAllowed, openDialStrip } from "../dials.ts";
-import { abortProviderHealthCheck, displayModeLabel, focusActiveSurface, notifyExtensionSettings, rejectPendingExtensionSettingsFor, rememberOpenPaneGroup, renderState, reportConnectionError, requestAgentSettings, requestExtensionPicker, requestPermissionsChange, sendCommand, showModeToast, showStatusNotice, switchToClient } from "../main.ts";
+import { abortProviderHealthCheck, displayModeLabel, focusActiveSurface, notifyExtensionSettings, rememberOpenPaneGroup, renderState, reportConnectionError, requestAgentSettings, requestExtensionPicker, requestPermissionsChange, sendCommand, showModeToast, showStatusNotice, switchToClient } from "../main.ts";
 import { clearSidebarEntryNodes } from "../main/chrome.ts";
 import { mergeTuiModelPickerSettings } from "../settings-picker.ts";
 import { appendTuiNotice, type TuiState } from "../state.ts";
@@ -18,6 +18,9 @@ import type { TuiAgentCatalog, TuiAgentCatalogRow, TuiRuntime } from "./runtime.
 import { randomUUID } from "node:crypto";
 import { loadModelPickerPreferences } from "../theme-preference.ts";
 import { beginCreateSession, currentDraft } from "./session-ops.ts";
+import { registerRightPaneChat } from "./right-pane.ts";
+import { blockQueueRecallDeparture, flushDeferredQueueRecall } from "./queue-recall.ts";
+import { activeComposerContext, clientForComposerContext } from "./composer-context.ts";
 
 export async function openExtensionAgent(rt: TuiRuntime, 
     extensionId: string,
@@ -31,16 +34,13 @@ export async function openExtensionAgent(rt: TuiRuntime,
     signal?: AbortSignal,
 ): Promise<void> {
     signal?.throwIfAborted();
+    if (pane === "main" && blockQueueRecallDeparture(rt)) {
+        await next.detach().catch(() => next.close());
+        return;
+    }
     if (pane === "main") {
         switchToClient(rt, next, undefined, { preserveSidebar: true });
         return;
-    }
-    const previousSidebarAgent = rt.hostedSidebar.pane;
-    if (previousSidebarAgent !== undefined) {
-        rejectPendingExtensionSettingsFor(rt, 
-            previousSidebarAgent.client,
-            new Error("The sidebar agent changed"),
-        );
     }
     await rt.hostedSidebar.adopt({
         extensionId,
@@ -51,18 +51,19 @@ export async function openExtensionAgent(rt: TuiRuntime,
         initialApprovalMode,
         statusLabel,
         signal,
-        activate(_attached, previousModeLabel) {
+        activate(attached, previousModeLabel) {
+            registerRightPaneChat(rt, attached.agentId, statusLabel ?? mention ?? attached.agentId);
             rememberOpenPaneGroup(rt);
             rt.sidebarSessionTitle = undefined;
-            rt.pendingSidebarSessionRename = undefined;
             clearSidebarEntryNodes(rt);
             rt.sidebar.clear();
             rt.sidebar.setHeader(undefined);
             rt.sidebarHeaderVisible = true;
             rt.sidebar.open();
             setSidebarFocused(rt, true);
+            rt.composer.focus();
             rt.hostedSidebar.start();
-            requestAgentSettings(rt, next);
+            requestAgentSettings(rt, attached.client);
             renderState(rt);
             if (
                 previousModeLabel !== undefined
@@ -78,6 +79,8 @@ export async function openExtensionAgent(rt: TuiRuntime,
 }
 
 export function focusedAgentClient(rt: TuiRuntime): TuiAgentClient {
+    const mapped = clientForComposerContext(rt, activeComposerContext(rt));
+    if (mapped !== undefined) return mapped;
     return rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined
         ? rt.hostedSidebar.pane.client
         : rt.client;
@@ -95,6 +98,11 @@ export function isCurrentExtensionComposeTarget(rt: TuiRuntime,
 }
 
 export function focusedAgentState(rt: TuiRuntime): TuiState {
+    const mapped = clientForComposerContext(rt, activeComposerContext(rt));
+    if (mapped !== undefined && mapped === rt.client) return rt.state;
+    if (mapped !== undefined) {
+        return rt.hostedSidebar.attachments.find((item) => item.pane.client === mapped)?.pane.state.state ?? rt.state;
+    }
     return rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined
         ? rt.hostedSidebar.pane.state.state
         : rt.state;
@@ -509,10 +517,13 @@ export function commitDials(rt: TuiRuntime,
 }
 
 export function setSidebarFocused(rt: TuiRuntime, focused: boolean): void {
+    const tab = rt.rightPane.selected;
+    if (tab !== undefined && (tab.kind !== "chat" || rt.hostedSidebar.pane?.agentId !== tab.agentId)) focused = false;
     if (rt.sidebar.isFocused() !== focused) {
         rt.composeSurfaceGeneration += 1;
     }
     rt.sidebar.setFocused(focused);
+    flushDeferredQueueRecall(rt, focusedAgentClient(rt));
     rt.flightRecorder?.record({
         type: "focus_changed",
         surface: focused ? "sidebar_composer" : "main_composer",

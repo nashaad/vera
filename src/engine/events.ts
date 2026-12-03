@@ -111,6 +111,7 @@ export interface NoticeEvent {
     readonly type: "notice";
     readonly key: string;
     readonly count: number;
+    readonly requestId?: string;
     /** Id of the extension that raised it. */
     readonly source?: string;
     readonly facts?: NoticeFacts;

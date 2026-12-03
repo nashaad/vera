@@ -10,6 +10,6 @@ export function hasSessionCloseWork(
 }
 
 export interface TuiSessionLeaveResult {
-    readonly sourceOutcome: "detached" | "stopped";
+    readonly sourceOutcome: "detached" | "stopped" | "retained";
     readonly remainingInteractiveClients: number;
 }

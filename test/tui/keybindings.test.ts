@@ -47,7 +47,8 @@ const BASE: readonly TuiBinding[] = [
 
 test("Ctrl+G belongs to scope switching only while Switch model is open", () => {
     expect(tuiBindingId("switch_model_picker", { name: "g", ctrl: true })).toBe("journey_scope");
-    expect(tuiBindingId("global", { name: "g", ctrl: true })).toBe("switch_pane");
+    expect(tuiBindingId("import_picker", { name: "g", ctrl: true })).toBe("import_scope");
+    expect(tuiBindingId("global", { name: "g", ctrl: true })).toBeUndefined();
     expect(TUI_KEYMAP.find((binding) => binding.id === "journey_scope")?.remappable).toBe(true);
 });
 
@@ -72,12 +73,23 @@ test("shift-tab opens dials for both terminal encodings", () => {
         .toBe("dials.open");
 });
 
-test("ctrl+shift+h toggles the focused session header", () => {
-    expect(tuiBindingId("global", {
-        name: "h",
-        ctrl: true,
-        shift: true,
-    })).toBe("toggle_session_header");
+test("ctrl+shift+h no longer toggles a session header", () => {
+    expect(tuiBindingId("global", { name: "h", ctrl: true, shift: true })).toBeUndefined();
+});
+
+test("right pane leader bindings resolve and can be remapped", () => {
+    const entries = [
+        ["f", "model_prefix_file"], ["o", "model_prefix_pane_focus"],
+        ["n", "model_prefix_tab_next"], ["p", "model_prefix_tab_prev"],
+        ["w", "model_prefix_tab_close"],
+    ] as const;
+    for (const [key, id] of entries) {
+        expect(tuiBindingId("model_prefix", { name: key })).toBe(id);
+        expect(tuiBindingId("composer", { name: key })).toBeUndefined();
+        const { bindings, notices } = resolveTuiKeymap({ overlay: { [id]: ["z"] } });
+        expect(chordsOf(bindings, id)).toEqual(["z"]);
+        expect(notices).toEqual([]);
+    }
 });
 
 test("Option-delete is not mistaken for Command-delete", () => {
@@ -257,7 +269,6 @@ test("cycling sessions leads with a chord every terminal reports", () => {
 const KNOWN_NAMED_KEY_COLLISIONS: readonly string[] = [
     "jump.open",
     "open_model_picker",
-    "toggle_session_header",
 ];
 
 test("no shipped binding newly degrades into another key's action", () => {

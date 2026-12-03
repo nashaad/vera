@@ -1,3 +1,6 @@
+import { TuiRightPaneState } from "./right-pane-state.ts";
+import { clearRightPane, closeRightPanePicker, closeRightPaneTab, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab } from "./main/right-pane.ts";
+import { scheduleRightPaneImageResize } from "./main/right-pane-image.ts";
 import { listProvidersThroughHost, loginProviderThroughHost, saveKnownProviderKeyThroughHost, saveProviderThroughHost } from "../../src/host/provider-sign-in-client.ts";
 import { openUrl } from "../../src/url-opener.ts";
 import type { SaveProviderInput } from "../../src/providers/save-provider.ts";
@@ -336,13 +339,14 @@ import { createTuiUserEntry, repaintTuiUserEntry } from "./user-entry.ts";
 import { updateTuiToolHeader, updateTuiToolRow } from "./tool-row.ts";
 import { type ExtensionInvocation, type PoolChangeUndo, type TuiAgentCatalog, type TuiRuntime } from "./main/runtime.ts";
 import { applyTerminalTitle, fallbackSessionTitle, adoptFallbackSessionTitle, refreshTerminalTitle, toggleMainHeader, toggleSidebarHeader, readStandingNudgeRules, adoptStandingNudgesState, isSearchLanding, markSearchLanding, clearSearchLanding, refreshKeymap, coreHelpCommands, registeredPaletteEntries, workerFreeAction, createMarkdownStyle, clearSidebarEntryNodes, closeSidebarPane, composerSlotHeight, setSurfaceBottomInsets, setComposerMargin, positionCommandSuggestions, resizeComposer } from "./main/chrome.ts";
-import { recallNewestQueuedPrompt } from "./main/queue-recall.ts";
+import { closeRetainedQueueRecalls, finishRetainedQueueRecall, isRetainingQueueRecall, recallNewestQueuedPrompt, settleQueueRecall } from "./main/queue-recall.ts";
 import { openExtensionAgent, focusedAgentClient, isCurrentExtensionComposeTarget, focusedAgentState, modelSettingsForAgent, modelSettingsForOpenPicker, dialPool, committedDialPair, openDials, openAgentPicker, describeAgentRow, selectAgent, requestAgentCatalog, stopAutoModeAnimation, startAutoModeAnimation, closeDials, closeTransientOverlaysForUiRequest, commitDials, setSidebarFocused, focusedUiRequest, focusedAbortRequested, focusedAgentCanAbort, abortFocusedAgent, releaseFocusedQueuedPrompts, hostOwnsPromptQueue, visibleMentions } from "./main/agents-dials.ts";
 import { hostedAgentAddressing, sidebarTranscriptWidth, mainTranscriptWidth, rememberOpenPaneGroup, forgetPersistedAgentPane, createTuiEntryNode, renderSidebarAgent, repaintSidebarForTheme, handleSidebarAgentUpdate, sidebarTheme } from "./main/sidebar-pane.ts";
 import { applyTranscriptScroll, handleKeypress } from "./main/keypress.ts";
 import { guardInput } from "./main/input-guard.ts";
 import { pressKey, rowPointer, requestAgentSettings, retryMissingAgentSettings, isSettingsRetryTrigger, requestSessionSettings, restorePersistedAgentPane, diagnosticsSnapshot, renderDiagnostics, abortProviderHealthCheck, paintDiagnosticsDialog, startProviderHealthCheck, noticeRepeatedModelFailure, writeFailureReportFile } from "./main/diagnostics-ops.ts";
 import { submitPrompt } from "./main/submit-prompt.ts";
+import { activeComposerContext, disposeComposerContexts, forEachSideComposerContext, initializeComposerContexts, mainComposerContext, markComposerContextChanged, withComposerContext } from "./main/composer-context.ts";
 import { leaveJsonlCommandMode, refuseJsonlCommand, availableCommandSuggestions, availableCommandCompletion, routeVisibleAgentPrompt, attachImagesToSidebar, offerMessageToExtensions, attachPastedImage, attachPastedImages, releaseDroppedImage } from "./main/prompt-routing.ts";
 import { receiveAgentUpdates } from "./main/agent-updates.ts";
 import { applyPendingHistoryScroll, hasEarlierHistory, loadEarlierHistory, maybeRequestEarlierHistory } from "./main/history-paging.ts";
@@ -367,7 +371,7 @@ import { showStatusNotice, showModeToast, hideModeToast, stopModeToastTimers, mo
 import { renderStatus } from "./main/render-status.ts";
 import { startStatusTimer } from "./main/animation-level.ts";
 import { setTerminalFocused, streamRenderIntervalMs } from "./main/terminal-focus.ts";
-import { watchSessionShow } from "./main/show-target.ts";
+import { handleSidebarFileTarget, watchSessionShow } from "./main/show-target.ts";
 import { startUpdateChecks, stopUpdateChecks } from "./main/update-ops.ts";
 import type { TuiUpdateDependencies } from "./update-state.ts";
 import { installedTuiUpdates } from "./update-dependencies.ts";
@@ -1179,7 +1183,7 @@ export async function startTui(
         string,
         (catalog: TuiAgentCatalog | undefined) => void
     >();
-    rt.pendingSkillInvocations = new Map<string, string>();
+    rt.pendingSkillInvocations = new Map();
     rt.messageInterceptPending = false;
     rt.standingNudgesProfileDirectory = veraProfileDirectory();
     rt.standingNudgeRules = readStandingNudgeRules(rt);
@@ -1262,9 +1266,20 @@ export async function startTui(
         readonly resolve: (result: VeraClientOneshotResult) => void;
         readonly reject: (reason: Error) => void;
     }>();
+    rt.rightPane = new TuiRightPaneState();
+    rt.rightPaneDocumentNode = undefined;
     rt.hostedSidebar = new TuiHostedSidebarAgent({
+        onShow: (source, target, confirm) => { handleSidebarFileTarget(rt, source, target, confirm); },
         onUpdate(update, current) {
+            if (isRetainingQueueRecall(rt, current.client)) {
+                settleQueueRecall(rt, update, current.client);
+                return;
+            }
             handleSidebarAgentUpdate(rt, update, current);
+            if (rt.rightPane.selected?.kind !== "chat" || rt.rightPane.selected.agentId !== current.agentId) {
+                if (update.type === "ui_request" || update.type === "ui_request_closed") renderRightPaneTabs(rt);
+                return;
+            }
             renderSidebarAgent(rt, current);
             if (
                 update.type === "ui_request"
@@ -1274,10 +1289,19 @@ export async function startTui(
             }
         },
         onFailure(error, current) {
-            if (current !== rt.hostedSidebar.pane) return;
+            if (isRetainingQueueRecall(rt, current.client)) {
+                finishRetainedQueueRecall(rt, current.client);
+                return;
+            }
             rejectPendingExtensionSettingsFor(rt, current.client, error);
-            rt.sidebar.append("agent", `Connection failed: ${error.message}`);
-            renderState(rt);
+            current.state.state = appendTuiError(current.state.state, `Connection failed: ${error.message}`);
+            if (current === rt.hostedSidebar.pane
+                && rt.rightPane.selected?.kind === "chat"
+                && rt.rightPane.selected.agentId === current.agentId) {
+                renderSidebarAgent(rt, current);
+            } else {
+                renderRightPaneTabs(rt);
+            }
         },
         renderNotice: (extensionId, notice) => rt.clientExtensionRegistry?.renderNotice(extensionId, notice),
     });
@@ -1306,7 +1330,15 @@ export async function startTui(
         hasAgent: () => rt.hostedSidebar.pane !== undefined,
         layout: () => rt.sidebar.layout(),
         isFocused: () => rt.sidebar.isFocused(),
-        cycleSidebarLayout: () => rt.sidebar.cycleLayout(),
+        cycleSidebarLayout: () => {
+            const layout = rt.sidebar.cycleLayout();
+            if (rt.rightPane.selected?.kind === "document") {
+                rt.rightPane.documentFocused = layout === "sidebar";
+                setSidebarFocused(rt, false);
+                rt.sidebar.setDocumentFocused(rt.rightPane.documentFocused);
+            }
+            return layout;
+        },
         setSidebarFocused: ((focused: boolean) => setSidebarFocused(rt, focused)),
         focusComposer: () => rt.composer.focus(),
         renderState: (() => renderState(rt)),
@@ -1394,6 +1426,8 @@ export async function startTui(
             requestOneshot: (request, signal) =>
                 requestExtensionOneshot(rt, request, signal),
             openSidebar(extensionId) {
+                if (rt.hostedSidebar.target(extensionId) !== undefined) return;
+                if (rt.rightPane.selected !== undefined) throw new Error("The sidebar is already in use");
                 rt.hostedSidebar.claim(extensionId);
                 rt.sidebar.setHeader(undefined);
                 rt.sidebarHeaderVisible = true;
@@ -1401,16 +1435,39 @@ export async function startTui(
                 renderState(rt);
             },
             appendSidebar(extensionId, block) {
-                requireSidebarOwner(rt, extensionId);
-                rt.sidebar.append(block.label, block.text, block.speaker);
-                renderSidebarJump(rt);
+                const target = rt.hostedSidebar.target(extensionId);
+                if (target === undefined) {
+                    requireSidebarOwner(rt, extensionId);
+                    if (rt.rightPane.selected !== undefined) throw new Error(`${extensionId} does not own the selected sidebar`);
+                    rt.sidebar.append(block.label, block.text, block.speaker);
+                    renderSidebarJump(rt);
+                    return;
+                }
+                rt.hostedSidebar.appendContent(target.pane.agentId, block);
+                if (rt.rightPane.selectedId === `chat:${target.pane.agentId}`) {
+                    rt.sidebar.append(block.label, block.text, block.speaker);
+                    renderSidebarJump(rt);
+                }
             },
             clearSidebar(extensionId) {
-                requireSidebarOwner(rt, extensionId);
-                rt.sidebar.clear();
+                const target = rt.hostedSidebar.target(extensionId);
+                if (target === undefined) {
+                    requireSidebarOwner(rt, extensionId);
+                    if (rt.rightPane.selected !== undefined) throw new Error(`${extensionId} does not own the selected sidebar`);
+                    rt.sidebar.clear();
+                } else {
+                    rt.hostedSidebar.clearContent(target.pane.agentId);
+                    if (rt.rightPane.selectedId === `chat:${target.pane.agentId}`) rt.sidebar.clear();
+                }
             },
             closeSidebar(extensionId) {
+                const target = rt.hostedSidebar.target(extensionId);
+                if (target !== undefined) {
+                    closeRightPaneTab(rt, `chat:${target.pane.agentId}`);
+                    return;
+                }
                 requireSidebarOwner(rt, extensionId);
+                if (rt.rightPane.selected !== undefined) throw new Error(`${extensionId} does not own the selected sidebar`);
                 closeSidebarPane(rt, extensionId);
             },
             setMentions(names) {
@@ -1427,6 +1484,7 @@ export async function startTui(
                 primary: () => rt.client,
                 sidebar: () => rt.hostedSidebar.pane,
                 sidebarMention: () => rt.hostedSidebar.mention,
+                attachments: () => rt.rightPane.tabs.flatMap((tab) => tab.kind === "chat" ? [tab] : []),
                 createAgent: rt.dependencies.createAgent,
                 branchAgent: rt.dependencies.branchAgent,
             syncAgentContext: rt.dependencies.syncAgentContext,
@@ -1593,22 +1651,7 @@ export async function startTui(
                 rt.extensionAddressee = undefined;
                 rt.commandPalette = undefined;
                 rt.help = undefined;
-                const attached = rt.hostedSidebar.release();
-                if (attached !== undefined) {
-                    rejectPendingExtensionSettingsFor(rt, 
-                        attached.client,
-                        new Error("The client extension host closed"),
-                    );
-                    // Shutdown already released the pane; keep its durable restore record.
-                    forgetPersistedAgentPane(rt);
-                }
-                void attached?.detach().catch(() => attached.close());
-                clearSidebarEntryNodes(rt);
-                rt.sidebar.clear();
-                rt.sidebarSessionTitle = undefined;
-                rt.sidebar.setHeader(undefined);
-                rt.sidebarHeaderVisible = true;
-                rt.sidebar.close();
+
             }
             if (rt.clientSurfaceReady) {
                 renderCommandSuggestions(rt);
@@ -1689,8 +1732,8 @@ export async function startTui(
             if (!active) return;
             active = false;
             rt.transcriptResizeAnchor = undefined;
-            rt.transcript.remove(container.id);
-            container.remove(node.id);
+            rt.transcript.remove(container);
+            container.remove(node);
             container.destroy();
         };
     };
@@ -1874,7 +1917,6 @@ export async function startTui(
         wrapMode: "none",
         visible: row <= footerRowCount(rt.footerLayout),
     }));
-    for (const row of rt.footerRows) rt.statusBand.add(row);
 
     rt.tipsConfig = loadOptionalVeraConfig();
     // Model pages fall back to this copy if config.json breaks before they first open.
@@ -1899,6 +1941,9 @@ export async function startTui(
         paddingLeft: 0,
         visible: false,
     });
+
+    rt.statusBand.add(rt.composerTipText);
+    for (const row of rt.footerRows) rt.statusBand.add(row);
 
     rt.quoteText = new TextRenderable(rt.renderer, {
         id: "pending-quote",
@@ -1940,17 +1985,22 @@ export async function startTui(
     rt.composer = createTuiComposer(
         rt.renderer,
         // The editor value is not what submitPrompt's parameter means.
-        guardInput(rt, "submit", () => submitPrompt(rt)),
-        guardInput(rt, "image_paste", (path: string) => attachPastedImage(rt, path)),
+        guardInput(rt, "submit", () => withComposerContext(rt, mainComposerContext(rt), () => submitPrompt(rt))),
+        guardInput(rt, "image_paste", (path: string) => withComposerContext(rt, mainComposerContext(rt), () => attachPastedImage(rt, path))),
     );
     rt.composer.onRecallQueuedPrompt = () => recallNewestQueuedPrompt(rt);
-    rt.composer.currentHistoryDraft = () => ({
-        text: rt.composer.expandedText(false),
-        attachmentIds: rt.pendingImages.flatMap((image) => image.id === undefined ? [] : [image.id]),
-    });
+    rt.composer.currentHistoryDraft = () => {
+        const draft = mainComposerContext(rt);
+        return {
+            text: draft.composer.expandedText(false),
+            attachmentIds: draft.pendingImages.flatMap((image) => image.id === undefined ? [] : [image.id]),
+        };
+    };
     rt.composer.onHistorySelection = (attachmentIds) => {
-        rt.pendingImages = attachmentIds.map((id) => ({ requestId: randomUUID(), id }));
-        for (const image of rt.pendingImages) rt.composer.attachImageChip(image.requestId);
+        const draft = mainComposerContext(rt);
+        for (const image of draft.pendingImages) releaseDroppedImage(rt, image.requestId);
+        draft.pendingImages = attachmentIds.map((id) => ({ requestId: randomUUID(), id }));
+        for (const image of draft.pendingImages) draft.composer.attachImageChip(image.requestId);
     };
     rt.composer.onCommandDelete = () => {
         if (
@@ -1963,13 +2013,13 @@ export async function startTui(
         return true;
     };
     rt.composer.onImageChipRemoved = guardInput(rt, "image_chip_removed", (requestId: string) => {
+        const draft = mainComposerContext(rt);
         releaseDroppedImage(rt, requestId);
-        rt.pendingImages = rt.pendingImages.filter(
+        draft.pendingImages = draft.pendingImages.filter(
             (image) => image.requestId !== requestId,
         );
-        if (rt.pendingImages.length === 0) {
-            rt.submitAfterImageAttachment = false;
-        }
+        if (draft.pendingImages.length === 0) draft.submitAfterImageAttachment = false;
+        markComposerContextChanged(draft);
         renderState(rt);
     });
     if (rt.dependencies.initialDraft !== undefined) {
@@ -2112,7 +2162,9 @@ export async function startTui(
         visible: false,
     });
     rt.commandSuggestionsBox.add(rt.commandSuggestionsText);
-    rt.composer.onContentChange = (() => renderCommandSuggestions(rt));
+    rt.composer.onContentChange = () => {
+        if (activeComposerContext(rt).composer === mainComposerContext(rt).composer) renderCommandSuggestions(rt);
+    };
 
     rt.jumpMenuText = new TextRenderable(rt.renderer, {
         id: "jump-menu-text",
@@ -2201,6 +2253,10 @@ export async function startTui(
         boundaryColor: rt.appearance.composerBoundaryColor ?? rt.theme.element,
     });
     rt.composerBox = composerBox;
+    rt.composerBox.onMouseDown = () => {
+        setSidebarFocused(rt, false);
+        mainComposerContext(rt).composer.focus();
+    };
     rt.composerStatusText = composerStatusText;
     rt.subscriptionLimits = new SubscriptionLimitsPoller({
         read: rt.dependencies.readSubscriptionLimits ?? (async () => []),
@@ -2290,10 +2346,15 @@ export async function startTui(
         onMouseDragEnd: () => rt.bodyFocus.noteDrag(),
         onMouseUp: () => {
             if (rt.bodyFocus.release(anyOverlayOpen(rt))) {
+                closeRightPanePicker(rt);
+                rt.rightPane.documentFocused = false;
+                rt.sidebar.setDocumentFocused(false);
+                setSidebarFocused(rt, false);
                 rt.composer.focus();
             }
         },
     });
+    let previousSplitWidth = 0;
     rt.sidebar = createTuiSidebar({
         renderer: rt.renderer,
         transcript: rt.upper,
@@ -2305,15 +2366,33 @@ export async function startTui(
                 saveTuiSidebarWidth(columns);
             } catch {
             }
+            scheduleRightPaneImageResize(rt);
         },
-        onHeaderClick: (() => toggleSidebarHeader(rt)),
-        onMainHeaderClick: (() => toggleMainHeader(rt)),
+        onSelectTab: (id) => selectRightPaneTab(rt, id),
+        onCloseTab: (id) => closeRightPaneTab(rt, id),
+        onAddTab: () => { void openRightPanePicker(rt); },
+        onComposerFocus: () => {
+            setSidebarFocused(rt, true);
+            rt.composer.focus();
+        },
         onPanelRelease: () => {
+            if (rt.rightPane.selected?.kind === "document") {
+                rt.rightPane.documentFocused = true;
+                rt.sidebar.setDocumentFocused(true);
+                rt.composer.focus();
+                return;
+            }
             if (rt.hostedSidebar.pane === undefined || anyOverlayOpen(rt)) return;
+            setSidebarFocused(rt, true);
             rt.composer.focus();
             renderState(rt);
         },
         onPanelClick: () => {
+            if (rt.rightPane.selected?.kind === "document") {
+                rt.rightPane.documentFocused = true;
+                rt.sidebar.setDocumentFocused(true);
+                return;
+            }
             if (rt.hostedSidebar.pane !== undefined) {
                 return;
             }
@@ -2334,6 +2413,12 @@ export async function startTui(
             renderState(rt);
         },
         onLayoutChanged: () => {
+            resizeRightPanePicker(rt);
+            const splitWidth = rt.sidebar.layout() === "split" ? rt.sidebar.width() : 0;
+            if (rt.clientSurfaceReady && previousSplitWidth !== splitWidth) {
+                previousSplitWidth = splitWidth;
+                renderStatus(rt);
+            }
             renderJumpToBottom(rt);
             renderSidebarJump(rt);
             layoutModeToastBand(rt);
@@ -2342,6 +2427,51 @@ export async function startTui(
             if (settings !== undefined) notifyExtensionSettings(rt, settings);
         },
     });
+    const applySideComposerTheme = (draft: ReturnType<typeof mainComposerContext>) => {
+        const composer = draft.composer;
+        composer.backgroundColor = rt.theme.input;
+        composer.focusedBackgroundColor = rt.theme.input;
+        composer.textColor = rt.theme.text;
+        composer.focusedTextColor = rt.theme.text;
+        composer.cursorColor = rt.theme.accent;
+    };
+    initializeComposerContexts(rt, {
+        onSubmit: () => submitPrompt(rt),
+        onImagePathPaste: (_context, path) => attachPastedImage(rt, path),
+        release: (requestId) => releaseDroppedImage(rt, requestId),
+        onCreate: (draft) => {
+            const composer = draft.composer;
+            composer.currentHistoryDraft = () => ({
+                text: composer.expandedText(false),
+                attachmentIds: draft.pendingImages.flatMap((image) => image.id === undefined ? [] : [image.id]),
+            });
+            composer.onHistorySelection = (attachmentIds) => {
+                for (const image of draft.pendingImages) releaseDroppedImage(rt, image.requestId);
+                draft.pendingImages = attachmentIds.map((id) => ({ requestId: randomUUID(), id }));
+                for (const image of draft.pendingImages) composer.attachImageChip(image.requestId);
+            };
+            composer.onRecallQueuedPrompt = () => withComposerContext(rt, draft, () => recallNewestQueuedPrompt(rt));
+            composer.onCommandDelete = () => {
+                if (composer.plainText.length === 0 || anyOverlayOpen(rt)) return false;
+                composer.clearComposer();
+                if (activeComposerContext(rt) === draft) renderCommandSuggestions(rt);
+                renderState(rt);
+                return true;
+            };
+            composer.onImageChipRemoved = (requestId) => {
+                releaseDroppedImage(rt, requestId);
+                draft.pendingImages = draft.pendingImages.filter((image) => image.requestId !== requestId);
+                if (draft.pendingImages.length === 0) draft.submitAfterImageAttachment = false;
+                markComposerContextChanged(draft);
+                renderState(rt);
+            };
+            composer.onContentChange = () => {
+                if (activeComposerContext(rt) === draft) renderCommandSuggestions(rt);
+            };
+            applySideComposerTheme(draft);
+        },
+    });
+    rt.sidebar.setMainComposer(rt.composerBox);
 
     /** Keep a side agent's running pair while accepting the main host's fresh global shortlist. */
 
@@ -2637,7 +2767,7 @@ export async function startTui(
     rt.app.add(rt.footerEditorView.surface);
     rt.app.add(rt.providerForgetConfirmView.surface);
     rt.app.add(rt.overridesResetConfirmView.surface);
-    rt.app.add(rt.composerTipText);
+
     rt.app.add(rt.experimentalTuiHost.footer);
     rt.app.add(rt.experimentalTuiHost.composerAdornment);
     rt.app.add(rt.heldAddressText);
@@ -2646,7 +2776,6 @@ export async function startTui(
     rt.app.add(rt.homeView.surface);
     rt.app.add(rt.onboardingWizardView.surface);
     rt.app.add(rt.agentNoticeText);
-    rt.app.add(rt.composerBox);
     rt.app.add(rt.resumeOverlay.surface);
     rt.app.add(rt.statusBand);
     rt.renderer.root.add(rt.app);
@@ -2678,6 +2807,8 @@ export async function startTui(
         rt.stopWatchingTerminal();
         rt.flightRecorder?.record({ type: "renderer_destroyed" });
         rt.shuttingDown = true;
+        closeRetainedQueueRecalls(rt);
+        closeRightPanePicker(rt);
         rt.cancelReconnectBoot?.();
         cancelExtensionReveal(rt);
         rt.subscriptionLimits.stop();
@@ -2712,17 +2843,17 @@ export async function startTui(
             pending.reject(new Error("TUI is closing"));
         }
         rt.pendingExtensionSettings.clear();
-        const attachedSidebar = rt.hostedSidebar.release();
+        rt.sidebar.setComposer(undefined);
+        disposeComposerContexts(rt);
+        const attachedSidebars = rt.hostedSidebar.releaseAll();
+        for (const attached of attachedSidebars) attached.prepareForShutdown();
         void rt.clientExtensionHost.close()
             .catch(() => undefined)
             .then(() => rt.experimentalTuiHost.close())
             .then(async () => {
                 await stopClientForShutdown(rt, rt.client);
-                if (
-                    attachedSidebar !== undefined
-                    && attachedSidebar.agentId !== rt.client.agentId
-                ) {
-                    await stopClientForShutdown(rt, attachedSidebar.client);
+                for (const attached of attachedSidebars) {
+                    if (attached.agentId !== rt.client.agentId) await stopClientForShutdown(rt, attached.client);
                 }
             })
             .then(() => {
@@ -2812,6 +2943,7 @@ export async function startTui(
         rt.transcript.content.paddingLeft = rt.appearance.transcriptPaddingLeft;
         rt.transcript.wrapper.paddingRight = rt.appearance.transcriptPaddingRight;
         rt.sidebar.refit();
+        scheduleRightPaneImageResize(rt);
         if (transcriptFollowsBottom(rt)) {
             rt.pendingTranscriptScrollRestore = { scrollTop: 0, atBottom: true };
         } else {
@@ -3126,6 +3258,7 @@ export async function startTui(
     rt.onboardingVerification = undefined;
 
     rt.themeBindings = [
+        () => forEachSideComposerContext(rt, applySideComposerTheme),
         (activeTheme) => {
             applyTuiTheme(activeTheme);
             refreshDialogChrome();

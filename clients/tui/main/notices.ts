@@ -428,7 +428,8 @@ export function renderJumpToBottom(rt: TuiRuntime, resumeFollow = true): void {
 }
 
 export function renderSidebarJump(rt: TuiRuntime): void {
-    const visible = rt.sidebar.isShown() && !rt.sidebar.isFollowing()
+    const tab = rt.rightPane.selected;
+    const visible = (tab === undefined || tab.kind === "chat") && rt.sidebar.isShown() && !rt.sidebar.isFollowing()
         && !anyOverlayOpen(rt);
     rt.sidebarJump.visible = visible;
     if (!visible) {

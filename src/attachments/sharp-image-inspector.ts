@@ -24,10 +24,7 @@ function loadSharp(): Promise<Sharp> {
     return (loader ?? importSharp)();
 }
 
-export async function inspectImageWithSharp(
-    data: Uint8Array,
-    limits: ImageValidationLimits,
-): Promise<InspectedImage> {
+export async function inspectImageMetadataWithSharp(data: Uint8Array): Promise<InspectedImage> {
     const sharp = await loadSharp();
     const input = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     const metadata = await sharp(input, {
@@ -48,19 +45,27 @@ export async function inspectImageWithSharp(
         height: metadata.pageHeight ?? metadata.height,
         animated: (metadata.pages ?? 1) > 1,
     };
-    const supported = isSupportedMediaType(inspected.mediaType);
-    if (supported && !inspected.animated) {
+    if (isSupportedMediaType(inspected.mediaType) && !inspected.animated) {
         requireCompleteContainer(data, inspected.mediaType);
     }
+    return inspected;
+}
+
+export async function inspectImageWithSharp(
+    data: Uint8Array,
+    limits: ImageValidationLimits,
+): Promise<InspectedImage> {
+    const inspected = await inspectImageMetadataWithSharp(data);
     if (
-        !supported
+        !isSupportedMediaType(inspected.mediaType)
         || inspected.animated
         || inspected.width > limits.maxWidth
         || inspected.height > limits.maxHeight
     ) {
         return inspected;
     }
-
+    const sharp = await loadSharp();
+    const input = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     await sharp(input, {
         failOn: "warning",
         limitInputPixels: maximumPixels(limits),

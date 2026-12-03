@@ -343,6 +343,8 @@ function parseKnownAgentUpdate(
     }
     if (update.type === "notice") {
         return typeof update.key === "string"
+                && (update.requestId === undefined
+                    || (typeof update.requestId === "string" && update.requestId.length > 0))
                 && (update.text === undefined || (typeof update.text === "string" && update.text.length > 0))
                 && (update.source === undefined
                     || (typeof update.source === "string" && update.source.length > 0 && update.source.length <= 128))

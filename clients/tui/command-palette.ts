@@ -188,7 +188,7 @@ export function createTuiCommandPaletteView(
             );
         },
         update(state): void {
-            search.box.parent?.remove(search.box.id);
+            search.box.parent?.remove(search.box);
             for (const node of nodes) {
                 node.destroyRecursively();
             }

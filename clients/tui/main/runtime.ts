@@ -45,6 +45,7 @@ import type { TuiOnboardingView } from "../onboarding-screen.ts";
 import type { WizardSession } from "../onboarding-wizard.ts";
 import type { HistoryPaging } from "../history-paging-state.ts";
 import type { PendingExtensionReveal } from "./extension-reveal.ts";
+import type { TuiPromptOrigin } from "./prompt-routing.ts";
 import type { ReconnectBudget } from "./reconnect-budget.ts";
 import type { ReconnectBootQuestion } from "./reconnect-boot.ts";
 import type { RuntimeCommand } from "./outrider-ops.ts";
@@ -75,6 +76,7 @@ import type { TuiTurnMeter } from "../turn-meter.ts";
 import type { TuiSessionTrashConfirmView } from "../session-trash-confirm.ts";
 import type { TuiAnySettingsPickerState, TuiLocalRuntimeStatus, TuiProviderFormState, TuiProviderFormView, TuiSettingsPickerState, TuiSettingsPickerView } from "../settings-picker.ts";
 import type { TuiSidebar } from "../sidebar.ts";
+import type { TuiRightPaneState } from "../right-pane-state.ts";
 import type { TuiExtensionsListState, TuiExtensionsListView } from "../extensions-list.ts";
 import type { TuiStandingNudgesState, TuiStandingNudgesView } from "../standing-nudges.ts";
 import type { SubscriptionLimitsPoller } from "../subscription-limits.ts";
@@ -235,7 +237,11 @@ export interface TuiRuntime {
     agentCatalog: TuiAgentCatalog | undefined;
     dismissedComposeSuggesters: Set<string>;
     pendingAgentCatalogs: Map<string, (catalog: TuiAgentCatalog | undefined) => void>;
-    pendingSkillInvocations: Map<string, string>;
+    pendingSkillInvocations: Map<string, {
+        readonly prompt: string;
+        readonly origin: TuiPromptOrigin;
+        readonly clearedRevision: number;
+    }>;
     messageInterceptPending: boolean;
     secretPrompt: TuiSecretPromptState | undefined;
     extensionSecretPrompt?: (value?: string) => void;
@@ -410,15 +416,22 @@ export interface TuiRuntime {
     stopWatchingBackgroundAgents: (() => void) | undefined;
     pendingSessionRename: {
         readonly requestId: string;
-
         readonly commandText?: string;
+        readonly origin?: TuiPromptOrigin;
+        readonly clearedRevision?: number;
     } | undefined;
     pendingSidebarSessionRename: {
         readonly requestId: string;
         readonly commandText?: string;
+        readonly client?: TuiAgentClient;
+        readonly origin?: TuiPromptOrigin;
+        readonly clearedRevision?: number;
     } | undefined;
     pendingOneshots: Map<string, { readonly resolve: (result: VeraClientOneshotResult) => void; readonly reject: (reason: Error) => void; }>;
     hostedSidebar: TuiHostedSidebarAgent;
+    rightPane: TuiRightPaneState;
+    rightPaneDirectory?: string;
+    rightPaneDocumentNode: Renderable | undefined;
     submitAfterImageAttachment: boolean;
     pendingQueueRecall: string | undefined;
     pendingImages: Array<{

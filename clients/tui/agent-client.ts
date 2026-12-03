@@ -20,6 +20,7 @@ export interface TuiAgentClient {
     readonly backgroundAgents?: AttachedAgentClient["backgroundAgents"];
     readonly capabilities?: AttachedAgentClient["capabilities"];
     supportsHostCapability?: AttachedAgentClient["supportsHostCapability"];
+    sendIfCapable?: AttachedAgentClient["sendIfCapable"];
     onBackgroundAgents?: AttachedAgentClient["onBackgroundAgents"];
     readonly workIndex?: AttachedAgentClient["workIndex"];
     onWorkIndex?: AttachedAgentClient["onWorkIndex"];

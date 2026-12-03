@@ -22,6 +22,9 @@ import type { TuiTimelinePickerTransition } from "../timeline-picker.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { ReconnectBudget } from "./reconnect-budget.ts";
 import { createReconnectBoot } from "./reconnect-boot.ts";
+import { hasLiveQueueRecall, blockQueueRecallDeparture, markPendingQueueRecallsUnknown } from "./queue-recall.ts";
+import { forEachSideComposerContext, mainComposerContext } from "./composer-context.ts";
+import { releaseDroppedImage, restorePromptOrigin } from "./prompt-routing.ts";
 
 export function activeOverlayFocus(rt: TuiRuntime): (() => void) | undefined {
     if (rt.reconnectBootQuestion !== undefined) {
@@ -262,12 +265,20 @@ export async function leaveSwitchSource(rt: TuiRuntime,
     source: TuiAgentClient,
     disposition: TuiSessionLeaveDisposition,
     companions: readonly TuiAgentClient[] = [],
+    allowRecallSwitch = false,
 ): Promise<TuiSessionLeaveResult> {
+    if (!allowRecallSwitch && blockQueueRecallDeparture(rt, [...companions, source])) {
+        throw new Error("Wait for the queued prompt to return before switching conversations");
+    }
     const seen = new Set<TuiAgentClient>();
     let sourceResult: TuiSessionLeaveResult | undefined;
     for (const candidate of [...companions, source]) {
         if (seen.has(candidate)) continue;
         seen.add(candidate);
+        if (allowRecallSwitch && hasLiveQueueRecall(rt, candidate)) {
+            if (candidate === source) sourceResult = { sourceOutcome: "retained", remainingInteractiveClients: 1 };
+            continue;
+        }
         if (isWorkerFreeClient(candidate)) {
             const result = {
                 sourceOutcome: "detached" as const,
@@ -411,6 +422,7 @@ export async function discardCreatedSwitchTarget(rt: TuiRuntime,
 }
 
 export function beginFork(rt: TuiRuntime, boundaryId: string): void {
+    if (blockQueueRecallDeparture(rt)) return;
     rt.timelinePicker = undefined;
     rt.timelinePickerView.box.visible = false;
     if (rt.dependencies.forkSession === undefined) {
@@ -470,6 +482,7 @@ export function beginHostReconnect(rt: TuiRuntime,
         readonly failureText?: (message: string) => string;
     },
 ): void {
+    if (!rt.connectionFailed && options.lossMessage === undefined && blockQueueRecallDeparture(rt)) return;
     const currentAgentId = rt.client.agentId;
     const home = isHomeClient(rt.client);
     if (options.manual === true && currentAgentId !== undefined) {
@@ -708,27 +721,29 @@ export function settleLostHost(rt: TuiRuntime, reason: string): void {
         pending.reject(new Error(reason));
     }
     rt.pendingOneshots.clear();
-    for (const image of rt.pendingImages) {
-        rt.composer.removeImageChip(image.requestId);
+    const mainDraft = mainComposerContext(rt);
+    for (const image of mainDraft.pendingImages) {
+        releaseDroppedImage(rt, image.requestId);
+        mainDraft.composer.removeImageChip(image.requestId);
     }
-    rt.pendingImages = [];
-    rt.pendingQueueRecall = undefined;
-    rt.submitAfterImageAttachment = false;
+    mainDraft.pendingImages = [];
+    // A withdrawal in flight may already have removed its prompt; only a later result may restore it.
+    markPendingQueueRecallsUnknown(rt);
+    mainDraft.submitAfterImageAttachment = false;
     const interruptedRename = rt.pendingSessionRename;
     rt.pendingSessionRename = undefined;
     const interruptedSidebarRename = rt.pendingSidebarSessionRename;
     rt.pendingSidebarSessionRename = undefined;
-    if (
-        interruptedRename?.commandText !== undefined
-        && rt.composer.expandedText().length === 0
-    ) {
-        rt.composer.setComposerText(interruptedRename.commandText);
-    }
-    if (
-        interruptedSidebarRename?.commandText !== undefined
-        && rt.composer.expandedText().length === 0
-    ) {
-        rt.composer.setComposerText(interruptedSidebarRename.commandText);
+    const interruptedRenames = [interruptedRename, interruptedSidebarRename];
+    forEachSideComposerContext(rt, (draft) => {
+        interruptedRenames.push(draft.pendingRename);
+        draft.pendingRename = undefined;
+    });
+    for (const pending of interruptedRenames) {
+        if (pending?.commandText !== undefined && pending.origin !== undefined
+            && pending.clearedRevision !== undefined) {
+            restorePromptOrigin(rt, pending.origin, pending.clearedRevision, pending.commandText);
+        }
     }
     rt.pendingUiRequest = undefined;
     rt.queuedUiRequests.length = 0;

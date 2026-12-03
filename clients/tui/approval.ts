@@ -278,7 +278,7 @@ export function createTuiApprovalView(
     }
 
     function renderButtons(update: ToolApprovalUiRequestUpdate): void {
-        notesLine.parent?.remove(notesLine.id);
+        notesLine.parent?.remove(notesLine);
         for (const node of buttonNodes) {
             node.destroyRecursively();
         }

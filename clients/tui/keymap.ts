@@ -6,6 +6,7 @@ export type TuiKeyScope =
     | "unfocused"
     | "workspace"
     | "picker"
+    | "right_pane_picker"
     | "switch_model_picker"
     | "model_prefix"
     | "shortlist_picker"
@@ -33,6 +34,7 @@ export const TUI_KEY_SCOPES: readonly TuiKeyScope[] = [
     "unfocused",
     "workspace",
     "picker",
+    "right_pane_picker",
     "model_picker",
     "switch_model_picker",
     "model_prefix",
@@ -61,6 +63,7 @@ export function isTuiKeyScope(value: unknown): value is TuiKeyScope {
 const OVERLAY_SCOPES: readonly TuiKeyScope[] = [
     "model_prefix",
     "picker",
+    "right_pane_picker",
     "model_picker",
     "switch_model_picker",
     "shortlist_picker",
@@ -112,6 +115,26 @@ export interface TuiKeymapConflict {
 
 export const TUI_KEYMAP: readonly TuiBinding[] = [
     {
+        id: "right_pane_picker_up", keys: ["up"], scope: "right_pane_picker",
+        description: "Move up in the right pane opener",
+    },
+    {
+        id: "right_pane_picker_down", keys: ["down"], scope: "right_pane_picker",
+        description: "Move down in the right pane opener",
+    },
+    {
+        id: "right_pane_picker_open", keys: ["enter", "return"], scope: "right_pane_picker",
+        description: "Open the selected right pane item",
+    },
+    {
+        id: "right_pane_picker_back", keys: ["escape"], scope: "right_pane_picker",
+        description: "Return from the right pane opener",
+    },
+    {
+        id: "right_pane_picker_path", keys: ["p"], scope: "right_pane_picker",
+        description: "Enter a Markdown path in the right pane opener",
+    },
+    {
         id: "journey_more", keys: ["ctrl+k"], scope: "switch_model_picker",
         description: "Open Manage models", hint: "Ctrl+K Manage models",
     },
@@ -141,7 +164,6 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
         id: "journey_scope", keys: ["ctrl+g", "ctrl+shift+g"], scope: "switch_model_picker",
         description: "Cycle Favorites, Recommended and All connected models", hint: "Ctrl+G scope",
         remappable: true,
-        overrides: ["switch_pane"],
     },
     {
         id: "shortlist_rename", keys: ["ctrl+r"], scope: "shortlist_picker",
@@ -182,26 +204,11 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
         hint: "Ctrl+O reasoning",
     },
     {
-        id: "toggle_session_header",
-        keys: ["ctrl+shift+h"],
-        scope: "global",
-        description: "Show or hide the focused session header",
-        hint: "Ctrl+Shift+H header",
-    },
-    {
         id: "cycle_agent_layout",
         keys: ["ctrl+\\", "ctrl+/", "ctrl+_"],
         scope: "global",
         description: "Cycle split and single-agent layouts",
         extensionId: "cycle-agent-layout",
-    },
-    {
-        id: "switch_pane",
-        keys: ["ctrl+g"],
-        scope: "global",
-        description: "Cycle focus between the visible panes",
-        hint: "Ctrl+G pane",
-        extensionId: "switch-agent-pane",
     },
     {
         // Every terminal reports ctrl+e, so the conversation list is reachable without the kitty keyboard protocol.
@@ -319,7 +326,7 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
     },
     {
         id: "open_model_prefix", keys: ["ctrl+x"], scope: "global",
-        description: "Start a two-key shortcut: release Ctrl, then M for Switch model, H for the keys card, B for the sidebar, or D to leave it running",
+        description: "Start a two-key shortcut: release Ctrl, then M for models, H for keys, B for sidebar, D to detach, F for files, O for pane focus, N or P for tabs, W to close, or R to retry a tab",
         hint: "Ctrl+X models", remappable: true,
     },
     {
@@ -337,6 +344,30 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
     {
         id: "model_prefix_detach", keys: ["d"], scope: "model_prefix",
         description: "Exit the TUI and leave this conversation running after Ctrl+X", hint: "d Detach", remappable: true,
+    },
+    {
+        id: "model_prefix_file", keys: ["f"], scope: "model_prefix",
+        description: "Open the right pane picker after Ctrl+X", hint: "f Open in sidebar", remappable: true,
+    },
+    {
+        id: "model_prefix_pane_focus", keys: ["o"], scope: "model_prefix",
+        description: "Toggle focus between the main and right pane after Ctrl+X", hint: "o Pane focus", remappable: true,
+    },
+    {
+        id: "model_prefix_tab_next", keys: ["n"], scope: "model_prefix",
+        description: "Select the next right pane tab after Ctrl+X", hint: "n Next tab", remappable: true,
+    },
+    {
+        id: "model_prefix_tab_prev", keys: ["p"], scope: "model_prefix",
+        description: "Select the previous right pane tab after Ctrl+X", hint: "p Previous tab", remappable: true,
+    },
+    {
+        id: "model_prefix_tab_close", keys: ["w"], scope: "model_prefix",
+        description: "Close the current right pane tab after Ctrl+X", hint: "w Close tab", remappable: true,
+    },
+    {
+        id: "model_prefix_tab_retry", keys: ["r"], scope: "model_prefix",
+        description: "Retry the current right pane tab after Ctrl+X", hint: "r Retry tab", remappable: true,
     },
     {
         id: "open_model_picker",
@@ -568,7 +599,6 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
         scope: "import_picker",
         description: "Toggle this folder and all folders",
         hint: "Ctrl+G folder/all",
-        overrides: ["switch_pane"],
     },
     {
         id: "write_notes",

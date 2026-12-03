@@ -1,3 +1,4 @@
+import { toolsForSubmittingClient, type ClientToolServices } from "../tools/client-tools.ts";
 import { IMAGE_ATTACHMENT_LIMITS } from "../attachments/image.ts";
 import type { AgentDefinition } from "../agents/definition.ts";
 import { withSubagentCatalog } from "../tools/subagent-catalog.ts";
@@ -330,6 +331,8 @@ export interface RunTurnState {
     readonly applyCommittedToolEffect?: ApplyCommittedToolEffect;
     readonly enabledToolEffects?: readonly ToolEffect["type"][];
     readonly enableUserInteraction?: boolean;
+    turnTools?: readonly RegisteredTool[];
+    readonly clientTools?: ClientToolServices;
     readonly extensionTools?: readonly RegisteredTool[];
     readonly modelFallback?: ModelFallbackPolicy;
     readonly effortPool?: EffortPool;
@@ -942,6 +945,7 @@ export async function runHeadlessLoop(
         }),
         enabledToolEffects: data.enabledToolEffects ?? ["spawn_subagent"],
         enableUserInteraction: data.enableUserInteraction ?? true,
+        clientTools: owned.clientTools,
         extensionTools: owned.extensionTools ?? [],
         offerTools: data.offerTools ?? true,
         loadOptionalContext: data.loadOptionalContext ?? true,
@@ -1144,6 +1148,9 @@ export async function runTurn(
     );
 
     try {
+        const owner = turn.prompt.toolOwner;
+        const sameOwner = turn.additionalPrompts?.every((prompt) => prompt.toolOwner === owner) ?? true;
+        state.turnTools = await toolsForSubmittingClient(state.extensionTools ?? [], state.clientTools, sameOwner ? owner : undefined);
         let turnSettings = turn.modelSettings
             ?? state.readModelSettings?.()
             ?? {
@@ -1175,7 +1182,7 @@ export async function runTurn(
                     ? []
                     : state.enabledToolEffects ?? [],
                 state.enableUserInteraction === true,
-                state.extensionTools,
+                state.turnTools,
                 state.toolRuntime.invocation,
                 state.toolRuntime.agentName,
             );
@@ -1518,7 +1525,7 @@ export async function runTurn(
                     capacityForModel(activeModel),
                     {
                         promptContributions: built.promptContributions,
-                        extensionToolNames: state.extensionTools?.map((tool) =>
+                        extensionToolNames: state.turnTools?.map((tool) =>
                             tool.definition.name
                         ),
                         contributionParts: contextContributionParts({
@@ -2074,7 +2081,7 @@ export async function runTurn(
                 const first = preparedToolCalls[toolIndex]!;
                 if (!toolMayRunInParallel(
                     first.toolCall.name,
-                    state.extensionTools,
+                    state.turnTools,
                 )) {
                     const finished = await finishToolCalls(state, [
                         runToolCall(first),
@@ -2093,7 +2100,7 @@ export async function runTurn(
                     toolIndex < preparedToolCalls.length
                     && toolMayRunInParallel(
                         preparedToolCalls[toolIndex]!.toolCall.name,
-                        state.extensionTools,
+                        state.turnTools,
                     )
                 ) {
                     parallelCalls.push(preparedToolCalls[toolIndex]!);
@@ -2237,6 +2244,7 @@ export async function runTurn(
         throw error;
     } finally {
         state.events.turnEnded();
+        state.turnTools = undefined;
         state.turnStartPending = false;
         // A denial srt's monitor dropped is read from the system log after the
         // turn, in the background: the query must not delay anything.
@@ -2930,7 +2938,7 @@ async function executePreparedTool(
         return finishExecutedTool(state, toolCall, hookCall, replacement, 0);
     }
 
-    const reviewToolCall = canonicalPermissionToolCall(hookCall, state.extensionTools);
+    const reviewToolCall = canonicalPermissionToolCall(hookCall, state.turnTools);
     const permissionContext = await resolvePermissionToolCall(
         state.toolRuntime.workspace,
         reviewToolCall,
@@ -2947,7 +2955,7 @@ async function executePreparedTool(
             permissionModes: state.permissionModes,
             permissionRules: state.permissionRules,
             permissionPreferences: state.readPermissionPreferences?.() ?? [],
-            extensionTools: state.extensionTools,
+            extensionTools: state.turnTools,
             realShellTargets,
             ...(state.writeRoots === undefined
                 ? {}
@@ -3192,7 +3200,7 @@ async function executePreparedTool(
             },
             state.permissionRules ?? [],
             {
-                extensionTools: state.extensionTools,
+                extensionTools: state.turnTools,
                 ...(state.scratchDir === undefined
                     ? {}
                     : { scratchDir: state.scratchDir }),
@@ -3212,7 +3220,7 @@ async function executePreparedTool(
         toolCall,
         state.toolRuntime,
         signal,
-        state.extensionTools,
+        state.turnTools,
     );
     const applied = execution.kind === "interaction"
         ? { output: await resolveToolInteraction(state, execution.interaction, signal) }

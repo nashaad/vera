@@ -15,6 +15,8 @@ import { freshRequestId } from "./requests.ts";
 export interface SessionImages {
     readonly images: readonly ComposerImage[];
     readonly add: (paths: readonly string[]) => readonly ComposerImage[];
+    // Puts back images the host already stored for a withdrawn prompt.
+    readonly restore: (attachmentIds: readonly string[]) => void;
     readonly remove: (requestId: string) => void;
     readonly clear: () => void;
 }
@@ -58,11 +60,25 @@ export function useSessionImages(
         update(next);
         return added;
     }, [send, update]);
+    const restore = useCallback((attachmentIds: readonly string[]) => {
+        const next = [...held.current];
+        for (const attachmentId of attachmentIds.slice(0, Math.max(0, IMAGE_LIMIT - next.length))) {
+            if (next.some((image) => image.attachmentId === attachmentId)) continue;
+            const number = nextImageNumber(next);
+            next.push({
+                requestId: freshRequestId("recalled-image"),
+                number,
+                name: `Image ${number}`,
+                attachmentId,
+            });
+        }
+        update(next);
+    }, [update]);
     const remove = useCallback((requestId: string) => {
         update(held.current.filter((image) => image.requestId !== requestId));
     }, [update]);
     const clear = useCallback(() => update([]), [update]);
-    return { images, add, remove, clear };
+    return { images, add, restore, remove, clear };
 }
 
 export interface DraftImage {

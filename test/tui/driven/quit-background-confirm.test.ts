@@ -79,7 +79,6 @@ async function startQuitScenario(options: QuitScenarioOptions) {
         await session.waitForVisiblePane("Start a conversation");
     } else {
         await session.waitForVisiblePane("SIDEBAR READY");
-        session.sendKey("C-g");
         await session.waitForVisiblePane("Message Vera");
     }
     return { session, released, listed: () => listed };

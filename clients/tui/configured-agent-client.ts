@@ -1,3 +1,4 @@
+import { sidebarTool } from "./sidebar-tool.ts";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -84,6 +85,7 @@ export function createConfiguredTuiAgentClients(
         interactive: true,
         clientId,
         failOnDisconnect: true,
+        clientTools: [sidebarTool],
         requestedCapabilities: [...CLIENT_CAPABILITIES, HOST_CAPABILITY_SESSION_SHOW_TERMINAL],
         ...(initialLocation === undefined ? {} : { initialLocation }),
     });

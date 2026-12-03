@@ -13,6 +13,7 @@ import {
     PromptRejectedError,
     type AttachedAgentClient,
 } from "../../src/host/attached-client.ts";
+import { HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../src/host/capabilities.ts";
 import {
     HOST_PROTOCOL_VERSION,
     parseAttachedClientMessage,
@@ -92,6 +93,7 @@ export async function runAttachedStdioBridge(
         workspace: client.workspace,
         protocol_version: HOST_PROTOCOL_VERSION,
         build_id: thisProcessBuildId(),
+        capabilities: client.capabilities,
     });
     writeJson(output, {
         type: "background_agents",
@@ -192,6 +194,10 @@ export async function runAttachedStdioBridge(
                     await detach();
                     return;
                 }
+                if (message.type === "client_tool_reply") {
+                    writeJson(output, { type: "stdio_rejected", line: lineNumber, reason: "client tool replies belong to the providing attachment" });
+                    continue;
+                }
                 if (message.type === "release_attachment") {
                     writeJson(output, {
                         type: "stdio_rejected",
@@ -214,6 +220,23 @@ export async function runAttachedStdioBridge(
                 }
                 if (message.type === "read_background_command_count") {
                     void forwardBackgroundCommandCount(message.request_id);
+                    continue;
+                }
+                if (message.type === "withdraw_queued_prompt") {
+                    // The check and the send must be one step, or a reconnect can land on an older host in between.
+                    const sent = client.sendIfCapable === undefined
+                        ? false
+                        : await client.sendIfCapable(
+                            message,
+                            HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+                        );
+                    if (!sent) {
+                        writeJson(output, {
+                            type: "stdio_rejected",
+                            line: lineNumber,
+                            reason: "queued prompt recall needs a host that correlates withdrawal results",
+                        });
+                    }
                     continue;
                 }
                 try {

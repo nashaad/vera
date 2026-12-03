@@ -32,7 +32,7 @@ export function rewriteTrashSource(source: string, path: string): string {
 }
 
 export function requireReleaseLoads(loaded: ReadonlySet<string>): void {
-    for (const name of ["opentui:index.js", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"]) {
+    for (const name of ["opentui:index.bun.js", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"]) {
         if (!loaded.has(name)) throw new Error(`Release bundle did not load ${name}`);
     }
 }
@@ -58,8 +58,8 @@ export async function bundleRelease(releaseRoot: string, sourceRoot: string, ent
     const tuiPackage = join(sourceRoot, "node_modules", "@opentui", "core");
     const transpiler = new Bun.Transpiler({ loader: "js" });
     const tuiExports = {
-        "index.js": transpiler.scan(readFileSync(join(tuiPackage, "index.js"), "utf8")).exports,
-        "testing.js": transpiler.scan(readFileSync(join(tuiPackage, "testing.js"), "utf8")).exports,
+        "index.bun.js": transpiler.scan(readFileSync(join(tuiPackage, "index.bun.js"), "utf8")).exports,
+        "testing.bun.js": transpiler.scan(readFileSync(join(tuiPackage, "testing.bun.js"), "utf8")).exports,
     };
     for (const [name, exports] of Object.entries(tuiExports)) requireOpenTuiExports(exports, join(tuiPackage, name));
     await buildWithDiagnostics({
@@ -74,7 +74,7 @@ export async function bundleRelease(releaseRoot: string, sourceRoot: string, ent
             name: "opentui-release-path",
             setup(builder) {
                 builder.onResolve({ filter: /^@opentui\/core(?:\/testing)?$/ }, (args) => ({
-                    path: args.path.endsWith("/testing") ? "testing.js" : "index.js",
+                    path: args.path.endsWith("/testing") ? "testing.bun.js" : "index.bun.js",
                     namespace: "release-opentui",
                 }));
                 builder.onLoad({ filter: /.*/, namespace: "release-opentui" }, (args) => {

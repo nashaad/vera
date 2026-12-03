@@ -1419,6 +1419,7 @@ export class AgentRegistry {
                             signal,
                         ),
                 applyCommittedToolEffect,
+                clientTools: agent.clientTools,
                 extensionTools,
                 haltCheck: () => blockLatch?.check() ?? entry.cutReason,
                 ...(startupProfile !== "default"

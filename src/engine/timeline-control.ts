@@ -48,7 +48,7 @@ export interface OwnedOneshotCommand {
 }
 
 export type EngineCommand =
-    | ClientCommand
+    | (ClientCommand & { readonly toolOwner?: string })
     | OwnedTimelineCommand
     | OwnedSessionNameCommand
     | OwnedOneshotCommand

@@ -1,3 +1,4 @@
+import { HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../../src/host/capabilities.ts";
 import { expect, test } from "bun:test";
 import { RGBA } from "@opentui/core";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -1440,6 +1441,65 @@ test("closing in-flight work asks first", async () => {
         expect(readFileSync(join(home, "resume-result.txt"), "utf8")).toBe(
             "none\ndetached\ncurrent-session-id\nclosed current-session-id",
         );
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
+test("a conversation switch keeps a stalled recall connected until its reply", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-recall-switch-"));
+    const scenario = createTuiResumeScenario({ home });
+    let detached = false;
+    let answer: (() => void) | undefined;
+    const client = createSettingsAnsweringClient({
+        agentId: "current-session-id", model: "one/model", mode: "auto",
+        supportsHostCapability: (name) => name === HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+        initialUpdates: [{
+            type: "history", entries: [], seq: 0,
+            promptQueue: { draining: false, prompts: [{ content: "old draft", state: "held" }] },
+        }],
+        onCommand(command, push) {
+            if (command.type === "withdraw_queued_prompt") {
+                answer = () => push({ type: "prompt_withdrawn", requestId: command.requestId, content: "recovered text", seq: 8 });
+            }
+        },
+        onDetach() { detached = true; },
+    });
+    const session = await startTuiTestSession({
+        home, width: 100, height: 30,
+        dependencies: () => ({
+            ...scenario.dependencies, client,
+            resumeSession: async (path) => path === scenario.targetPath
+                ? scenario.dependencies.resumeSession!(path)
+                : createSettingsAnsweringClient({
+                    agentId: "current-session-id", model: "one/model", mode: "auto",
+                    initialUpdates: [{ type: "history", entries: [{ kind: "assistant", text: "Back in original" }], seq: 0 }],
+                }),
+        }),
+    });
+    try {
+        await session.waitForVisiblePane("old draft");
+        session.sendKey("Up");
+        await session.waitForVisiblePaneWhere(() => answer !== undefined, "recall requested");
+        session.sendKey("C-e");
+        await session.waitForVisiblePane("Continue the theme picker");
+        session.sendKey("Down");
+        session.sendKey("Enter");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("RESUMED HISTORY LOADED");
+        expect(detached).toBe(false);
+        session.sendText("new draft");
+        answer!();
+        const frame = await session.waitForVisiblePaneWhere(() => detached, "old connection released");
+        expect(frame).toContain("new draft");
+        expect(frame).not.toContain("recovered text");
+        session.sendKey("C-e");
+        await session.waitForVisiblePane("The one already open");
+        session.sendText("The one already open");
+        session.sendKey("Enter");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("Back in original");
+        expect(session.captureVisiblePane()).toContain("recovered text");
     } finally {
         await session.close();
     }

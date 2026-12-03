@@ -24,7 +24,7 @@ import { requestSessionSettings } from "../main/diagnostics-ops.ts";
 import { loadExtensionCommands, rejectPendingExtensionSettingsFor, requestSkillCommands, supportsSkillCommands } from "../main/extension-bridge.ts";
 import { discardCreatedSwitchTarget, discardSwitchTarget, focusActiveSurface, leaveSwitchSource, recordSessionSwitchOutcome, reportConnectionError, withSessionSwitchDeadline } from "../main/focus-switch.ts";
 import { clearTranscriptNodes, renderState } from "../main/render-state.ts";
-import { forgetPersistedAgentPane, rememberOpenPaneGroup } from "../main/sidebar-pane.ts";
+import { rememberOpenPaneGroup } from "../main/sidebar-pane.ts";
 import { submitPrompt } from "../main/submit-prompt.ts";
 import { openCommandPalette, openResumePicker, openSearchOverlay, refreshWorkspaceSidebarRoster } from "../main/workspace-ops.ts";
 import { hasSessionCloseWork, type TuiSessionLeaveDisposition, type TuiSessionLeaveResult } from "../session-lifecycle.ts";
@@ -37,16 +37,30 @@ import { randomUUID } from "node:crypto";
 import { requestPermissionsChange } from "./pool-admission.ts";
 import { resetHistoryPaging } from "./history-paging.ts";
 import { cancelExtensionReveal } from "./extension-reveal.ts";
+import { blockQueueRecallDeparture, flushDeferredQueueRecall, retainQueueRecall } from "./queue-recall.ts";
+import { clearRightPane, closeRightPanePicker, persistRightPane, restoreRightPane } from "./right-pane.ts";
+import { mainComposerContext, resetComposerContexts } from "./composer-context.ts";
 
 export function switchToClient(rt: TuiRuntime, 
     next: TuiAgentClient,
     draft?: TuiDraft,
     options: { readonly preserveSidebar?: boolean; readonly preserveReconnectTranscript?: boolean } = {},
 ): void {
+    closeRightPanePicker(rt);
     recordSessionSwitchOutcome(rt, "completed");
     const previous = rt.client;
     cancelExtensionReveal(rt);
-    if (options.preserveReconnectTranscript !== true) rt.composer.clearRecoveredPrompts();
+    const detachPrevious = () => { void previous.detach().catch(() => previous.close()); };
+    const keptPrevious = retainQueueRecall(rt, previous, detachPrevious);
+    const keptSides = new Set<TuiAgentClient>();
+    if (!options.preserveSidebar) {
+        for (const { pane } of rt.hostedSidebar.attachments) {
+            if (retainQueueRecall(rt, pane.client, () => { void pane.detach().catch(() => pane.close()); })) keptSides.add(pane.client);
+        }
+    }
+    setSidebarFocused(rt, false);
+    resetComposerContexts(rt, options.preserveSidebar === true);
+    if (options.preserveReconnectTranscript !== true) mainComposerContext(rt).composer.clearRecoveredPrompts();
     // Same agentId means the same conversation. A client without an id is a new conversation.
     const sameConversation = previous.agentId !== undefined && previous.agentId === next.agentId;
     rt.clientGeneration += 1;
@@ -73,24 +87,19 @@ export function switchToClient(rt: TuiRuntime,
         rt.flightRecorder?.sessionEntered(next.agentId);
     }
     setTuiWorkspaceRoot(next.workspace ?? process.cwd());
-    void previous.detach().catch(() => previous.close());
+    if (!keptPrevious) detachPrevious();
 
     if (options.preserveSidebar !== true) {
-        const previousSidebarAgent = rt.hostedSidebar.release();
-        if (previousSidebarAgent !== undefined) {
-            rejectPendingExtensionSettingsFor(rt, 
-                previousSidebarAgent.client,
-                new Error("The conversation changed"),
-            );
+        const previousSidebarAgents = rt.hostedSidebar.releaseAll();
+        for (const attached of previousSidebarAgents) {
+            rejectPendingExtensionSettingsFor(rt, attached.client, new Error("The conversation changed"));
+            if (!keptSides.has(attached.client)) void attached.detach().catch(() => attached.close());
         }
-        void previousSidebarAgent?.detach().catch(() =>
-            previousSidebarAgent.close()
-        );
+        clearRightPane(rt);
         clearSidebarEntryNodes(rt);
         rt.sidebar.clear();
         rt.sidebar.setHeader(undefined);
         rt.sidebar.close();
-        forgetPersistedAgentPane(rt, previous.agentId);
         rt.extensionMentions = [];
         rt.extensionAddressee = undefined;
     }
@@ -184,13 +193,15 @@ export function switchToClient(rt: TuiRuntime,
     refreshTerminalTitle(rt);
     clearTranscriptNodes(rt);
 
-    rt.composer.clearComposer();
+    const mainDraft = mainComposerContext(rt);
+    mainDraft.composer.clearComposer();
     if (draft !== undefined) {
-        rt.composer.setComposerText(draft.text);
-        rt.pendingImages = draft.attachmentIds.map((id) => ({
+        mainDraft.composer.setComposerText(draft.text);
+        mainDraft.pendingImages = draft.attachmentIds.map((id) => ({
             requestId: randomUUID(),
             id,
         }));
+        for (const image of mainDraft.pendingImages) mainDraft.composer.attachImageChip(image.requestId);
     }
     rt.settingsPickerView.surface.visible = false;
     focusActiveSurface(rt);
@@ -204,6 +215,8 @@ export function switchToClient(rt: TuiRuntime,
         requestSkillCommands(rt);
         requestSessionSettings(rt);
     }
+    if (options.preserveSidebar === true) persistRightPane(rt);
+    else void restoreRightPane(rt);
 }
 
 export async function destinationIsLive(rt: TuiRuntime, 
@@ -252,6 +265,7 @@ export function requestFocusedPaneClose(rt: TuiRuntime): boolean {
     if (!rt.sidebar.isFocused()) {
         return false;
     }
+    if (blockQueueRecallDeparture(rt, [rt.hostedSidebar.pane.client])) return true;
     return rt.clientExtensionRegistry?.requestPaneClose(owner) ?? false;
 }
 
@@ -262,6 +276,7 @@ export function requestCloseSession(rt: TuiRuntime): void {
     if (requestFocusedPaneClose(rt)) {
         return;
     }
+    if (blockQueueRecallDeparture(rt)) return;
     const source = rt.client;
     void currentBackgroundCommandCount(
         rt.dependencies.listSessionPage,
@@ -282,14 +297,13 @@ export function requestCloseSession(rt: TuiRuntime): void {
 }
 
 export function beginParkToJsonl(rt: TuiRuntime): void {
+    if (blockQueueRecallDeparture(rt)) return;
     rt.sessionCloseConfirm = undefined;
     if (isWorkerFreeClient(rt.client) || rt.sessionSwitchPending) {
         return;
     }
     const sourceClient = rt.client;
-    const sourceCompanions = rt.hostedSidebar.pane === undefined
-        ? []
-        : [rt.hostedSidebar.pane.client];
+    const sourceCompanions = rt.hostedSidebar.attachments.map((item) => item.pane.client);
     const agentId = rt.client.agentId;
     if (agentId === undefined) {
         rt.state = appendTuiError(rt.state, "Current session ID is unavailable");
@@ -483,6 +497,7 @@ export async function refreshHomeSessions(rt: TuiRuntime): Promise<void> {
 }
 
 export function resumeJsonlView(rt: TuiRuntime): void {
+    if (blockQueueRecallDeparture(rt)) return;
     if (!isJsonlViewClient(rt.client)) {
         return;
     }
@@ -530,6 +545,8 @@ export function requestCreateSession(
         readonly sourceDisposition?: TuiSessionLeaveDisposition;
     } = {},
 ): void {
+    const clearingSidebar = rt.sidebar.isFocused() && rt.hostedSidebar.pane !== undefined;
+    if (blockQueueRecallDeparture(rt, clearingSidebar ? [focusedAgentClient(rt)] : undefined)) return;
     if (isHomeClient(rt.client) || isWorkerFreeClient(rt.client)) {
         beginCreateSession(
             rt,
@@ -594,21 +611,20 @@ export function beginCreateSession(rt: TuiRuntime,
     draft?: () => TuiDraft | undefined,
     onReady?: () => void,
 ): void {
-    rt.settingsPickerView.surface.visible = false;
-    rt.composer.clearComposer();
-    rt.composer.focus();
     const clearingSidebar = rt.sidebar.isFocused()
         && rt.hostedSidebar.pane !== undefined;
     const sourceClient = focusedAgentClient(rt);
+    if (blockQueueRecallDeparture(rt, clearingSidebar ? [sourceClient] : undefined)) return;
+    rt.settingsPickerView.surface.visible = false;
+    rt.composer.focus();
     const homePermission = isHomeClient(sourceClient) ? rt.state.approvalMode : undefined;
     const homeName = isHomeClient(sourceClient) ? rt.homeSessionName : undefined;
     const homeEffort = isHomeClient(sourceClient)
         ? rt.homeReasoningEffort
         : undefined;
     const sourceCompanions = clearingSidebar
-        || rt.hostedSidebar.pane === undefined
         ? []
-        : [rt.hostedSidebar.pane.client];
+        : rt.hostedSidebar.attachments.map((item) => item.pane.client);
     const clearingBlankSidebar = clearingSidebar
         && !rt.sidebarEntryNodes.some((node) => node.visible);
     if (clearingBlankSidebar) {
@@ -638,6 +654,10 @@ export function beginCreateSession(rt: TuiRuntime,
         );
         renderState(rt);
         return;
+    }
+    const typed = rt.composer.expandedText().trim();
+    if (typed.length > 0 && rt.commandRegistry.dispatch(typed)?.type === "create_session") {
+        rt.composer.clearComposer();
     }
     rt.sessionSwitchPending = true;
     rt.sessionSwitchActivity = "starting new session…";
@@ -759,9 +779,8 @@ export function beginSessionResume(rt: TuiRuntime,
         ? rt.hostedSidebar.pane!.client
         : rt.client;
     const sourceCompanions = openingInSidebar
-        || rt.hostedSidebar.pane === undefined
         ? []
-        : [rt.hostedSidebar.pane.client];
+        : rt.hostedSidebar.attachments.map((item) => item.pane.client);
     rt.settingsPicker = undefined;
     if (sessionId !== undefined && sessionId === rt.client.agentId) {
         setSidebarFocused(rt, false);
@@ -780,6 +799,7 @@ export function beginSessionResume(rt: TuiRuntime,
         renderState(rt);
         return;
     }
+
     if (rt.dependencies.resumeSession === undefined) {
         rt.state = appendTuiError(rt.state, "Switching sessions is unavailable");
         rt.settingsPickerView.surface.visible = false;
@@ -833,6 +853,7 @@ export function beginSessionResume(rt: TuiRuntime,
                 sourceClient,
                 sourceDisposition,
                 sourceCompanions,
+                true,
             );
         } catch (error) {
             discardSwitchTarget(rt, next);
@@ -939,6 +960,7 @@ export function beginSessionResume(rt: TuiRuntime,
         if (rt.shuttingDown) return;
         if (armedNow) rt.backOriginId = undefined;
         rt.sessionSwitchPending = false;
+        flushDeferredQueueRecall(rt, focusedAgentClient(rt));
         rt.state = appendTuiError(
             rt.state,
             `Could not switch conversation: ${
@@ -951,8 +973,9 @@ export function beginSessionResume(rt: TuiRuntime,
 }
 
 export function currentDraft(rt: TuiRuntime): TuiDraft | undefined {
-    const text = rt.composer.plainText;
-    const attachmentIds = rt.pendingImages
+    const draft = mainComposerContext(rt);
+    const text = draft.composer.expandedText(false);
+    const attachmentIds = draft.pendingImages
         .map((image) => image.id)
         .filter((id): id is string => id !== undefined);
     return text.length === 0 && attachmentIds.length === 0

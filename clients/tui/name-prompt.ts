@@ -37,7 +37,11 @@ export interface TuiPoolNameTarget {
     readonly model: string;
 }
 
-export type TuiNamePromptTarget = TuiSessionNameTarget | TuiPoolNameTarget;
+export interface TuiMarkdownPathTarget {
+    readonly kind: "local_file_path";
+}
+
+export type TuiNamePromptTarget = TuiSessionNameTarget | TuiPoolNameTarget | TuiMarkdownPathTarget;
 
 export interface TuiNamePromptState {
     readonly editorSession: number;
@@ -199,15 +203,17 @@ export function createTuiNamePromptView(
                 shownEditorSession = state.editorSession;
             }
             const session = state.target.kind === "session";
-            title.content = session
+            const localFile = state.target.kind === "local_file_path";
+            title.content = localFile ? "Open local file" : session
                 ? "Rename conversation"
                 : "Rename model display name";
             hint.visible = !session;
-            hint.content = session ? "" : "Display name only; provider identity is untouched.";
+            hint.content = localFile ? "Enter a local file path." : session ? "" : "Display name only; provider identity is untouched.";
+            footer.content = localFile ? "←→ move · ⏎ open · esc cancel" : "←→ move · ⏎ save · empty clears · esc cancel";
             updateDialogTextFieldNode(
                 entry,
                 state.value,
-                session ? "New name" : "Name",
+                localFile ? "Path" : session ? "New name" : "Name",
             );
         },
     };

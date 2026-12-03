@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { createProtocolEncoder } from "../../src/engine/protocol.ts";
 import {
     parseAgentUpdate,
     parseAgentUpdateFrame,
@@ -198,6 +199,21 @@ test("host wire validates withdrawn prompts", () => {
     expect(parseAgentUpdate({ ...withdrawn, content: 4 })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: [""] })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: "image-1" })).toBeUndefined();
+});
+
+test("@core withdrawal notices carry a valid request ID across the wire", () => {
+    for (const key of ["queue_withdraw_empty", "queue_withdraw_failed"]) {
+        const notice = { type: "notice", key, count: 1, requestId: "request-1", seq: 2 } as const;
+        const encoded: unknown[] = [];
+        const encode = createProtocolEncoder({ send: (update) => { encoded.push(update); } });
+        encode({ type: "notice", key, count: 1, requestId: "request-1" });
+        expect(parseAgentUpdate(encoded[0])).toEqual({ ...notice, seq: 1 });
+        expect(parseAgentUpdate(notice)).toEqual(notice);
+        expect(parseAgentUpdate({ ...notice, requestId: "" })).toBeUndefined();
+        expect(parseAgentUpdate({ ...notice, requestId: 7 })).toBeUndefined();
+        const { requestId: _requestId, ...older } = notice;
+        expect(parseAgentUpdate(older)).toEqual(older);
+    }
 });
 
 test("turn finished accepts an optional model error", () => {

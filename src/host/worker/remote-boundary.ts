@@ -409,6 +409,20 @@ export function createRemoteHostBoundary(
             }
             : {}),
         owned: {
+            clientTools: {
+                list: async (owner) => await pipe.request({ method: "clientTools.list", owner }) as readonly RegisteredToolDefinition[],
+                async run(owner, name, input, signal) {
+                    signal.throwIfAborted();
+                    const callId = newCallId();
+                    const cancel = () => pipe.notify({ method: "call.cancel", callId });
+                    signal.addEventListener("abort", cancel, { once: true });
+                    try {
+                        return await pipe.request({ method: "clientTools.run", owner, name, input, callId }) as import("../../tools/types.ts").ToolOutput;
+                    } finally {
+                        signal.removeEventListener("abort", cancel);
+                    }
+                },
+            },
             sessionStore: store,
             eventBus,
             hooks,

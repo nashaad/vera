@@ -86,21 +86,28 @@ export async function quitBackgroundCommandSummary(
     listSessionPage: ListSessionPage | undefined,
     currentClient: TuiAgentClient | undefined,
     otherClient: TuiAgentClient | undefined,
+    additionalClients: readonly TuiAgentClient[] = [],
 ): Promise<QuitBackgroundCommandSummary> {
     const currentAgentId = currentClient?.agentId;
-    const otherAgentId = otherClient?.agentId;
-    const [currentResult, otherResult] = await Promise.all([
+    const seen = new Set<string>();
+    if (currentAgentId !== undefined) seen.add(currentAgentId);
+    const others: Array<{ client: TuiAgentClient; agentId: string }> = [];
+    for (const client of [otherClient, ...additionalClients]) {
+        const agentId = client?.agentId;
+        if (client === undefined || agentId === undefined || seen.has(agentId)) continue;
+        seen.add(agentId);
+        others.push({ client, agentId });
+    }
+    const [currentResult, ...otherResults] = await Promise.all([
         currentClient === undefined || currentAgentId === undefined
             ? KNOWN_ZERO
             : quitCount(listSessionPage, currentClient, currentAgentId),
-        otherClient === undefined || otherAgentId === undefined || otherAgentId === currentAgentId
-            ? KNOWN_ZERO
-            : quitCount(listSessionPage, otherClient, otherAgentId),
+        ...others.map(({ client, agentId }) => quitCount(listSessionPage, client, agentId)),
     ]);
-    const current = currentResult.count;
-    const other = otherResult.count;
+    const current = currentResult!.count;
+    const other = otherResults.reduce((total, result) => total + result.count, 0);
     const total = current + other;
-    const conversations = Number(current > 0) + Number(other > 0);
+    const conversations = Number(current > 0) + otherResults.filter((result) => result.count > 0).length;
     const command = total === 1 ? "1 background command" : `${total} background commands`;
     const message = conversations > 1
         ? `${command} are running in ${conversations} conversations.`
@@ -113,7 +120,7 @@ export async function quitBackgroundCommandSummary(
         other,
         conversations,
         message,
-        unknown: currentResult.unknown || otherResult.unknown,
+        unknown: currentResult!.unknown || otherResults.some((result) => result.unknown),
     };
 }
 

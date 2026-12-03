@@ -56,6 +56,19 @@ export interface ComposerHistoryPrompt {
     readonly attachmentIds?: readonly string[];
 }
 
+export interface TuiComposerDraft {
+    readonly text: string;
+    readonly cursor: number;
+    readonly markers: readonly TrackedMarker[];
+    readonly imageChips: readonly ImageChip[];
+    readonly collapsedPastes: readonly CollapsedPaste[];
+    readonly nextCollapsedPasteId: number;
+    readonly submittedTexts: readonly ComposerHistoryPrompt[];
+    readonly submittedTextIndex?: number;
+    readonly recoveredPrompts: readonly ComposerHistoryPrompt[];
+    readonly historyDraft?: ComposerHistoryPrompt;
+}
+
 export class TuiComposer extends TextareaRenderable {
     private collapsedPastes: CollapsedPaste[] = [];
     private collapsedPasteExtmarks = new Map<number, number>();
@@ -65,6 +78,7 @@ export class TuiComposer extends TextareaRenderable {
     private submittedTextIndex?: number;
     private recoveredPrompts: ComposerHistoryPrompt[] = [];
     private historyDraft: ComposerHistoryPrompt | undefined;
+    private editRevisionValue = 0;
     private imageChips: ImageChip[] = [];
     private imageChipExtmarks = new Map<string, number>();
     private imageChipStyleId?: number;
@@ -78,7 +92,12 @@ export class TuiComposer extends TextareaRenderable {
     onHistorySelection?: (attachmentIds: readonly string[]) => void;
     currentHistoryDraft?: () => ComposerHistoryPrompt;
 
+    get editRevision(): number {
+        return this.editRevisionValue;
+    }
+
     attachImageChip(requestId: string): void {
+        this.editRevisionValue += 1;
         this.ensureImageChipStyle();
         const marker = imageChipMarker(this.imageChips.length + 1);
         const start = this.getSelection()?.start ?? this.cursorOffset;
@@ -101,6 +120,7 @@ export class TuiComposer extends TextareaRenderable {
 
     removeImageChip(requestId: string): void {
         if (!this.imageChipExtmarks.has(requestId)) return;
+        this.editRevisionValue += 1;
         this.rebuildTrackedMarkers(requestId);
     }
 
@@ -109,13 +129,17 @@ export class TuiComposer extends TextareaRenderable {
             return true;
         }
         if (tuiComposerWordDeleteDirection(key) === "backward") {
+            const before = this.plainText;
             const handled = this.deleteWordBackward();
+            if (this.plainText !== before) this.editRevisionValue += 1;
             this.syncImageChips();
             if (handled) this.publishTypedRows();
             return handled;
         }
         if (tuiComposerWordDeleteDirection(key) === "forward") {
+            const before = this.plainText;
             const handled = this.deleteWordForward();
+            if (this.plainText !== before) this.editRevisionValue += 1;
             this.syncImageChips();
             if (handled) this.publishTypedRows();
             return handled;
@@ -182,7 +206,9 @@ export class TuiComposer extends TextareaRenderable {
         ) {
             return this.submit();
         }
+        const before = this.plainText;
         const handled = super.handleKeyPress(key);
+        if (this.plainText !== before) this.editRevisionValue += 1;
         this.syncImageChips();
         if (handled) this.publishTypedRows();
         return handled;
@@ -399,6 +425,7 @@ export class TuiComposer extends TextareaRenderable {
             }
             return;
         }
+        if (text.length > 0) this.editRevisionValue += 1;
         if (!shouldCollapsePaste(text)) {
             this.insertText(text);
             return;
@@ -446,11 +473,64 @@ export class TuiComposer extends TextareaRenderable {
         return trim ? expanded.trim() : expanded;
     }
 
+    snapshotDraft(): TuiComposerDraft {
+        const markers = this.trackedMarkers();
+        const imageIds = new Set(markers.filter((marker) => marker.kind === "image").map((marker) => marker.id));
+        const pasteIds = new Set(markers.filter((marker) => marker.kind === "paste").map((marker) => marker.id));
+        return structuredClone({
+            text: this.plainText,
+            cursor: this.cursorOffset,
+            markers,
+            imageChips: this.imageChips.filter((chip) => imageIds.has(chip.requestId)),
+            collapsedPastes: this.collapsedPastes.filter((paste) => pasteIds.has(paste.id)),
+            nextCollapsedPasteId: this.nextCollapsedPasteId,
+            submittedTexts: this.submittedTexts,
+            submittedTextIndex: this.submittedTextIndex,
+            recoveredPrompts: this.recoveredPrompts,
+            historyDraft: this.historyDraft,
+        });
+    }
+
+    restoreDraft(draft: TuiComposerDraft): void {
+        this.editRevisionValue += 1;
+        const copy = structuredClone(draft);
+        this.extmarks.clear();
+        this.imageChipExtmarks.clear();
+        this.collapsedPasteExtmarks.clear();
+        this.setText(copy.text);
+        this.imageChips = [...copy.imageChips];
+        this.collapsedPastes = [...copy.collapsedPastes];
+        this.nextCollapsedPasteId = copy.nextCollapsedPasteId;
+        this.submittedTexts = [...copy.submittedTexts];
+        this.submittedTextIndex = copy.submittedTextIndex;
+        this.recoveredPrompts = [...copy.recoveredPrompts];
+        this.historyDraft = copy.historyDraft;
+        for (const marker of copy.markers) {
+            if (marker.kind === "image") {
+                this.ensureImageChipStyle();
+                const id = this.extmarks.create({
+                    start: marker.start, end: marker.end, virtual: true,
+                    styleId: this.imageChipStyleId, typeId: this.imageChipTypeId,
+                });
+                this.imageChipExtmarks.set(marker.id as string, id);
+            } else {
+                this.ensureCollapsedPasteType();
+                const id = this.extmarks.create({
+                    start: marker.start, end: marker.end, typeId: this.collapsedPasteTypeId,
+                });
+                this.collapsedPasteExtmarks.set(marker.id as number, id);
+            }
+        }
+        this.cursorOffset = copy.cursor;
+        this.publishTypedRows();
+    }
+
     clearComposer(): void {
         this.setComposerText("");
     }
 
     insertComposerText(text: string): void {
+        if (text.length > 0) this.editRevisionValue += 1;
         this.submittedTextIndex = undefined;
         this.insertText(normalizeLineEndings(text));
         this.syncImageChips();
@@ -525,6 +605,7 @@ export class TuiComposer extends TextareaRenderable {
     }
 
     setComposerText(text: string): void {
+        this.editRevisionValue += 1;
         this.collapsedPastes = [];
         this.collapsedPasteExtmarks.clear();
         this.nextCollapsedPasteId = 1;
@@ -549,9 +630,10 @@ export function createTuiComposer(
     renderer: RenderContext,
     onSubmit: () => void,
     onImagePathPaste?: (path: string) => void,
+    id = "composer",
 ): TuiComposer {
     const composer = new TuiComposer(renderer, {
-        id: "composer",
+        id,
         width: "100%",
         height: TUI_COMPOSER_MIN_TEXT_ROWS,
         placeholder: COMPOSER_PLACEHOLDER,

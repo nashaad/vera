@@ -21,7 +21,11 @@ current screen. A picker may use a shortcut differently from the composer.
 | Ctrl+E | Open the conversation list. |
 | Ctrl+F | Search the conversation on screen. |
 | Ctrl+Shift+F | Search across conversations. |
-| Ctrl+G | Change focus between conversation panes. |
+| Ctrl+X, then F | Open the right-pane picker for chats and files. |
+| Ctrl+X, then O | Change focus between the conversation and right pane. |
+| Ctrl+X, then N / P | Select the next / previous right-pane tab. |
+| Ctrl+X, then W | Close the selected right-pane tab. |
+| Ctrl+X, then R | Retry the selected unavailable tab. |
 | Ctrl+\ | Cycle split and single-pane layouts. |
 | Escape | Stop work and keep the draft, clear an idle draft, or cancel a first Ctrl+C. |
 | Ctrl+C | Stop work, clear an idle draft, or quit after confirming what happens to attached conversations with background commands. |

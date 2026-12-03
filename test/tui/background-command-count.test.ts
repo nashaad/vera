@@ -264,6 +264,27 @@ test("@core quit reads two panes on one conversation once", async () => {
     expect(twin.reads).toHaveLength(0);
 });
 
+test("@core quit counts all distinct hidden pane attachments", async () => {
+    const current = attachmentClient("main", 1);
+    const first = attachmentClient("first", 2);
+    const second = attachmentClient("second", 3);
+    const duplicate = attachmentClient("first", 9);
+    const unknown = attachmentClient("unknown", new Error("closed"));
+    await expect(quitBackgroundCommandSummary(undefined, current.client, first.client, [
+        second.client, duplicate.client, unknown.client,
+    ])).resolves.toMatchObject({
+        total: 6,
+        current: 1,
+        other: 5,
+        conversations: 3,
+        message: "6 background commands are running in 3 conversations.",
+        unknown: true,
+    });
+    expect(duplicate.reads).toHaveLength(0);
+    expect(second.reads).toHaveLength(1);
+    expect(unknown.reads).toHaveLength(1);
+});
+
 test("@core quit counts a failed or timed-out attachment read as unknown without asking the list", async () => {
     let listed = 0;
     const list: ListSessionPage = async () => {

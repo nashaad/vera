@@ -27,9 +27,8 @@ parking the main conversation; `/btw close` works regardless of focus.
 
 `/btw` starts its agent in `readonly`; `/pair` starts its peer in `ask`. The
 sidebar header always shows the attached name and effective permission mode.
-BTW's pane attachment is ephemeral, while Pair's attachment is restored across
-Vera restarts. The peer conversation remains available through `/resume` even
-after its pane is closed.
+Both sidebar attachments are restored across Vera restarts. Their conversations
+remain available through `/resume` after their panes are closed.
 
 The sidekick is a real hosted Vera session. It has its own transcript and can
 continue running if its pane is replaced. `/btw` creates it with readonly

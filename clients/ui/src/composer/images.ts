@@ -8,6 +8,8 @@ export interface ComposerImage {
     // Shown on the chip as "Image N"; numbers keep counting up while the composer holds images.
     readonly number: number;
     readonly name: string;
+    // Set for an image restored from a withdrawn prompt; it is already stored by the host.
+    readonly attachmentId?: string;
 }
 
 export interface ImageAttaching {
@@ -27,6 +29,7 @@ export interface ImageFailed {
 export type ImageState = ImageAttaching | ImageReady | ImageFailed;
 
 export function imageState(image: ComposerImage, replies: readonly ImageReply[]): ImageState {
+    if (image.attachmentId !== undefined) return { kind: "attached", attachmentId: image.attachmentId };
     const reply = replies.findLast((candidate) => candidate.requestId === image.requestId);
     if (reply === undefined) return { kind: "attaching" };
     return reply.outcome === "attached"
