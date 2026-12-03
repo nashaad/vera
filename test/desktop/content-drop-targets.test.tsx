@@ -95,7 +95,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
         const rightDrop = useContentDropTarget("content.rightPane", "rightHeader", controller.layout.locations.rightPane.visible);
         return <>
             <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showRightPaneToggle dropTarget={centerDrop} />
-            <WindowFillButton />
+            <WindowFillButton target={{ tab: "files", view: "core.files" }} />
             {options.sidebar ? <><LocationPane location="sidebar" /><DropStrip location="panel" /></> : null}
             {controller.layout.locations.rightPane.visible ? <LocationPane location="rightPane" contentDrop={rightDrop} /> : null}
         </>;
@@ -821,6 +821,7 @@ test("@core drop target window fill refuses center destination", async () => {
     await fixture(async (f) => {
         await openTab(f, "chat", "core.chat");
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
+        await openTab(f, "files", "core.files");
         await act(async () => (element(f, '[aria-label="Fill window"]') as HTMLButtonElement).click());
         const data = await begin(f, '[data-tab="chat"]');
         expect((await event(f, element(f, ".titlebar"), "dragover", data)).defaultPrevented).toBe(false);

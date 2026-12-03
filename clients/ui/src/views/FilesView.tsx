@@ -12,7 +12,8 @@ import { windowsAbsolutePath } from "../session/windows-paths.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
 import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees";
 import { Sash } from "../workbench/Sash.tsx";
-import { WindowFillButton } from "../workbench/WindowFillButton.tsx";
+import { ViewWindowFillButton } from "../workbench/WindowFillButton.tsx";
+import { CORE_VIEWS } from "../registry/core.ts";
 import { useViewMenu } from "../workbench/view-menu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
@@ -307,7 +308,7 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
                     onSearchMode={setSearchMode}
                     onCollapseAll={collapseTree}
                 />
-                <WindowFillButton />
+                <ViewWindowFillButton view={CORE_VIEWS.files} />
                 <button
                     type="button"
                     className="icon-button"

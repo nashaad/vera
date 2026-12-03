@@ -19,6 +19,7 @@ import { createLayoutSaver } from "./persist.ts";
 import { forSave } from "./saved.ts";
 import { type LayoutAction } from "./reducer.ts";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
+import { reconcileWindowFill, windowFillTarget } from "../workbench/window-fill.ts";
 import { readStoredSessionRoute } from "../pages/session-storage.ts";
 import { currentRoute } from "../pages/routes.ts";
 import { resolveLayout, type ResolvedLayout } from "./resolve.ts";
@@ -143,9 +144,12 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         reduceWorkbench(stateRef.current, action, contributions.snapshot(), chatTabs.snapshot()), [contributions]);
     const dispatchWorkbench = useCallback((action: WorkbenchAction): void => {
         const next = proposeWorkbench(action);
+        if (windowFillTarget() !== undefined) {
+            reconcileWindowFill(resolveLayout(next.layout, contributions.snapshot()), action.type === "layout" ? action.action : undefined);
+        }
         stateRef.current = next;
         setState(next);
-    }, [proposeWorkbench]);
+    }, [proposeWorkbench, contributions]);
     const dispatch = useCallback((action: LayoutAction): void => {
         dispatchWorkbench({ type: "layout", action });
     }, [dispatchWorkbench]);
