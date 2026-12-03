@@ -71,7 +71,8 @@ in the main pane, a chat tab or a subagent pane, a confirmation counts them and 
 conversations running; the host parks them after ten idle minutes. Stop and quit
 asks the host to close each counted conversation still open in a pane before
 quitting, with a three-second deadline.
-Cancel or Escape leaves the app open. The warning appears for menu Quit, Cmd+Q,
+The confirmation opens with `Cancel` focused. Cancel or Escape leaves the app
+open and returns focus to where it was. The warning appears for menu Quit, Cmd+Q,
 and closing the last window when that closes the app.
 
 ## Pages

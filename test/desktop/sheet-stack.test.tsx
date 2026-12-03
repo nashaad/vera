@@ -61,6 +61,18 @@ test("a confirmation keeps other sheets from opening unless its pane is hidden",
     });
 });
 
+test("a quit confirmation puts focus on Cancel and hands it back", async () => {
+    await withSheets(async ({ run, escape, confirm, focused }) => {
+        await run(() => openOverlay("palette"));
+        const typing = focused();
+        expect(typing?.tagName).toBe("INPUT");
+        await confirm("shown");
+        expect(focused()?.textContent).toBe("Cancel");
+        await escape();
+        expect(focused()).toBe(typing);
+    });
+});
+
 interface SheetControls {
     // The sheets on screen by name, in document order: a sheet mounted on the body comes last.
     readonly shown: () => readonly string[];
@@ -68,6 +80,7 @@ interface SheetControls {
     // Presses Escape and says whether a sheet used the key.
     readonly escape: (target?: string) => Promise<boolean>;
     readonly confirm: (state: "shown" | "hidden") => Promise<void>;
+    readonly focused: () => { readonly tagName: string; readonly textContent: string | null } | null;
 }
 
 async function withSheets(body: (controls: SheetControls) => Promise<void>): Promise<void> {
@@ -116,6 +129,7 @@ async function withSheets(body: (controls: SheetControls) => Promise<void>): Pro
                 return event.defaultPrevented;
             },
             confirm: async (next) => { await run(() => { state = next; render(); }); },
+            focused: () => window.document.activeElement,
         });
     } finally {
         await run(() => {
