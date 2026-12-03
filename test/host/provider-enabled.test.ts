@@ -259,9 +259,12 @@ socketAndLoopbackTest(
 socketAndLoopbackTest(
     "@core turning a provider on restores its cache when the refresh fails",
     async () => {
+        let unavailable = false;
         const server = Bun.serve({
             port: 0,
-            fetch: () => Response.json({ data: [{ id: "alpha" }] }),
+            fetch: () => unavailable
+                ? new Response(null, { status: 503 })
+                : Response.json({ data: [{ id: "alpha" }] }),
         });
         const test = await scratch("vera-provider-on-cache-", {
             providers: { "test-gateway": gateway(server.port!) },
@@ -269,13 +272,17 @@ socketAndLoopbackTest(
         try {
             await addPoolModel(test.root);
             await start(test);
-            await refreshCatalogThroughHost(test.socketPath, "test-gateway", test.root);
+            const seeded = await refreshCatalogThroughHost(test.socketPath, "test-gateway", test.root);
+            expect(seeded?.availableModels).toContainEqual(expect.objectContaining({
+                provider: "test-gateway",
+                model: "alpha",
+            }));
             await setProviderEnabledThroughHost(test.socketPath, "test-gateway", false, test.root);
             await test.host!.close();
             test.host = undefined;
             await start(test);
 
-            server.stop(true);
+            unavailable = true;
             const on = await setProviderEnabledThroughHost(
                 test.socketPath,
                 "test-gateway",

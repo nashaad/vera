@@ -533,7 +533,7 @@ try {
     await press(app, "K", [MODIFIER]);
     await page.locator('input[aria-label="Command palette"]').fill("Usage");
     await page.locator(".palette-row", { hasText: "Usage" }).first().click();
-    await pane.locator("iframe").waitFor({ timeout: 15_000 });
+    await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) iframe[title="Usage"]').waitFor({ timeout: 15_000 });
     if (await pane.getByRole("button", { name: "Select element" }).count() !== 0) throw new Error("The Usage page exposes Browser annotation controls.");
     if (await pane.getByRole("textbox", { name: "Address" }).count() !== 0) throw new Error("Usage opened in the Browser instead of as an app page.");
     await press(app, "K", [MODIFIER]);

@@ -9,8 +9,11 @@ import { readFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { canonicalPath } from "../canonical-path.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { stopWindowsProcessTreeAsync } from "../windows-process.ts";
 
 import { activateRelease, repointRollbackLink } from "./activate.ts";
+import type { HostStartCancellation } from "./host-start-cancellation.ts";
 import { exitAt } from "./exit-at.ts";
 import {
     currentReleaseBuildId,
@@ -51,6 +54,7 @@ import { assertWorkerStopped, readRecordedWorkers } from "../host/pool/worker-re
 import { acquireStopStartupClaim } from "../host/stop-claim.ts";
 import { veraHomeDirectory } from "../profile-paths.ts";
 import { hostLaunchEnvironment } from "../host/host-environment.ts";
+import { startupClaimPath } from "../host/windows-pipe.ts";
 
 export type UpgradePhase = "draining" | "activating" | "starting";
 
@@ -303,6 +307,7 @@ export interface EnsureHostOptions {
     readonly stopStartedHost?: (child: ChildProcess, graceMs: number) => Promise<boolean>;
     readonly recorder?: HostLaunchRecorder;
     readonly pool?: boolean;
+    readonly cancellation?: HostStartCancellation;
 }
 
 // Thrown when the host this command started cannot be stopped. Rolling back must
@@ -401,8 +406,18 @@ function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
     });
 }
 
-async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promise<boolean> {
+export async function stopUnpublishedHost(
+    child: ChildProcess,
+    graceMs: number,
+    platform: NodeJS.Platform = process.platform,
+    stopTree: typeof stopWindowsProcessTreeAsync = stopWindowsProcessTreeAsync,
+): Promise<boolean> {
     if (hasExited(child)) return true;
+    if (platform === "win32") {
+        if (child.pid === undefined) return false;
+        await stopTree(child.pid, platform);
+        return waitForExit(child, graceMs);
+    }
     child.kill("SIGTERM");
     if (await waitForExit(child, graceMs)) return true;
     child.kill("SIGKILL");
@@ -412,7 +427,9 @@ async function stopUnpublishedHost(child: ChildProcess, graceMs: number): Promis
 export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     if ((await readRecordedWorkers(home)).length === 0) return;
     const lockPath = defaultHostLockPath(home);
-    const claim = await acquireStopStartupClaim(`${defaultHostSocketPath(home)}.starting`);
+    const claim = await acquireStopStartupClaim(process.platform === "win32"
+        ? startupClaimPath(home)
+        : `${defaultHostSocketPath(home)}.starting`);
     try {
         refuseDamagedHostLock(await inspectHostLockFile(lockPath));
         const live = await liveHostRecord(lockPath);
@@ -457,10 +474,23 @@ export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
     }
 }
 
+const nativeHostSpawn = spawn;
+
+function spawnWindowsReleaseHost(releaseRoot: string, pool: boolean, home: string): ChildProcess {
+    return spawn(join(releaseRoot, "bun.exe"), [join(releaseRoot, "clients", "host", "main.ts"), ...(pool ? ["--pool"] : [])], {
+        cwd: home,
+        env: hostLaunchEnvironment(home),
+        detached: true,
+        stdio: "ignore",
+        ...backgroundWindowsSpawnOptions(),
+    });
+}
+
 export async function defaultEnsureHost(
     releaseRoot: string,
     options: EnsureHostOptions = {},
 ): Promise<void> {
+    options.cancellation?.signal.throwIfAborted();
     const expected = readStampedRelease(releaseRoot).build_id;
     const retry = retryCommand(options.operation ?? "install");
     const lockPath = defaultHostLockPath();
@@ -484,6 +514,10 @@ export async function defaultEnsureHost(
     const pool = options.pool ?? previous?.worker_count !== undefined;
     const home = resolve(veraHomeDirectory());
     await stopLeftoverPoolWorkers(home);
+    options.cancellation?.signal.throwIfAborted();
+    const spawn = process.platform === "win32"
+        ? (() => spawnWindowsReleaseHost(releaseRoot, pool, home)) as typeof nativeHostSpawn
+        : nativeHostSpawn;
     const child = spawn(join(releaseRoot, RELEASE_HOST_NAME), pool ? ["--pool"] : [], {
         argv0: "vera-host",
         cwd: home,
@@ -491,81 +525,120 @@ export async function defaultEnsureHost(
         detached: true,
         stdio: "ignore",
     });
-    await new Promise<void>((resolve, reject) => {
-        child.once("spawn", () => {
-            child.unref();
-            resolve();
-        });
-        child.once("error", reject);
-    });
-    const spawnedAt = new Date().toISOString();
     const childPid = child.pid;
-    if (childPid === undefined) {
-        throw new Error(`The host from ${releaseRoot} has no process id after it started.`);
-    }
-    const launched: RecordedHost = { pid: childPid, started_at: spawnedAt };
+    const launched = childPid === undefined ? undefined : { pid: childPid, started_at: new Date().toISOString() };
     const recorder = options.recorder;
-    // A record left behind is checked against the lock and the process on the next run.
-    const settle = async (): Promise<void> => {
-        await recorder?.resolved().catch(() => undefined);
+    let recording: Promise<void> | undefined;
+    let settled: Promise<void> | undefined;
+    const settle = (): Promise<void> => {
+        if (recording === undefined || recorder === undefined) return Promise.resolve();
+        settled ??= recording.catch(() => undefined).then(() => recorder.resolved()).catch(() => undefined);
+        return settled;
     };
-    const stopLaunched = (): Promise<boolean> => (options.stopStartedHost ?? stopUnpublishedHost)(
-        child,
-        options.exitGraceMs ?? UNPUBLISHED_HOST_EXIT_MS,
-    );
+    let stopping: Promise<boolean> | undefined;
+    const stopLaunched = (): Promise<boolean> => {
+        if (stopping !== undefined) return stopping;
+        if (childPid === undefined) return stopping = Promise.resolve(true);
+        try {
+            stopping = (options.stopStartedHost ?? stopUnpublishedHost)(
+                child,
+                options.exitGraceMs ?? UNPUBLISHED_HOST_EXIT_MS,
+            ).catch(() => hasExited(child));
+        } catch {
+            stopping = Promise.resolve(hasExited(child));
+        }
+        return stopping;
+    };
     const survived = (message: string): StartedHostSurvivedError =>
         new StartedHostSurvivedError(
-            `${message}The host it started (PID ${childPid}) is still running and is `
-                + `recorded in the upgrade journal; the next ${retry} stops it and starts `
-                + "the host again.",
+            `${message}The host it started (PID ${childPid}) could not be confirmed stopped. `
+                + "Stop it before starting Vera again.",
             launched,
         );
+    const serving = (): HostLockRecord | undefined => {
+        try {
+            const inspection = inspectHostLockFileSync(lockPath);
+            if (inspection.state !== "valid") return undefined;
+            const record = inspection.record;
+            return record.build_id === expected && processIsAlive(record.pid)
+                && checkRecordIdentity(record) !== "mismatch" ? record : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const unregister = options.cancellation?.register(async () => {
+        const current = serving();
+        if (current !== undefined && (current.pid === childPid || child.exitCode === HOST_STARTUP_RACE_EXIT_CODE)) {
+            await settle();
+            return "started";
+        }
+        if (!(await stopLaunched())) throw survived("The host start was cancelled. ");
+        await settle();
+        const rival = serving();
+        return rival !== undefined && rival.pid !== childPid ? "started" : "stopped";
+    });
     const timeoutMs = options.publishTimeoutMs ?? DEFAULT_PUBLISH_TIMEOUT_MS;
     const deadline = Date.now() + timeoutMs;
     let published: HostLockRecord | undefined;
     try {
-        await recorder?.launched(launched);
+        await new Promise<void>((resolve, reject) => {
+            child.once("spawn", () => {
+                child.unref();
+                resolve();
+            });
+            child.once("error", reject);
+        });
+        if (launched === undefined) {
+            throw new Error(`The host from ${releaseRoot} has no process id after it started.`);
+        }
+        options.cancellation?.signal.throwIfAborted();
+        recording = recorder?.launched(launched);
+        await recording;
+        options.cancellation?.signal.throwIfAborted();
         while (Date.now() < deadline) {
             published = await liveHostRecord(lockPath);
+            options.cancellation?.signal.throwIfAborted();
             if (published?.build_id === expected) {
-                if (published.pid === childPid) {
-                    await settle();
-                    return;
-                }
-                // A rival on this build took the lock first and the child yielded to it.
-                if (child.exitCode === HOST_STARTUP_RACE_EXIT_CODE) {
+                if (published.pid === childPid || child.exitCode === HOST_STARTUP_RACE_EXIT_CODE) {
                     await settle();
                     return;
                 }
             }
             await waitFor(50);
+            options.cancellation?.signal.throwIfAborted();
         }
+        const waitingOnRival = !hasExited(child)
+            && published?.build_id === expected
+            && published.pid !== childPid;
+        const stopped = await stopLaunched();
+        if (stopped) await settle();
+        if (waitingOnRival && stopped) {
+            const rival = await liveHostRecord(lockPath);
+            if (rival?.build_id === expected && rival.pid !== childPid) return;
+        }
+        const shows = published === undefined
+            ? "no live host"
+            : `host PID ${published.pid} on ${describeBuild(published)}`
+                + (published.pid === childPid ? "" : `, not the host started here (PID ${childPid})`);
+        const message = `The host from ${releaseRoot} did not publish build ${expected} in `
+            + `${lockPath} within ${timeoutMs} ms; the lock shows ${shows}. `;
+        if (stopped) throw new Error(`${message}The host it started was stopped.`);
+        throw survived(message);
     } catch (error) {
-        // The host is running and the journal may not name it: stop it or report it.
+        if (error instanceof StartedHostSurvivedError) throw error;
+        if (options.cancellation?.signal.aborted) {
+            const outcome = await options.cancellation.cancel(options.cancellation.signal.reason);
+            if (outcome === "started") return;
+            throw error;
+        }
         if (await stopLaunched()) {
             await settle();
             throw error;
         }
         throw survived(`${error instanceof Error ? error.message : String(error)} `);
+    } finally {
+        unregister?.();
     }
-    // Still running at the deadline beside a same-build host: it never yielded.
-    const waitingOnRival = !hasExited(child)
-        && published?.build_id === expected
-        && published.pid !== childPid;
-    const stopped = await stopLaunched();
-    if (stopped) await settle();
-    if (waitingOnRival && stopped) {
-        const serving = await liveHostRecord(lockPath);
-        if (serving?.build_id === expected && serving.pid !== childPid) return;
-    }
-    const shows = published === undefined
-        ? "no live host"
-        : `host PID ${published.pid} on ${describeBuild(published)}`
-            + (published.pid === childPid ? "" : `, not the host started here (PID ${childPid})`);
-    const message = `The host from ${releaseRoot} did not publish build ${expected} in `
-        + `${lockPath} within ${timeoutMs} ms; the lock shows ${shows}. `;
-    if (stopped) throw new Error(`${message}The host it started was stopped.`);
-    throw survived(message);
 }
 
 export async function recoverInterruptedUpgrade(
@@ -717,6 +790,7 @@ async function stopRecordedHost(
         case "not_ours":
             return;
         case "unverified":
+            if (process.platform === "win32") throw new Error(`${unverifiedHostMessage(outcome)} Nothing was changed.`);
             throw new Error(
                 `Could not confirm PID ${host.pid} is the host an earlier install or `
                     + "rollback started (its start time is unreadable); left it running. "

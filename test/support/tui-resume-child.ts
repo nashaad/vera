@@ -63,6 +63,7 @@ export function createTuiResumeScenario(options: {
         agentId: "current-session-id",
         model: "current-model",
         mode: "review",
+        readBackgroundCommandCount: async () => 0,
         onDetach: () => {
             detached = true;
         },
@@ -149,6 +150,7 @@ export function createTuiResumeScenario(options: {
                     agentId: "target-session-id",
                     model: "resumed-model",
                     mode: "full_access",
+                    readBackgroundCommandCount: async () => 0,
                     initialUpdates: [{
                         type: "history",
                         entries: [{

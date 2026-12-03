@@ -7,6 +7,17 @@
     padding: var(--vera-space) calc(var(--vera-space) * 2) 0;
 }
 
+.nav-group {
+    margin-top: calc(var(--vera-space) * 2);
+}
+
+.nav-group-title {
+    width: 100%;
+    padding: var(--vera-space) calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font-size: calc(var(--vera-font-size) * 11 / 13);
+}
+
 .nav-row {
     display: flex;
     gap: calc(var(--vera-space) * 2.5);
@@ -49,6 +60,71 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.arc-saved-filters {
+    padding-left: calc(var(--vera-space) * 3);
+}
+
+.arc-saved-filter-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.arc-saved-filter-menu {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.arc-saved-filter-menu > button,
+.arc-saved-filter-menu [role="menu"] button {
+    padding: var(--vera-space) calc(var(--vera-space) * 1.5);
+    color: var(--vera-text-muted);
+    font: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.arc-saved-filter-menu > button:hover,
+.arc-saved-filter-menu [role="menu"] button:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.arc-saved-filter-menu [role="menu"] {
+    position: absolute;
+    z-index: 31;
+    right: 0;
+    background: var(--vera-surface-menu);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    box-shadow: var(--vera-shadow);
+}
+
+.arc-saved-filter-dialog {
+    position: fixed;
+    z-index: 30;
+    inset: 15% auto auto 50%;
+    width: min(calc(var(--vera-space) * 100), calc(100% - var(--vera-space) * 4));
+    max-height: 70%;
+    padding: calc(var(--vera-space) * 4);
+    overflow-y: auto;
+    color: var(--vera-text);
+    background: var(--vera-surface);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-lg);
+    box-shadow: var(--vera-shadow);
+    transform: translateX(-50%);
+}
+
+.arc-saved-filter-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
 }
 
 .nav-count {

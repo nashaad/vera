@@ -62,6 +62,11 @@ export interface ProviderCatalog {
     readonly id: string;
     readonly label: string;
     readonly refreshedAt?: string;
+    readonly lastAttempt?: {
+        readonly at: string;
+        readonly outcome: "success" | "failure";
+        readonly hasSavedList: boolean;
+    };
 }
 
 export interface ModelSettings {
@@ -77,7 +82,6 @@ export interface ModelSettings {
     readonly contextWindow?: number;
     readonly subagentDefault?: SubagentDefault;
     readonly reviewerDefault?: ReviewerDefault;
-    // Only the host's own answer lists connected providers.
     readonly providers?: readonly ProviderCatalog[];
 }
 
@@ -129,14 +133,20 @@ export function parseModelSettingsReply(value: Fields): ModelSettingsReply | und
     return { requestId, settings, pending: value.pending === true };
 }
 
-// The session answers a model or effort change before the host adds the catalog: that answer lists no
-// models and a bare entry for the current one, and the full reply follows. Taking it as is would hide
-// the effort pill for a frame, so a reply with an empty catalog keeps the lists already shown.
+// Direct get_model_settings replies are complete, including a genuinely empty catalog.
 export function mergeModelSettingsReply(previous: ModelSettingsReply | undefined, reply: ModelSettingsReply): ModelSettingsReply {
-    if (previous === undefined || reply.settings.catalog.length > 0 || previous.settings.catalog.length === 0) return reply;
+    if (previous === undefined || reply.requestId.startsWith("desktop-models-")
+        || reply.settings.catalog.length > 0 || previous.settings.catalog.length === 0) return reply;
     return {
         ...reply,
-        settings: { ...reply.settings, shortlist: previous.settings.shortlist, catalog: previous.settings.catalog },
+        settings: {
+            ...reply.settings,
+            shortlist: previous.settings.shortlist,
+            catalog: previous.settings.catalog,
+            refreshableProviders: previous.settings.refreshableProviders,
+            ...(reply.settings.providers === undefined && previous.settings.providers !== undefined
+                ? { providers: previous.settings.providers } : {}),
+        },
     };
 }
 
@@ -270,7 +280,14 @@ function parseProviders(value: unknown): readonly ProviderCatalog[] | undefined 
         const label = str(raw.label);
         if (id === undefined || label === undefined) continue;
         const refreshedAt = str(raw.refreshedAt);
-        parsed.push({ id, label, ...(refreshedAt === undefined ? {} : { refreshedAt }) });
+        const attempt = raw.lastAttempt;
+        const at = isRecord(attempt) ? str(attempt.at) : undefined;
+        const lastAttempt: ProviderCatalog["lastAttempt"] = isRecord(attempt) && at !== undefined
+            && (attempt.outcome === "success" || attempt.outcome === "failure")
+            && typeof attempt.hasSavedList === "boolean"
+            ? { at, outcome: attempt.outcome, hasSavedList: attempt.hasSavedList } : undefined;
+        parsed.push({ id, label, ...(refreshedAt === undefined ? {} : { refreshedAt }),
+            ...(lastAttempt === undefined ? {} : { lastAttempt }) });
     }
     return parsed;
 }

@@ -6,7 +6,8 @@ import { addOwnerCapture, closeOwnerCommand, startDraftCaptureOwner } from "../c
 import { readExtensions } from "../customize/desktop-extensions.ts";
 import { useRouter } from "../pages/router.tsx";
 import type { DesktopMenuItem } from "../protocol/extensions.ts";
-import { useActiveSession } from "../session/activeSession.ts";
+import { sessionForPlacement, useActiveSession } from "../session/activeSession.ts";
+import { useWorkbench } from "../workbench/context.tsx";
 import { desktopExtensions, subscribeDesktopExtensions } from "./state.ts";
 import { browserCommandAvailable } from "./browser-command-rules.ts";
 
@@ -20,13 +21,16 @@ export function BrowserCommands({ hasPage, onError, frameName }: BrowserCommands
     const extensions = useSyncExternalStore(subscribeDesktopExtensions, desktopExtensions);
     const session = useActiveSession();
     const router = useRouter();
+    const rightPane = useWorkbench().layout.locations.rightPane;
+    const primary = sessionForPlacement(router.route, session, rightPane);
+    const sessionPending = router.route.kind === "session" && primary === undefined;
     const latestRouter = useRef(router);
     latestRouter.current = router;
     const [running, setRunning] = useState(false);
     const run = async (item: DesktopMenuItem): Promise<void> => {
         if (window.veraDesktop === undefined) return;
-        if (router.route.kind === "session" && session?.agentId !== router.route.agentId) return;
-        const owner = router.route.kind === "session" ? session?.agentId : undefined;
+        if (sessionPending) return;
+        const owner = primary?.agentId;
         if (!browserCommandAvailable(item, owner !== undefined, frameName)) return;
         const draftRoute = router.route.kind === "home" ? router.route : undefined;
         const draft = owner === undefined ? startDraftCaptureOwner(draftRoute?.folder, draftRoute) : undefined;
@@ -59,7 +63,7 @@ export function BrowserCommands({ hasPage, onError, frameName }: BrowserCommands
         }
     };
     return extensions?.filter((entry) => entry.enabled).flatMap((entry) => entry.menus.browser ?? []).map((item) => (
-        <button key={item.command} type="button" className="icon-button" aria-label={item.title} title={item.title} aria-pressed={running} disabled={!hasPage || running || (router.route.kind === "session" && session?.agentId !== router.route.agentId) || !browserCommandAvailable(item, router.route.kind === "session" && session?.agentId === router.route.agentId, frameName)} onClick={() => void run(item)}>
+        <button key={item.command} type="button" className="icon-button" aria-label={item.title} title={item.title} aria-pressed={running} disabled={!hasPage || running || sessionPending || !browserCommandAvailable(item, primary !== undefined, frameName)} onClick={() => void run(item)}>
             {item.icon === "pointer" ? <PointerIcon /> : null}
         </button>
     ));

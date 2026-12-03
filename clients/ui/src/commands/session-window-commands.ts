@@ -1,4 +1,5 @@
 import { sessionPlace, type Route, type SessionRoute } from "../pages/routes.ts";
+import type { LayoutState } from "../layout/model.ts";
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { BackgroundCommandCountResult } from "../protocol/backgroundCommands.ts";
@@ -15,6 +16,7 @@ import { SESSION_COMMANDS } from "./session-commands.ts";
 
 export interface SessionWindowDeps {
     readonly navigate: (route: Route) => void;
+    readonly leaveSession: (contentId: string) => void;
     // The route of the session that started the given one, if the session list knows it.
     readonly parentRoute: (agentId: string) => SessionRoute | undefined;
     readonly bridge: () => DesktopBridge | undefined;
@@ -40,6 +42,11 @@ export const SESSION_ROW_COMMANDS = {
     clone: "sessions.clone",
     close: "sessions.close",
 } as const;
+
+export function sessionViewPlacement(layout: LayoutState, contentId: string): "center" | "rightPane" | undefined {
+    if (layout.center?.id === contentId) return "center";
+    return layout.tabs.some((tab) => tab.id === contentId) ? "rightPane" : undefined;
+}
 
 export function sessionTarget(args: unknown): SessionTarget | undefined {
     if (typeof args !== "object" || args === null) return undefined;
@@ -79,13 +86,14 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
         });
     };
     const finishClose = (bridge: DesktopBridge, target: SessionTarget): void => {
-        const leave = activeSession()?.agentId === target.agentId;
+        const session = activeSession();
+        const leave = session?.agentId === target.agentId ? session.contentId : undefined;
         void bridge.closeSession(target.agentId).then((result) => {
             if (!result.ok) {
                 showToast(result.reason, "danger");
                 return;
             }
-            if (leave) deps.navigate({ kind: "home" });
+            if (leave !== undefined) deps.leaveSession(leave);
             showToast("Session closed", "success");
         });
     };

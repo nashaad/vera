@@ -1,3 +1,5 @@
+import { windowsReleaseLaunch } from "../../release/wrappers.ts";
+import { releaseLaunchWarning } from "../release-launch-warning.ts";
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -5,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { signalVerifiedProcessGroup } from "../../process-group.ts";
+import { stopWindowsProcessTree } from "../../windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 import {
     childReleaseRoot,
     RELEASE_WORKER_NAME,
@@ -18,13 +22,13 @@ import type { RunHeadlessLoopData } from "../../engine/loop-services.ts";
 import type { RunHeadlessLoopServices } from "../../engine/loop-services.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
 import type { EngineCommand } from "../../engine/timeline-control.ts";
-import type { EngineEvent } from "../../engine/events.ts";
+import type { EngineEvent, ModelRequestEvent } from "../../engine/events.ts";
 import type { ModelReasoningEffort, StopCause } from "../../model/types.ts";
 import type { SessionStore } from "../../store/session-store.ts";
 import { sessionRecordForWire } from "../../store/session-record-projection.ts";
-import type { RegisteredTool } from "../../tools/types.ts";
+import type { RegisteredTool, RegisteredToolDefinition } from "../../tools/types.ts";
 import type { ToolRuntime } from "../../tools/runtime.ts";
-import type { ManagedProcessObservationHandlers } from "../../tools/process-runtime.ts";
+import type { ManagedBackgroundCommand, ManagedProcessObservationHandlers, ManagedProcessSnapshot } from "../../tools/process-runtime.ts";
 import { createChildObservationTracker } from "./process-observations.ts";
 import { superviseWorker, type SupervisorHandle } from
     "../worker-supervisor-handle.ts";
@@ -65,7 +69,7 @@ export interface StartWorkerOptions {
     readonly processObservations?: ManagedProcessObservationHandlers;
     readonly deadlineMs?: number;
     readonly onUpdate?: (update: AgentUpdate, ownerId?: string) => void;
-    readonly onProcessCountChanged?: (ownerId: string, count: number) => void;
+    readonly onProcessCountChanged?: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     readonly command?: readonly string[];
     readonly cwd?: string;
     readonly env?: Readonly<Record<string, string>>;
@@ -81,6 +85,8 @@ export interface WorkerHandle {
     send(command: EngineCommand): void;
     injectEvent(event: EngineEvent): void;
     pushState(state: LoopState): void;
+    currentModelRequest(signal: AbortSignal): Promise<ModelRequestEvent | undefined>;
+    backgroundCommands?(ownerId: string, action: "list" | "read" | "stop", processId?: string): Promise<readonly ManagedBackgroundCommand[] | ManagedProcessSnapshot | null>;
     readonly outcome: Promise<WorkerOutcome>;
     // Resolves true only when the worker reports the flag seen (or the latch released) before the timeout.
     confirmBlock(timeoutMs: number): Promise<boolean>;
@@ -144,8 +150,14 @@ export function residentWorkerEntrypoint(): string {
 
 export function residentWorkerSpawnCommand(
     releaseRoot: string | undefined = childReleaseRoot(),
+    platform: NodeJS.Platform = process.platform,
+    warn?: (message: string) => void,
 ): readonly string[] {
     if (releaseRoot !== undefined) {
+        if (platform === "win32") {
+            const spec = windowsReleaseLaunch(releaseRoot, "worker", [], residentWorkerEntrypoint(), { warn });
+            return [spec.executable, ...spec.args];
+        }
         const packed = releaseBinaryPath(RELEASE_WORKER_NAME, releaseRoot);
         if (existsSync(packed)) return [packed];
     }
@@ -176,13 +188,14 @@ export function startSeededWorker(
 export async function startWorker(
     options: StartWorkerOptions,
 ): Promise<WorkerHandle> {
-    const command = options.command ?? residentWorkerSpawnCommand();
+    const command = options.command ?? residentWorkerSpawnCommand(undefined, process.platform, releaseLaunchWarning(options.home));
     const [executable, ...args] = command;
     const startedAt = new Date().toISOString();
     const child: ChildProcess = spawn(executable as string, args, {
         argv0: "vera-worker",
         stdio: ["pipe", "pipe", "inherit"],
         detached: true,
+        ...backgroundWindowsSpawnOptions(),
         ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
         ...(options.env === undefined
             ? {}
@@ -269,7 +282,7 @@ export async function startWorker(
         onProcessStarted: (pid, processStartedAt) => supervisor?.watchProcessGroup(pid, processStartedAt),
         onProcessSettled: (pid) => supervisor?.forgetProcessGroup(pid),
         ...(observationHandlers === undefined ? {} : { processObservations: observationHandlers }),
-        onProcessCountChanged: (ownerId, count) => options.onProcessCountChanged?.(ownerId, count),
+        onProcessCountChanged: (ownerId, count, oldestStartedAt) => options.onProcessCountChanged?.(ownerId, count, oldestStartedAt),
         onBlockAck: (ack) => settleBlockAck(ack),
     });
 
@@ -298,6 +311,7 @@ export async function startWorker(
         startedAt,
         deadlineMs: options.deadlineMs ?? NO_DEADLINE,
         processGroup: true,
+        home: options.home,
     });
 
     if (!options.store.isMaterialized() && options.session.lineCount === 1) {
@@ -341,20 +355,7 @@ export async function startWorker(
         ...(options.extensionTools === undefined
             ? {}
             : {
-                extensionToolDefinitions: options.extensionTools.map(
-                    (tool) => ({
-                        definition: tool.definition,
-                        ...(tool.invocation === undefined
-                            ? {}
-                            : { invocation: tool.invocation }),
-                        ...(tool.agents === undefined
-                            ? {}
-                            : { agents: tool.agents }),
-                        ...(tool.commandInput === undefined
-                            ? {}
-                            : { commandInput: tool.commandInput }),
-                    }),
-                ),
+                extensionToolDefinitions: options.extensionTools.map(workerToolDefinition),
             }),
     });
 
@@ -369,6 +370,22 @@ export async function startWorker(
         send: (command_: EngineCommand) => server.sendCommand(command_),
         injectEvent: (event: EngineEvent) => server.injectEvent(event),
         pushState: (state: LoopState) => server.pushState(state),
+        currentModelRequest: async (signal) => {
+            if (finishing || reported !== null) return undefined;
+            try {
+                const result = await pipe.request(
+                    { method: "session.currentModelRequest" },
+                    AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+                );
+                return result === null ? undefined : result as ModelRequestEvent;
+            } catch {
+                return undefined;
+            }
+        },
+        backgroundCommands: async (ownerId, action, processId) => await pipe.request(
+            { method: "process.background", ownerId, action, ...(processId === undefined ? {} : { processId }) },
+            AbortSignal.timeout(action === "stop" ? 3_500 : 1_000),
+        ) as readonly ManagedBackgroundCommand[] | ManagedProcessSnapshot | null,
         outcome,
         confirmBlock: (timeoutMs: number) => askBlock("session.confirmBlock", timeoutMs),
         releaseBlock: (timeoutMs: number) => askBlock("session.release", timeoutMs),
@@ -377,6 +394,10 @@ export async function startWorker(
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs),
         kill(): void {
             supervisor?.killNow();
+            if (process.platform === "win32") {
+                if (child.exitCode === null && child.signalCode === null) stopWindowsProcessTree(pid);
+                return;
+            }
             const result = signalVerifiedProcessGroup({ pid, started_at: startedAt }, "SIGKILL");
             if (result !== "sent") {
                 try {
@@ -385,6 +406,17 @@ export async function startWorker(
                 }
             }
         },
+    };
+}
+
+export function workerToolDefinition(tool: RegisteredTool): RegisteredToolDefinition {
+    return {
+        definition: tool.definition,
+        ...(tool.invocation === undefined ? {} : { invocation: tool.invocation }),
+        ...(tool.agents === undefined ? {} : { agents: tool.agents }),
+        ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
+        ...(tool.permissionOperation === undefined ? {} : { permissionOperation: tool.permissionOperation }),
+        ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),
     };
 }
 

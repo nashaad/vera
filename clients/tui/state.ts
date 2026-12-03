@@ -1,4 +1,5 @@
 import { workedDividerText } from "./worked-divider.ts";
+import { parseMessageAllFacts, type MessageAll } from "../shared/message-all-facts.ts";
 import { droppedCompactionNotice, failedDropNotice } from "../shared/compaction-notice.ts";
 import { toolExitCode, toolExitSummary, toolFailed } from "../shared/tool-exit.ts";
 import { stopCauseText } from "../shared/stop-cause-text.ts";
@@ -169,6 +170,7 @@ export interface TuiTextTranscriptEntry {
     readonly autoApprovals?: readonly TuiAutoApproval[];
     // A group restarted under a review row; history never has it, so comparisons skip it.
     readonly reviewSplit?: boolean;
+    readonly delivery?: { readonly id: string; readonly late: boolean; readonly messageAll?: true };
 }
 
 export interface TuiAutoApproval {
@@ -204,6 +206,7 @@ export interface TuiQueuedPrompt {
 
 export interface TuiState {
     readonly entries: readonly TuiTranscriptEntry[];
+    readonly sessionId?: string;
     /** What `thread.entries()` hands extensions; kept apart from the rendered rows. */
     readonly threadFacts?: ThreadFacts;
     /** The stored transcript loaded so far; live rows stay out of it. */
@@ -213,6 +216,9 @@ export interface TuiState {
     readonly knownUserTexts?: readonly string[];
     readonly knownUserPrompts?: readonly HistoryUserPrompt[];
     readonly working: boolean;
+    readonly finishedReply?: boolean;
+    readonly replyStreaming?: boolean;
+    readonly lateSubagentUpdates?: { readonly count: number; readonly attention: number };
     readonly transcriptStarted?: boolean;
     readonly reopenedTurnFinishedAt?: number;
     readonly queuedPrompts: readonly TuiQueuedPrompt[];
@@ -338,6 +344,9 @@ export function beginTuiTurn(
         ...state,
         entries: [...state.entries, userEntry(prompt, attachments, dimmedPrefix)],
         working: true,
+        finishedReply: false,
+        replyStreaming: false,
+        lateSubagentUpdates: undefined,
         transcriptStarted: true,
     };
 }
@@ -345,6 +354,9 @@ export function beginTuiTurn(
 export function queueTuiPrompt(state: TuiState, prompt: string): TuiState {
     return {
         ...state,
+        finishedReply: false,
+        replyStreaming: false,
+        lateSubagentUpdates: undefined,
         queuedPrompts: [
             ...state.queuedPrompts,
             { content: prompt, state: "held" as const },
@@ -364,6 +376,9 @@ export function beginNextQueuedTuiTurn(state: TuiState): TuiState {
         working: true,
         transcriptStarted: true,
         queuedPrompts,
+        finishedReply: false,
+        replyStreaming: false,
+        lateSubagentUpdates: undefined,
     };
 }
 
@@ -399,6 +414,19 @@ export function renderTuiQueuedPrompt(state: TuiState): string {
     const remaining = state.queuedPrompts.length - 1;
     const phase = prompt.state === "released" ? "sending" : "queued";
     return `${phase} · ${compact}${remaining === 0 ? "" : ` · +${remaining}`}`;
+}
+
+export function isLateSubagentUpdate(state: TuiState, update: AgentUpdate): boolean {
+    return update.type === "task_notification"
+        && state.finishedReply === true
+        && update.sourceKind !== "extension"
+        && parseMessageAllFacts("facts" in update ? update.facts : undefined) === undefined
+        && update.kind !== "peer"
+        && !state.entries.some((entry) => entry.kind !== "diff" && entry.delivery?.id === update.deliveryId);
+}
+
+export function clearLateSubagentUpdates(state: TuiState): TuiState {
+    return state.lateSubagentUpdates === undefined ? state : { ...state, lateSubagentUpdates: undefined };
 }
 
 export function applyAgentUpdate(state: TuiState, update: AgentUpdate): TuiState {
@@ -519,13 +547,13 @@ function rebuildStoredEntries(
     preserveStreaming: boolean,
 ): readonly TuiTranscriptEntry[] {
     const canonical = applyToolDetailPreference(
-        toTuiTranscriptEntries(wireEntries, reopenedTurnFinishedAt),
+        toTuiTranscriptEntries(wireEntries, reopenedTurnFinishedAt, undefined, state.sessionId),
         state.toolDetailsExpanded,
     );
     const base = preserveStreaming
         ? withLiveRowContent(canonical, state.entries)
         : preserveLiveReviewEntries(state.entries, canonical);
-    const combined = [...base, ...liveTail];
+    const combined = [...preserveDeliveryLabels(base, state.entries), ...liveTail];
     return settleTrailingThoughts(foldAdjacentThoughts(hoistStrandedThoughts(combined)));
 }
 
@@ -619,6 +647,9 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
     if (update.type === "prompt_queue") {
         return {
             ...state,
+            ...(update.queue.prompts.length > 0 ? {
+                finishedReply: false, replyStreaming: false, lateSubagentUpdates: undefined,
+            } : {}),
             queuedPrompts: update.queue.prompts.map(toTuiQueuedPrompt),
             queueDraining: update.queue.draining,
         };
@@ -630,7 +661,9 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
         return { ...next, modelActivity: update };
     }
     if (update.type === "assistant_delta") {
-        return clearModelActivity(appendAssistantText(state, update.text));
+        return clearModelActivity(appendAssistantText({
+            ...state, replyStreaming: state.replyStreaming === true || update.text.trim().length > 0,
+        }, update.text));
     }
     if (update.type === "assistant_thinking") {
         return clearModelActivity(appendThinkingText(state, update.text));
@@ -647,6 +680,7 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
             );
         return {
             ...clearModelActivity(state),
+            replyStreaming: false,
             ...(state.autoApprovals === undefined ? {} : {
                 autoApprovals: pairAutoApproval(state.autoApprovals, update.tool, update.args),
             }),
@@ -746,6 +780,10 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
                 state.toolDetailsExpanded,
             )),
             working: false,
+            finishedReply: state.finishedReply === true || (state.replyStreaming === true
+                && update.outcome !== "aborted" && update.outcome !== "error" && update.empty !== true
+                && update.error === undefined && update.classifierFailure === undefined),
+            replyStreaming: false,
             transcriptStarted: true,
             autoApprovals: undefined,
             unansweredReviewTool: undefined,
@@ -834,12 +872,19 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
         };
     }
     if (update.type === "task_notification") {
-        return appendEntry(state, deliveryEntry(
-            update.sourceAgentId,
-            update.kind ?? "completion",
-            update.content,
-            update.sourceKind,
-        ));
+        if (state.entries.some((entry) => entry.kind !== "diff" && entry.delivery?.id === update.deliveryId)) {
+            return state;
+        }
+        const late = isLateSubagentUpdate(state, update);
+        const counts = state.lateSubagentUpdates ?? { count: 0, attention: 0 };
+        return appendEntry({
+            ...state,
+            ...(late ? { lateSubagentUpdates: {
+                count: counts.count + 1,
+                attention: counts.attention + (update.kind === "attention" ? 1 : 0),
+            } } : {}),
+        }, deliveryEntry(update.sourceAgentId, update.kind ?? "completion", update.content,
+            update.sourceKind, update.deliveryId, late, parseMessageAllFacts("facts" in update ? update.facts : undefined), state.sessionId));
     }
     if (update.type === "notice" && update.facts !== undefined) return state;
     if (update.type === "notice" && update.key === "inbox") {
@@ -883,16 +928,20 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
             : update.entries.findLast((entry) => entry.kind !== "harness")
                 ?.turnTiming?.finishedAt;
         const canonicalEntries = applyToolDetailPreference(
-            toTuiTranscriptEntries(update.entries, reopenedTurnFinishedAt, state.thinkingExpanded),
+            toTuiTranscriptEntries(update.entries, reopenedTurnFinishedAt, state.thinkingExpanded, state.sessionId),
             state.toolDetailsExpanded,
         );
         return withLiveThinking({
             ...state,
             transcriptStarted: state.transcriptStarted === true || update.entries.length > 0,
             reopenedTurnFinishedAt,
+            finishedReply: state.transcriptStarted !== true && !state.working
+                && (update.status === undefined || update.status === "idle")
+                && (update.promptQueue?.prompts.length ?? 0) === 0
+                ? historyHasFinishedReply(update.entries) : state.finishedReply,
             entries: withEarlierHistoryRow(settleTrailingThoughts(foldAdjacentThoughts(
                 hoistStrandedThoughts(
-                    preserveLiveReviewEntries(state.entries, canonicalEntries),
+                    preserveDeliveryLabels(preserveLiveReviewEntries(state.entries, canonicalEntries), state.entries, true),
                 ),
             )), state.earlierHistory),
             ...(update.context === undefined
@@ -928,6 +977,9 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
             ...state,
             transcriptStarted: true,
             working: true,
+            finishedReply: false,
+            replyStreaming: false,
+            lateSubagentUpdates: undefined,
             modelActivity: undefined,
         };
         if (userEntryShows(state.entries.at(-1), update.content, update.attachments)) {
@@ -1193,7 +1245,7 @@ function applyCompaction(
         return appendTuiNotice(
             state,
             droppedNotice ?? ("Earlier messages were summarized. They are still shown here, but "
-                + "the model now sees the summary instead."),
+                + "the model now sees a summary and selected excerpts instead."),
         );
     }
     if (update.outcome === "not_needed") {
@@ -1772,6 +1824,9 @@ export function renderTuiEntry(entry: TuiTranscriptEntry): StyledText {
     }
     if (entry.kind === "extension_label") {
         return new StyledText([bold(fg(TUI_ACCENT)(entry.text))]);
+    }
+    if (entry.kind === "notification" && entry.delivery?.messageAll === true) {
+        return new StyledText([fg(TUI_TEXT)(entry.text)]);
     }
     if (entry.kind === "review") {
         return new StyledText(renderTuiReview(entry.text));
@@ -2931,6 +2986,7 @@ function toTuiTranscriptEntries(
     entries: readonly TranscriptEntry[],
     reopenedTurnFinishedAt?: number,
     thinkingExpanded?: boolean,
+    sessionId?: string,
 ): TuiTranscriptEntry[] {
     let converted: TuiTranscriptEntry[] = [];
     const withheld = withheldToolEntries(entries);
@@ -3003,7 +3059,7 @@ function toTuiTranscriptEntries(
             }, entry));
         } else if (!blankAssistant) {
             converted = [...converted, withStoreEntryId(
-                toSingleTuiTranscriptEntry(entry),
+                toSingleTuiTranscriptEntry(entry, sessionId),
                 entry,
             )];
         }
@@ -3051,6 +3107,7 @@ export function transcriptMessageId(
 
 function toSingleTuiTranscriptEntry(
     entry: Exclude<TranscriptEntry, { kind: "tool" | "tool_result" | "reasoning" }>,
+    sessionId?: string,
 ): TuiTranscriptEntry {
     if (entry.kind === "error" && entry.outcome !== "aborted") {
         const stopText = stopCauseText(entry.stopCause);
@@ -3111,7 +3168,7 @@ function toSingleTuiTranscriptEntry(
         return hookContextEntry(entry.phase, entry.source, entry.display);
     }
     if (entry.kind === "delivery") {
-        return deliveryEntry(entry.sourceAgentId, entry.deliveryKind, entry.content, entry.sourceKind);
+        return deliveryEntry(entry.sourceAgentId, entry.deliveryKind, entry.content, entry.sourceKind, entry.deliveryId, false, parseMessageAllFacts("facts" in entry ? entry.facts : undefined), sessionId);
     }
     if (entry.kind === "user") return userEntry(entry.text, entry.attachments);
     if (entry.kind === "assistant") return entry;
@@ -3124,15 +3181,60 @@ function deliveryEntry(
     kind: "attention" | "completion" | "peer",
     content: string,
     sourceKind: "extension" | undefined,
+    deliveryId: string,
+    late: boolean,
+    messageAll?: MessageAll,
+    sessionId?: string,
 ): TuiTextTranscriptEntry {
-    const text = sourceKind === "extension"
+    if (messageAll !== undefined) {
+        const label = messageAll.origin === "session" && messageAll.sessionId !== undefined && messageAll.sessionId === sessionId
+            ? "Sent to all"
+            : `From ${messageAll.origin === "work" ? "Work" : messageAll.origin === "new_chat" ? "New Chat" : messageAll.from}, sent to all`;
+        return { kind: "notification", text: `${label}\n${content}`, delivery: { id: deliveryId, late: false, messageAll: true } };
+    }
+    const text = late && kind === "attention"
+        ? `Subagent update after the reply, may be out of date\n${sourceAgentId}:\n${content}`
+        : late && kind === "completion"
+        ? `Subagent completion after the reply\n${sourceAgentId}:\n${content}`
+        : sourceKind === "extension"
         ? content
         : kind === "peer"
         ? `Message from ${sourceAgentId}`
         : kind === "attention"
         ? `Async subagent ${sourceAgentId} needs attention:\n${content}`
         : `Async subagent ${sourceAgentId}:\n${content}`;
-    return { kind: "notification", text };
+    return { kind: "notification", text, delivery: { id: deliveryId, late } };
+}
+
+function preserveDeliveryLabels(
+    canonical: readonly TuiTranscriptEntry[],
+    current: readonly TuiTranscriptEntry[],
+    retainMissing = false,
+): readonly TuiTranscriptEntry[] {
+    const late = new Map<string, TuiTextTranscriptEntry>();
+    for (const entry of current) {
+        if (entry.kind !== "diff" && entry.delivery?.late === true) {
+            late.set(entry.delivery.id, entry);
+        }
+    }
+    if (late.size === 0) return canonical;
+    const missing = retainMissing ? new Map(late) : undefined;
+    const rebuilt = canonical.map((entry) => {
+        if (entry.kind === "diff" || entry.delivery === undefined) return entry;
+        const live = late.get(entry.delivery.id);
+        if (live === undefined) return entry;
+        missing?.delete(entry.delivery.id);
+        return { ...entry, text: live.text, delivery: live.delivery };
+    });
+    return missing === undefined || missing.size === 0
+        ? rebuilt
+        : [...rebuilt, ...missing.values()];
+}
+
+function historyHasFinishedReply(entries: readonly TranscriptEntry[]): boolean {
+    const lastPrompt = entries.findLastIndex((entry) => entry.kind === "user");
+    return entries.slice(lastPrompt + 1).some((entry) => entry.kind === "assistant"
+        && entry.text.trim().length > 0 && entry.turnTiming?.finishedAt !== undefined);
 }
 
 // Mirrors a withheld call rebuilt from history, so the refresh moves nothing.

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, fstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -60,7 +60,7 @@ test("@core rewriting the cwd changes line 1 only and every loader sees the new 
     expect(afterHeader(path).equals(body)).toBe(true);
     expect(headerOf(path)).toEqual({ ...originalHeader, cwd: target });
     expect(Object.keys(headerOf(path))).toEqual(Object.keys(originalHeader));
-    expect(statSync(path).mode & 0o7777).toBe(0o640);
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o7777).toBe(0o640);
     expect(readdirSync(directory)).toEqual(["moved.jsonl"]);
     const reopened = await SessionStore.open(path);
     expect(reopened.header.cwd).toBe(target);
@@ -86,6 +86,29 @@ test("a body larger than the copy buffer and a body of one record both copy byte
         expect(afterHeader(path).equals(body)).toBe(true);
         expect(readdirSync(directory).some((entry) => entry.endsWith(".moving"))).toBe(false);
     }
+});
+
+test.skipIf(process.platform !== "darwin")("the source handle is closed before replacement", async () => {
+    const directory = temporaryDirectory();
+    const { path } = await sessionWithBody(directory, "closed", 1);
+    const source = statSync(path);
+    let checked = false;
+
+    await rewriteSessionCwd(path, join(directory, "project"), {
+        beforeReplace: async () => {
+            const openSource = readdirSync("/dev/fd").some((name) => {
+                try {
+                    const current = fstatSync(Number(name));
+                    return current.dev === source.dev && current.ino === source.ino;
+                } catch {
+                    return false;
+                }
+            });
+            expect(openSource).toBe(false);
+            checked = true;
+        },
+    });
+    expect(checked).toBe(true);
 });
 
 test("a failure before the replace leaves the original untouched and removes the temporary copy", async () => {

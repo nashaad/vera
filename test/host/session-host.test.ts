@@ -6,6 +6,9 @@ import { join } from "node:path";
 
 import { createConsumerRegistry } from "../../src/host/consumers.ts";
 import { InboxDeliveryCoordinator } from "../../src/host/inbox-delivery.ts";
+import { messageSessions } from "../../src/host/message-sessions.ts";
+import { sessionRows } from "../../clients/ui/src/protocol/sessions.ts";
+import { messageAllRecipients, messageAllReport } from "../../clients/ui/src/session/messageAll.ts";
 import { startSessionHost } from "../../src/host/session-host.ts";
 import { StartupFindings } from "../../src/host/startup-findings.ts";
 import { defaultHostLogPath, type HostLog } from "../../src/host/host-log.ts";
@@ -130,6 +133,41 @@ test("a session host persists and restores sessions without a public listener", 
         ]);
         expect(existsSync(join(home, "runtime", "host.sock"))).toBe(false);
         expect(existsSync(join(home, "runtime", "host.json"))).toBe(false);
+    } finally {
+        await opened?.close();
+        await rm(home, { recursive: true, force: true });
+    }
+});
+
+test("@core message all reports a session closed after the client snapshot as not open", async () => {
+    const home = await mkdtemp(join(tmpdir(), "vera-session-host-message-all-"));
+    let opened: Awaited<ReturnType<typeof openSessionHost>> | undefined;
+    try {
+        opened = await openSessionHost(home);
+        const retained = await opened.host.handlers.createAgent({ workspace: home });
+        const unused = await opened.host.handlers.createAgent({ workspace: home });
+        expect((await opened.host.handlers.renameSession(retained.id, "Retained")).status).toBe("renamed");
+        await opened.host.registry.agents.get(retained.id)!.store.appendMessage({
+            role: "user", content: [{ type: "text", text: "Prepare the deck" }],
+        });
+        const before = await opened.host.handlers.listAgents();
+        const selected = messageAllRecipients(sessionRows({ agents: before }));
+        expect(selected.map((row) => row.id)).toContain(retained.id);
+        expect(selected.map((row) => row.id)).not.toContain(unused.id);
+        expect((await opened.host.handlers.closeAgent(retained.id)).status).toBe("closed");
+        expect((await opened.host.handlers.closeAgent(unused.id)).status).toBe("closed");
+        const after = await opened.host.handlers.listAgents();
+        expect(after.find((row) => row.id === retained.id)?.live).toBe(false);
+        expect(after.find((row) => row.id === unused.id)).toBeUndefined();
+        let appended = false;
+        const results = await messageSessions({
+            type: "message_sessions", request_id: "stale", session_ids: selected.map((row) => row.id),
+            text: "Ahoy", origin: { type: "work" },
+        }, after, async () => { appended = true; });
+        expect(results).toEqual([{ session_id: retained.id, outcome: "not_open" }]);
+        const report = messageAllReport(selected, { ok: true, results });
+        expect("failures" in report && report.failures.map((row) => row.reason)).toEqual(["No longer open."]);
+        expect(appended).toBe(false);
     } finally {
         await opened?.close();
         await rm(home, { recursive: true, force: true });

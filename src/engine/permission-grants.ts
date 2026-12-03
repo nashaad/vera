@@ -39,6 +39,11 @@ const PREDICATE_FIELDS = [
 ] as const;
 
 const VERBS = ["read", "write", "delete", "unknown"];
+const TOOL_SCOPED_GRANT_OPERATIONS: ReadonlySet<string> = new Set(["data.write"]);
+
+export function isToolScopedGrantOperation(operation: string): boolean {
+    return TOOL_SCOPED_GRANT_OPERATIONS.has(operation);
+}
 
 export function applyPermissionGrant(
     decision: PermissionActionDecision,
@@ -187,6 +192,9 @@ function grantProposalForAction(
             kind: "action",
             when: {
                 operation: action.operation,
+                ...(isToolScopedGrantOperation(action.operation)
+                    ? { tool: action.tool }
+                    : {}),
                 ...(grantNamesHost(action)
                     ? { host: action.host as string }
                     : {}),

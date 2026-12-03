@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { useRouter } from "../pages/router.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { tabDots, useMarkedKinds } from "../workbench/tabDots.ts";
 import { pageTabs } from "./store.ts";
@@ -9,10 +10,12 @@ import { pageTabs } from "./store.ts";
 export function PagePaneSync() {
     const pane = useWorkbench().layout.locations.rightPane;
     const open = pane.tabs;
+    const center = useRouter().workbench.layout.center?.id;
     const seen = useRef(new Set<string>());
     const seenKinds = useRef(new Set<string>());
     useEffect(() => {
         const ids = new Set(open.map((tab) => tab.id));
+        if (center !== undefined) ids.add(center);
         for (const id of ids) seen.current.add(id);
         const gone = [...seen.current].filter((id) => !ids.has(id));
         for (const id of gone) seen.current.delete(id);
@@ -21,7 +24,7 @@ export function PagePaneSync() {
         const kinds = new Set(open.map((tab) => tab.container.id));
         tabDots.clear([...seenKinds.current].filter((kind) => !kinds.has(kind)));
         seenKinds.current = kinds;
-    }, [open]);
+    }, [open, center]);
 
     const marked = useMarkedKinds();
     const shownKind = pane.visible ? pane.activeTab?.container.id : undefined;

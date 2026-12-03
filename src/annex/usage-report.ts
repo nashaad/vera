@@ -48,17 +48,22 @@ export interface UsageTotals {
 
 export type UsageTimelineBucket = "day" | "week" | "month";
 
+export interface UsageTimelineModel {
+    readonly provider: string;
+    readonly model: string;
+    readonly spend: number;
+    /** Input plus output, including calls with no price. */
+    readonly tokens: number;
+}
+
 export interface UsageTimelinePoint {
     /** Local date key of the first day in the bucket, `YYYY-MM-DD`. */
     readonly start: string;
     /** Local date key of the last day in the bucket, inclusive. */
     readonly end: string;
     readonly spend: number;
-    readonly byModel: readonly {
-        readonly provider: string;
-        readonly model: string;
-        readonly spend: number;
-    }[];
+    readonly tokens: number;
+    readonly byModel: readonly UsageTimelineModel[];
 }
 
 export interface UsageModelRow {
@@ -879,27 +884,32 @@ function timelineFrom(
     const spanDays = civilDayIndex(endDay) - civilDayIndex(firstDay) + 1;
     const bucket = chooseTimelineBucket(spanDays);
     const ranges = timelineBuckets(bucket, firstDay, endDay);
-    const models = ranges.map(() => new Map<string, number>());
+    const models = ranges.map(() =>
+        new Map<string, { spend: number; tokens: number }>()
+    );
     for (const call of calls) {
-        if (call.kind === "unpriced") continue;
         const at = Date.parse(call.timestamp);
         if (Number.isNaN(at)) continue;
         const index = bucketIndexAt(ranges, civilDayIndex(new Date(at)));
         if (index < 0) continue;
         const key = `${call.provider}/${call.model}`;
         const bucketModels = models[index]!;
-        bucketModels.set(key, (bucketModels.get(key) ?? 0) + call.cost);
+        const prior = bucketModels.get(key) ?? { spend: 0, tokens: 0 };
+        prior.spend += call.cost;
+        prior.tokens += call.inputTokens + call.outputTokens;
+        bucketModels.set(key, prior);
     }
     return {
         bucket,
         points: ranges.map((range, index) => {
             const byModel = [...models[index]!.entries()]
-                .map(([id, spend]) => {
+                .map(([id, amount]) => {
                     const slash = id.indexOf("/");
                     return {
                         provider: id.slice(0, slash),
                         model: id.slice(slash + 1),
-                        spend,
+                        spend: amount.spend,
+                        tokens: amount.tokens,
                     };
                 })
                 .sort((left, right) => right.spend - left.spend);
@@ -907,6 +917,7 @@ function timelineFrom(
                 start: localDayKey(range.start),
                 end: localDayKey(range.end),
                 spend: byModel.reduce((sum, row) => sum + row.spend, 0),
+                tokens: byModel.reduce((sum, row) => sum + row.tokens, 0),
                 byModel,
             };
         }),

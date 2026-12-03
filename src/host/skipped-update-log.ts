@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { veraRuntimeDirectory } from "../profile-paths.ts";
+import { selectedVeraHome, veraRuntimeDirectory } from "../profile-paths.ts";
+import { windowsPipeName } from "./windows-pipe.ts";
 
 const MAX_SKIPPED_UPDATE_LINES = 100;
 const MAX_SKIPPED_UPDATE_LOG_BYTES = 32 * 1_024;
@@ -29,7 +30,10 @@ let skippedUpdateLog: SkippedUpdateLog | undefined;
 export function reportSkippedUpdate(socketPath: string, kind: "unknown" | "invalid_notice", seq: number | undefined, value: unknown): void {
     try {
         const runtimeDirectory = resolve(veraRuntimeDirectory());
-        if (resolve(dirname(socketPath)) !== runtimeDirectory) return;
+        if (process.platform === "win32") {
+            const prefix = windowsPipeName(selectedVeraHome(), "host").slice(0, -"host".length);
+            if (!socketPath.startsWith(prefix)) return;
+        } else if (resolve(dirname(socketPath)) !== runtimeDirectory) return;
         const log = skippedUpdateLog ??= {
             runtimeDirectory,
             directory: join(runtimeDirectory, "logs", "clients"),

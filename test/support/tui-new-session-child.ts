@@ -33,6 +33,7 @@ export function createTuiNewSessionScenario(options: {
         workspace: "/work/vera",
         model: "current-model",
         mode: "review",
+        readBackgroundCommandCount: async () => 0,
         onDetach: () => {
             detached = true;
         },
@@ -68,6 +69,7 @@ export function createTuiNewSessionScenario(options: {
                     workspace,
                     model: "fresh-model",
                     mode: "full_access",
+                    readBackgroundCommandCount: async () => 0,
                     initialUpdates: [{
                         type: "history",
                         entries: [],

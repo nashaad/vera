@@ -33,11 +33,14 @@ import { trashAcrossOwners, type PreparedTrash } from "./trash.ts";
 import { closeAcrossOwners } from "./close.ts";
 import { recoveryFileStamp, sameRecoveryFile, type RecoveryFileStamp } from "./recovery-file.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
+import { BACKGROUND_COMMAND_PAGE_SIZE, compareBackgroundCommands, oldestRunning, type BackgroundCommandPage, type BackgroundCommandRequest, type BackgroundCommandResult } from "../background-commands.ts";
 export type { RoutedSession, SessionEndpoint, SessionResumeOptions, SessionSnapshot } from "./session-endpoint.ts";
 
 export class SessionTransferReservationsChanged extends Error {}
 
 export const ROSTER_ENDPOINT_DEADLINE_MS = 500;
+export const ARC_OWNERSHIP_DEADLINE_MS = 2_000;
+const ARC_OWNERSHIP_POLL_MS = 25;
 
 export interface RoutedAgentList {
     readonly agents: RegisteredAgentSummary[];
@@ -92,6 +95,7 @@ export interface HostRouterOptions {
     readonly keepResidentOwner?: boolean;
     readonly ownershipUncertain?: () => boolean;
     readonly sessionPathForId?: (id: string) => string | undefined;
+    readonly storedSessionPath?: (id: string) => Promise<string | undefined>;
     readonly reserveDelivery?: (id: string, run: () => Promise<ParentDeliveryOutcome>) => Promise<ParentDeliveryOutcome>;
 }
 
@@ -1037,6 +1041,90 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         });
     }
 
+    async backgroundCommands(request: BackgroundCommandRequest): Promise<BackgroundCommandResult> {
+        if (request.action !== "list") {
+            return await this.extensionOperation(request.sessionId, async (endpoint) => {
+                if (endpoint.backgroundCommands === undefined) throw new UserFacingError("Background commands are unavailable.");
+                return await endpoint.backgroundCommands(request);
+            });
+        }
+        const limit = Math.max(0, Math.min(BACKGROUND_COMMAND_PAGE_SIZE, Math.floor(request.limit)));
+        const sources = [
+            { endpoint: this.options.host, ready: true },
+            ...this.workers.map((worker) => ({ endpoint: worker.endpoint, ready: worker.ready() })),
+        ];
+        const pages = await Promise.all(sources.map(async ({ endpoint, ready }) => {
+            if (!ready || endpoint.backgroundCommands === undefined) return undefined;
+            try {
+                const result = await endpoint.backgroundCommands({ ...request, limit });
+                return result !== null && "commands" in result ? result : undefined;
+            } catch {
+                return undefined;
+            }
+        }));
+        const available = pages.filter((page): page is BackgroundCommandPage => page !== undefined);
+        const boundary = available.flatMap((page) => page.nextCursor === undefined ? [] : [page.nextCursor])
+            .sort(compareBackgroundCommands)[0];
+        const commands = available.flatMap((page) => page.commands).sort(compareBackgroundCommands)
+            .filter((command) => boundary === undefined || compareBackgroundCommands(command, boundary) <= 0);
+        const selected = commands.slice(0, limit);
+        const last = selected.at(-1);
+        const nextCursor = commands.length > limit && last !== undefined
+            ? { sessionId: last.sessionId, processId: last.processId }
+            : boundary;
+        return {
+            commands: selected,
+            runningCount: available.reduce((sum, page) => sum + page.runningCount, 0),
+            ...oldestRunning(available.map((page) => page.oldestRunningStartedAt)),
+            hasMore: nextCursor !== undefined,
+            ...(nextCursor === undefined ? {} : { nextCursor }),
+            unavailable: pages.length - available.length + available.reduce((sum, page) => sum + page.unavailable, 0),
+        };
+    }
+
+    async workRows(ids: readonly string[]): Promise<Readonly<Record<string, import("../protocol.ts").WorkRowFacts>>> {
+        const assigned = await this.serial(async () => {
+            const requested = [...new Set(ids.slice(0, 100))];
+            const needsScan = this.options.keepResidentOwner !== true || requested.some((id) => !this.owners.has(id));
+            const residents = needsScan ? await this.allResidents() : [];
+            const residentOwners = new Map<string, SessionOwner>();
+            for (const entry of residents) {
+                if (residentOwners.has(entry.session.id)) throw new Error("Session is resident on multiple hosts");
+                residentOwners.set(entry.session.id, entry.owner);
+            }
+            let stored: Map<string, RegisteredAgentSummary> | undefined;
+            const groups = new Map<SessionOwner, string[]>();
+            for (const id of requested) {
+                if (this.options.ownershipUncertain?.() === true && !this.isResident(id)) {
+                    throw new UserFacingError("The session process is unavailable.");
+                }
+                const recorded = this.owners.get(id);
+                let owner = this.options.keepResidentOwner === true && recorded !== undefined
+                    ? recorded : residentOwners.get(id) ?? (recorded === "host" ? undefined : recorded);
+                if (owner === undefined) {
+                    stored ??= new Map((await this.options.host.list()).filter((row) => !row.live).map((row) => [row.id, row]));
+                    const row = stored.get(id);
+                    owner = this.hashOwner(id);
+                    if (row !== undefined) {
+                        await this.endpoint(owner).rememberStored(row);
+                        this.owners.set(id, owner);
+                    }
+                }
+                const group = groups.get(owner) ?? [];
+                group.push(id);
+                groups.set(owner, group);
+            }
+            for (const group of groups.values()) for (const id of group) this.startOperation(id);
+            return groups;
+        });
+        try {
+            const results = await Promise.all([...assigned].map(([owner, group]) => this.endpoint(owner).workRows(group)));
+            return Object.assign(Object.create(null), ...results);
+        } finally {
+            for (const group of assigned.values()) for (const id of group) this.finishOperation(id);
+        }
+    }
+
     async facts(sessions: readonly RegisteredAgentSummary[], include: readonly SessionFactName[]): Promise<readonly RegisteredAgentSummary[]> {
         const assigned = await this.serial(async () => {
             const assigned = new Map<SessionOwner, RegisteredAgentSummary[]>();
@@ -1250,6 +1338,52 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
 
     inboxOwner(id: string): SessionOwner {
         return this.owners.get(id) ?? this.hashOwner(id);
+    }
+
+    ownsWorkerSession(id: string, owner: WorkerOwner): boolean {
+        return this.owners.get(id) === owner && (
+            this.residents.get(id) === owner
+            || this.workerOpenings.get(id) === owner
+            || (this.recoveryOpens.get(id)?.owner === owner && this.recoveryOpens.get(id)?.opening === true)
+        );
+    }
+
+    async waitForWorkerSession(
+        id: string,
+        owner: WorkerOwner,
+        signal: AbortSignal,
+        resident: (signal: AbortSignal) => Promise<RoutedSession | undefined>,
+    ): Promise<boolean> {
+        const worker = this.workers.find((candidate) => candidate.id === owner);
+        if (worker === undefined || this.owners.get(id) !== owner || !worker.ready()) return false;
+        const generation = worker.generation();
+        const deadline = AbortSignal.timeout(ARC_OWNERSHIP_DEADLINE_MS);
+        const combined = AbortSignal.any([signal, deadline]);
+        const assigned = () => this.owners.get(id) === owner && worker.ready()
+            && worker.generation() === generation && !this.closing.has(id) && !this.trashing.has(id);
+        try {
+            while (!combined.aborted && assigned()) {
+                if (!this.hostOpening.has(id) && this.recoveryOpens.get(id)?.opening !== true) {
+                    const current = await resident(combined);
+                    if (combined.aborted || !assigned()) return false;
+                    if (this.hostOpening.has(id) || this.recoveryOpens.get(id)?.opening === true) continue;
+                    if (current?.id === id && current.closed !== true && current.failed !== true) return true;
+                }
+                await new Promise<void>((resolve) => {
+                    const finish = () => {
+                        clearTimeout(timer);
+                        combined.removeEventListener("abort", finish);
+                        resolve();
+                    };
+                    const timer = setTimeout(finish, ARC_OWNERSHIP_POLL_MS);
+                    combined.addEventListener("abort", finish, { once: true });
+                    if (combined.aborted) finish();
+                });
+            }
+        } catch (error) {
+            if (!combined.aborted) throw error;
+        }
+        return false;
     }
 
     private activeEndpoints(): Array<[SessionOwner, SessionEndpoint]> {

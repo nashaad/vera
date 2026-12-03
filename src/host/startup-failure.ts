@@ -93,7 +93,9 @@ function suggestedHome(home: string): string {
 
 export function hostSocketPathProblem(
     home: string = selectedVeraHome(),
+    platform: NodeJS.Platform = process.platform,
 ): HostSocketPathTooLongError | undefined {
+    if (platform === "win32") return undefined;
     const socketPath = hostSocketPath(home);
     const length = Buffer.byteLength(socketPath);
     if (length < UNIX_SOCKET_PATH_LIMIT) return undefined;

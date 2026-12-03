@@ -1,0 +1,91 @@
+name: Windows source smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Test sidecar guard
+        working-directory: go
+        run: go test ./cmd/vera-sidecar-guard
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Test Windows process choices
+        run: bun test test/windows-process.test.ts test/windows-shell.test.ts test/windows-script.test.ts
+      - name: Run hostless faux turn
+        shell: pwsh
+        run: |
+          $env:VERA_HOME = Join-Path $env:RUNNER_TEMP 'vera-hostless'
+          New-Item -ItemType Directory -Force $env:VERA_HOME | Out-Null
+          $config = @{
+            schema_version = 1
+            provider = 'faux-local'
+            model = 'faux-model'
+            approval_mode = 'auto'
+            providers = @{ 'faux-local' = @{ protocol = 'openai-chat'; base_url = 'http://127.0.0.1:8790/v1'; credential = 'none' } }
+          }
+          $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 (Join-Path $env:VERA_HOME 'config.json')
+          $faux = Start-Process bun -ArgumentList @('test/fixtures/faux-openai-server.ts') -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 50; $i++) {
+              $tcp = [System.Net.Sockets.TcpClient]::new()
+              try { $tcp.Connect('127.0.0.1', 8790); $ready = $true; break } catch { Start-Sleep -Milliseconds 100 } finally { $tcp.Dispose() }
+            }
+            if (-not $ready) { throw 'Faux provider did not start' }
+            $response = bun run clients/cli/main.ts -p 'Reply with exactly: container faux passed' --prompt-only
+            if ($LASTEXITCODE -ne 0 -or "$response".Trim() -ne 'container faux passed') { throw "Faux turn failed: $response" }
+          } finally {
+            if (-not $faux.HasExited) { Stop-Process -Id $faux.Id -Force }
+          }
+      - name: Test installer behavior
+        run: bun test test/release/windows-path.test.ts test/release/windows-installer-failure.test.ts test/release/windows-installer-junction.test.ts
+      - name: Pack and install Windows release
+        shell: pwsh
+        run: |
+          $env:VERA_HOME = Join-Path $env:RUNNER_TEMP 'vera-release-home'
+          $env:VERA_INSTALL_PREFIX = Join-Path $env:RUNNER_TEMP 'vera-release-prefix'
+          $env:VERA_NO_MODIFY_PATH = '1'
+          bun run pack:release
+          if ($LASTEXITCODE -ne 0) { throw 'Checkout pack failed' }
+          bun run install:local --prefix (Join-Path $env:RUNNER_TEMP 'vera-local-prefix')
+          if ($LASTEXITCODE -ne 0) { throw 'Local installation failed' }
+          & (Join-Path $env:RUNNER_TEMP 'vera-local-prefix/bin/vera.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Local launcher failed' }
+          bun run scripts/pack-release.ts --tarball (Join-Path $env:RUNNER_TEMP 'vera-win32-x64.tar.gz')
+          if ($LASTEXITCODE -ne 0) { throw 'Release archive failed' }
+          & ./scripts/install.ps1 (Join-Path $env:RUNNER_TEMP 'vera-win32-x64.tar.gz')
+          if ($LASTEXITCODE -ne 0) { throw 'Release installation failed' }
+          & (Join-Path $env:VERA_INSTALL_PREFIX 'bin/vera.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed launcher failed' }
+      - name: Try host and client from source
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:VERA_HOME = Join-Path $env:RUNNER_TEMP 'vera-host-smoke'
+          New-Item -ItemType Directory -Force $env:VERA_HOME | Out-Null
+          $server = Start-Process bun -ArgumentList @('run', 'clients/host/main.ts') -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            if ($server.HasExited) { throw "Host exited with $($server.ExitCode)" }
+            bun run clients/cli/main.ts ls --all
+            if ($LASTEXITCODE -ne 0) { throw "Client exited with $LASTEXITCODE" }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }

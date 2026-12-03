@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { ToolHooks, MAX_SESSION_START_CONTEXT_BYTES } from "../../src/engine/hooks.ts";
 import { measureMessages } from "../../src/engine/context-measurement.ts";
@@ -19,7 +20,7 @@ const roots: string[] = [];
 const payload: SessionStartHookPayload = {
     type: "session_start", sessionId: "session", workspace: "/work", reason: "start",
 };
-const adapterModule = new URL("../host/fixtures/worker-session-start-adapter.ts", import.meta.url).pathname;
+const adapterModule = fileURLToPath(new URL("../host/fixtures/worker-session-start-adapter.ts", import.meta.url));
 
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });

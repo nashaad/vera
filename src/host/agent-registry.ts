@@ -146,11 +146,14 @@ export class AgentRegistry {
         this.processRegistry = new ManagedProcessRegistry({
             ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
             ...options.processObservations,
-            onLiveCountChanged: (id, count) => {
+            onLiveCountChanged: (id, count, oldestStartedAt) => {
                 const entry = this.agents.get(id);
                 if (entry !== undefined) {
+                    entry.backgroundCommandsChangedAt = Date.now();
                     if (count === 0) delete entry.backgroundCommands;
                     else entry.backgroundCommands = count;
+                    if (count === 0 || oldestStartedAt === undefined) delete entry.backgroundCommandsOldestStartedAt;
+                    else entry.backgroundCommandsOldestStartedAt = oldestStartedAt;
                 }
                 this.notifyRosterChanged();
             },
@@ -199,6 +202,12 @@ export class AgentRegistry {
 
     ownedTreeIds(id: string): readonly string[] {
         return registryLifecycle.ownedTreeIds(this, id);
+    }
+
+    /** The entry's own live count, the one its list row shows; undefined for an unknown id. */
+    backgroundCommandCount(id: string): number | undefined {
+        const entry = this.agents.get(id);
+        return entry === undefined ? undefined : entry.backgroundCommands ?? 0;
     }
 
     async closeAgentTree(
@@ -887,9 +896,6 @@ export class AgentRegistry {
     ): Promise<ResidentAgent> {
         const identity = await this.bindSessionIdentity(store);
         const startupProfile = store.header.contextAssemblyMode ?? "default";
-        const extensionTools = startupProfile === "default"
-            ? [...(this.options.extensionTools ?? [])]
-            : [];
         const registry = this;
         const disabledPromptContributions = () =>
             disabledContributionsForProfile(
@@ -1034,6 +1040,12 @@ export class AgentRegistry {
         };
         this.agents.set(agent.id, entry);
         this.notifyRosterChanged();
+        const extensionTools = startupProfile === "default"
+            ? this.options.extensionToolsForSession?.(
+                agent.id,
+                () => this.agents.get(agent.id) === entry && !agent.closed && !agent.failed,
+            ) ?? [...(this.options.extensionTools ?? [])]
+            : [];
         const trustNotices = this.options.trustNotices;
         if (trustNotices !== undefined && kind === "interactive" && startupProfile === "default") {
             events.subscribe(trustNoticeSubscriber({
@@ -1132,6 +1144,7 @@ export class AgentRegistry {
             };
         }
         const spawnSubagent = createSubagentSpawner({
+            ...(this.options.readToolOptions === undefined ? {} : { readToolOptions: this.options.readToolOptions }),
             adapter,
             hooks,
             readWindowSettings: readModelSettings,
@@ -1363,6 +1376,7 @@ export class AgentRegistry {
             : undefined;
         const loopServices: RunHeadlessLoopServices = {
                 scratchDir: sessionScratchDir(store.header.id, this.options.home),
+                ...(this.options.readToolOptions === undefined ? {} : { readToolOptions: this.options.readToolOptions }),
                 sessionStore: store,
                 ...(this.options.modelFailureLedger === undefined
                     ? {}
@@ -1743,6 +1757,7 @@ export class AgentRegistry {
                 content: delivery.content,
                 kind: delivery.kind ?? "completion",
                 ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
+                ...(delivery.facts === undefined ? {} : { facts: { ...delivery.facts } }),
             });
         }
         if (

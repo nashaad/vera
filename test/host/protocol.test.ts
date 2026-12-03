@@ -10,6 +10,7 @@ import {
     HOST_PROTOCOL_VERSION,
     parseAgentLocationReply,
     parseAttachedClientMessage,
+    parseBackgroundCommandCountResponse,
     parseHostRequest,
     parseHostStopWaitEvent,
     stopWaitWireMessage,
@@ -28,6 +29,17 @@ test("the host history page wire carries reasoning facts", () => {
         page: { pageVersion: 1, hasMore: false },
     };
     expect(JSON.parse(encodeHostResponse(page))).toEqual(page);
+});
+
+test("host list_agents parses the live filter", () => {
+    for (const live of [true, false]) {
+        const request = { type: "list_agents", live, order: "recent", limit: 1, cursor: "one" } as const;
+        expect(parseHostRequest(JSON.stringify(request))).toEqual(request);
+    }
+    for (const live of [null, "true", 1, {}]) {
+        expect(parseHostRequest(JSON.stringify({ type: "list_agents", live }))).toEqual({ type: "list_agents" });
+    }
+    expect(parseHostRequest('{"type":"list_agents"}')).toEqual({ type: "list_agents" });
 });
 
 test("host protocol parses identity requests and encodes responses", () => {
@@ -507,6 +519,53 @@ test("host protocol parses extension command listing with or without an attachme
     }))).toBeUndefined();
 });
 
+test("the background command count request and reply carry a request id and a nonnegative integer", () => {
+    expect(parseAttachedClientMessage(JSON.stringify({
+        type: "read_background_command_count",
+        request_id: "count-1",
+    }))).toEqual({ type: "read_background_command_count", request_id: "count-1" });
+    for (const request_id of ["", 4, undefined]) {
+        expect(parseAttachedClientMessage(JSON.stringify({
+            type: "read_background_command_count",
+            request_id,
+        }))).toBeUndefined();
+    }
+
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 0,
+    })).toEqual({ type: "background_command_count", request_id: "count-1", count: 0 });
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 7,
+    })).toEqual({ type: "background_command_count", request_id: "count-1", count: 7 });
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+    })).toEqual({ type: "background_command_count", request_id: "count-1" });
+    for (const count of [-1, 1.5, "3", null, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(parseBackgroundCommandCountResponse({
+            type: "background_command_count",
+            request_id: "count-1",
+            count,
+        })).toBeUndefined();
+    }
+    expect(parseBackgroundCommandCountResponse({
+        type: "background_command_count",
+        request_id: "",
+        count: 1,
+    })).toBeUndefined();
+    expect(parseBackgroundCommandCountResponse({ type: "history_page", request_id: "count-1" }))
+        .toBeUndefined();
+    expect(JSON.parse(encodeHostResponse({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 2,
+    }))).toEqual({ type: "background_command_count", request_id: "count-1", count: 2 });
+});
+
 socketTest(
     "shutdown-if-idle client returns only typed host responses",
     async () => {
@@ -873,6 +932,17 @@ socketTest("host identity round trips role and worker fields", async () => {
         worker_count: 4,
         workers_ready: 2,
     });
+});
+
+socketTest("@core host identity retains valid capabilities and ignores malformed lists", async () => {
+    const base = { type: "host_identity", pid: 202, started_at: "2026-07-17T12:00:00.000Z" };
+    expect((await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities: ["arc.v1", "annex.v1"] })}\n`))?.capabilities)
+        .toEqual(["arc.v1", "annex.v1"]);
+    for (const capabilities of [undefined, ["arc.v1", "arc.v1"], ["invalid"]]) {
+        const identity = await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities })}\n`);
+        expect(identity).toMatchObject({ pid: 202, role: "host" });
+        expect(identity).not.toHaveProperty("capabilities");
+    }
 });
 
 socketTest("a worker identity rejects an invalid generation", async () => {

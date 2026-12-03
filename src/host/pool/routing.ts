@@ -11,6 +11,8 @@ import { HostRouter, SessionTransferReservationsChanged, type RouterWorker } fro
 import type { SessionEndpoint } from "./session-endpoint.ts";
 import type { SessionOwner } from "./roster.ts";
 import { RoutedSnapshots } from "./snapshots.ts";
+import { titlesFromSortedSummaries } from "../session-titles.ts";
+import { workspaceFromSessionWorkers } from "../session-workspaces.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
 
 export interface RoutedHostOptions {
@@ -56,6 +58,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         keepResidentOwner: options.keepResidentOwner,
         ownershipUncertain: options.ownershipUncertain,
         sessionPathForId: options.host.registry.options.sessionPathForId,
+        storedSessionPath: (id) => options.host.handlers.storedSessionPath(id),
         reserveDelivery: (id, run) => reserveAgent(id, () => run()),
     });
     const attachments = new InteractiveAttachmentCoordinator(
@@ -190,6 +193,13 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         listAgents: () => options.keepResidentOwner === true
             ? snapshots.refreshAndList()
             : router.list(),
+        backgroundCommands: (request: import("../background-commands.ts").BackgroundCommandRequest) => router.backgroundCommands(request),
+        readWorkRows: (ids: readonly string[]) => {
+            if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+                throw new Error("Invalid work rows request");
+            }
+            return router.workRows(ids.slice(0, 100));
+        },
         listAgentsWithAvailability: () => options.keepResidentOwner === true
             ? snapshots.refreshAndListWithAvailability()
             : router.listWithAvailability(),
@@ -231,6 +241,11 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         };
     const hostHandlers: Partial<StartHostServerOptions> = {
         ...common,
+        readSessionTitles: async (ids) => {
+            await snapshots.wait();
+            return titlesFromSortedSummaries(ids, snapshots.list());
+        },
+        readSessionWorkspace: (id) => workspaceFromSessionWorkers(id, hostEndpoint, workers),
         readWorkersReady: () => readyWorkers().length,
         ...(options.keepResidentOwner === true ? {
             readUnavailableWorkers: () => workers.filter((worker) => !worker.ready()).map((worker) => worker.id),

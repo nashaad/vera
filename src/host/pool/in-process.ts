@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { readSessionHeader } from "../../store/session-store.ts";
 
 import { defaultHostSocketPath } from "../lockfile.ts";
+import { windowsPipeName } from "../windows-pipe.ts";
 import type { HostIdentity } from "../protocol.ts";
 import type { StopCause } from "../../model/types.ts";
 import { startWorkerServer, type HostListener, type StartHostServerOptions } from "../server.ts";
@@ -13,8 +14,9 @@ import { prepareRoutedHost } from "./routing.ts";
 import { ForwardedShutdowns, forwardLocalRequest } from "./public-forward.ts";
 import { HostInboxBridge, WorkerInboxBridge } from "./inbox.ts";
 
-export function inProcessWorkerSocket(home: string, index = 0): string {
+export function inProcessWorkerSocket(home: string, index = 0, platform: NodeJS.Platform = process.platform): string {
     if (!Number.isSafeInteger(index) || index < 0) throw new Error("Invalid session worker index");
+    if (platform === "win32") return windowsPipeName(home, `w${index}`);
     const path = join(dirname(defaultHostSocketPath(home)), `w${index}.sock`);
     if (Buffer.byteLength(path, "utf8") >= 104) {
         throw new Error(`Worker socket path exceeds the 103-byte limit: ${path}`);
@@ -60,6 +62,7 @@ export interface InProcessWorker {
     publishStopWait?(event: StopWaitEvent): Promise<void>;
     waitingOn(): Promise<readonly StopWaitTarget[]>;
     hasSession(id: string): boolean | Promise<boolean>;
+    isResident?(id: string): boolean;
     removeScratchIfUnowned?(id: string, detach: GuardedScratchDetach): Promise<boolean>;
     recoverCrashedTurns?(options: PoolCrashScanOptions): Promise<PoolCrashScanResult>;
     cutSession(id: string, reason: string, stopCause?: StopCause): Promise<boolean>;
@@ -170,6 +173,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
                     ...worker.handlers,
                     ...routed.common,
                     socketPath: options.workerSocket,
+                    home: options.sessionOptions.home,
                     lockPath: options.lockPath,
                     buildId: options.buildId,
                     capabilities: options.capabilities,
@@ -196,6 +200,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         waitingOn: () => router.stopWaitTargets(),
         hasSession: (id) => worker.registry.agents.has(id)
             || worker.registry.startingIds.has(id) || worker.registry.trashingIds.has(id),
+        isResident: (id) => router.isResident(id),
         cutSession: (id, reason, stopCause) => router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => router.offerWrapUp(id, text, transcript),
         clearProviderSelection: (provider) => worker.clearProviderSelection(provider),

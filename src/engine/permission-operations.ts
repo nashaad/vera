@@ -4,6 +4,8 @@ export const CORE_PERMISSION_OPERATIONS = new Set([
     "agent.message",
     "agent.roster",
     "agent.spawn",
+    "data.read",
+    "data.write",
     "extension.storage.read",
     "extension.storage.write",
     "function.call",

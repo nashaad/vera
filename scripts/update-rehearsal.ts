@@ -60,7 +60,7 @@ export function otherMacCommands(out: string, older: string, newer: string, newe
     return `${lines.join("\n")}\n`;
 }
 
-async function build(out: string, older: string, newer: string, options: BuildOptions): Promise<void> {
+export async function build(out: string, older: string, newer: string, options: BuildOptions): Promise<void> {
     if (compareVersions(older, newer) >= 0) throw new Error("Older version must precede newer version");
     const { linux } = options;
     const desktop = !linux && process.platform === "darwin" && !options.noDesktop;
@@ -109,7 +109,7 @@ async function build(out: string, older: string, newer: string, options: BuildOp
             if (linux) {
                 run(["docker", "run", "--rm", "--init", "--platform", `linux/${process.arch === "x64" ? "amd64" : "arm64"}`,
                     "-v", `${copy}:/snapshot:ro`, "-v", `${tagOut}:/out`, "oven/bun:1.4.4", "sh", "-eu", "-c",
-                    `apt-get update >/dev/null; apt-get install -y --no-install-recommends git ca-certificates >/dev/null; cp -a /snapshot /src; cd /src; bun install --frozen-lockfile; bun run pack:web; bun scripts/pack-release.ts --tarball /tmp/${asset}; cp /tmp/${asset} /tmp/${asset}.sha256 /out/`]);
+                    `apt-get update >/dev/null; apt-get install -y --no-install-recommends git ca-certificates curl >/dev/null; case "$(uname -m)" in x86_64) goarch=amd64 ;; aarch64) goarch=arm64 ;; *) exit 1 ;; esac; curl -fsSL "https://go.dev/dl/go1.24.1.linux-$goarch.tar.gz" | tar -xz -C /usr/local; export PATH="/usr/local/go/bin:$PATH"; cp -a /snapshot /src; cd /src; bun install --frozen-lockfile; bun run pack:web; bun scripts/pack-release.ts --tarball /tmp/${asset}; cp /tmp/${asset} /tmp/${asset}.sha256 /out/`]);
             } else {
                 run(["cp", "-Rc", join(root, "node_modules"), join(copy, "node_modules")]);
                 run([process.execPath, "run", "pack:web"], copy);
@@ -142,7 +142,7 @@ function droppedResponse(file: Bun.BunFile): Response {
     }), { headers: { "content-length": String(file.size) } });
 }
 
-function serve(out: string, args: string[]): void {
+export function serve(out: string, args: string[]) {
     let port = 8789;
     let hostname = "127.0.0.1";
     let only: string | undefined;
@@ -235,8 +235,11 @@ function serve(out: string, args: string[]): void {
     });
     console.log(`Rehearsal feed: http://${hostname}:${server.port}`);
     const stop = (): void => { void server.stop(true); };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
+    if (import.meta.main) {
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+    }
+    return server;
 }
 
 if (import.meta.main) {

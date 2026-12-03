@@ -31,11 +31,11 @@ it by path when it needs configuration.
 The core and optional extensions are:
 
 ```text
-core       vera.chat, vera.command-hooks, vera.context, vera.customize,
-           vera.explorer, vera.help, vera.monitor, vera.reasoning-cycle,
+core       vera.arc, vera.command-hooks, vera.context, vera.customize,
+           vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.mcp, vera.notes, vera.notes-source, vera.titles
+           vera.feedback, vera.mcp, vera.notes, vera.notes-source, vera.titles
 ```
 
 ## Markdown source for Notes
@@ -162,7 +162,8 @@ comments without asking. Each artifact belongs to the conversation that wrote
 it. An image, audio or video file written as `![alt](https://…)` shows as a
 picture or player. A fenced block marked `html embed` runs its own HTML and
 JavaScript, such as a wavesurfer.js player, in a sandboxed frame that cannot
-read the page or act for you.
+read the page or act for you. An embed uses the available artifact width,
+and its comments appear below it.
 
 Read an artifact in the annex: run `/usage` and pick Artifacts from the `≡`
 menu, or open the link the transcript shows after `artifact_write`. In the
@@ -170,8 +171,13 @@ desktop app the transcript shows a card for the artifact under the tool run, and
 clicking it opens the artifact in the right pane's Artifacts tab. The tab is
 added when an artifact is written, behind the tab you are on, with a green dot
 until you look at it. The Artifacts row in the sidebar opens the list of every
-artifact, newest first, grouped by session. Hover a block and click the comment
-button to comment on it. A comment does not start
+artifact, newest first, grouped by session. When a conversation has multiple
+artifacts, tabs above an open artifact let you switch between them. Use the left
+and right arrow keys to move between tabs, then Enter or Space to open one. The
+selected tab is brought into view when the artifact opens. Artifact updates keep
+the tab strip's position and your focused tab. The tabs show up to 50 artifacts;
+use the list for the rest. Hover a block and click
+the comment button to comment on it. A comment does not start
 a turn; the agent reads it the next time it checks. When the text a comment
 was left on changes, the comment is marked Outdated.
 

@@ -1,3 +1,11 @@
+import type { MessageAll } from "./model.ts";
+
+export function messageAllTitle(message: MessageAll, openSession: string | undefined): string {
+    return message.origin === "session" && message.sessionId === openSession
+        ? "Sent to all"
+        : `From ${message.from}, sent to all`;
+}
+
 // The name a delivery card gives an extension: the last part of its id, such as "Artifacts" for vera.artifacts.
 export function extensionSourceName(extensionId: string): string {
     const last = extensionId.split(".").at(-1) ?? extensionId;

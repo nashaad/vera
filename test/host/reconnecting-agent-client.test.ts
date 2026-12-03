@@ -942,6 +942,25 @@ test("a paging client retries a page on its replacement attachment", async () =>
     client.close();
 });
 
+test("a background command count is read from the current attachment and not retried across a reconnect", async () => {
+    const initial: AttachedAgentClient = {
+        ...fakeClient([], 4),
+        readBackgroundCommandCount: async () => {
+            throw new Error("host connection closed");
+        },
+    };
+    const recovered: AttachedAgentClient = {
+        ...fakeClient([{ type: "assistant_delta", text: "continued", seq: 5 }], 4),
+        readBackgroundCommandCount: async () => 2,
+    };
+    const client = createReconnectingAgentClient(initial, async () => recovered);
+    await expect(client.readBackgroundCommandCount()).rejects.toThrow("closed");
+    expect(await client.receive()).toMatchObject({ seq: 5 });
+    await expect(client.readBackgroundCommandCount()).resolves.toBe(2);
+    client.close();
+    await expect(client.readBackgroundCommandCount()).rejects.toThrow("closed");
+});
+
 function temporaryDirectory(): string {
     const directory = mkdtempSync(join(tmpdir(), "vera-reconnect-client-"));
     temporaryDirectories.push(directory);
@@ -1049,6 +1068,9 @@ function fakeClientFromQueue(
         },
         requestHistoryPage: async () => {
             throw new Error("History paging is not supported by this fake");
+        },
+        readBackgroundCommandCount: async () => {
+            throw new Error("Background command counts are not supported by this fake");
         },
         listExtensionCommands: async () => [],
         runExtensionCommand: async () => ({

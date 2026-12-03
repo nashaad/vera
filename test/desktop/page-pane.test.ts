@@ -26,6 +26,7 @@ import { RunLine } from "../../clients/ui/src/session/ToolRuns.tsx";
 import { forSave, parseLayout } from "../../clients/ui/src/layout/saved.ts";
 import { tabDots } from "../../clients/ui/src/workbench/tabDots.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
+import { initialWorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 import { ExtensionPage } from "../../clients/ui/src/pages/ExtensionPage.tsx";
 import { routeTitle, sameRoute, type ExtensionRoute } from "../../clients/ui/src/pages/routes.ts";
 import { renderView } from "../../clients/ui/src/views/registry.tsx";
@@ -371,7 +372,16 @@ const workbench: WorkbenchApi = {
 
 function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>): string {
     return renderToStaticMarkup(
-        createElement(RouterProvider, { commands: new CommandRegistry(), layoutDispatch: () => {}, children:
+        createElement(RouterProvider, {
+            commands: new CommandRegistry(),
+            layoutDispatch: () => {},
+            loaded: true,
+            workbench: initialWorkbenchState(),
+            restoredSessionId: undefined,
+            dispatchWorkbench: () => {},
+            getWorkbench: () => initialWorkbenchState(),
+            proposeWorkbench: () => initialWorkbenchState(),
+            children:
             createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
         }),
     );

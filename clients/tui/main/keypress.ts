@@ -4,6 +4,7 @@ import { handleTuiAdmissionDialogKey } from "../admission-dialog.ts";
 import { reanchorTranscriptWindowAboveView, settleTranscriptScrollState } from "./transcript-nodes.ts";
 import { handleTuiCommandPaletteKey } from "../command-palette.ts";
 import { handleTuiModelSwitcherKey } from "../model-switcher.ts";
+import { startCatalogRefreshSweep } from "./pool-admission.ts";
 import { applyModelSwitcherSelection, openBrowseFromSwitcher, openModelSwitcher, switcherNeedsProviders, toggleModelSwitcherFavorite } from "../main/model-switcher-ops.ts";
 import { tuiArgumentCompletion, tuiWithArgument } from "../commands.ts";
 import { composeSuggesterDismissalKey } from "../compose-suggester.ts";
@@ -43,13 +44,14 @@ import { appendTuiNotice, toggleTuiThinking, toggleTuiToolDetails } from "../sta
 import { armQuit, disarmQuit, interruptClearsDraft, quitArmedNow, updateTranscriptScrollFollow } from "./notices.ts";
 import { resumeTuiTranscriptFollow } from "../transcript-scroll.ts";
 import { restartLostHost } from "./restart-lost-host.ts";
-import { beginQuitConfirmation } from "./quit-confirm.ts";
+import { beginQuitConfirmation, finishQuitConfirmation, quitConfirmIsOpen } from "./quit-confirm.ts";
 import { handleTuiTimelineKey, startTuiTimelinePicker } from "../timeline-picker.ts";
 import { handleWorkTabKey } from "../work-tab.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import type { KeyEvent } from "@opentui/core";
 import { randomUUID } from "node:crypto";
-import { clearTranscriptAnchorPadding } from "./transcript-nodes.ts";
+import { clearTranscriptAnchorPadding, transcriptFollowsBottom } from "./transcript-nodes.ts";
+import { resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 const ENTER_ROUTE_LOG_INTERVAL_MS = 250;
 
@@ -118,8 +120,13 @@ export function applyTranscriptScroll(rt: TuiRuntime, binding: string | undefine
     rt.historyPaging.anchor = undefined;
     settleTranscriptScrollState(rt);
     if (scrollLines === undefined) {
-        resumeTuiTranscriptFollow(rt.transcript);
-        renderJumpToBottom(rt, false);
+        if (rt.state.lateSubagentUpdates !== undefined) {
+            resumeLateSubagentFollow(rt);
+            renderStatus(rt);
+        } else {
+            resumeTuiTranscriptFollow(rt.transcript);
+            renderJumpToBottom(rt, false);
+        }
     } else {
         const previousTop = rt.transcript.scrollTop;
         rt.transcript.scrollBy(scrollLines);
@@ -440,6 +447,12 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.stopPropagation();
             return;
         }
+        if (quitConfirmIsOpen(rt)) {
+            key.preventDefault();
+            key.stopPropagation();
+            finishQuitConfirmation(rt, false);
+            return;
+        }
         if (interruptClearsDraft(rt)) {
             key.preventDefault();
             key.stopPropagation();
@@ -531,9 +544,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.stopPropagation();
             if (transition.selection?.kind === "session_close"
                 && rt.sessionCloseConfirm.quitConfirm === true) {
-                rt.sessionCloseConfirm = undefined;
-                rt.keepRunningOnExit = transition.selection.sourceDisposition === "keep_running";
-                rt.renderer.destroy();
+                finishQuitConfirmation(rt, transition.selection.sourceDisposition === "keep_running");
             } else if (transition.selection?.kind === "session_close"
                 && transition.selection.sourceDisposition === "stop") {
                 beginParkToJsonl(rt);
@@ -1011,7 +1022,9 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             key.preventDefault();
             key.stopPropagation();
             rt.modelSwitcher = transition.state;
-            if (transition.providers === true) {
+            if (transition.refreshCatalogs === true) {
+                startCatalogRefreshSweep(rt, focusedAgentState(rt).modelSettings?.refreshableProviders ?? []);
+            } else if (transition.providers === true) {
                 switcherNeedsProviders(rt);
             } else if (transition.browse === true) {
                 openBrowseFromSwitcher(rt);
@@ -1653,8 +1666,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiThinking(rt.state);
@@ -1746,8 +1758,7 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
         key.stopPropagation();
         const side = rt.sidebar.isFocused() ? rt.hostedSidebar.pane : undefined;
         const wasFollowing = side === undefined
-            ? rt.transcript.scrollTop
-                >= rt.transcript.scrollHeight - rt.transcript.viewport.height
+            ? transcriptFollowsBottom(rt)
             : rt.sidebar.isFollowing();
         if (side === undefined) {
             rt.state = toggleTuiToolDetails(rt.state);

@@ -2,6 +2,7 @@ import { AsyncQueue } from "../../src/engine/async-queue.ts";
 import type { AgentUpdate, ClientCommand } from "../../src/engine/protocol.ts";
 import type { ApprovalMode } from "../../src/engine/permissions.ts";
 import type { TuiAgentClient } from "../../clients/tui/main.ts";
+import { HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT } from "../../src/host/capabilities.ts";
 
 export interface SettingsAnsweringClientOptions {
     readonly agentId: string;
@@ -22,6 +23,14 @@ export interface SettingsAnsweringClientOptions {
     readonly release?: NonNullable<TuiAgentClient["release"]>;
     readonly supportsHostCapability?: NonNullable<
         TuiAgentClient["supportsHostCapability"]
+    >;
+    /**
+     * Answers the attachment's background command count and reports the
+     * capability that carries it. Left out, the client behaves as one attached
+     * to an older host: no method, no capability.
+     */
+    readonly readBackgroundCommandCount?: NonNullable<
+        TuiAgentClient["readBackgroundCommandCount"]
     >;
     /**
      * Drop the first `get_model_settings` so a client that never asks again
@@ -90,8 +99,17 @@ export function createSettingsAnsweringClient(
         },
         ...(options.release === undefined ? {} : { release: options.release }),
         ...(options.supportsHostCapability === undefined
+            && options.readBackgroundCommandCount === undefined
             ? {}
-            : { supportsHostCapability: options.supportsHostCapability }),
+            : {
+                supportsHostCapability: (capability: string): boolean =>
+                    capability === HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT
+                        ? options.readBackgroundCommandCount !== undefined
+                        : options.supportsHostCapability?.(capability) ?? false,
+            }),
+        ...(options.readBackgroundCommandCount === undefined
+            ? {}
+            : { readBackgroundCommandCount: options.readBackgroundCommandCount }),
         async detach(): Promise<void> {
             options.onDetach?.();
         },

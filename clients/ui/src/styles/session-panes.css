@@ -6,9 +6,38 @@
     min-height: 0;
 }
 
-.session-body > .transcript-scroll {
+.transcript-drop {
+    position: relative;
+    display: flex;
     flex: 1 1 0;
     min-width: 0;
+    min-height: 0;
+}
+
+.transcript-drop > .transcript-scroll {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.transcript-drop-overlay {
+    position: absolute;
+    inset: calc(var(--vera-space) * 2);
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    color: var(--vera-text);
+    background: color-mix(in srgb, var(--vera-surface) 75%, transparent);
+    border: thin dashed var(--vera-accent);
+    border-radius: var(--vera-radius-lg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--vera-motion);
+}
+
+.transcript-drop-overlay[data-active="true"] { opacity: 1; }
+[data-reduce-motion="true"] .transcript-drop-overlay { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+    .transcript-drop-overlay { transition: none; }
 }
 
 .session-rail {

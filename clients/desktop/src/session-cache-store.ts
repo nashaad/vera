@@ -68,7 +68,7 @@ export class SessionCacheWriter {
         if (typeof request !== "object" || request === null || Array.isArray(request)) return;
         const sent = request as Record<string, unknown>;
         if (sent.type !== "list_agents" || sent.limit !== SESSIONS_PAGE_SIZE || sent.order !== "recent"
-            || sent.cursor !== undefined) return;
+            || sent.cursor !== undefined || sent.live !== undefined) return;
         let reply: unknown;
         try { reply = JSON.parse(replyText); } catch { return; }
         if (typeof reply !== "object" || reply === null || Array.isArray(reply)) return;

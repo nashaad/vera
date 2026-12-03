@@ -136,8 +136,16 @@ export async function startSessionExtensions(options: SessionExtensionOptions) {
 }
 
 export function withoutHostExtensions(configs: readonly VeraExtensionConfig[]): readonly VeraExtensionConfig[] {
+    return withoutExtensions(configs, HOST_EXTENSION_IDS);
+}
+
+export function withoutArcExtension(configs: readonly VeraExtensionConfig[]): readonly VeraExtensionConfig[] {
+    return withoutExtensions(configs, new Set(["vera.arc"]));
+}
+
+function withoutExtensions(configs: readonly VeraExtensionConfig[], ids: ReadonlySet<string>): readonly VeraExtensionConfig[] {
     return configs.filter((extension) => {
-        try { return !HOST_EXTENSION_IDS.has(loadExtensionManifest(extension.path).manifest.id); }
+        try { return !ids.has(loadExtensionManifest(extension.path).manifest.id); }
         catch { return true; }
     });
 }

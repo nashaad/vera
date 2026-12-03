@@ -4,7 +4,8 @@ import { modelRequestSnapshotPath } from "../../engine/events.ts";
 
 export type MoveFilesOutcome =
     | { readonly status: "moved"; readonly names: readonly string[] }
-    | { readonly status: "collision" | "failed" };
+    | { readonly status: "collision" }
+    | { readonly status: "failed"; readonly error: unknown };
 
 export interface TransferredEntry {
     readonly name: string;
@@ -84,7 +85,7 @@ export async function moveFolderContents(source: string, target: string): Promis
         return { status: "moved", names: done.map((entry) => entry.name) };
     } catch (error) {
         await restoreEntries(source, done);
-        return { status: error instanceof DestinationTaken ? "collision" : "failed" };
+        return error instanceof DestinationTaken ? { status: "collision" } : { status: "failed", error };
     }
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { workBuckets, finishedDetail, runningDetail } from "../../clients/ui/src/pages/WorkPage.tsx";
+import { workBuckets, finishedDetail, runningDetail, waitingDetail } from "../../clients/ui/src/pages/workBuckets.ts";
 import { statusPhrase, workspaceStats } from "../../clients/ui/src/pages/WorkspacePage.tsx";
 import {
     FINISHED_LIMIT,
@@ -114,6 +114,17 @@ test("Work rows keep the chat flag of a running session and of a finished one", 
     expect(buckets.flatMap((bucket) => bucket.rows.map((item) => [item.id, item.chat]))).toEqual([["b", true], ["a", true]]);
 });
 
+test("Work rows keep subagent identity after they finish", () => {
+    const store = new FinishedSessions();
+    store.observe([row("lookout", "working", { parentId: "captain" })], T0, undefined);
+    store.observe([row("lookout", "idle", { parentId: "captain" })], T0 + MINUTE, undefined);
+    const buckets = workBuckets([row("sailor", "working", { parentId: "captain" })], store.list(T0 + MINUTE), T0 + MINUTE);
+    expect(buckets.flatMap((bucket) => bucket.rows.map((item) => [item.id, item.parentId]))).toEqual([
+        ["sailor", "captain"],
+        ["lookout", "captain"],
+    ]);
+});
+
 test("Work buckets keep their order and show each session once", () => {
     const rows = [
         row("waiting", "waiting", { updatedAt: T0 }),
@@ -131,7 +142,7 @@ test("Work buckets keep their order and show each session once", () => {
         ["finished", false, ["done"]],
     ]);
     expect(buckets[0]?.rows[0]?.detail).toBe("Waiting on you");
-    expect(buckets[1]?.rows[0]?.detail).toBe("Running · active 5m ago");
+    expect(buckets[1]?.rows[0]?.detail).toBe("Running");
     expect(buckets[2]?.rows[0]?.detail).toBe("Finished 2m ago");
 });
 
@@ -141,10 +152,85 @@ test("empty buckets are left out", () => {
 
 test("running and finished detail text", () => {
     expect(runningDetail(undefined, T0)).toBe("Running");
-    expect(runningDetail(T0, T0)).toBe("Running · active now");
-    expect(runningDetail(T0 - 5 * MINUTE, T0)).toBe("Running · active 5m ago");
+    expect(runningDetail(T0, T0)).toBe("Running · just now");
+    expect(runningDetail(T0 - 5 * MINUTE, T0)).toBe("Running · 5m");
+    expect(waitingDetail(undefined, T0)).toBe("Waiting on you");
+    expect(waitingDetail(T0 - 5 * MINUTE, T0)).toBe("Waiting on you · 5m");
     expect(finishedDetail(T0, T0)).toBe("Finished just now");
     expect(finishedDetail(T0 - 5 * MINUTE, T0)).toBe("Finished 5m ago");
+});
+
+test("Work nests a family in the section of its most urgent member", () => {
+    const rows = [
+        row("root", "working"),
+        row("child", "working", { parentId: "root" }),
+        row("grandchild", "waiting", { parentId: "child" }),
+        row("other", "working"),
+    ];
+    const buckets = workBuckets(rows, [], T0);
+    expect(buckets.map((bucket) => [bucket.id, bucket.rows.map((item) => [item.id, item.depth, item.state])])).toEqual([
+        ["needs-you", [["root", 0, "running"], ["child", 1, "running"], ["grandchild", 2, "needs-you"]]],
+        ["running", [["other", 0, "running"]]],
+    ]);
+});
+
+test("Work folder grouping keeps a family under its root and orders families by urgency", () => {
+    const rows = [
+        row("root", "working", { workspace: "/p/harbor" }),
+        row("child", "waiting", { parentId: "root", workspace: "/p/reef" }),
+        row("other", "working", { workspace: "/p/harbor" }),
+        row("orphan", "waiting", { parentId: "missing", workspace: "/p/reef" }),
+    ];
+    const buckets = workBuckets(rows, [], T0, "folder");
+    expect(buckets.map((bucket) => [bucket.title, bucket.rows.map((item) => [item.id, item.depth])])).toEqual([
+        ["harbor", [["root", 0], ["child", 1], ["other", 0]]],
+        ["reef", [["orphan", 0]]],
+    ]);
+});
+
+test("Work keeps finished family relationships after a row leaves the session list", () => {
+    const store = new FinishedSessions();
+    store.observe([row("child", "working", { parentId: "root" })], T0, undefined);
+    store.observe([row("child", "idle", { parentId: "root" })], T0 + MINUTE, undefined);
+    const buckets = workBuckets([row("root", "working")], store.list(T0 + MINUTE), T0 + MINUTE);
+    expect(buckets[0]?.rows.map((item) => [item.id, item.depth, item.state])).toEqual([
+        ["root", 0, "running"], ["child", 1, "finished"],
+    ]);
+});
+
+test("Work carries connector lines through nested sibling branches", () => {
+    const rows = [
+        row("root", "working"),
+        row("a", "working", { parentId: "root" }),
+        row("a1", "working", { parentId: "a" }),
+        row("a1x", "working", { parentId: "a1" }),
+        row("a2", "working", { parentId: "a" }),
+        row("b", "working", { parentId: "root" }),
+    ];
+    const nested = workBuckets(rows, [], T0)[0]?.rows;
+    expect(nested?.map((item) => [item.id, item.depth, item.continuationDepths, item.hasNextSibling])).toEqual([
+        ["root", 0, [], false],
+        ["a", 1, [], true],
+        ["a1", 2, [1], true],
+        ["a1x", 3, [1, 2], false],
+        ["a2", 2, [1], false],
+        ["b", 1, [], false],
+    ]);
+});
+
+test("Work retains every level of a deep subagent family", () => {
+    const rows = Array.from({ length: 30 }, (_, index) => row(`node-${index}`, index === 29 ? "waiting" : "working", {
+        ...(index === 0 ? {} : { parentId: `node-${index - 1}` }),
+    }));
+    const buckets = workBuckets(rows, [], T0);
+    expect(buckets).toHaveLength(1);
+    expect(buckets[0]?.id).toBe("needs-you");
+    expect(buckets[0]?.rows.map((item) => item.depth)).toEqual(rows.map((_, index) => index));
+});
+
+test("Work leaves cyclic ancestry as separate rows", () => {
+    const rows = [row("a", "working", { parentId: "b" }), row("b", "working", { parentId: "a" })];
+    expect(workBuckets(rows, [], T0)[0]?.rows.map((item) => [item.id, item.depth])).toEqual([["a", 0], ["b", 0]]);
 });
 
 test("workspace stats count the folder and mark a partial load", () => {

@@ -4,6 +4,7 @@ import { runBtw, type BtwTabs } from "../../chat/btw.ts";
 import { readSidekickOffered, useSidekickOffered } from "../../chat/included.ts";
 import { closeChatTab, hasRoomForChatTab, openChatTab, showChatTab, type ChatTabHost } from "../../chat/open.ts";
 import { useWorkbench } from "../../workbench/context.tsx";
+import { useRouter } from "../../pages/router.tsx";
 import type { DesktopBridge } from "../../protocol/bridge.ts";
 import { useSlashCatalog, type SlashSession } from "./host.ts";
 import { BTW_SLASH_ENTRY, buildSlashEntries, defaultSlashIndex, extensionListAction, pendingExtensionListFailureNotice, resolveSlashLine, suggestSlash, type SlashEntry } from "./model.ts";
@@ -15,6 +16,7 @@ export interface SlashMenuInput {
     readonly setText: Dispatch<SetStateAction<string>>;
     // Undefined on New Chat, where extension commands come from the host and skills are unavailable.
     readonly session: SlashSession | undefined;
+    readonly primary?: boolean;
     readonly hostBridge?: DesktopBridge;
     readonly onNewChatExtension?: (line: string) => void;
     // Shows one sentence under the composer, or clears it.
@@ -40,15 +42,26 @@ interface Moved {
 
 // The slash menu and slash lines of one composer. The menu is open while the box holds a
 // slash and a name with no space; once a space is typed the rest is the command's arguments.
-export function useSlashMenu({ text, setText, session, hostBridge, onNewChatExtension, notify }: SlashMenuInput): SlashMenu {
+export function useSlashMenu({ text, setText, session, primary = session?.pane === "main", hostBridge, onNewChatExtension, notify }: SlashMenuInput): SlashMenu {
     const workbench = useWorkbench();
+    const router = useRouter();
     const { run, hidden } = workbench;
-    const latest = useRef(workbench);
-    latest.current = workbench;
+    const centerTab = router.workbench.layout.center?.id;
+    const host: ChatTabHost = {
+        ...workbench,
+        ...(centerTab === undefined ? {} : { centerTab }),
+        focusCenter: () => {
+            const node = [...document.querySelectorAll<HTMLElement>("[data-live-content]")].find((item) => item.dataset.liveContent === centerTab);
+            node?.querySelector<HTMLElement>(".composer-input")?.focus({ preventScroll: true });
+        },
+        closeCenter: () => router.navigate({ kind: "home" }),
+    };
+    const latest = useRef(host);
+    latest.current = host;
     const slashStarted = text.trimStart().startsWith("/");
     const catalog = useSlashCatalog(session, slashStarted, hostBridge);
-    // The sidekick opens from the main pane's composer; a Chat tab's composer has none of its own.
-    const sidekick = session !== undefined && session.pane === "main" ? session : undefined;
+    // The primary composer's sidekick belongs to its session.
+    const sidekick = session !== undefined && primary ? session : undefined;
     const offered = useSidekickOffered(sidekick?.bridge, slashStarted && sidekick !== undefined);
     const entries = useMemo(
         () => buildSlashEntries(catalog.extensions, catalog.skills, hidden, sidekick !== undefined && offered === true),

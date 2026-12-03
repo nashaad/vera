@@ -1,7 +1,7 @@
 // How often the TUI draws. Animations keep their speed and skip frames between ticks.
 
 // Upper bound on every requested frame, including keypress echo.
-export const RENDERER_MAX_FPS = 15;
+export const RENDERER_MAX_FPS = 60;
 
 // Transcript repaint while agent updates stream in.
 export const STREAM_RENDER_INTERVAL_MS = 250;

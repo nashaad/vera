@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, LayersIcon, SearchIcon, XIcon } from "../../components/Icons.tsx";
@@ -10,6 +10,7 @@ import { HelpTab } from "./HelpTab.tsx";
 import { ModelDetail } from "./ModelDetail.tsx";
 import { ModelList } from "./ModelList.tsx";
 import { providerLabel } from "../menuRows.ts";
+import { useSheetLayer } from "../../overlays/sheetStack.ts";
 import {
     ANY_PROVIDER,
     BROWSER_TABS,
@@ -50,13 +51,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     const [problem, setProblem] = useState<string | undefined>(undefined);
     const { settings, enabled, choice, actions } = controls;
 
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
+    useSheetLayer({ close: onClose });
 
     const everything = useMemo(() => (settings === undefined ? [] : allModels(settings)), [settings]);
     const pinned = useMemo(

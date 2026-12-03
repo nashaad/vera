@@ -14,12 +14,11 @@ export type RenameResult =
     | { readonly ok: false; readonly message: string };
 
 export async function renameSession(
-    session: Pick<ActiveSession, "bridge" | "agentId" | "send">,
+    session: Pick<ActiveSession, "bridge" | "agentId" | "pane" | "send">,
     name: string | null,
 ): Promise<RenameResult> {
     const requestId = freshRequestId("rename");
-    // The active session is the one the main pane watches.
-    const reply = await askSession({ ...session, pane: "main" }, requestId, renameLine(requestId, name), (text) => {
+    const reply = await askSession(session, requestId, renameLine(requestId, name), (text) => {
         const parsed = parseSlashReply(text);
         return parsed?.type === "renamed" || parsed?.type === "rename_rejected" ? parsed : undefined;
     });

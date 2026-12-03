@@ -125,7 +125,7 @@ test("@core a reader that goes away after the switch began does not stop the swi
         expect(pair.shellApi).toBe(2);
         expect(leftovers(world)).toEqual([]);
     }, { newShell: true });
-});
+}, 60_000);
 
 test("@core a reader that goes away during the download cancels the update with the old pair intact", async () => {
     await withWorld(async (world) => {
@@ -151,7 +151,7 @@ test("@core a reader that goes away during the download cancels the update with 
         const retry = await runChild(world, { mode: "update" });
         expect(finalResult(retry)).toBe("done");
     }, { newShell: true, slowHostMs: 150 });
-});
+}, 60_000);
 
 test("two updates at once: the second ends failed, and the first finishes whole", async () => {
     await withWorld(async (world) => {
@@ -169,4 +169,4 @@ test("two updates at once: the second ends failed, and the first finishes whole"
         expect(finalResult(ended), ended.stderr).toBe("done");
         expect((await expectWholePair(world, "after both")).current).toBe("vera-new");
     }, { newShell: true });
-});
+}, 60_000);

@@ -216,10 +216,11 @@ function truecolorCode(hex: string): string {
 }
 
 // The shell's own `~` form, so a card reads the way the user would type the path.
-export function shortenHome(text: string, home: string | undefined): string {
+export function shortenHome(text: string, home: string | undefined, platform: NodeJS.Platform = process.platform): string {
     if (home === undefined || home === "" || home === "/") return text;
     const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return text.replace(new RegExp(`${escaped}(?=/|\\s|$|[.,;:)])`, "g"), "~");
+    const boundary = platform === "win32" ? "(?=[/\\\\]|\\s|$|[.,;:)])" : "(?=/|\\s|$|[.,;:)])";
+    return text.replace(new RegExp(`${escaped}${boundary}`, "g"), "~");
 }
 
 /** Wraps on spaces; a word wider than the column breaks after a slash, then a dash, underscore or dot, then by character. */

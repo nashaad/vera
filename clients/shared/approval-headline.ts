@@ -70,10 +70,10 @@ const RUN_COMMAND = "Run this command?";
 // Undefined when the grants say too little; the client then keeps its own tool title.
 export function approvalHeadline(request: ApprovalHeadlineInput): ApprovalHeadline | undefined {
     const grants = request.grants;
-    const paths = grants.filter((grant) => grant.path !== undefined && grant.operation === undefined);
+    const paths = grants.filter((grant) => grant.path !== undefined && (grant.operation === undefined || grant.tool !== undefined));
     if (paths.length > 0 && paths.length === grants.length) return pathHeadline(request, paths);
     const operations = grants.filter((grant) => grant.operation !== undefined);
-    if (operations.length === 1 && grants.length === 1) {
+    if (operations.length === 1 && grants.length === 1 && operations[0]!.tool === undefined) {
         return {
             question: operationQuestion(operations[0]!.operation!, request.input),
             commandOpen: approvalDetailField(request.tool) !== undefined,

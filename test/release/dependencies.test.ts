@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -12,7 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { assembleRunnableRelease } from "../../src/release/assemble.ts";
+import { copyRuntimeEntries } from "../../src/release/assemble.ts";
+import { pruneWorkspaceDevelopmentDependencies } from "../../src/release/dependencies.ts";
 
 interface FixturePackage {
     name: string;
@@ -38,6 +40,12 @@ function writePackage(path: string, manifest: FixturePackage): void {
 function link(target: string, path: string): void {
     mkdirSync(dirname(path), { recursive: true });
     symlinkSync(relative(dirname(path), target), path);
+}
+
+async function assembleModules(release: string, source: string): Promise<void> {
+    copyRuntimeEntries(release, source);
+    cpSync(join(source, "node_modules"), join(release, "node_modules"), { recursive: true, verbatimSymlinks: true });
+    pruneWorkspaceDevelopmentDependencies(source, release);
 }
 
 function fixture(root: string, layout: Layout): { source: string; release: string } {
@@ -144,7 +152,7 @@ for (const layout of ["hoisted", "isolated"] as const) {
         const scratch = mkdtempSync(join(tmpdir(), `vera-release-${layout}-`));
         try {
             const { source, release } = fixture(scratch, layout);
-            await assembleRunnableRelease(release, source);
+            await assembleModules(release, source);
             const modules = join(release, "node_modules");
             const packageFile = (name: string): string => layout === "hoisted"
                 ? join(modules, name, "package.json")
@@ -190,7 +198,7 @@ test("@core release refuses to prune when a required dependency cannot be resolv
     try {
         const { source, release } = fixture(scratch, "hoisted");
         rmSync(join(source, "node_modules/shared"), { recursive: true });
-        await expect(assembleRunnableRelease(release, source)).rejects.toThrow("shared");
+        await expect(assembleModules(release, source)).rejects.toThrow("shared");
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
@@ -201,7 +209,7 @@ test("@core release refuses to prune when a dependency manifest is malformed", a
     try {
         const { source, release } = fixture(scratch, "hoisted");
         write(join(source, "node_modules/prod-main/package.json"), '{"name":"prod-main","dependencies":17}');
-        await expect(assembleRunnableRelease(release, source)).rejects.toThrow("Invalid dependencies");
+        await expect(assembleModules(release, source)).rejects.toThrow("Invalid dependencies");
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }

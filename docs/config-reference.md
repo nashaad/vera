@@ -22,6 +22,7 @@ definitions, skills, and extensions.
 | Connect a provider or change credentials | [Configure providers](first-run-setup.md) |
 | Choose or assign a model | [Models and defaults](models.md) |
 | Edit a home or project setting | [Configuration files](configuration-files.md) |
+| Change folders skipped by file searches | [Folders skipped by file search](how-vera-works.md#folders-skipped-by-file-search) |
 | Inspect instructions or a skill | [Plugins](customize.md) |
 | Change keyboard shortcuts | [Keybindings](keybindings.md) |
 | Return to saved work | [Saved conversations](sessions.md) |

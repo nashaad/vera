@@ -374,14 +374,15 @@ const { text } = await vera.sessions.ask({
 
 What you can rely on:
 
-- It resends the conversation's last saved model request with your question
-  added as one user message. The model, provider, system prompt, tools,
+- It resends the conversation's last model request with your question added
+  as one user message. The model, provider, system prompt, tools,
   messages, and reasoning effort are the same, so a provider cache can reuse
   most of the request.
 - The question is not added to the transcript. Nothing the model sees in later
   turns changes.
 - It never waits for a running turn and never blocks one. During a turn it
-  answers from the last saved request.
+  uses the latest request that turn has sent. Between turns it uses the
+  request saved when the last turn ended.
 - Tools are offered to the model but never run. A reply that calls a tool
   rejects.
 - It makes one attempt with that one model. An error rejects and names the
@@ -476,6 +477,53 @@ What you can rely on:
 The result's `outcome` is `answered` with the reply in `text`, `failed` with
 an `error`, `cancelled` when your signal aborted, or `timed_out`. A
 conversation that is not open, or a bad request, rejects instead.
+
+## Run a sidecar
+
+An extension can declare a process for the resident host to run and supervise.
+Add `sidecars` under `contributes` in `vera.extension.json`:
+
+```json
+{
+    "id": "acme.lookout",
+    "version": "1.0.0",
+    "sdk": "1",
+    "entrypoint": "./extension.ts",
+    "capabilities": [],
+    "contributes": {
+        "sidecars": [
+            {
+                "id": "lookout",
+                "command": ["sh", "lookout.sh"],
+                "env": { "LOOKOUT_INTERVAL": "60" },
+                "restart": true
+            }
+        ]
+    }
+}
+```
+
+The extension still needs an entrypoint exporting `activate`, even if it is
+empty. Each sidecar has a unique local `id` and a non-empty `command` array:
+the executable followed by its arguments. Optional `cwd` selects its working
+directory, resolved relative to the extension directory; without it, the
+extension directory is used. Optional `env` adds string values to the host's
+environment or overrides them. The host sets `VERA_SOCKET` to its socket,
+overriding any value in `env`.
+
+The host starts enabled extensions' sidecars at startup, independently of
+client connections. It appends their standard output and standard error to
+sidecar logs under the host log directory. `restart` defaults to `true`: the
+host retries an exited sidecar with backoff and quarantines repeated failures.
+Set it to `false` to prevent a restart during that host's lifetime. A sidecar
+and its child processes stop when the host stops, including when the host exits
+unexpectedly. A later host start starts the declared sidecar again. On Unix,
+a sidecar terminated by a signal is reported with exit code 128 plus the
+signal number.
+
+Release packages include the sidecar guard. In a source checkout, install Go
+and run `bun scripts/build-sidecar-guard.ts` from the checkout before starting
+its host. If the guard is missing, the host does not start the sidecar.
 
 ## Watch a folder
 

@@ -2,9 +2,13 @@ import { isAbsolute, sep } from "node:path";
 
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
+import { waitForReadPath } from "./read-path-wait.ts";
+import { searchFoldersFromOptions, waitForSearchSkips, withSkippedFoldersNotice, type SearchSkips } from "./search-folders.ts";
+import { isPermissionDenied, listPatternDescends, walkWithSearchSkips } from "./search-folder-walk.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
 const MAX_RESULTS_CAP = 1000;
+const UNREADABLE_FOLDERS_NOTICE = "Some folders could not be read and were skipped.";
 
 const DESCRIPTION = [
     "List files and directories under a path using filesystem APIs, not by",
@@ -33,12 +37,16 @@ export const listTool: RegisteredTool = {
             additionalProperties: false,
         },
     },
-    async execute(input, context): Promise<ToolOutput> {
+    async execute(input, context, signal): Promise<ToolOutput> {
+        signal.throwIfAborted();
         const requestedPath = workspacePath(input, "path");
-        const targetPath = await resolveReadPath(
-            context.workspace,
-            requestedPath,
+        const resolved = await waitForReadPath(
+            resolveReadPath(context.workspace, requestedPath), signal,
         );
+        if (resolved.kind !== "resolved") {
+            return { kind: "output", output: "Listing stopped.", isError: true };
+        }
+        const targetPath = resolved.path;
         const recursive = input.recursive === true;
         const hidden = input.hidden === true;
         const globValue = input.glob;
@@ -51,29 +59,88 @@ export const listTool: RegisteredTool = {
         const maxResults = parseMaxResults(input.max_results);
         const offset = parseOffset(input.offset);
         const pattern = `${recursive ? "**/" : ""}${globValue ?? "*"}`;
+        const descends = listPatternDescends(pattern);
+        const toolOptions = descends ? context.toolOptions : {};
+        const planned = descends
+            ? await waitForSearchSkips(targetPath, searchFoldersFromOptions(toolOptions), signal, undefined, true)
+            : { kind: "resolved" as const, skips: { paths: [] } };
+        if (planned.kind !== "resolved") {
+            return { kind: "output", output: "Listing stopped.", isError: true };
+        }
+        const skips: SearchSkips = planned.skips;
 
+        signal.throwIfAborted();
         const glob = new Bun.Glob(pattern);
-        const paths: string[] = [];
-        for await (
-            const entry of glob.scan({
-                cwd: targetPath,
-                dot: hidden,
-                onlyFiles: false,
-                absolute: true,
-            })
-        ) {
-            if (isUnderDirectory(entry, targetPath)) {
-                paths.push(entry);
+        let skippedLink: string | undefined;
+        let unreadable = false;
+        const walk = (walkSkips: SearchSkips) => walkWithSearchSkips(
+            targetPath, pattern, hidden, walkSkips, signal,
+            (path) => { skippedLink = path; },
+            () => { unreadable = true; },
+        );
+        let paths: string[] | undefined;
+        if (skips.paths.length > 0) {
+            paths = await collectEntries(walk(skips), targetPath, signal);
+        } else {
+            try {
+                paths = await collectEntries(
+                    glob.scan({ cwd: targetPath, dot: hidden, onlyFiles: false, absolute: true }),
+                    targetPath, signal,
+                );
+            } catch (error) {
+                if (!descends || !isPermissionDenied(error)) throw error;
+                paths = await collectEntries(walk({ paths: [], linkTargets: [] }), targetPath, signal);
+                if (paths !== undefined && !unreadable) throw error;
             }
         }
+        const noticedSkips = skippedLink === undefined ? skips : { paths: [...skips.paths, skippedLink] };
+        if (paths === undefined) {
+            return { kind: "output", output: withSkippedFoldersNotice("Listing stopped.", noticedSkips, toolOptions.searchSkipFoldersInvalid === true), isError: true };
+        }
         paths.sort();
+        const output = withSkippedFoldersNotice(formatEntries(paths, maxResults, offset), noticedSkips, toolOptions.searchSkipFoldersInvalid === true);
         return {
             kind: "output",
-            output: formatEntries(paths, maxResults, offset),
+            output: unreadable ? `${output}\n${UNREADABLE_FOLDERS_NOTICE}` : output,
             isError: false,
         };
     },
 };
+
+async function collectEntries(
+    entries: AsyncIterable<string>,
+    directory: string,
+    signal: AbortSignal,
+): Promise<string[] | undefined> {
+    const iterator = entries[Symbol.asyncIterator]();
+    let paths: string[] = [];
+    let onAbort!: () => void;
+    const stopped = new Promise<undefined>((resolve) => {
+        onAbort = () => resolve(undefined);
+    });
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    const scan = (async (): Promise<string[]> => {
+        while (!signal.aborted) {
+            const entry = await iterator.next();
+            if (entry.done || signal.aborted) break;
+            if (isUnderDirectory(entry.value, directory)) paths.push(entry.value);
+        }
+        return paths;
+    })();
+    try {
+        const result = await Promise.race([scan, stopped]);
+        if (result === undefined) {
+            paths = [];
+            try {
+                void iterator.return?.().catch(() => undefined);
+            } catch {}
+        }
+        return result;
+    } finally {
+        signal.removeEventListener("abort", onAbort);
+    }
+}
 
 // The trailing separator keeps a sibling such as `space-other` from matching.
 export function isUnderDirectory(entry: string, directory: string): boolean {

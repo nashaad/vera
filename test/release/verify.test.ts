@@ -4,6 +4,7 @@ import {
     mkdirSync,
     mkdtempSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ import {
     VERA_PRODUCT_VERSION,
     serializeReleaseManifest,
 } from "../../src/release/manifest.ts";
-import { digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
+import { ARC_RUNTIME_FILES, digestPackedAnnex, verifyArcRuntime, verifyPackedRelease } from "../../src/release/verify.ts";
 
 function writeAnnex(releaseRoot: string, buildId: string): void {
     const annex = join(releaseRoot, "annex");
@@ -75,6 +76,13 @@ function writeRuntime(releaseRoot: string): void {
     writeFileSync(join(releaseRoot, "bunfig.toml"), "");
 }
 
+function writeArcRuntime(releaseRoot: string): void {
+    mkdirSync(join(releaseRoot, "packages", "arc", "src"), { recursive: true });
+    for (const path of ARC_RUNTIME_FILES) {
+        writeFileSync(join(releaseRoot, path), "");
+    }
+}
+
 function writeManifest(releaseRoot: string, buildId: string, digest: string): void {
     writeFileSync(join(releaseRoot, "manifest.json"), serializeReleaseManifest({
         layout_version: RELEASE_LAYOUT_VERSION,
@@ -105,6 +113,116 @@ test("verifyPackedRelease accepts a complete release under the prefix", () => {
     try {
         const root = writeCompleteRelease(prefix, "vera-ok");
         verifyPackedRelease(root, prefix);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core legacy releases remain valid while newly assembled runtimes require Arc", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-legacy-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-legacy");
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        expect(() => verifyArcRuntime(root)).toThrow(/missing packages/);
+        mkdirSync(join(root, "packages", "unrelated"), { recursive: true });
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        expect(() => verifyArcRuntime(root)).toThrow(/missing packages\/arc/);
+        rmSync(join(root, "packages"), { recursive: true });
+        writeFileSync(join(root, "packages"), "legacy file");
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core installed verification accepts future Arc layouts", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-future-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-future");
+        writeArcRuntime(root);
+        for (const path of [
+            "packages/arc/src/due.ts",
+            "packages/arc/src/operation-names.ts",
+            "packages/arc/src/operations.ts",
+            "packages/arc/src/value-validation.ts",
+        ]) {
+            rmSync(join(root, path));
+        }
+        mkdirSync(join(root, "packages", "other"));
+        mkdirSync(join(root, "packages", "arc", "extra"));
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        expect(() => verifyArcRuntime(root)).toThrow("missing packages/arc/src/due.ts");
+        for (const path of ARC_RUNTIME_FILES) {
+            writeFileSync(join(root, path), "");
+        }
+        expect(() => verifyArcRuntime(root)).toThrow("unexpected package other");
+        rmSync(join(root, "packages", "other"), { recursive: true });
+        expect(() => verifyArcRuntime(root)).toThrow("unexpected Arc package entry extra");
+        rmSync(join(root, "packages", "arc", "src"), { recursive: true });
+        rmSync(join(root, "packages", "arc", "package.json"));
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        expect(() => verifyArcRuntime(root)).toThrow("missing packages/arc/src");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core Arc releases require the runtime files and exclude other packages", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-arc-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-arc");
+        writeArcRuntime(root);
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        for (const path of ARC_RUNTIME_FILES) {
+            rmSync(join(root, path));
+            expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+            expect(() => verifyArcRuntime(root)).toThrow(`missing ${path}`);
+            writeFileSync(join(root, path), "");
+        }
+        mkdirSync(join(root, "packages", "other"));
+        expect(() => verifyArcRuntime(root)).toThrow("unexpected package other");
+        rmSync(join(root, "packages", "other"), { recursive: true });
+        mkdirSync(join(root, "packages", "arc", "test"));
+        expect(() => verifyArcRuntime(root)).toThrow("unexpected Arc package entry test");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core installed verification rejects Arc files and symlinks", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-arc-link-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-arc-link");
+        const arc = join(root, "packages", "arc");
+        mkdirSync(join(root, "packages"));
+        writeFileSync(arc, "not a directory");
+        expect(() => verifyPackedRelease(root, prefix)).toThrow("packages/arc is not a directory");
+        rmSync(arc);
+        symlinkSync(join(root, "src"), arc, "dir");
+        expect(() => verifyPackedRelease(root, prefix)).toThrow("packages/arc is not a directory");
+        rmSync(arc);
+        symlinkSync(join(root, "missing"), arc, "dir");
+        expect(() => verifyPackedRelease(root, prefix)).toThrow("packages/arc is not a directory");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core installed verification keeps Arc inside the release through parent links", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-arc-parent-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-arc-parent");
+        const packages = join(root, "packages");
+        const inside = join(root, "package-data");
+        mkdirSync(join(inside, "arc"), { recursive: true });
+        symlinkSync(inside, packages, "dir");
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        expect(() => verifyArcRuntime(root)).toThrow("packages is not a directory");
+        rmSync(packages);
+        const outside = join(prefix, "outside");
+        mkdirSync(join(outside, "arc"), { recursive: true });
+        symlinkSync(outside, packages, "dir");
+        expect(() => verifyPackedRelease(root, prefix)).toThrow("packages/arc is outside the release");
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }
@@ -173,6 +291,10 @@ test("an executable release must include its executable", () => {
         writeFileSync(join(root, RELEASE_CLI_NAME), "#!/bin/sh\nexec vera-bin\n", { mode: 0o755 });
         expect(() => verifyPackedRelease(root, prefix)).toThrow(/missing executable vera-bin/);
         writeFileSync(join(root, "vera-bin"), "binary", { mode: 0o755 });
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+        writeFileSync(join(root, RELEASE_CLI_NAME), '#!/bin/sh\n"$here/vera-arc"\nexec vera-bin\n', { mode: 0o755 });
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/missing executable vera-arc/);
+        writeFileSync(join(root, "vera-arc"), "binary", { mode: 0o755 });
         expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
     } finally {
         rmSync(prefix, { recursive: true, force: true });

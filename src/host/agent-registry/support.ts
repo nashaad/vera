@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { backgroundWindowsSpawnOptions } from "../../windows-background-spawn.ts";
 
 import type { ConfiguredTurnPolicy } from "../../turn-policy.ts";
 import { AsyncQueue } from "../../engine/async-queue.ts";
@@ -374,6 +375,7 @@ export interface AgentRegistryOptions {
     readonly compactionModels?: readonly VeraCatalogModel[];
     readonly compactionOverrides?: CompactionOverrides;
     readonly toolResults?: ToolResultLimits;
+    readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly permissionPreferences?: Pick<PermissionPreferenceStore, "list" | "add" | "remove">;
     readonly prepareModelCatalog?: () => Promise<void>;
     readonly beforeModelTerminal?: (
@@ -429,6 +431,10 @@ export interface AgentRegistryOptions {
     readonly updateApprovalDefault?: (mode: ApprovalMode) => unknown;
     readonly trashSessionArtifacts?: (artifacts: SessionArtifacts) => Promise<void>;
     readonly extensionTools?: readonly RegisteredTool[];
+    readonly extensionToolsForSession?: (
+        sessionId: string,
+        isActive: () => boolean,
+    ) => readonly RegisteredTool[];
     readonly trustNotices?: {
         readonly tools: ReadonlyMap<string, string>;
         readonly store: TrustNoticeStore;
@@ -547,7 +553,7 @@ export function readInstructionRoot(workspace: string): InstructionRoot {
         const git = spawnSync(
             "git",
             ["rev-parse", "--git-common-dir"],
-            { cwd: workspace, encoding: "utf8" },
+            { cwd: workspace, encoding: "utf8", ...backgroundWindowsSpawnOptions() },
         );
         const output = git.status === 0 ? git.stdout.trim() : "";
         if (output.length > 0) {
@@ -677,6 +683,7 @@ export function gitOutput(
             encoding: "utf8",
             maxBuffer: 4 * 1024 * 1024,
             timeout: 2_000,
+            ...backgroundWindowsSpawnOptions(),
         });
         if (result.status !== 0) return undefined;
         return trim ? result.stdout.trim() : result.stdout;
@@ -854,6 +861,8 @@ export interface RegisteredAgentEntry {
     run: Promise<void>;
     worker?: WorkerHandle;
     backgroundCommands?: number;
+    backgroundCommandsOldestStartedAt?: number;
+    backgroundCommandsChangedAt?: number;
     /** Block confirmation for a session that runs in the host process; a worker uses its handle. */
     blockControl?: SessionBlockControl;
     /** True while a block file holds an in-process session. */

@@ -86,7 +86,7 @@ try {
     const switches = () => page.evaluate(() => window.__agentSwitches);
     const help = page.locator(".help-button");
     const pane = "[data-location=\"rightPane\"]";
-    const active = `${pane} [data-tab-body]:not([hidden])`;
+    const active = '.live-content-layer [data-placement="rightPane"][data-tab-body]:not([hidden])';
     const chatTabs = page.locator(`${pane} [data-switcher="rightPane"] [data-tab][data-container="core.chat"]`);
     await until("the Help button to enable", async () => !(await help.isDisabled()), 45_000);
     if ((await help.innerText()).trim() !== "Help") throw new Error("The Help button has no label.");

@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { isWsl, urlOpenerCommand } from "../../src/url-opener.ts";
+import { isWsl, openUrl, urlOpenerCommand } from "../../src/url-opener.ts";
 
 const URL = "https://auth.example/sign-in";
 const PLAIN_LINUX = "Linux version 6.8.0-45-generic (buildd@debian)";
@@ -63,6 +63,21 @@ describe("URL opener command", () => {
                 procVersion: PLAIN_LINUX,
             }),
         ).toEqual(["open", URL]);
+    });
+
+    test("passes Windows URL metacharacters as one argument", () => {
+        const url = 'https://example.com/?a=1&b=^%"';
+        expect(urlOpenerCommand(url, { platform: "win32" })).toEqual(["explorer.exe", url]);
+    });
+
+    test("reports a Windows opener failure", async () => {
+        const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({ exited: Promise.resolve(1) })) as unknown as typeof Bun.spawn);
+        try {
+            expect(await openUrl('https://example.com/?a=1&b=^%"', { platform: "win32" })).toBe(false);
+            expect(spawn.mock.calls[0]?.[0]).toEqual(["explorer.exe", 'https://example.com/?a=1&b=^%"']);
+        } finally {
+            spawn.mockRestore();
+        }
     });
 
     test("uses explorer.exe on Windows", () => {

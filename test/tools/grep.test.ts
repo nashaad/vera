@@ -285,7 +285,7 @@ test("grep with an empty path is a routine workspace read", () => {
     expect(decideToolPermission("ask", call, workspace).behavior).toBe("allow");
 });
 
-test("missing ripgrep produces a clean error, never a bash fallback", async () => {
+test.skipIf(process.platform === "win32")("missing ripgrep produces a clean error, never a bash fallback", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "vera-grep-"));
     const originalPath = process.env.PATH;
     try {
@@ -299,6 +299,29 @@ test("missing ripgrep produces a clean error, never a bash fallback", async () =
         if (result.kind === "output") {
             expect(result.isError).toBe(true);
             expect(result.output).toContain("ripgrep");
+        }
+    } finally {
+        process.env.PATH = originalPath;
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test.skipIf(process.platform !== "win32")("on Windows with an empty PATH grep uses the bundled ripgrep, not a program in the workspace", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-grep-"));
+    const originalPath = process.env.PATH;
+    try {
+        await writeFile(join(workspace, "a.txt"), "hello world\n");
+        await writeFile(join(workspace, "rg.exe"), "not a program\n");
+        process.env.PATH = "";
+        const result = await grepTool.execute(
+            { pattern: "hello", path: "." },
+            new ToolRuntime(workspace),
+            new AbortController().signal,
+        );
+        expect(result).toMatchObject({ kind: "output", isError: false });
+        if (result.kind === "output") {
+            expect(result.output).toContain("a.txt");
+            expect(result.output).not.toContain("rg.exe");
         }
     } finally {
         process.env.PATH = originalPath;

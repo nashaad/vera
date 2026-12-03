@@ -16,6 +16,7 @@ import {
     type PaletteItem,
     type RankedItem,
 } from "./palette.ts";
+import { escapeTopSheet, useSheetLayer } from "./sheetStack.ts";
 
 export interface CommandPaletteProps {
     readonly mode: "commands" | "sessions";
@@ -52,6 +53,7 @@ export function CommandPalette({ mode, commands, onClose }: CommandPaletteProps)
     const [query, setQuery] = useState("");
     const [active, setActive] = useState(0);
     const [answer, setAnswer] = useState<SessionSearchAnswer>();
+    useSheetLayer({ close: onClose });
     const listRef = useRef<HTMLDivElement>(null);
     const platform = window.veraDesktop?.platform ?? "";
     const sessionRows = connection.sessionRows;
@@ -96,7 +98,7 @@ export function CommandPalette({ mode, commands, onClose }: CommandPaletteProps)
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === "Escape") {
             event.preventDefault();
-            onClose();
+            escapeTopSheet();
             return;
         }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {

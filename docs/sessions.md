@@ -34,7 +34,20 @@ Ctrl+Up and Ctrl+Down scroll one row. Ctrl+U and Ctrl+D scroll half a page,
 and Ctrl+End returns to the bottom. When the terminal width changes while you
 read earlier text, the row containing that text stays at the top. Returning to
 the original width restores the original row until you scroll or the transcript
-changes. At the bottom, the transcript continues to follow new text.
+changes. At the bottom, the transcript continues to follow new text, except
+when a late subagent update arrives after the reply.
+
+A late subagent attention message or completion holds the reply in view, even
+if Vera starts an automatic follow-up. If you were already scrolled up, your
+view stays in place. The status band counts the updates, for example
+`2 subagent updates · Ctrl+End to view`, and adds `1 needs attention` when an
+attention message is included. Press Ctrl+End or scroll deliberately to the
+bottom to see the messages and resume following. Sending a new prompt also
+resumes following.
+
+Late attention messages are labelled `Subagent update after the reply, may be out of date`.
+Their content stays intact, and completions remain distinguishable. On reopening,
+messages whose timing cannot be established keep their original labels.
 
 A `write`, `edit` or generic extension tool that ran and returned an error is
 headed Failed, also when you reopen the conversation. A call denied by the
@@ -68,9 +81,12 @@ conversation that the TUI would release has background commands, a confirmation
 summarizes the command count and the number and location of affected
 conversations. Choose `1. Stop them and quit` to ask Vera to stop those
 conversations and exit, or `2. Keep running` to leave them running and exit.
-Escape cancels and returns to the conversation. With no affected background
-commands, Ctrl+C exits as before. The warning covers attached conversations,
-not every conversation visible in another client.
+Escape cancels and returns to the conversation. Ctrl+C on the same prompt does
+what `1. Stop them and quit` does. With no affected background commands, Ctrl+C
+exits as before. When Vera cannot check for background commands and knows of
+none, quitting keeps the conversation running, the same as `2. Keep running`.
+The warning covers attached conversations, including a side pane such as `/btw`'s
+sidekick, not every conversation visible in another client.
 
 When a side pane such as `/btw`'s sidekick is focused, `/close` or Ctrl+W
 closes that pane instead and leaves the live conversation running.

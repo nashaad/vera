@@ -324,8 +324,13 @@ test("partial reload names the extensions that stayed active", async () => {
         await session.waitForVisiblePane("This conversation");
         session.sendKey("Down");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("BUILD");
-        session.sendKey("NPage");
+        pane = await session.waitForVisiblePane("BUILD");
+        for (let page = 0; page < 100 && !(pane.includes("Status  partial")
+            && pane.includes("test.sidebar") && pane.includes("Error")); page += 1) {
+            session.sendKey("NPage");
+            await session.settle(20);
+            pane = session.captureVisiblePane();
+        }
         pane = await session.waitForVisiblePane("Status  partial");
         expect(pane).toContain("test.sidebar");
         expect(pane).toContain("Error");

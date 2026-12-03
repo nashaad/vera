@@ -11,10 +11,10 @@ browser. It reads the session files in your Vera home and summarizes past
 work. For reminders and
 approval during active work, use [conversation budgets](budgets.md).
 
-![The usage page for the last 30 days: summary cards, daily spend by model, and a table of conversations](/images/usage-page.png)
+![The usage page for the last 30 days: summary cards, daily spend and tokens by model, and a table of conversations](/images/usage-page.png)
 
 Model calls recorded by [Python workflows](python-workflows.md) in the Vera
-home count toward the summary cards, the chart, and the model list. They do
+home count toward the summary cards, the charts, and the model list. They do
 not appear as conversations in the table. The `/runs` page shows them per run.
 
 The page is served locally by the helper started with your host. Opening it
@@ -76,10 +76,12 @@ table do not change these totals.
 Comparisons use the preceding window of the same length. All has no previous
 window. Cache-hit change is measured in percentage points.
 
-For ranges longer than Today, the chart shows spending by model in daily,
-weekly, or monthly buckets, with months as the coarsest bucket. The model list
-shows each route's spending; hover over the chart or use the arrow keys to
-inspect a bucket.
+For ranges longer than Today, two charts show spending and tokens by model in
+daily, weekly, or monthly buckets, with months as the coarsest bucket. The
+model list beside each chart shows each route's amount and share; hover over a
+chart or use the arrow keys to inspect a bucket. Tokens are input plus output
+and include calls with no price, such as subscription models, so the models
+that lead each chart can differ.
 
 In the model tables, Spend share is each route's share of named spending;
 unpriced routes show a dash instead of a percentage.

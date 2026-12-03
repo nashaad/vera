@@ -10,7 +10,8 @@ import {
     thisProcessReleaseRoot,
 } from "./layout.ts";
 import { readStampedRelease, thisProcessBuildId } from "./stamp.ts";
-import { defaultEnsureHost, type EnsureHostOptions } from "./upgrade.ts";
+import { HostStartCancellation } from "./host-start-cancellation.ts";
+import { defaultEnsureHost, StartedHostSurvivedError, type EnsureHostOptions } from "./upgrade.ts";
 import {
     defaultHostLockPath,
     readHostLockRecordFile,
@@ -33,7 +34,18 @@ const HANDOFF_POLL_INTERVAL_MS = 100;
 export { prefixOfReleaseRoot } from "./layout.ts";
 
 // A release can start when its stamp names the build and its host binary runs.
-export function releaseProblem(releaseRoot: string, buildId: string): string | undefined {
+export function releaseProblem(releaseRoot: string, buildId: string, platform: NodeJS.Platform = process.platform): string | undefined {
+    if (platform === "win32") {
+        try {
+            const manifest = readStampedRelease(releaseRoot);
+            if (manifest.build_id !== buildId) return `Release ${buildId} at ${releaseRoot} is stamped ${manifest.build_id}.`;
+            accessSync(join(releaseRoot, "bun.exe"), constants.F_OK);
+            accessSync(join(releaseRoot, "clients", "host", "main.ts"), constants.F_OK);
+            return undefined;
+        } catch (error) {
+            return `Release ${buildId} is not usable at ${releaseRoot}: ${errorText(error)}`;
+        }
+    }
     try {
         const manifest = readStampedRelease(releaseRoot);
         if (manifest.build_id !== buildId) {
@@ -93,6 +105,7 @@ export function prepareStopForTarget(buildId: string | null): string | undefined
 // defaultEnsureHost; when the target does not publish, moves current back and
 // starts this build again. Messages go to stderr, which the detached host discards.
 export async function runPendingHandoff(
+    cancellation?: HostStartCancellation,
     ensureHost: (releaseRoot: string, options: EnsureHostOptions) => Promise<void> = defaultEnsureHost,
     report: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
 ): Promise<void> {
@@ -100,9 +113,11 @@ export async function runPendingHandoff(
     if (handoff === undefined) return;
     pendingHandoff = undefined;
     await removeOwnLock();
+    if (cancellation?.signal.aborted) return;
     await runHandoff(handoff, {
         ensureHost,
         report,
+        cancellation,
         ...(process.argv.includes("--pool") ? { pool: true } : {}),
     });
 }
@@ -113,9 +128,10 @@ export interface HandoffSteps {
     readonly activate?: (releaseRoot: string, prefix: string) => void;
     readonly pool?: boolean;
     readonly attemptTimeoutMs?: number;
+    readonly cancellation?: HostStartCancellation;
 }
 
-// Ends with the target published, this build restored, or a report; it never waits past two attempts.
+// Ends with the target published, this build restored, or a report.
 export async function runHandoff(handoff: PendingHandoff, steps: HandoffSteps): Promise<void> {
     const options: EnsureHostOptions = {
         publishTimeoutMs: HANDOFF_PUBLISH_TIMEOUT_MS,
@@ -123,29 +139,47 @@ export async function runHandoff(handoff: PendingHandoff, steps: HandoffSteps): 
     };
     const attemptMs = steps.attemptTimeoutMs ?? HANDOFF_ATTEMPT_TIMEOUT_MS;
     const activate = steps.activate ?? activateRelease;
+    const start = (releaseRoot: string): Promise<void> => withinDeadline(
+        (cancellation) => steps.ensureHost(releaseRoot, { ...options, cancellation }),
+        attemptMs,
+        steps.cancellation,
+    );
     try {
-        await withinDeadline(steps.ensureHost(releaseDirectory(handoff.buildId, handoff.prefix), options), attemptMs);
+        await start(releaseDirectory(handoff.buildId, handoff.prefix));
         return;
     } catch (error) {
         steps.report(`Vera could not start build ${handoff.buildId}: ${errorText(error)}`);
+        if (error instanceof StartedHostSurvivedError || steps.cancellation?.signal.aborted) return;
     }
     try {
+        steps.cancellation?.signal.throwIfAborted();
         activate(handoff.ownRoot, handoff.prefix);
-        await withinDeadline(steps.ensureHost(handoff.ownRoot, options), attemptMs);
+        await start(handoff.ownRoot);
         steps.report(`Vera restored build ${handoff.ownBuildId} and started its host.`);
     } catch (error) {
         steps.report(`Vera could not restore build ${handoff.ownBuildId}: ${errorText(error)}`);
     }
 }
 
-async function withinDeadline(attempt: Promise<void>, ms: number): Promise<void> {
+async function withinDeadline(
+    attempt: (cancellation: HostStartCancellation) => Promise<void>,
+    ms: number,
+    parent?: HostStartCancellation,
+): Promise<void> {
+    const cancellation = new HostStartCancellation();
+    const unregister = parent?.register(() => cancellation.cancel(parent.signal.reason));
+    const timeout = new Error(`The host start did not finish within ${ms} ms.`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`The host start did not finish within ${ms} ms.`)), ms);
+        timer = setTimeout(() => reject(timeout), ms);
     });
     try {
-        await Promise.race([attempt, expired]);
+        await Promise.race([Promise.resolve().then(() => attempt(cancellation)), expired]);
+    } catch (error) {
+        if (error === timeout && await cancellation.cancel(timeout) === "started") return;
+        throw error;
     } finally {
+        unregister?.();
         clearTimeout(timer);
     }
 }

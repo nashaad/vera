@@ -63,6 +63,27 @@ test("@core session cache persists one bounded page within its own home", () => 
     expect(store.load()?.[0]?.name).toBe("Newest crow");
 });
 
+test("@core session cache ignores explicitly live-filtered pages", () => {
+    const store = new CountingStore(home());
+    const writer = new SessionCacheWriter(store);
+    writer.accept(request, reply(["Cached crow"]));
+    writer.flush();
+
+    for (const live of [true, false]) {
+        const filtered = JSON.stringify({ type: "list_agents", limit: 50, order: "recent", live });
+        writer.accept(filtered, reply(["Filtered crow"]));
+        writer.flush();
+        expect(store.load()?.[0]?.name).toBe("Cached crow");
+        expect(store.saves).toBe(1);
+    }
+
+    writer.accept(request, reply(["Pending crow"]));
+    writer.accept(JSON.stringify({ type: "list_agents", limit: 50, order: "recent", live: true }), reply(["Filtered crow"]));
+    writer.flush();
+    expect(store.load()?.[0]?.name).toBe("Pending crow");
+    expect(store.saves).toBe(2);
+});
+
 test("@core session cache ignores invalid files and unrelated pages", () => {
     const path = home();
     const store = new SessionCacheStore(path);

@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { TERMINAL_RESTORE_SEQUENCE, TERMINAL_RESTORE_WITHOUT_KITTY_SEQUENCE } from "../terminal-restore-sequence.ts";
 
@@ -9,6 +9,7 @@ import {
     RELEASE_SESSION_WORKER_NAME,
     RELEASE_SUPERVISOR_NAME,
     RELEASE_WORKER_NAME,
+    releaseManifestPath,
 } from "./layout.ts";
 import { RELAUNCH_EXIT_CODE, RELAUNCH_LAUNCHER_ENV, RELAUNCH_RESTORE_ARG } from "./relaunch.ts";
 
@@ -19,6 +20,37 @@ export interface ReleaseWrapperSources {
     readonly sessionWorker: string;
     readonly annex: string;
     readonly supervisor: string;
+}
+
+export function windowsReleaseSpawnSpec(
+    releaseRoot: string,
+    role: keyof ReleaseWrapperSources,
+    args: readonly string[] = [],
+): { readonly executable: string; readonly args: string[] } {
+    return {
+        executable: join(releaseRoot, "bun.exe"),
+        args: [releaseSourceEntries(releaseRoot)[role], ...args],
+    };
+}
+
+export interface WindowsReleaseLaunchOptions {
+    readonly exists?: (path: string) => boolean;
+    readonly warn?: (message: string) => void;
+}
+
+export function windowsReleaseLaunch(
+    releaseRoot: string,
+    role: keyof ReleaseWrapperSources,
+    args: readonly string[],
+    fallbackEntry: string,
+    options: WindowsReleaseLaunchOptions = {},
+): { readonly executable: string; readonly args: string[] } {
+    const exists = options.exists ?? existsSync;
+    if (exists(join(releaseRoot, "bun.exe"))) return windowsReleaseSpawnSpec(releaseRoot, role, args);
+    if (exists(releaseManifestPath(releaseRoot))) {
+        options.warn?.(`Release ${releaseRoot} has no bun.exe; using the running Bun for ${role}.`);
+    }
+    return { executable: process.execPath, args: [fallbackEntry, ...args] };
 }
 
 export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources {
@@ -32,7 +64,8 @@ export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources 
     };
 }
 
-export function writeSelfContainedWrappers(releaseRoot: string): void {
+export function writeSelfContainedWrappers(releaseRoot: string, platform: NodeJS.Platform = process.platform): void {
+    if (platform === "win32") return;
     const executable = `"$here/vera-bin"`;
     writeLauncher(join(releaseRoot, RELEASE_CLI_NAME), {
         bun: `"$release/vera-bin"`,
@@ -50,7 +83,9 @@ export function writeExternalWrappers(
     releaseRoot: string,
     bunPath: string,
     sources: ReleaseWrapperSources,
+    platform: NodeJS.Platform = process.platform,
 ): void {
+    if (platform === "win32") return;
     const bun = shellSingleQuote(bunPath);
     writeLauncher(join(releaseRoot, RELEASE_CLI_NAME), {
         bun: shellSingleQuote(bunPath),
@@ -88,7 +123,9 @@ export function writeCheckoutPackWrappers(
     releaseRoot: string,
     bunPath: string,
     sources: Pick<ReleaseWrapperSources, "worker" | "sessionWorker" | "annex" | "supervisor">,
+    platform: NodeJS.Platform = process.platform,
 ): void {
+    if (platform === "win32") return;
     const bun = shellSingleQuote(bunPath);
     writeWrapper(
         join(releaseRoot, RELEASE_WORKER_NAME),
@@ -134,6 +171,11 @@ function writeLauncher(path: string, target: LauncherTarget): void {
         path,
         `#!/bin/sh\n`
             + setup
+            + (target.relocatable ? `if [ "$1" = arc ] && [ -x "$here/vera-arc" ]; then\n`
+                + `    "$here/vera-arc" "$@"\n`
+                + `    code=$?\n`
+                + `    if [ "$code" -ne 86 ]; then exit "$code"; fi\n`
+                + `fi\n` : "")
             + `stop=0\n`
             + `relaunched=0\n`
             + `saved_tty=\n`

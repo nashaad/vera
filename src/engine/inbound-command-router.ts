@@ -339,7 +339,7 @@ export interface InboundCommandRouterOptions {
         readonly agents: readonly {
             readonly name: string;
             readonly description?: string;
-            readonly scope: "project" | "user" | "extension" | "plugin";
+            readonly scope: "project" | "user" | "system" | "extension" | "plugin";
             readonly writable: boolean;
             readonly plugin?: string;
             readonly tools?: readonly string[];

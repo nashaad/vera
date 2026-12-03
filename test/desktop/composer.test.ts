@@ -9,9 +9,13 @@ import {
     FOLDER_MISSING_TITLE,
     MOVE_TO_FOLDER_LABEL,
     moveRefusalNotice,
+    promptRecallAction,
     sessionTitle,
+    type PromptRecallAction,
+    type PromptRecallContext,
 } from "../../clients/ui/src/composer/rules.ts";
 import { sendPrompt } from "../../clients/ui/src/composer/requests.ts";
+import { createWatchEnd } from "../../clients/ui/src/session/watchEnd.ts";
 import { takePendingPrompt, setPendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 
@@ -147,6 +151,84 @@ describe("arrow up", () => {
     });
 });
 
+describe("sent-prompt recall", () => {
+    const base: PromptRecallContext = {
+        key: "ArrowUp", text: "", empty: true, held: false, composing: false,
+        modified: false, popup: false, selectionStart: 0, selectionEnd: 0,
+        prompts: ["first", "second", "third"],
+    };
+    const replacement = (action: PromptRecallAction) => {
+        if (action.kind !== "replace") throw new Error("expected a recalled prompt");
+        return action;
+    };
+
+    test("@core empty history and non-empty new drafts leave arrows to the textarea", () => {
+        expect(promptRecallAction({ ...base, prompts: [] })).toEqual({ kind: "passthrough" });
+        expect(promptRecallAction({ ...base, text: "draft", empty: false })).toEqual({ kind: "passthrough" });
+        expect(promptRecallAction({ ...base, key: "ArrowDown" })).toEqual({ kind: "passthrough" });
+    });
+
+    test("@core a held queue has priority over sent history", () => {
+        expect(promptRecallAction({ ...base, held: true })).toEqual({ kind: "withdraw" });
+        expect(promptRecallAction({ ...base, key: "ArrowDown", held: true })).toEqual({ kind: "passthrough" });
+    });
+
+    test("@core steps older, newer, clamps at the oldest and restores the original draft", () => {
+        const third = replacement(promptRecallAction({ ...base, text: " ", selectionStart: 1, selectionEnd: 1 }));
+        expect(third.text).toBe("third");
+        const second = replacement(promptRecallAction({ ...base, text: third.text, empty: false, selectionStart: 5, selectionEnd: 5, recall: third.recall }));
+        expect(second.text).toBe("second");
+        const first = replacement(promptRecallAction({ ...base, text: second.text, empty: false, selectionStart: 6, selectionEnd: 6, recall: second.recall }));
+        expect(first.text).toBe("first");
+        expect(replacement(promptRecallAction({ ...base, text: first.text, empty: false, selectionStart: 5, selectionEnd: 5, recall: first.recall })).text).toBe("first");
+        const forward = replacement(promptRecallAction({ ...base, key: "ArrowDown", text: first.text, empty: false, selectionStart: 5, selectionEnd: 5, recall: first.recall }));
+        expect(forward.text).toBe("second");
+        const newest = replacement(promptRecallAction({ ...base, key: "ArrowDown", text: third.text, empty: false, selectionStart: 5, selectionEnd: 5, recall: third.recall }));
+        expect(newest).toEqual({ kind: "replace", text: " " });
+    });
+
+    test("@core pages and live prompts join history without losing the selected prompt", () => {
+        const newest = Symbol();
+        const recalled = replacement(promptRecallAction({ ...base, prompts: ["new"], identities: [newest] }));
+        const older = Symbol();
+        const afterPage = { ...base, text: "new", empty: false, selectionStart: 3, selectionEnd: 3,
+            prompts: ["old", "new"], identities: [older, newest], recall: recalled.recall };
+        const previous = replacement(promptRecallAction(afterPage));
+        expect(previous.text).toBe("old");
+        const another = Symbol();
+        const forward = replacement(promptRecallAction({ ...afterPage, key: "ArrowDown", text: "old", recall: previous.recall,
+            prompts: ["old", "new", "new"], identities: [older, newest, another] }));
+        expect(forward.text).toBe("new");
+        const latest = replacement(promptRecallAction({ ...afterPage, key: "ArrowDown", recall: forward.recall,
+            prompts: ["old", "new", "new"], identities: [older, newest, another] }));
+        expect(latest.recall?.identities?.[latest.recall.index]).toBe(another);
+    });
+
+    test("@core editing a recalled prompt returns both arrows to caret movement", () => {
+        const recall = replacement(promptRecallAction(base)).recall;
+        for (const key of ["ArrowUp", "ArrowDown"] as const) {
+            expect(promptRecallAction({ ...base, key, text: "third!", empty: false, selectionStart: 6, selectionEnd: 6, recall })).toEqual({ kind: "passthrough" });
+        }
+    });
+
+    test("@core multiline recall steps only on the first or last line", () => {
+        const prompts = ["earlier", "one\ntwo"];
+        const recall = replacement(promptRecallAction({ ...base, prompts })).recall;
+        const multiline = { ...base, prompts, recall, text: "one\ntwo", empty: false };
+        expect(promptRecallAction({ ...multiline, selectionStart: 7, selectionEnd: 7 })).toEqual({ kind: "passthrough" });
+        expect(replacement(promptRecallAction({ ...multiline, selectionStart: 2, selectionEnd: 2 })).text).toBe("earlier");
+        expect(promptRecallAction({ ...multiline, key: "ArrowDown", selectionStart: 2, selectionEnd: 2 })).toEqual({ kind: "passthrough" });
+        expect(replacement(promptRecallAction({ ...multiline, key: "ArrowDown", selectionStart: 7, selectionEnd: 7 })).text).toBe("");
+    });
+
+    test("@core composition, modifiers, selection and popovers keep their arrows", () => {
+        expect(promptRecallAction({ ...base, composing: true, held: true })).toEqual({ kind: "passthrough" });
+        expect(promptRecallAction({ ...base, modified: true, held: true })).toEqual({ kind: "passthrough" });
+        expect(promptRecallAction({ ...base, popup: true, held: true })).toEqual({ kind: "passthrough" });
+        expect(promptRecallAction({ ...base, selectionStart: 0, selectionEnd: 1 })).toEqual({ kind: "passthrough" });
+    });
+});
+
 describe("prompt lines with images", () => {
     test("carry attachment ids only when there are some", () => {
         const lines: string[] = [];
@@ -200,5 +282,16 @@ describe("moving a conversation to a folder", () => {
         expect(moveRefusalNotice("invalid")).toBe("That folder can't be used.");
         expect(moveRefusalNotice("not_found")).toBe("This conversation no longer exists.");
         expect(moveRefusalNotice("failed")).toBe("The conversation could not be moved.");
+    });
+
+    test("a close during the watch's attempt is seen by a refusal, and a new attempt forgets it", () => {
+        // The host closes the watch before it moves the files, so a failure after that finds it ended.
+        const end = createWatchEnd();
+        end.begin();
+        expect(end.ended()).toBe(false);
+        end.close();
+        expect(end.ended()).toBe(true);
+        end.begin();
+        expect(end.ended()).toBe(false);
     });
 });

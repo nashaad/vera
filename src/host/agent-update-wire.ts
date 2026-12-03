@@ -21,7 +21,7 @@ import {
 import { isPermissionPredicate } from "../engine/permission-grants.ts";
 import { isContextMeasurement } from "../engine/context-measurement.ts";
 import { isModelTurnSettings } from "../engine/model-settings.ts";
-import { isNoticeFacts } from "../engine/notice-facts.ts";
+import { isDeliveryFacts, isNoticeFacts } from "../engine/notice-facts.ts";
 import { parseSettingsDestination } from "../engine/settings-destination.ts";
 
 export type AgentUpdateFrame =
@@ -334,6 +334,7 @@ function parseKnownAgentUpdate(
                     || update.kind === "completion"
                     || update.kind === "peer")
                 && (update.sourceKind === undefined || update.sourceKind === "extension")
+                && (update.facts === undefined || isDeliveryFacts(update.facts))
             ? value as AgentUpdate
             : undefined;
     }
@@ -1098,7 +1099,8 @@ function isTranscriptEntry(value: unknown): value is TranscriptEntry {
             && (entry.deliveryKind === "attention"
                 || entry.deliveryKind === "completion"
                 || entry.deliveryKind === "peer")
-            && (entry.sourceKind === undefined || entry.sourceKind === "extension");
+            && (entry.sourceKind === undefined || entry.sourceKind === "extension")
+            && (entry.facts === undefined || isDeliveryFacts(entry.facts));
     }
     if (entry?.kind === "user") {
         return typeof entry.text === "string"

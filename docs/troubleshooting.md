@@ -138,6 +138,13 @@ shows an error line that starts with what failed, such as `Key failed:` or
 `Submit failed:`, followed by the reason. The TUI keeps running. The same
 failure is written to the client's log under `runtime/logs/clients/`.
 
+## A desktop task failed
+
+Desktop task worker stderr and unexpected exit codes are recorded with the
+service name in `machine/desktop/logs/tasks/tasks.log` under the Vera home. Task
+arguments are not logged, but stderr can contain sensitive information, so
+review the log before sharing it. A log write failure does not stop the task.
+
 ## Provider models look stale
 
 Open Configure providers and refresh the affected provider. Check the endpoint

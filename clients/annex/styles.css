@@ -44,6 +44,9 @@
     --vera-syntax-type: #4fc1b0;
     --vera-syntax-property: #56b6c2;
     --vera-syntax-tag: #e5767d;
+    --series-blue: #4f7fe0;
+    --series-green: #4aad65;
+    --series-magenta: #b161ab;
     --vera-shadow: 0 12px 34px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.05);
     --vera-shadow-knob: 0 1px 3px rgba(0, 0, 0, 0.5);
     --vera-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
@@ -112,6 +115,9 @@
         --vera-syntax-type: #0f766e;
         --vera-syntax-property: #0e7490;
         --vera-syntax-tag: #b13228;
+        --series-blue: #3b64b8;
+        --series-green: #359a54;
+        --series-magenta: #a86aa2;
         --vera-shadow: 0 12px 34px rgba(60, 50, 35, 0.18), 0 0 0 1px rgba(60, 50, 35, 0.08);
         --vera-shadow-knob: 0 1px 3px rgba(60, 50, 35, 0.35), 0 0 0 1px rgba(60, 50, 35, 0.12);
         --vera-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
@@ -150,6 +156,9 @@
     --m0: var(--vera-text);
     --m1: var(--vera-accent);
     --m2: var(--vera-text-dim);
+    --m3: var(--series-blue);
+    --m4: var(--series-green);
+    --m5: var(--series-magenta);
     --rest: var(--vera-border-input);
     --series-rest: var(--rest);
     --bad: var(--vera-danger);
@@ -314,7 +323,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .table-card h2 { padding: 12px 14px 0; }
 .panel h2 span, .table-card h2 span { color: var(--faint); font-weight: 400; }
-.spend-chart {
+.usage-chart {
     display: grid; grid-template-columns: minmax(190px, 270px) minmax(0, 1fr);
     gap: 28px; align-items: start;
 }
@@ -343,6 +352,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .swatch.m0 { background: var(--m0); }
 .swatch.m1 { background: var(--m1); }
 .swatch.m2 { background: var(--m2); }
+.swatch.m3 { background: var(--m3); }
+.swatch.m4 { background: var(--m4); }
+.swatch.m5 { background: var(--m5); }
 .swatch.rest { background: var(--series-rest); }
 .chart-plot { position: relative; height: 200px; min-width: 0; outline: none; }
 .chart-plot:focus-visible { outline: thin solid var(--vera-focus); outline-offset: 2px; border-radius: var(--radius); }
@@ -354,11 +366,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .chart-band.m0 { fill: var(--m0); fill-opacity: 0.18; }
 .chart-band.m1 { fill: var(--m1); fill-opacity: 0.18; }
 .chart-band.m2 { fill: var(--m2); fill-opacity: 0.18; }
+.chart-band.m3 { fill: var(--m3); fill-opacity: 0.18; }
+.chart-band.m4 { fill: var(--m4); fill-opacity: 0.18; }
+.chart-band.m5 { fill: var(--m5); fill-opacity: 0.18; }
 .chart-band.rest { fill: var(--series-rest); fill-opacity: 0.22; }
 .chart-edge { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
 .chart-edge.m0 { stroke: var(--m0); }
 .chart-edge.m1 { stroke: var(--m1); }
 .chart-edge.m2 { stroke: var(--m2); }
+.chart-edge.m3 { stroke: var(--m3); }
+.chart-edge.m4 { stroke: var(--m4); }
+.chart-edge.m5 { stroke: var(--m5); }
 .chart-edge.rest { stroke: var(--series-rest); }
 .chart-tip {
     position: absolute; pointer-events: none; z-index: 2; min-width: 200px; max-width: 250px;
@@ -379,9 +397,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .chart-tip .key.m0 { background: var(--m0); }
 .chart-tip .key.m1 { background: var(--m1); }
 .chart-tip .key.m2 { background: var(--m2); }
+.chart-tip .key.m3 { background: var(--m3); }
+.chart-tip .key.m4 { background: var(--m4); }
+.chart-tip .key.m5 { background: var(--m5); }
 .chart-tip .key.rest { background: var(--series-rest); }
 @media (max-width: 640px) {
-    .spend-chart { grid-template-columns: 1fr; gap: 14px; }
+    .usage-chart { grid-template-columns: 1fr; gap: 14px; }
     .chart-models { max-height: 150px; }
 }
 .table-card {

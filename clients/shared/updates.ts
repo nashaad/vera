@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 
 import { startingConfigFile } from "../../src/config-starting.ts";
+import { stopWindowsProcessTree } from "../../src/windows-process.ts";
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 
 export type UpdateMode = "ask" | "automatic" | "off";
 
@@ -139,6 +141,15 @@ export async function checkForUpdate(options: UpdateCommandOptions): Promise<Upd
     };
 }
 
+export function updateSpawnOptions(options: UpdateCommandOptions, platform: NodeJS.Platform = process.platform) {
+    return {
+        env: { ...process.env, ...options.env },
+        stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
+        detached: platform !== "win32",
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 export function runUpdate(options: UpdateRunOptions, onProgress: (progress: UpdateProgress) => void): UpdateRun {
     const args = ["update", "--json", ...(options.downloadOnly === true ? ["--download-only"] : [])];
     let switching = false;
@@ -148,11 +159,7 @@ export function runUpdate(options: UpdateRunOptions, onProgress: (progress: Upda
     const done = new Promise<UpdateOutcome>((resolve) => {
         const failed = (message: string): UpdateOutcome => ({ result: "failed", message, changed: false });
         try {
-            child = spawn(options.veraCommand, args, {
-                env: { ...process.env, ...options.env },
-                stdio: ["ignore", "pipe", "pipe"],
-                detached: ownsProcessGroup(),
-            });
+            child = spawn(options.veraCommand, args, updateSpawnOptions(options));
         } catch (error) {
             resolve(failed(`Could not run ${options.veraCommand}: ${errorText(error)}`));
             return;
@@ -204,6 +211,14 @@ function ownsProcessGroup(): boolean {
 }
 
 function signalRun(child: ChildProcess, signal: NodeJS.Signals): boolean {
+    if (process.platform === "win32") {
+        if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return false;
+        try {
+            return stopWindowsProcessTree(child.pid) === undefined;
+        } catch {
+            return false;
+        }
+    }
     if (ownsProcessGroup() && child.pid !== undefined) {
         try {
             process.kill(-child.pid, signal);
@@ -223,11 +238,7 @@ interface CapturedRun {
 
 function captureRun(options: UpdateCommandOptions, args: readonly string[], timeoutMs: number): Promise<CapturedRun> {
     return new Promise((resolve, reject) => {
-        const child = spawn(options.veraCommand, [...args], {
-            env: { ...process.env, ...options.env },
-            stdio: ["ignore", "pipe", "pipe"],
-            detached: ownsProcessGroup(),
-        });
+        const child = spawn(options.veraCommand, [...args], updateSpawnOptions(options));
         let stdout = "";
         let stderr = "";
         let timedOut = false;

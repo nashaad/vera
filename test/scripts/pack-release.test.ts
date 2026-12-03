@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
     chmodSync,
+    cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -32,7 +33,7 @@ import {
     VERA_PRODUCT_VERSION,
     type ReleaseManifest,
 } from "../../src/release/manifest.ts";
-import { digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
+import { ARC_RUNTIME_FILES, digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
 import {
     buildThenSwap,
     packRelease,
@@ -195,6 +196,7 @@ function scaffoldReleaseSource(): string {
         "packages/notes/src/index.ts",
         "packages/notes/package.json",
         "packages/notes/LICENSE",
+        ...ARC_RUNTIME_FILES,
         "index.ts",
         "package.json",
         "tsconfig.json",
@@ -204,6 +206,10 @@ function scaffoldReleaseSource(): string {
         mkdirSync(join(source, file, ".."), { recursive: true });
         writeFileSync(join(source, file), file.endsWith(".json") ? "{}\n" : "\n");
     }
+    cpSync(join(repoRoot, "go"), join(source, "go"), {
+        recursive: true,
+        filter: (path) => path !== join(repoRoot, "go", "bin"),
+    });
     mkdirSync(join(source, "config"));
     mkdirSync(join(source, "extensions"));
     symlinkSync(
@@ -219,12 +225,44 @@ function scaffoldReleaseModules(source: string): void {
     writeFileSync(join(treeSitter, "tree-sitter.wasm"), "\n");
     const tui = join(source, "node_modules", "@opentui", "core");
     mkdirSync(tui, { recursive: true });
-    writeFileSync(join(tui, "index.js"), "export {};\n");
-    writeFileSync(join(tui, "testing.js"), "export {};\n");
+    writeFileSync(join(tui, "index.js"), "export const fixture = true;\n");
+    writeFileSync(join(tui, "testing.js"), "export const fixture = true;\n");
     writeFileSync(
         join(tui, "parser.worker.js"),
         'import "web-tree-sitter"; import "web-tree-sitter/tree-sitter.wasm";\n',
     );
+    const sharp = join(source, "node_modules", "sharp", "dist");
+    const trash = join(source, "node_modules", "trash", "lib");
+    mkdirSync(sharp, { recursive: true });
+    mkdirSync(trash, { recursive: true });
+    writeFileSync(join(sharp, "sharp.mjs"), [
+        'import { createRequire } from "node:module";',
+        "const require = createRequire(import.meta.url);",
+        'require("@img/sharp-fixture/sharp.node");',
+    ].join("\n"));
+    writeFileSync(join(sharp, "utility.mjs"), [
+        'import { createRequire } from "node:module";',
+        "const require = createRequire(import.meta.url);",
+        'require("node:path");',
+    ].join("\n"));
+    writeFileSync(join(trash, "macos.js"), "new URL('macos-trash', import.meta.url);\n");
+    writeFileSync(join(trash, "windows.js"), "new URL('windows-trash.exe', import.meta.url);\n");
+    writeFileSync(join(source, "scripts", "release-role-entry.ts"), [
+        'import "@opentui/core";',
+        'import "../node_modules/sharp/dist/sharp.mjs";',
+        'import "../node_modules/sharp/dist/utility.mjs";',
+        'import "../node_modules/trash/lib/macos.js";',
+        'import "../node_modules/trash/lib/windows.js";',
+    ].join("\n"));
+    const dependencies = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+        dependencies: Record<string, string>;
+    };
+    const sandbox = Object.keys(dependencies.dependencies)
+        .find((name) => name.endsWith("/sandbox-runtime"));
+    if (sandbox === undefined) throw new Error("sandbox runtime dependency missing");
+    const seccomp = join(source, "node_modules", sandbox, "vendor", "seccomp", process.arch, "apply-seccomp");
+    mkdirSync(dirname(seccomp), { recursive: true });
+    writeFileSync(seccomp, "#!/bin/sh\n", { mode: 0o755 });
 }
 
 test("a pack that fails during assembly is rebuilt on the next run, not reused", async () => {
@@ -244,6 +282,8 @@ test("a pack that fails during assembly is rebuilt on the next run, not reused",
 
         expect(packed.releaseRoot).toBe(target);
         verifyPackedRelease(target, prefix);
+        expect(existsSync(join(target, "go", "bin", `${process.platform}-${process.arch}`,
+            process.platform === "win32" ? "vera-sidecar-guard.exe" : "vera-sidecar-guard"))).toBe(true);
         expect(existsSync(join(target, "clients", "clients"))).toBe(false);
         expect(existsSync(join(target, "node_modules", "node_modules"))).toBe(false);
     } finally {

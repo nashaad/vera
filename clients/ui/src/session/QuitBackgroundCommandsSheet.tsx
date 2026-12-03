@@ -6,6 +6,14 @@ export function quitBackgroundCommandWarningText(count: number): string {
     return `${count} background ${command} running.`;
 }
 
+// Keep at module level: a ref made on each render would move focus again.
+function focusWhileShown(button: HTMLButtonElement | null) {
+    if (button === null) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    button.focus();
+    return () => previous?.focus();
+}
+
 export function QuitBackgroundCommandsSheet({
     count,
     onCancel,
@@ -23,12 +31,13 @@ export function QuitBackgroundCommandsSheet({
             Icon={WarningIcon}
             onClose={onCancel}
             name="quit-background-commands"
+            prompt
             foot={(
                 <>
                     <div className="session-sheet-foot-row">
-                        <button type="button" className="session-button" onClick={onCancel}>Cancel</button>
+                        <button type="button" className="session-button" ref={focusWhileShown} onClick={onCancel}>Cancel</button>
                         <button type="button" className="session-button" onClick={onKeepRunning}>Keep running</button>
-                        <button type="button" className="button-primary session-sheet-action" onClick={onStop}>Stop and quit</button>
+                        <button type="button" className="session-button session-button-primary" onClick={onStop}>Stop and quit</button>
                     </div>
                     <p className="session-sheet-text">Keep running: stops after ten idle minutes.</p>
                 </>

@@ -37,14 +37,23 @@ processes for conversations. Clients attach to a session process and use the
 host to find it again after a disconnect. To choose a different mode, see
 [Host processes](configuration-files.md#host-processes). If a session process exits,
 the host replaces it and an interrupted prompt turn fails. Send the prompt
-again to retry it. After three process failures in one minute, the host leaves that
-process unavailable until the host restarts.
+again to retry it. If the host cannot confirm that the old process has exited
+or cannot finish recovery cleanup, the slot stays unavailable while the host
+retries with increasing delays, up to 30 seconds between checks. `vera ls`
+shows the unavailable process and its reason. If the first session process
+cannot start and its exit cannot be confirmed, the host stays running without
+starting a replacement that could overlap it. After three process failures in
+one minute, the host leaves that process unavailable until the host restarts.
+
 An interrupted inbox, schedule, or watch wake stays unread and appears when
 you next attach. A later entry can wake the conversation normally. A monitored
 command keeps its owning conversation resident until its outcome is handed off.
-If its executor is lost, Vera verifies and stops its remaining command group
-before recording an interruption; it does not rerun the command. A host
-reconnect alone is not executor loss.
+If its executor is lost, Vera attempts to verify and stop its remaining command
+processes before recording an interruption; it does not rerun the command. On
+Windows, if Vera cannot verify a process or confirm it stopped, the interruption
+notice names the PID and says Vera no longer manages it and it may still be
+running. The conversation can resume. A host reconnect alone is not executor
+loss.
 
 If the host crashes while a session process is still running, that process keeps
 its client connections for 30 seconds. A running turn can finish during that
@@ -112,9 +121,10 @@ Conversations still work in their own project folders.
 
 The host does not inherit the launching shell's environment. It gets your
 user's `HOME`, `USER`, `LOGNAME`, `SHELL` and `TMPDIR`, then every line of
-`machine/env` in the home. The CLI, an upgrade, `bun run dev:tui` and the
-launchd service all start the host this way, so it sees the same variables
-however it was started.
+`machine/env` in the home. On Windows it also inherits system and user
+variables needed by Windows processes; `machine/env` takes precedence. The
+CLI, an upgrade, `bun run dev:tui` and the launchd service all start the host
+this way, so it sees the same variables however it was started.
 
 `machine/env` holds one `NAME=value` per line. Blank lines and lines starting
 with `#` are skipped. A value is literal: quotes, spaces and `=` are kept as
@@ -129,14 +139,19 @@ OPENROUTER_API_KEY=sk-or-crowsnest
 AXIOM_TOKEN=xaat-parrot
 ```
 
-Without a `PATH` line the host uses `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+Without a `PATH` line the host uses `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`
+on macOS and Linux, or the Windows system directories on Windows.
 
 When the file is missing, the first host start creates it, readable only by
-you, from the launching shell. It copies `PATH`, `LANG`, every variable ending
+you, from the launch environment. It copies `PATH`, `LANG`, every variable ending
 in `_API_KEY`, and every variable that an `{env:NAME}` reference in
-`config.json` or `extensions.json` names, when the shell has it set. After
-that the file is never rewritten. Edit it and restart the host to change what
-the host sees.
+`config.json` or `extensions.json` names, when present. On macOS and Linux,
+when the desktop starts `vera boot` with a missing or system-only `PATH`, the
+boot command can use the login shell's `PATH` and, if `LANG` is absent, its
+`LANG`. Other variables stay unchanged. If the shell lookup fails, boot uses
+its inherited environment. An existing `machine/env` is not changed by this
+lookup. After creation the file is never rewritten. Edit it and restart the
+host to change what the host sees.
 
 ## Trial an update from a worktree
 
@@ -245,9 +260,10 @@ is answered yes, so Vera still starts, with one exception. When a host still
 answers but its lock file is missing, or when a repair after a failed start
 would stop a host that still answers, the question is answered no: boot fails,
 leaves the host running and names `vera host reset`. The host a start has just
-launched is not such a case: a lock published in the last half minute is
-treated as a host that is still starting, and the check waits for it and
-attaches instead of asking. Only when that host has been up longer and still
+launched is not such a case: while its process is still running, the check
+waits up to half a minute more for it to publish its lock and answer, and
+attaches instead of asking. A lock published in the last half minute by another
+start is treated the same way. Only when the host has been up longer and still
 does not answer is it treated as unresponsive and restarted when you agree.
 
 When an open TUI reconnects, startup checks with a repair or warning appear as
@@ -264,9 +280,12 @@ then uses the host it started.
 `check` lines as each check finishes, `question` lines that expect one line on
 stdin (`yes`, `no`, or `{"answer": true}`), a `waiting` line when another boot
 holds the lock, and a final `ready` line with the host PID, socket path, build
-and annex URL, or a `failed` line with the message. A closed stdin answers yes
-except for `stop_answering_host`, which asks whether to stop an answering host
-and requires an explicit yes.
+and annex URL, or a `failed` line with the message. If stdin closes while
+`restart_running_host`, `stop_answering_host`, or `stash_runtime` is open, the
+answer is no. `stop_answering_host` requires an explicit yes; a blank or
+unrecognized answer is no. If stdin closes while `keep_fresh_runtime` is open,
+Vera keeps the fresh host and the stash. An explicit no to that question stops
+the fresh host and restores the earlier runtime.
 
 ## Reset a home that `vera host stop` cannot reach
 
@@ -290,8 +309,8 @@ hold:
 - it answers on this home's host socket;
 - it holds a socket in this home's runtime directory.
 
-Attached clients and any watchdogs belonging to older attached TUIs are listed
-and left running.
+Attached clients are listed and left running. A process without a recognized
+role is not a reset candidate.
 
 If the command finds a process it cannot prove belongs to this home, it changes
 nothing, prints the process and the reason, and exits 1. A process whose start
@@ -348,16 +367,20 @@ The command prints Stopped only after the process exits. If the host does not an
 the command leaves it running and exits with status 1. `vera host stop --force`
 asks the host to cut the running turns and drop their queued prompts, then stop.
 The dropped prompts are recorded as not started. If the host does not answer the cut,
-or has not stopped within 10 seconds, the command sends SIGTERM, then SIGKILL
-if the host ignores it, and says which of these happened.
+or has not stopped within 10 seconds, the command attempts to stop the verified
+host and says what happened. On Windows, it verifies the host through its pipe
+again before forcing that host process to stop.
 
 In pool mode, an ordinary stop waits for running turns on every session
 process, then stops all session processes before removing the host lock. A
 forced stop asks the host to cut its turns first. If it cannot answer, the
-command stops the host, then each verified session process.
-If a session process is unavailable, `vera ls` keeps its last known session
-summaries and names the unavailable process after the table. Reconnect host
-and automatic restart use the home configuration when they start a host.
+command stops the host, then each verified session process. On Windows, an
+unverified session process is left running; stop names its PID with
+`left running, not verified` and exits 1 without claiming that its turns
+finished. If a session process is unavailable, `vera ls` keeps its last known
+session summaries and names the unavailable process and its reason after the
+table. Reconnect host and automatic restart use the home configuration when
+they start a host.
 If a host is starting before its lock is published, stop reports the startup
 in progress instead of reporting that no host is running.
 An ordinary stop also reports startup in progress while a pooled host adopts
@@ -409,16 +432,16 @@ to send and record requester details.
 
 Prune reads process registrations in `~/.vera/machine/live/`. Registered
 hosts, clients, workers, supervisors, and the local helper can appear there.
-An older TUI's watchdog can also appear while that TUI is running. Shell
-commands, tool subprocesses, launch wrappers, and in-process SDK instances do
-not. A registered process whose start time the system cannot report is not
-listed, and its registration is kept.
+Shell commands, tool subprocesses, launch wrappers, and in-process SDK instances
+do not. A registered process whose start time the system cannot report is not
+listed, and its registration is kept. A well-formed registration with an
+unrecognized kind is not listed; it is kept while its PID is alive and removed
+when it is gone.
 
 Each TUI writes a heartbeat and a diagnostic log under `runtime/logs/clients/`.
 The resident host watches up to 64 TUIs, oldest first, and records detected
 stalls, recovery and unexpected exits in their logs. It records a limit being
-reached in the host log. Detection is best effort across host restarts. Older
-TUIs continue to use their own watchdog until they exit.
+reached in the host log. Detection is best effort across host restarts.
 
 When the TUI or `vera stdio` skips an unrecognized update or malformed notice,
 its process writes a separate `skipped-updates-*.jsonl` diagnostic log in that
@@ -426,9 +449,9 @@ folder. The log records the kind, sequence and update type, not the update's
 payload. It limits the number of individual entries and counts further skips;
 logging is best effort and does not interrupt the conversation.
 
-Before each signal, `vera prune`, `bun run dev:sweep` and the stray-process
-cleanup in `vera doctor` check again that the PID still belongs to the process
-that was listed. The start time must match and the command line must be
+On macOS and Linux, before each signal, `vera prune`, `bun run dev:sweep` and
+the stray-process cleanup in `vera doctor` check again that the PID still
+belongs to the process that was listed. The start time must match and the command line must be
 unchanged. If the command line could not be read when the process was listed,
 the start time alone decides. This includes the SIGKILL that follows an
 unanswered SIGTERM. A PID that another process has taken over is not signalled,
@@ -436,6 +459,12 @@ and the command says so. A process whose start time or command line cannot be
 read at that moment is left running and reported. If that happens after a
 signal was already sent, `bun run dev:sweep` reports that it could not confirm
 the process exited and keeps its registration.
+
+On Windows, doctor and prune check this home's records against the Windows
+process table. A host must answer on its home pipe to be verified. Other
+recorded processes are reported but left running. Prune asks before requesting
+a verified host to stop. CPU and orphan checks are not available, and the
+tmux socket check does not apply on Windows.
 
 An older process that never registered will not appear merely because Activity
 Monitor lists it. `vera prune` accepts no arguments; `--yes` belongs to doctor.

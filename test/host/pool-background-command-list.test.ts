@@ -9,6 +9,9 @@ import { isToolApprovalUiRequestUpdate } from "../../src/engine/protocol.ts";
 import { listAgentPageThroughHost } from "../../src/host/agent-list-client.ts";
 import { createAgentThroughHost } from "../../src/host/agent-start-client.ts";
 import { attachAgent, type AttachedAgentClient } from "../../src/host/attached-client.ts";
+import { HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT } from "../../src/host/capabilities.ts";
+import { connectHost } from "../../src/host/connection.ts";
+import type { BackgroundCommandPage, BackgroundCommandRequest, BackgroundCommandResult } from "../../src/host/background-commands.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
 import * as supervisor from "../../src/host/pool/supervisor.ts";
 import { readPoolWorkerPids } from "../support/pool-worker-pids.ts";
@@ -24,8 +27,8 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         fetch() {
             requestNumber += 1;
             let delta: Record<string, unknown>;
-            if (requestNumber === 1 || requestNumber === 3) {
-                const starting = requestNumber === 1;
+            if (requestNumber === 1 || requestNumber === 3 || requestNumber === 5) {
+                const starting = requestNumber !== 3;
                 const command = starting
                     ? `echo $$ > '${processPidPath}'; exec sleep 60`
                     : `kill -TERM "$(cat '${processPidPath}')"`;
@@ -91,7 +94,11 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         poolPids = await readPoolWorkerPids(home);
         const agent = await createAgentThroughHost(host.server.socketPath, home);
         const socketPath = agent.location!.socket_path;
-        client = await attachAgent({ socketPath, agentId: agent.id });
+        client = await attachAgent({
+            socketPath,
+            agentId: agent.id,
+            requestedCapabilities: [HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT],
+        });
         expect((await client.receive()).type).toBe("history");
         await waitUntil(async () => (await listAgentPageThroughHost(host!.server.socketPath))
             .agents.some((summary) => summary.id === agent.id));
@@ -103,6 +110,13 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         const started = await listAgentPageThroughHost(host.server.socketPath);
         expect(started.agents.find((summary) => summary.id === agent.id))
             .toMatchObject({ background_commands: 1 });
+        expect(await client.readBackgroundCommandCount()).toBe(1);
+        const commands = await backgroundRequest(host.server.socketPath, { action: "list", limit: 50 }) as BackgroundCommandPage;
+        expect(commands).toMatchObject({ runningCount: 1, unavailable: 0 });
+        const command = commands.commands.find((row) => row.sessionId === agent.id);
+        expect(command).toBeDefined();
+        expect(await backgroundRequest(host.server.socketPath, { action: "read", sessionId: agent.id, processId: command!.processId }))
+            .toMatchObject({ processId: command!.processId, status: "running" });
         await receiveTurnFinished(client);
 
         await client.send({ type: "prompt", content: "Kill the background command." });
@@ -110,7 +124,22 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         const stopped = await listAgentPageThroughHost(host.server.socketPath);
         expect(stopped.agents.find((summary) => summary.id === agent.id))
             .not.toHaveProperty("background_commands");
+        expect(await client.readBackgroundCommandCount()).toBe(0);
         await receiveTurnFinished(client);
+        await waitForExit(processPid);
+        const finished = await backgroundRequest(host.server.socketPath, { action: "list", limit: 50 }) as BackgroundCommandPage;
+        expect(finished.commands.find((row) => row.processId === command!.processId)?.finishedAt).toBeNumber();
+
+        await rm(processPidPath, { force: true });
+        await client.send({ type: "prompt", content: "Start another background command." });
+        await receiveThroughToolFinished(client);
+        await receiveTurnFinished(client);
+        processPid = await waitForPid(processPidPath);
+        const again = await backgroundRequest(host.server.socketPath, { action: "list", limit: 50 }) as BackgroundCommandPage;
+        const running = again.commands.find((row) => row.sessionId === agent.id && row.finishedAt === undefined);
+        expect(running).toBeDefined();
+        expect(await backgroundRequest(host.server.socketPath, { action: "stop", sessionId: agent.id, processId: running!.processId }))
+            .toMatchObject({ processId: running!.processId, status: "exited" });
         await waitForExit(processPid);
     } finally {
         client?.close();
@@ -127,6 +156,18 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         }
     }
 }, 60_000);
+
+async function backgroundRequest(socketPath: string, request: BackgroundCommandRequest): Promise<BackgroundCommandResult> {
+    const connection = await connectHost({ socketPath });
+    try {
+        await connection.send({ type: "background_commands", request_id: "test", request });
+        const response = await connection.receiveWithin(10_000, "Background command request timed out") as { result?: BackgroundCommandResult; error?: string };
+        if (response.error !== undefined || response.result === undefined) throw new Error(response.error ?? "Missing background command result");
+        return response.result;
+    } finally {
+        connection.close();
+    }
+}
 
 async function receiveThroughToolFinished(client: AttachedAgentClient): Promise<void> {
     while (true) {

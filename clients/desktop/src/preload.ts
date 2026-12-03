@@ -1,9 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import type { LayoutState } from "../../ui/src/layout/model.ts";
+import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
+import type { SavedSessionTags, SessionIcon, SessionTagColor } from "../../ui/src/protocol/session-tags.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { SidebarSettings } from "../../ui/src/protocol/sidebarSettings.ts";
 import type { DesktopFlags, FlagPatch } from "../../ui/src/state/desktopFlags.ts";
@@ -53,9 +55,26 @@ import type {
 import type { ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import type { BrowserBounds, BrowserHandoffAnswer, BrowserState, BrowserToolsApproval } from "../../ui/src/browser/native-types.ts";
 import { CHANNELS } from "./channels.ts";
+import { parseArcReply } from "./arc-ipc.ts";
+import { createWindowShownSnapshot } from "./window-shown-snapshot.ts";
+
+const windowShown = createWindowShownSnapshot();
+ipcRenderer.on(CHANNELS.event, (_event: unknown, payload: DesktopEvent) => windowShown.record(payload));
+
+const eventListeners = new Set<(event: DesktopEvent) => void>();
+const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
+    for (const listener of [...eventListeners]) {
+        try {
+            listener(payload);
+        } catch (error) {
+            console.error("Desktop event listener failed", error);
+        }
+    }
+};
 
 const bridge: DesktopBridge = {
     platform: process.platform,
+    arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
@@ -112,6 +131,9 @@ const bridge: DesktopBridge = {
     saveLayout: (layout: LayoutState) => ipcRenderer.send(CHANNELS.layoutSave, layout),
     loadPins: async () => (await ipcRenderer.invoke(CHANNELS.pinsLoad)) as SavedPins,
     savePins: (pins: SavedPins) => ipcRenderer.send(CHANNELS.pinsSave, pins),
+    loadSessionTags: async () => (await ipcRenderer.invoke(CHANNELS.sessionTagsLoad)) as SavedSessionTags,
+    updateSessionTag: async (id: string, field: "color" | "icon", value: SessionTagColor | SessionIcon | undefined) => (await ipcRenderer.invoke(CHANNELS.sessionTagsUpdate, id, field, value)) as SavedSessionTags,
+    showEmojiPanel: () => ipcRenderer.send(CHANNELS.showEmojiPanel),
     loadSidebarSettings: async () => (await ipcRenderer.invoke(CHANNELS.sidebarSettingsLoad)) as SidebarSettings,
     saveSidebarSettings: (settings: SidebarSettings) => ipcRenderer.send(CHANNELS.sidebarSettingsSave, settings),
     loadFlags: async () => (await ipcRenderer.invoke(CHANNELS.flagsLoad)) as DesktopFlags,
@@ -121,6 +143,8 @@ const bridge: DesktopBridge = {
         const result: unknown = await ipcRenderer.invoke(CHANNELS.sessionCreate, workspace, approvalMode, notesOffer);
         return result as CreateSessionResult;
     },
+    messageSessions: async (sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin) =>
+        (await ipcRenderer.invoke(CHANNELS.messageSessions, sessionIds, text, origin)) as MessageSessionsResult,
     branchSession: async (agentId: string, boundaryId: string) =>
         (await ipcRenderer.invoke(CHANNELS.sessionBranch, agentId, boundaryId)) as BranchSessionResult,
     cloneSession: async (agentId: string) =>
@@ -239,10 +263,16 @@ const bridge: DesktopBridge = {
     revealFolder: async (folder: string) => (await ipcRenderer.invoke(CHANNELS.folderReveal, folder)) === true,
     openSkillsFolder: async (scope: "home" | "folder", workspace?: string) => (await ipcRenderer.invoke(CHANNELS.skillsFolderOpen, scope, workspace)) === true,
     openFile: async (path: string) => (await ipcRenderer.invoke(CHANNELS.fileOpen, path)) === true,
+    getWindowShown: windowShown.getSnapshot,
     onEvent: (listener: (event: DesktopEvent) => void) => {
-        const handler = (_event: unknown, payload: DesktopEvent): void => listener(payload);
-        ipcRenderer.on(CHANNELS.event, handler);
-        return () => ipcRenderer.off(CHANNELS.event, handler);
+        const callback = (event: DesktopEvent): void => listener(event);
+        if (eventListeners.size === 0) ipcRenderer.on(CHANNELS.event, dispatchEvent);
+        eventListeners.add(callback);
+        return () => {
+            if (eventListeners.delete(callback) && eventListeners.size === 0) {
+                ipcRenderer.off(CHANNELS.event, dispatchEvent);
+            }
+        };
     },
 };
 

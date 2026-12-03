@@ -23,6 +23,7 @@ import {
     assertDistinctSockets,
     cloneVeraHome,
     hashedInstanceRoot,
+    scrubClonedArcIdentity,
     scrubLiveIdentity,
 } from "../src/host/home-clone.ts";
 import {
@@ -32,6 +33,7 @@ import {
 } from "../src/host/force-stop.ts";
 import {
     HostLockUnreadableError,
+    defaultHostSocketPath,
     inspectHostLockFile,
     inspectHostLockFileSync,
     refuseDamagedHostLock,
@@ -55,6 +57,7 @@ import { hostLaunchEnvironment } from "../src/host/host-environment.ts";
 import { defaultFactoryHomePath } from "./synthesize-factory-home.ts";
 import { clientLaunchHome, shouldRestoreAfterClientSignal, stopRecordedClient, trackClient, type DevClientProcessInfo } from "./dev-tui-client.ts";
 import { restoreTerminalNow } from "../clients/tui/terminal-restore.ts";
+import { desktopFactorySocket } from "./dev-desktop-socket.ts";
 
 const CLI_ENTRYPOINT = fileURLToPath(
     new URL("../clients/cli/main.ts", import.meta.url),
@@ -209,6 +212,7 @@ export interface EvictHomeOptions {
     readonly signalProcess?: (pid: number, signal: NodeJS.Signals) => void;
     readonly sigtermGraceMs?: number;
     readonly sigkillGraceMs?: number;
+    readonly platform?: NodeJS.Platform;
 }
 
 export async function runDevTui(
@@ -230,6 +234,9 @@ export async function runDevTui(
     const stderr = dependencies.stderr ?? process.stderr;
 
     if (request.noDiscovery && !request.pool) throw new Error("--no-discovery requires --pool");
+    if (process.platform === "win32" && request.action !== "status" && existsSync(destinationHome)) {
+        scrubWindowsForeignHostIdentity(destinationHome, sourceHome);
+    }
     if (request.pool) {
         controlSocketPath(destinationHome);
         inProcessWorkerSocket(destinationHome);
@@ -333,9 +340,21 @@ export async function runDevTui(
     }
     const lifted = liftCloneHome(destinationHome);
     if (lifted) scrubLiveIdentity(destinationHome);
+    else if (process.platform === "win32") scrubWindowsForeignHostIdentity(destinationHome, sourceHome);
     else scrubForeignHostIdentity(destinationHome);
     quarantineUnknownHomeEntries(destinationHome);
     if (!existed) {
+        if (process.platform === "win32" && dailyHostAppearsRunning(sourceHome)) {
+            try {
+                const dailySocket = await desktopFactorySocket(sourceHome, "win32");
+                if (dailySocket === undefined) throw new Error("the factory host pipe is unavailable");
+                await (dependencies.checkpointDaily ?? checkpointStoresThroughHost)(dailySocket, join(destinationHome, "runtime"));
+            } catch (error) {
+                rmSync(destinationHome, { recursive: true, force: true });
+                throw new Error(`Checkpoint failed; clone refused: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+        if (process.platform !== "win32") {
         const dailySocket = join(sourceHome, "runtime", "host.sock");
         if (dailyHostAppearsRunning(sourceHome) && existsSync(dailySocket)) {
             try {
@@ -351,6 +370,7 @@ export async function runDevTui(
                     }`,
                 );
             }
+        }
         }
         writeInstanceMeta(destinationHome, {
             worktree: worktreeRoot,
@@ -409,13 +429,17 @@ async function startPoolHost(home: string, env: NodeJS.ProcessEnv, noDiscovery: 
         while (Date.now() < deadline) {
             if (child.exitCode !== null || child.signalCode !== null) throw new Error("The development host exited during startup.");
             const identity = await Promise.race([
+                ...(process.platform === "win32" ? [requestHostIdentity(windowsPoolReadinessSocket(home, "host", "win32")).catch(() => undefined)] : [
                 requestHostIdentity(join(runtime, "host.sock")).catch(() => undefined),
+                ]),
                 error,
             ]);
             const lock = inspectHostLockFileSync(join(runtime, "host.json"));
             if (identity?.pid === child.pid && lock.state === "valid" && lock.record.pid === child.pid) {
                 const worker = lock.record.worker_count === undefined ? undefined
-                    : await requestHostIdentity(inProcessWorkerSocket(home)).catch(() => undefined);
+                    : process.platform === "win32"
+                        ? await requestHostIdentity(windowsPoolReadinessSocket(home, "worker", "win32")).catch(() => undefined)
+                        : await requestHostIdentity(inProcessWorkerSocket(home)).catch(() => undefined);
                 if (lock.record.worker_count === undefined || worker?.role === "worker") {
                     child.unref();
                     return;
@@ -438,8 +462,30 @@ async function startPoolHost(home: string, env: NodeJS.ProcessEnv, noDiscovery: 
 /** Lift a cloned profiles/ tree in place. Never touches the daily home. */
 export function liftCloneHome(home: string): boolean {
     if (!existsSync(join(home, "profiles"))) return false;
+    scrubClonedArcIdentity(home);
     migrateHome(home);
     return true;
+}
+
+export function windowsPoolReadinessSocket(home: string, role: "host" | "worker", platform: NodeJS.Platform = process.platform): string {
+    if (platform === "win32") return role === "host" ? defaultHostSocketPath(home, platform) : inProcessWorkerSocket(home, 0, platform);
+    return role === "host" ? join(home, "runtime", "host.sock") : inProcessWorkerSocket(home, 0, platform);
+}
+
+export function scrubWindowsForeignHostIdentity(home: string, sourceHome: string, platform: NodeJS.Platform = process.platform): void {
+    if (platform !== "win32") return;
+    const readKey = (path: string): string | undefined => {
+        try {
+            return readFileSync(join(path, "runtime", "pipe-key"), "utf8").trim();
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+            throw error;
+        }
+    };
+    const key = readKey(home);
+    if (key === undefined || key !== readKey(sourceHome)) return;
+    if (realpathSync(home) === realpathSync(sourceHome)) return;
+    scrubLiveIdentity(home, platform);
 }
 
 function scrubForeignHostIdentity(home: string): void {
@@ -564,13 +610,26 @@ export async function stopOtherBuildHost(
     return await stopCandidate(destinationHome, stderr);
 }
 
+export function windowsDevHostSocketMatches(
+    home: string,
+    socket: string,
+    platform: NodeJS.Platform = process.platform,
+    socketPath: typeof defaultHostSocketPath = defaultHostSocketPath,
+): boolean {
+    return platform === "win32" && socket === socketPath(home, platform);
+}
+
 async function stopCandidate(
     destinationHome: string,
     stderr: { write(text: string): unknown },
 ): Promise<number> {
     const lockPath = join(destinationHome, "runtime", "host.json");
     const inspection = await inspectHostLockFile(lockPath);
-    if (inspection.state === "valid" && inspection.record.socket_path !== join(destinationHome, "runtime", "host.sock")) {
+    if (process.platform === "win32" && inspection.state === "valid" && !windowsDevHostSocketMatches(destinationHome, inspection.record.socket_path)) {
+        stderr.write("The development host lock names a socket outside its home; the instance was kept.\n");
+        return 1;
+    }
+    if (process.platform !== "win32" && inspection.state === "valid" && inspection.record.socket_path !== join(destinationHome, "runtime", "host.sock")) {
         stderr.write("The development host lock names a socket outside its home; the instance was kept.\n");
         return 1;
     }
@@ -664,7 +723,7 @@ export function processesUsingHome(home: string): readonly HomeProcess[] {
     return listed.stdout.split("\n").flatMap((line) => {
         if (!holds.test(line)) return [];
         const pid = Number.parseInt(line.trimStart().split(/\s/)[0] ?? "", 10);
-        if (!Number.isInteger(pid) || pid === process.pid) return [];
+        if (!Number.isInteger(pid) || pid === process.pid || clientLaunchHome(pid) !== home) return [];
         const match = /^\s*\d+\s+(\S+\s+\S+\s+\d{1,2}\s+\S+\s+\d{4})\s/.exec(line);
         return [{ pid, ...(match === null ? {} : { startedAt: normalizeStartTime(match[1]!) }) }];
     });
@@ -708,6 +767,10 @@ export async function evictHome(
     stderr: { write(text: string): unknown },
     options: EvictHomeOptions = {},
 ): Promise<number> {
+    if ((options.platform ?? process.platform) === "win32") {
+        stderr.write(`Could not verify processes using ${home} on Windows; the development instance was kept.\n`);
+        return 1;
+    }
     const listProcesses = options.processesUsingHome ?? processesUsingHome;
     const signal = options.signalProcess ?? signalProcess;
     const readStartTime = options.processStartTime ?? processStartTime;

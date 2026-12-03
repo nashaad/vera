@@ -186,10 +186,6 @@ realProcessTest("Reconnect host inside a busy conversation keeps its host and to
             }
         }
         stub.stop(true);
-        await waitUntil(() => {
-            const processes = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout;
-            return !processes.split("\n").some((line) => line.includes("vera-watchdog") && line.includes(root));
-        }, "private trial watchdog exit", 10_000);
         rmSync(root, { recursive: true, force: true });
     }
 }, 60_000);

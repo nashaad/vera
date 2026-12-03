@@ -6,6 +6,7 @@ import type { DesktopEvent } from "../../ui/src/protocol/bridge.ts";
 import { desktopBuildMismatch } from "./build-check.ts";
 import { resolveBootCommand } from "./vera-command.ts";
 import { HOST_REQUESTER_KIND_ENV } from "../../../src/host/requester.ts";
+import { windowsScriptArgv, windowsScriptSpawnOptions } from "../../../src/windows-script.ts";
 
 const IDLE_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 2_000;
@@ -60,7 +61,15 @@ export class BootSession {
         const { command, args } = resolution.command;
         let child: ChildProcessWithoutNullStreams;
         try {
-            child = spawn(command, [...args], {
+            if (process.platform === "win32") {
+                const argv = windowsScriptArgv(command, args);
+                child = spawn(argv[0]!, argv.slice(1), {
+                    env: { ...process.env, [HOST_REQUESTER_KIND_ENV]: "desktop" },
+                    stdio: ["pipe", "pipe", "pipe"],
+                    windowsHide: true,
+                    ...windowsScriptSpawnOptions(argv, "win32"),
+                });
+            } else child = spawn(command, [...args], {
                 env: { ...process.env, [HOST_REQUESTER_KIND_ENV]: "desktop" },
                 stdio: ["pipe", "pipe", "pipe"],
                 windowsHide: true,
@@ -195,8 +204,7 @@ export class BootSession {
             : `The Vera command ended with code ${code} before the host was ready.`;
     }
 
-    // A question left unanswered must read as no before stdin closes; most
-    // questions treat a closed stdin as yes.
+    // Cancellation answers no even if closing stdin would keep the fresh host.
     private shutdownChild(): void {
         const child = this.child;
         if (child === undefined) return;

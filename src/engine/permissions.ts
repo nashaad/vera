@@ -49,6 +49,7 @@ import {
     applyPermissionGrant,
     isPermissionGrant,
     isPermissionPredicate,
+    isToolScopedGrantOperation,
     permissionGrantProposals,
     permissionPredicateMatches,
     type PermissionGrant,
@@ -259,6 +260,11 @@ const ROUTINE_RULES: readonly PermissionRule[] = [
         then: "allow",
     },
     {
+        name: "routine.data_read",
+        when: { operation: "data.read" },
+        then: "allow",
+    },
+    {
         name: "routine.extension_storage_read",
         when: { operation: "extension.storage.read" },
         then: "allow",
@@ -336,6 +342,11 @@ const READONLY_RULES: readonly PermissionRule[] = [
         then: "allow",
     },
     {
+        name: "readonly.data_read",
+        when: { operation: "data.read" },
+        then: "allow",
+    },
+    {
         name: "readonly.extension_storage_read",
         when: { operation: "extension.storage.read" },
         then: "allow",
@@ -367,7 +378,11 @@ export const BUILT_IN_PERMISSION_MODES: Readonly<
     },
     auto: {
         name: "auto",
-        rules: [...ROUTINE_RULES, ...OTHER_WORKTREE_RULES],
+        rules: [
+            ...ROUTINE_RULES,
+            { name: "routine.data_write", when: { operation: "data.write" }, then: "allow" },
+            ...OTHER_WORKTREE_RULES,
+        ],
         defaultOutcome: "review",
         reviewerProfile: "default",
     },
@@ -1879,7 +1894,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function describeAction(action: PermissionAction): string {
-    if (action.operation !== undefined) {
+    if (action.operation !== undefined && !isToolScopedGrantOperation(action.operation)) {
         return action.operation;
     }
     if (action.path !== undefined) {

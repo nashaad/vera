@@ -6,6 +6,7 @@ export const SOCKET_POLL_MS = 30_000;
 
 export interface SocketWatchOptions {
     readonly intervalMs?: number;
+    readonly platform?: NodeJS.Platform;
     // Returns "dev:ino" for the path, or throws like statSync.
     readonly identify?: (path: string) => string;
 }
@@ -19,6 +20,7 @@ export function waitForSocketLoss(
     socketPath: string,
     options: SocketWatchOptions = {},
 ): ShutdownSignalWait {
+    if ((options.platform ?? process.platform) === "win32") return { promise: new Promise<void>(() => {}), dispose: () => {} };
     const identify = options.identify ?? fileIdentity;
     let bound = readIdentity(socketPath, identify);
     let dispose = (): void => {};

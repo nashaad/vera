@@ -69,7 +69,7 @@ const strip = '[data-switcher="rightPane"]';
 const tabs = () => page.locator(`${strip} [data-tab][data-container="${KIND}"]`);
 const pill = () => page.locator(`${strip} .switcher-pill:has([data-tab][data-container="${KIND}"])`).first();
 // A tab that is not shown keeps its frame hidden, so only the shown tab's frame counts.
-const FRAME = '[data-location="rightPane"] iframe.browser-frame:visible';
+const FRAME = '.live-content-layer [data-placement="rightPane"] iframe.browser-frame:visible';
 const frame = () => page.locator(FRAME);
 const inFrame = () => page.frameLocator(FRAME);
 // The pane's own header has a second toggle while the pane is open; the title bar's is the one that stays.
@@ -121,14 +121,14 @@ try {
     await entry().waitFor({ timeout: 30_000 });
     check((await entry().innerText()).trim() === "Artifacts", "The sidebar entry is not labelled Artifacts.");
     await entry().click();
-    await page.locator('main[data-page="extension"] iframe.browser-frame').waitFor({ timeout: 15_000 });
-    const mainSrc = await page.locator('main[data-page="extension"] iframe.browser-frame').getAttribute("src");
+    await page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame').waitFor({ timeout: 15_000 });
+    const mainSrc = await page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame').getAttribute("src");
     check(mainSrc !== null && mainSrc.endsWith(PATH) && !mainSrc.includes("?"), `The main area frame loads ${mainSrc}.`);
     check(await entry().getAttribute("data-active") === "true", "The entry is not marked as the page shown.");
-    await page.frameLocator('main[data-page="extension"] iframe.browser-frame').getByText("No artifacts yet").waitFor({ timeout: 30_000 });
-    const mainFrame = page.locator('main[data-page="extension"] iframe.browser-frame');
+    await page.frameLocator('.live-content-layer [data-placement="center"] iframe.browser-frame').getByText("No artifacts yet").waitFor({ timeout: 30_000 });
+    const mainFrame = page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame');
     await mainFrame.evaluate((element) => { element.dataset.reloadProof = "before"; });
-    await page.locator('main[data-page="extension"] button[data-page-reload]').focus();
+    await page.locator('.live-content-layer [data-placement="center"] button[data-page-reload]').focus();
     await press(app, "R", [MODIFIER]);
     await until("main page shortcut reload", async () => await mainFrame.getAttribute("data-reload-proof") === null);
     check(await page.locator('[data-switcher="rightPane"] [data-tab]').count() === 0, "Opening the page from the sidebar opened a pane tab.");
@@ -158,7 +158,10 @@ try {
     await tabs().first().waitFor({ timeout: 30_000 });
     check(await activeContainer() === "core.browser", `The shown tab is ${await activeContainer()}, not the Browser.`);
     await expectMarked(true, "the Artifacts tab");
-    check(!(await page.evaluate(() => document.querySelector('[data-location="rightPane"]')?.contains(document.activeElement) === true)), "The pane took the keyboard focus.");
+    check(!(await page.evaluate(() => [
+        document.querySelector('[data-location="rightPane"]'),
+        document.querySelector('[data-placement="rightPane"]:not([hidden])'),
+    ].some((element) => element?.contains(document.activeElement) === true))), "The pane took the keyboard focus.");
     check(await page.locator(".run-head[aria-expanded=\"false\"]").count() >= 1, "The tool run is not collapsed.");
     const card = page.locator(".page-card").first();
     check((await card.innerText()).trim() === "raid", `The card reads ${await card.innerText()}.`);
@@ -209,7 +212,7 @@ try {
 
     // The sidebar entry now lists what was written, grouped under the session.
     await entry().click();
-    const listing = page.frameLocator('main[data-page="extension"] iframe.browser-frame');
+    const listing = page.frameLocator('.live-content-layer [data-placement="center"] iframe.browser-frame');
     await listing.getByText("moat").first().waitFor({ timeout: 30_000 });
     check(await listing.locator(".artifacts-group").count() === 1, "The listing is not one group for the one session.");
     check(await listing.locator(".artifacts-row").count() === 3, "The listing does not hold the three artifacts.");

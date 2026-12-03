@@ -233,12 +233,14 @@ describe("answers", () => {
     };
     const ask = { mode: "ask", modes: ["readonly", "ask", "auto"] };
 
-    test("only the main pane offers the switch to Approve for me", () => {
+    test("only the primary session offers the switch to Approve for me", () => {
         const approval = { mode: "ask", pending: false, modes: ["readonly", "ask", "auto"], grants: [], preferences: [] };
         const labels = (pane: Parameters<typeof paneAnswerContext>[0]) =>
             approvalAnswersFor(base, paneAnswerContext(pane, approval)).map((answer) => answer.label);
         expect(labels("main")).toContain("Yes, and switch to Approve for me");
         expect(labels("chat:0")).not.toContain("Yes, and switch to Approve for me");
+        expect(approvalAnswersFor(base, paneAnswerContext("chat:0", approval, true)).map((answer) => answer.label)).toContain("Yes, and switch to Approve for me");
+        expect(approvalAnswersFor(base, paneAnswerContext("main", approval, false)).map((answer) => answer.label)).not.toContain("Yes, and switch to Approve for me");
         expect(paneAnswerContext("main", undefined)).toEqual({});
     });
 

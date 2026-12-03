@@ -142,6 +142,12 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.24'
+          cache: false
+
       - name: Pin npm
         run: |
           npm_prefix="$RUNNER_TEMP/npm-$NPM_VERSION"
@@ -279,6 +285,12 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.24'
+          cache: false
+
       - name: Pack release tarball
         run: |
           set -eu
@@ -299,6 +311,7 @@ jobs:
           "$vera" --version
           "$vera" --help | grep -q "Run one bounded turn"
           "$vera" doctor
+          bun scripts/release-image-smoke.ts "$VERA_INSTALL_PREFIX/share/vera/current"
 
       - name: Upload release tarball
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -317,6 +330,39 @@ jobs:
           bun run desktop:release \
             --release "dist/vera-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" \
             --out dist/desktop
+
+      - name: Validate desktop package offline
+        if: matrix.platform == 'darwin'
+        run: bun scripts/check-desktop-package.ts "dist/desktop/vera-desktop-darwin-${{ matrix.arch }}.tar.gz"
+
+      - name: Report desktop package check not applicable
+        if: matrix.platform != 'darwin'
+        run: echo "No desktop package is built for ${{ matrix.platform }}; offline desktop check skipped."
+
+      - name: Run packaged desktop journeys
+        if: matrix.platform == 'darwin'
+        timeout-minutes: 30
+        run: |
+          set -eu
+          feed="$RUNNER_TEMP/desktop-journey-feed"
+          release="$feed/v$RELEASE_VERSION"
+          mkdir -p "$release"
+          cp "dist/vera-darwin-${{ matrix.arch }}.tar.gz" "dist/vera-darwin-${{ matrix.arch }}.tar.gz.sha256" "$release/"
+          cp dist/desktop/* "$release/"
+          bun run test:journeys --feed "$feed" --report "$RUNNER_TEMP/desktop-journey-report"
+
+      - name: Upload desktop journey report
+        if: failure() && matrix.platform == 'darwin'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-journey-report-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/desktop-journey-report/report.txt
+            ${{ runner.temp }}/desktop-journey-report/*.log
+            ${{ runner.temp }}/desktop-journey-report/*-page.txt
+            ${{ runner.temp }}/desktop-journey-report/*.png
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload desktop package and app shell
         if: matrix.platform == 'darwin'

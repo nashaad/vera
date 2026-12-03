@@ -14,3 +14,9 @@ export function spendShare(
     const percentage = Math.round(rows.reduce((sum, row) => sum + row.share, 0) * 100);
     return { label: `${percentage}%`, percentage };
 }
+
+export function tokenShare(tokens: number, total: number): SpendShare {
+    if (tokens === 0 || total === 0) return { label: "\u2014" };
+    const percentage = Math.round(tokens / total * 100);
+    return { label: `${percentage}%`, percentage };
+}

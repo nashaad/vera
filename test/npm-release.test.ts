@@ -29,6 +29,10 @@ interface WorkflowInput {
 interface WorkflowStep {
     readonly name?: string;
     readonly run?: string;
+    readonly if?: string;
+    readonly uses?: string;
+    readonly with?: Record<string, string | number>;
+    readonly "timeout-minutes"?: number;
 }
 
 interface WorkflowJob {
@@ -160,6 +164,34 @@ test("release workflow defaults to a test-only rehearsal", () => {
         ?.find((step) => step.name === "Run package, installer, and release safety tests")
         ?.run;
     expect(releaseTests).toContain("test/npm-release.test.ts");
+});
+
+test("release workflow runs desktop journeys before uploading the package", () => {
+    const steps = releaseWorkflow.jobs["release-tarballs"]?.steps ?? [];
+    const offline = steps.findIndex((step) => step.name === "Validate desktop package offline");
+    const journeys = steps.findIndex((step) => step.name === "Run packaged desktop journeys");
+    const report = steps.findIndex((step) => step.name === "Upload desktop journey report");
+    const upload = steps.findIndex((step) => step.name === "Upload desktop package and app shell");
+    expect(offline).toBeGreaterThanOrEqual(0);
+    expect(journeys).toBeGreaterThan(offline);
+    expect(report).toBeGreaterThan(journeys);
+    expect(upload).toBeGreaterThan(report);
+    expect(steps[journeys]?.if).toBe("matrix.platform == 'darwin'");
+    expect(steps[journeys]?.["timeout-minutes"]).toBe(30);
+    expect(steps[journeys]?.run).toContain("bun run test:journeys --feed");
+    const artifact = steps[report];
+    expect(artifact?.if).toBe("failure() && matrix.platform == 'darwin'");
+    expect(artifact?.uses).toBe("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02");
+    expect(artifact?.with?.["if-no-files-found"]).toBe("ignore");
+    expect(artifact?.with?.["retention-days"]).toBe(7);
+    const name = String(artifact?.with?.name).replace("${{ matrix.arch }}", "arm64");
+    expect(new Bun.Glob("vera-*-*").match(name)).toBe(false);
+    expect(artifact?.with?.path?.toString().trim().split("\n")).toEqual([
+        "${{ runner.temp }}/desktop-journey-report/report.txt",
+        "${{ runner.temp }}/desktop-journey-report/*.log",
+        "${{ runner.temp }}/desktop-journey-report/*-page.txt",
+        "${{ runner.temp }}/desktop-journey-report/*.png",
+    ]);
 });
 
 test("release source validation accepts stable and prerelease versions", () => {

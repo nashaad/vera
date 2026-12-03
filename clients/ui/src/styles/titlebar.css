@@ -41,6 +41,19 @@
     white-space: nowrap;
 }
 
+.titlebar[data-content-drop-active="true"] {
+    -webkit-app-region: no-drag;
+}
+
+.titlebar-title[data-content-drag="center"] {
+    cursor: grab;
+    -webkit-app-region: no-drag;
+}
+
+.titlebar-title[data-content-drag="center"]:active {
+    cursor: grabbing;
+}
+
 .header-button {
     display: inline-flex;
     flex: 0 0 auto;

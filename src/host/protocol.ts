@@ -28,7 +28,9 @@ import type {
 import { isApprovalMode } from "../sdk/permissions.ts";
 import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
+import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
+import type { BackgroundCommandRequest, BackgroundCommandResult } from "./background-commands.ts";
 import type {
     SessionSearchQuery,
     SessionSearchResults,
@@ -80,10 +82,44 @@ export interface HostIdentity {
     readonly worker_index?: number;
     readonly worker_count?: number;
     readonly workers_ready?: number;
+    readonly capabilities?: readonly string[];
 }
 
 export interface HostIdentityRequest {
     readonly type: "host_identity";
+}
+
+export type MessageSessionsOrigin =
+    | { readonly type: "session"; readonly session_id: string }
+    | { readonly type: "work" }
+    | { readonly type: "new_chat" };
+
+export interface MessageSessionsRequest {
+    readonly type: "message_sessions";
+    readonly request_id: string;
+    readonly session_ids: readonly string[];
+    readonly text: string;
+    readonly origin: MessageSessionsOrigin;
+}
+
+export interface MessageSessionSuccess {
+    readonly session_id: string;
+    readonly outcome: "queued" | "not_open" | "not_found";
+}
+
+export interface MessageSessionFailure {
+    readonly session_id: string;
+    readonly outcome: "failed";
+    readonly reason: "queue_full" | "blocked" | "unavailable";
+    readonly detail: string;
+}
+
+export type MessageSessionResult = MessageSessionSuccess | MessageSessionFailure;
+
+export interface MessageSessionsResultResponse {
+    readonly type: "message_sessions_result";
+    readonly request_id: string;
+    readonly results: readonly MessageSessionResult[];
 }
 
 /**
@@ -170,10 +206,42 @@ export interface RefreshCatalogsFailedResponse {
     readonly reason: string;
 }
 
+export interface WorkRowFacts {
+    readonly turn_started_at?: number;
+    readonly waiting_started_at?: number;
+    readonly last_tool?: { readonly name: string; readonly at: number };
+    readonly branch?: string;
+    readonly context?: { readonly used: number; readonly window?: number };
+}
+
+export interface BackgroundCommandsRequest {
+    readonly type: "background_commands";
+    readonly request_id: string;
+    readonly request: BackgroundCommandRequest;
+}
+
+export interface BackgroundCommandsResponse {
+    readonly type: "background_commands_result";
+    readonly request_id: string;
+    readonly result?: BackgroundCommandResult;
+    readonly error?: string;
+}
+
+export interface GetWorkRowsRequest {
+    readonly type: "get_work_rows";
+    readonly session_ids: readonly string[];
+}
+
+export interface WorkRowsResponse {
+    readonly type: "work_rows";
+    readonly sessions: Readonly<Record<string, WorkRowFacts>>;
+}
+
 export interface ListAgentsRequest {
     readonly type: "list_agents";
     readonly query?: string;
     readonly include?: readonly SessionFactName[];
+    readonly live?: boolean;
     /** Row order. Defaults to id, which is the historic shape. */
     readonly order?: "id" | "recent";
     /** Rows per page. Absent means every row, which is the historic shape. */
@@ -605,6 +673,11 @@ export interface ListExtensionCommandsRequest {
     readonly request_id: string;
 }
 
+export interface ReadBackgroundCommandCountRequest {
+    readonly type: "read_background_command_count";
+    readonly request_id: string;
+}
+
 export interface RunExtensionCommandRequest {
     readonly type: "run_extension_command";
     readonly request_id: string;
@@ -635,6 +708,13 @@ export interface HistoryPageFailedResponse {
         | "page_too_large"
         | "busy"
         | "unavailable";
+}
+
+export interface BackgroundCommandCountResponse {
+    readonly type: "background_command_count";
+    readonly request_id: string;
+    /** Absent when the host has no entry for the attached agent. */
+    readonly count?: number;
 }
 
 export interface ExtensionCommandListResponse {
@@ -768,6 +848,7 @@ export interface AgentListResponse {
     /** Rows in the whole listing, not in this page. */
     readonly total?: number;
     readonly unavailable_workers?: readonly string[];
+    readonly unavailable_worker_reasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
 export interface AgentReadyResponse {
@@ -1103,6 +1184,8 @@ export interface ProviderForgetRequest { readonly type: "provider_forget"; reado
 export interface ProviderSetEnabledRequest { readonly type: "provider_set_enabled"; readonly provider: string; readonly enabled: boolean; readonly workspace?: string; }
 
 export type HostRequest =
+    | ArcRequest
+    | MessageSessionsRequest
     | ProviderListRequest
     | ProviderSaveRequest
     | ProviderSelectModelRequest
@@ -1119,6 +1202,8 @@ export type HostRequest =
     | ExtensionCall
     | RefreshCatalogsRequest
     | ListAgentsRequest
+    | GetWorkRowsRequest
+    | BackgroundCommandsRequest
     | ListExtensionCommandsRequest
     | SearchSessionsRequest
     | ScheduleOperationRequest
@@ -1157,8 +1242,12 @@ export type AttachedClientMessage =
     | ReleaseAttachmentRequest
     | ListExtensionCommandsRequest
     | RunExtensionCommandRequest
+    | ReadBackgroundCommandCountRequest
     | HistoryPageRequest;
 export type HostResponse =
+    | ArcResult
+    | ArcFailed
+    | MessageSessionsResultResponse
     | ProviderListResult
     | ProviderSaveResult
     | ProviderSelectModelResult
@@ -1182,6 +1271,8 @@ export type HostResponse =
     | RefreshCatalogsResultResponse
     | RefreshCatalogsFailedResponse
     | AgentListResponse
+    | WorkRowsResponse
+    | BackgroundCommandsResponse
     | SearchSessionsResponse
     | SearchSessionsUnavailableResponse
     | ScheduleOperationResponse
@@ -1227,6 +1318,7 @@ export type HostResponse =
     | AttachmentReleaseRejectedResponse
     | HistoryPageResponse
     | HistoryPageFailedResponse
+    | BackgroundCommandCountResponse
     | ExtensionCommandHostResponse
     | AnnexUrlResponse
     | AnnexUnavailableResponse
@@ -1312,8 +1404,33 @@ function validProviderId(value: unknown): value is string {
     return typeof value === "string" && value.length <= 128 && /^[a-z0-9][a-z0-9._-]*$/.test(value);
 }
 
+export const INVALID_ARC_ENVELOPE = Symbol("invalid Arc envelope");
+
 export function parseHostRequest(source: string): HostRequest | undefined {
+    const request = parseHostRequestFrame(source);
+    return request === INVALID_ARC_ENVELOPE ? undefined : request;
+}
+
+export function parseHostRequestFrame(source: string): HostRequest | typeof INVALID_ARC_ENVELOPE | undefined {
     const value = parseJsonObject(source);
+    if (value && typeof value.type === "string" && value.type.startsWith("arc_")) {
+        return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
+    }
+    if (value?.type === "message_sessions") {
+        if (Object.keys(value).some((key) => !["type", "request_id", "session_ids", "text", "origin"].includes(key))
+            || !validProviderRequestId(value.request_id)
+            || !Array.isArray(value.session_ids)
+            || value.session_ids.length > 100
+            || !value.session_ids.every((id: unknown) => typeof id === "string"
+                && id.length <= 256 && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id))
+            || new Set(value.session_ids).size !== value.session_ids.length
+            || typeof value.text !== "string"
+            || value.text.trim().length === 0
+            || Buffer.byteLength(value.text, "utf8") > 256 * 1024) return undefined;
+        const origin = parseMessageSessionsOrigin(value.origin);
+        if (origin === undefined) return undefined;
+        return { type: "message_sessions", request_id: value.request_id, session_ids: value.session_ids, text: value.text, origin };
+    }
     if (value?.type === "provider_list" && validProviderRequestId(value.request_id)) {
         return { type: "provider_list", request_id: value.request_id };
     }
@@ -1509,6 +1626,24 @@ export function parseHostRequest(source: string): HostRequest | undefined {
             destination: value.destination,
         };
     }
+    if (value?.type === "background_commands" && validProviderRequestId(value.request_id) && isRecord(value.request)) {
+        const request = value.request;
+        const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 256 && !id.includes("\0");
+        if (request.action === "list" && Number.isSafeInteger(request.limit) && (request.limit as number) >= 0 && (request.limit as number) <= 50) {
+            if (request.after === undefined) return { type: "background_commands", request_id: value.request_id, request: { action: "list", limit: request.limit as number } };
+            if (isRecord(request.after) && validId(request.after.sessionId) && validId(request.after.processId)) {
+                return { type: "background_commands", request_id: value.request_id, request: { action: "list", limit: request.limit as number, after: { sessionId: request.after.sessionId, processId: request.after.processId } } };
+            }
+        }
+        if ((request.action === "read" || request.action === "stop") && validId(request.sessionId) && validId(request.processId)) {
+            return { type: "background_commands", request_id: value.request_id, request: { action: request.action, sessionId: request.sessionId, processId: request.processId } };
+        }
+        return undefined;
+    }
+    if (value?.type === "get_work_rows" && Array.isArray(value.session_ids)
+        && value.session_ids.every((id: unknown) => typeof id === "string")) {
+        return { type: "get_work_rows", session_ids: value.session_ids.slice(0, 100) };
+    }
     if (value?.type === "list_agents") {
         const include = parseSessionFactNames(value.include);
         const query = typeof value.query === "string"
@@ -1521,6 +1656,7 @@ export function parseHostRequest(source: string): HostRequest | undefined {
             type: "list_agents",
             ...(query.length === 0 ? {} : { query }),
             ...(include === undefined ? {} : { include }),
+            ...(typeof value.live === "boolean" ? { live: value.live } : {}),
             ...(order === undefined ? {} : { order }),
             ...(typeof limit === "number" && Number.isSafeInteger(limit)
                     && limit > 0
@@ -1999,6 +2135,15 @@ export function parseAttachedClientMessage(
         };
     }
     if (
+        value?.type === "read_background_command_count"
+        && isRequestId(value.request_id)
+    ) {
+        return {
+            type: "read_background_command_count",
+            request_id: value.request_id,
+        };
+    }
+    if (
         value?.type === "run_extension_command"
         && isRequestId(value.request_id)
         && typeof value.command === "string"
@@ -2029,6 +2174,23 @@ export function parseAttachedClientMessage(
 
 export function encodeHostResponse(response: HostResponse): string {
     return `${JSON.stringify(response)}\n`;
+}
+
+/** A `count` that is present but not a nonnegative safe integer is refused. */
+export function parseBackgroundCommandCountResponse(
+    value: unknown,
+): BackgroundCommandCountResponse | undefined {
+    if (!isRecord(value) || value.type !== "background_command_count") return undefined;
+    if (!isRequestId(value.request_id)) return undefined;
+    if (!("count" in value)) {
+        return { type: "background_command_count", request_id: value.request_id };
+    }
+    if (!isNonNegativeSafeInteger(value.count)) return undefined;
+    return {
+        type: "background_command_count",
+        request_id: value.request_id,
+        count: value.count,
+    };
 }
 
 export function parseAgentLocationReply(
@@ -2384,6 +2546,7 @@ function parseHostIdentity(source: string): HostIdentity | undefined {
     ) {
         return undefined;
     }
+    const capabilities = parseHostCapabilities(response.capabilities);
     return {
         pid: response.pid as number,
         started_at: response.started_at,
@@ -2407,6 +2570,7 @@ function parseHostIdentity(source: string): HostIdentity | undefined {
             && response.build_id.length > 0
             ? { build_id: response.build_id }
             : {}),
+        ...(capabilities === undefined ? {} : { capabilities }),
         role: response.role === "worker" ? "worker" : "host",
         ...(typeof response.worker_id === "string"
             && response.worker_id.length > 0
@@ -2588,6 +2752,21 @@ function parseScheduleOperation(value: unknown): ScheduleOperation | undefined {
         default:
             return undefined;
     }
+}
+
+function parseMessageSessionsOrigin(value: unknown): MessageSessionsOrigin | undefined {
+    if (!isRecord(value)) return undefined;
+    const keys = Object.keys(value);
+    if ((value.type === "work" || value.type === "new_chat") && keys.length === 1) {
+        return { type: value.type };
+    }
+    if (value.type === "session" && keys.length === 2
+        && typeof value.session_id === "string"
+        && value.session_id.length <= 256
+        && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value.session_id)) {
+        return { type: "session", session_id: value.session_id };
+    }
+    return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

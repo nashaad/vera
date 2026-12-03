@@ -41,6 +41,9 @@ export async function installLocal(
     const wanted = options.noDesktop !== true && (options.desktop?.platform ?? process.platform) === "darwin";
     const withDesktop = wanted && isDesktopPrefix(prefix, options.desktop?.home);
     const report = options.report ?? ((line: string) => process.stderr.write(`${line}\n`));
+    if ((options.desktop?.platform ?? process.platform) === "win32" && options.noDesktop !== true) {
+        report("Vera desktop is not installed on Windows yet.");
+    }
     const pack = options.pack ?? (() => packRunnableRelease({
         prefix: options.prefix,
         cwd: options.cwd,

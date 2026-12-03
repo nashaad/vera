@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+python/tests/fixtures/wf_blob_run/blobs/* -text

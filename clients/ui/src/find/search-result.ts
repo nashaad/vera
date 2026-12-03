@@ -1,4 +1,4 @@
-import type { SessionPane, SessionSearchHit } from "../protocol/bridge.ts";
+import type { SessionSearchHit } from "../protocol/bridge.ts";
 import type { Route } from "../pages/routes.ts";
 import { findElement, findParent } from "./tree.ts";
 
@@ -25,8 +25,8 @@ export interface SessionHistoryReady {
     readonly loaded: boolean;
 }
 
-export function searchResultFindReady(agentId: string, pane: SessionPane, watch: SessionHistoryReady, preservePosition: () => void): SearchResultFindReady | undefined {
-    if (pane !== "main" || !watch.loaded || watch.agentId !== agentId) return undefined;
+export function searchResultFindReady(agentId: string, center: boolean, watch: SessionHistoryReady, preservePosition: () => void): SearchResultFindReady | undefined {
+    if (!center || !watch.loaded || watch.agentId !== agentId) return undefined;
     return { type: "search-result-ready", agentId, preservePosition };
 }
 
@@ -92,7 +92,7 @@ function sessionMatch(range: Range, request: SearchResultFindRequest): { readonl
                 inEntry = true;
             }
         } else if (element.matches(".session-page")) {
-            if (element.getAttribute("data-pane") === "main") return { inSession: true, inEntry };
+            if (element.getAttribute("data-center") === "true") return { inSession: true, inEntry };
             break;
         }
     }

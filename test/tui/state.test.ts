@@ -1662,6 +1662,7 @@ test("TUI renders a background completion without starting a turn", () => {
     expect(state.entries).toEqual([{
         kind: "notification",
         text: "Async subagent child-1:\nThe tests pass.",
+        delivery: { id: "completion:child-1", late: false },
     }]);
     const working = applyAgentUpdate(
         beginTuiTurn(createTuiState(), "keep working"),
@@ -1689,6 +1690,7 @@ test("TUI identifies an async subagent attention request", () => {
     expect(state.entries).toEqual([{
         kind: "notification",
         text: "Async subagent child-1 needs attention:\nWhich file should I inspect?",
+        delivery: { id: "attention:child-1:message-1", late: false },
     }]);
 });
 
@@ -1703,7 +1705,9 @@ test("TUI shows an extension's message as its own text, live and after a history
         sourceKind: "extension",
         seq: 1,
     });
-    expect(live.entries).toEqual([{ kind: "notification", text }]);
+    expect(live.entries).toEqual([{
+        kind: "notification", text, delivery: { id: "inbox:1", late: false },
+    }]);
 
     const refreshed = applyAgentUpdate(live, {
         type: "history",
@@ -1729,11 +1733,15 @@ test("TUI shows an extension's message as its own text, live and after a history
         seq: 2,
     });
     expect(refreshed.entries).toEqual([
-        { kind: "notification", text, entryId: "m1#0" },
+        {
+            kind: "notification", text, entryId: "m1#0",
+            delivery: { id: "inbox:1", late: false },
+        },
         {
             kind: "notification",
             text: "Async subagent child-1 needs attention:\nWhich file should I inspect?",
             entryId: "m2#0",
+            delivery: { id: "attention:child-1:message-1", late: false },
         },
     ]);
 });
@@ -4132,7 +4140,7 @@ test("an unsuccessful drop names the action and preserves its reason", () => {
     }
 });
 
-test("a summary still uses its existing notice", () => {
+test("a summary shows the summary notice", () => {
     const state = applyAgentUpdate(createTuiState(), {
         type: "compaction",
         phase: "finished",
@@ -4140,8 +4148,8 @@ test("a summary still uses its existing notice", () => {
         outcome: "compacted",
         seq: 1,
     });
-    expect(state.entries.at(-1)?.text).toContain("Earlier messages were summarized.");
-    expect(state.entries.at(-1)?.text).not.toContain("dropped");
+    expect(state.entries.at(-1)?.text).toBe("Earlier messages were summarized. They are still shown here, "
+        + "but the model now sees a summary and selected excerpts instead.");
 });
 
 test("dropping an admission takes its checklist entry with it", () => {

@@ -3,6 +3,7 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createTwoFilesPatch } from "diff";
+import { backgroundWindowsSpawnOptions } from "../../src/windows-background-spawn.ts";
 
 const execute = promisify(execFile);
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -24,10 +25,15 @@ export interface WorkspaceDiff {
     files: ChangedFile[];
 }
 
+export function gitProcessOptions(cwd: string, signal: AbortSignal, platform: NodeJS.Platform = process.platform) {
+    return {
+        cwd, signal, encoding: "utf8" as const, maxBuffer: 4 * MAX_BYTES, timeout: 10_000,
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 async function git(cwd: string, args: string[], signal: AbortSignal): Promise<string> {
-    const result = await execute("git", ["--no-optional-locks", "--literal-pathspecs", ...args], {
-        cwd, signal, encoding: "utf8", maxBuffer: 4 * MAX_BYTES, timeout: 10_000,
-    });
+    const result = await execute("git", ["--no-optional-locks", "--literal-pathspecs", ...args], gitProcessOptions(cwd, signal));
     return result.stdout;
 }
 

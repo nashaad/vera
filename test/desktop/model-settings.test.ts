@@ -57,6 +57,15 @@ describe("model settings", () => {
         expect(parseModelSettings({ provider: "x" })).toBeUndefined();
     });
 
+    test("decodes valid refresh attempts and rejects malformed attempts", () => {
+        const valid = { at: "2026-11-01T00:00:00Z", outcome: "failure" as const, hasSavedList: true };
+        const rows = [{ id: "crow", label: "Crow", lastAttempt: valid },
+            { id: "gull", label: "Gull", lastAttempt: { ...valid, hasSavedList: "yes" } }];
+        expect(parseModelSettings({ model: "one", providerCatalogs: rows })?.providers).toEqual([
+            { id: "crow", label: "Crow", lastAttempt: valid }, { id: "gull", label: "Gull" },
+        ]);
+    });
+
     test("uses host refreshability and falls back to per-model flags", () => {
         const availableModels = [
             { provider: "zeta", model: "one", refreshable: true },
@@ -141,6 +150,15 @@ describe("model settings", () => {
         expect(watched.models?.pending).toBe(true);
         expect(watched.models?.settings.model).toBe("flash");
         expect(watched.modelRefused).toEqual({ requestId: "r2", reason: "unavailable" });
+    });
+
+    test("a direct settings reply can clear the saved catalog", () => {
+        const full = parseSessionLine(JSON.stringify({ type: "model_settings", requestId: "r1", settings: wireSettings, pending: false }));
+        const empty = parseSessionLine(JSON.stringify({ type: "model_settings", requestId: "desktop-models-crow", settings: { ...wireSettings, availableModels: [], pooled: [] }, pending: false }));
+        if (full === undefined || empty === undefined) throw new Error("replies did not parse");
+        const watched = reduceWatch(reduceWatch(initialWatch("crow"), full), empty);
+        expect(watched.models?.settings.catalog).toEqual([]);
+        expect(watched.models?.settings.shortlist).toEqual([]);
     });
 
     test("@core a reply with an empty catalog keeps the lists the watch already has", () => {

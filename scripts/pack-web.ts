@@ -18,6 +18,7 @@ const SOURCE_FILES = [
     "theme-receiver.ts",
     "RunsPage.tsx",
     "SubscriptionLimits.tsx",
+    "UsageChart.tsx",
     "money.ts",
     "sessions-table.ts",
     "styles.css",

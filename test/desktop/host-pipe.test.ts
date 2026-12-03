@@ -92,6 +92,20 @@ test("@core a host that closes without answering is reported as a loss", async (
     ]);
 });
 
+test("@core an unsupported optional Work request does not disconnect the host", async () => {
+    let closed = false;
+    const path = serve((socket) => {
+        socket.on("close", () => { closed = true; });
+        socket.end();
+    });
+    const { events, pipe } = collect();
+    pipe.connect(path);
+    pipe.send(`${JSON.stringify({ type: "get_work_rows", session_ids: ["row"] })}\n`);
+    await until(() => closed);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(events.filter((event) => event.type === "disconnected")).toEqual([]);
+});
+
 test("@core a reply with no line break past the frame cap is reported as a loss", async () => {
     const path = serve((socket) => {
         socket.write("x".repeat(1_048_576 + 1024));

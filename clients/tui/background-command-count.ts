@@ -2,8 +2,11 @@ import type {
     ListAgentsOptions,
     ListedAgentsPage,
 } from "../../src/host/agent-list-client.ts";
+import { HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT } from "../../src/host/capabilities.ts";
+import type { TuiAgentClient } from "./agent-client.ts";
 
 export const BACKGROUND_COMMAND_PAGE_SIZE = 50;
+export const QUIT_COUNT_TIMEOUT_MS = 2_000;
 const BACKGROUND_COMMAND_MAX_PAGES = 100;
 
 export type ListSessionPage = (
@@ -52,20 +55,50 @@ export interface QuitBackgroundCommandSummary {
     readonly other: number;
     readonly conversations: number;
     readonly message: string;
+    /** True when a lookup failed, so `total` may undercount. */
+    readonly unknown: boolean;
+}
+
+interface QuitCount {
+    readonly count: number;
+    readonly unknown: boolean;
+}
+
+const KNOWN_ZERO: QuitCount = { count: 0, unknown: false };
+
+// The attachment answers for any conversation the client is attached to, listed or not.
+function quitCount(
+    listSessionPage: ListSessionPage | undefined,
+    client: TuiAgentClient,
+    agentId: string,
+): Promise<QuitCount> {
+    const read = client.readBackgroundCommandCount !== undefined
+        && client.supportsHostCapability?.(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT) === true
+        ? client.readBackgroundCommandCount(AbortSignal.timeout(QUIT_COUNT_TIMEOUT_MS))
+        : currentBackgroundCommandCount(listSessionPage, agentId);
+    return read.then(
+        (count) => ({ count, unknown: false }),
+        () => ({ count: 0, unknown: true }),
+    );
 }
 
 export async function quitBackgroundCommandSummary(
     listSessionPage: ListSessionPage | undefined,
-    currentAgentId: string | undefined,
-    otherAgentId: string | undefined,
+    currentClient: TuiAgentClient | undefined,
+    otherClient: TuiAgentClient | undefined,
 ): Promise<QuitBackgroundCommandSummary> {
-    const currentCount = currentAgentId === undefined
-        ? Promise.resolve(0)
-        : currentBackgroundCommandCount(listSessionPage, currentAgentId).catch(() => 0);
-    const otherCount = otherAgentId === undefined || otherAgentId === currentAgentId
-        ? Promise.resolve(0)
-        : currentBackgroundCommandCount(listSessionPage, otherAgentId).catch(() => 0);
-    const [current, other] = await Promise.all([currentCount, otherCount]);
+    const currentAgentId = currentClient?.agentId;
+    const otherAgentId = otherClient?.agentId;
+    const [currentResult, otherResult] = await Promise.all([
+        currentClient === undefined || currentAgentId === undefined
+            ? KNOWN_ZERO
+            : quitCount(listSessionPage, currentClient, currentAgentId),
+        otherClient === undefined || otherAgentId === undefined || otherAgentId === currentAgentId
+            ? KNOWN_ZERO
+            : quitCount(listSessionPage, otherClient, otherAgentId),
+    ]);
+    const current = currentResult.count;
+    const other = otherResult.count;
     const total = current + other;
     const conversations = Number(current > 0) + Number(other > 0);
     const command = total === 1 ? "1 background command" : `${total} background commands`;
@@ -74,7 +107,14 @@ export async function quitBackgroundCommandSummary(
         : current > 0
         ? `${command} ${total === 1 ? "is" : "are"} running in this conversation.`
         : `${command} ${total === 1 ? "is" : "are"} running in another conversation.`;
-    return { total, current, other, conversations, message };
+    return {
+        total,
+        current,
+        other,
+        conversations,
+        message,
+        unknown: currentResult.unknown || otherResult.unknown,
+    };
 }
 
 export function stopAndCloseDescription(count: number): string {

@@ -30,6 +30,25 @@ function writeClient(prefix: string, buildId: string, body = "#!/bin/sh\nexit 0\
     return path;
 }
 
+test("@core dispatch exposes the verified host from its single inspection", async () => {
+    const record = { schema_version: 3 as const, pid: 101, started_at: "2026-01-01T00:00:00.000Z", socket_path: "/tmp/host.sock", build_id: "vera-same" };
+    const identity = { pid: 101, started_at: record.started_at, build_id: "vera-same", capabilities: ["arc.v1"] };
+    let reads = 0;
+    let observed: unknown;
+    const exit = await dispatchToHostRelease({
+        clientBuildId: "vera-same",
+        lockfile: {
+            publish: async () => { throw new Error("must not publish"); },
+            read: async () => { throw new Error("must retain identity"); },
+            readWithIdentity: async () => { reads += 1; return { record, identity }; },
+        },
+        onHost: (host) => { observed = host; },
+    });
+    expect(exit).toBeUndefined();
+    expect(reads).toBe(1);
+    expect(observed).toEqual({ record, identity });
+});
+
 test("a matching host leaves this process in place", async () => {
     let execs = 0;
     const exit = await dispatchToHostRelease({

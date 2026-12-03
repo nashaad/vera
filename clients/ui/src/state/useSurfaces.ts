@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 
 import type { UiState } from "./connection.ts";
 import { FLAG_KEYS, type DesktopFlags, type FlagKey } from "./desktopFlags.ts";
@@ -38,6 +38,8 @@ export function raiseEvidence(seen: WindowEvidence): void {
 }
 
 export function resetEvidence(): void {
+    arcGeneration += 1;
+    arcConnection = undefined;
     evidence = NO_EVIDENCE;
     for (const listener of listeners) listener();
 }
@@ -72,6 +74,34 @@ export function useSurface(key: FlagKey): boolean {
     return useSyncExternalStore(subscribe, () => currentVisibility()[key]);
 }
 
+let arcGeneration = 0;
+let arcConnection: UiState | undefined;
+
+export function reportHostCapability(connection: UiState): void {
+    arcConnection = connection;
+    const generation = ++arcGeneration;
+    reportEvidence({ arcAvailable: false });
+    if (connection.phase !== "attached" || !connection.identity?.capabilities?.includes("arc.v1")) return;
+    const bridge = typeof window === "undefined" ? undefined : window.veraDesktop;
+    if (typeof bridge?.arc !== "function") return;
+    try {
+        void bridge.arc("status", {}).then((reply) => {
+            if (generation === arcGeneration) reportEvidence({
+                arcAvailable: reply?.ok === true && reply.result?.state === "ready"
+                    && typeof reply.result.account === "string" && typeof reply.result.place === "string",
+            });
+        }).catch(() => {
+            if (generation === arcGeneration) reportEvidence({ arcAvailable: false });
+        });
+    } catch {
+        reportEvidence({ arcAvailable: false });
+    }
+}
+
+export function retryArcDiscovery(): void {
+    if (arcConnection !== undefined) reportHostCapability(arcConnection);
+}
+
 // Feeds what the host connection and the connection log show into the window-wide evidence.
 export function useWindowEvidence(connection: UiState, log: OutputLog): void {
     const entries = useOutputLog(log);
@@ -79,6 +109,10 @@ export function useWindowEvidence(connection: UiState, log: OutputLog): void {
     const sessions = connection.sessions ?? 0;
     const ready = connection.phase === "attached";
     const noisy = entries.some((entry) => entry.kind !== "info");
+    const arcCapable = connection.identity?.capabilities?.includes("arc.v1") ?? false;
+    useLayoutEffect(() => {
+        reportHostCapability(connection);
+    }, [connection.phase, connection.ready, arcCapable]);
     useEffect(() => {
         raiseEvidence({ sessions, hostReady: ready, hostFailed: failed, output: noisy });
     }, [sessions, ready, failed, noisy]);

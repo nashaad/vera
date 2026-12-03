@@ -7,7 +7,7 @@ const METHODS = {
     closeSubagent: true, notifyParent: true, deliverCompletion: true,
     completionFailure: true, childApproval: true, parentClosing: true,
     canonicalPath: true, inspect: true, residentAt: true, resident: true, residents: true,
-    tree: true, find: true, create: true, resume: true, release: true, list: true,
+    tree: true, find: true, create: true, resume: true, release: true, list: true, indexedWorkspace: true, workRows: true, backgroundCommands: true,
     rememberStored: true, forgetStored: true, rename: true, setArchived: true, move: true, trash: true,
     reserveTrash: true, quiesceClose: true, waitClose: true, finishCloseMember: true,
     forgetClose: true, canClose: true, recordClosedMembers: true, moveTrashArtifact: true,
@@ -28,7 +28,7 @@ export function remoteSessionEndpoint(connection: ControlPeer | Promise<ControlP
     for (const method of Object.keys(METHODS)) {
         methods[method] = (...args) => {
             const signal = method === "askSession" || method === "investigate"
-                ? args.pop() as AbortSignal : undefined;
+                ? args.pop() as AbortSignal : method === "indexedWorkspace" || method === "backgroundCommands" ? AbortSignal.timeout(8_000) : undefined;
             return connected().then((peer) => peer.request(`session.${method}`, args, signal));
         };
     }
@@ -39,6 +39,11 @@ export async function serveSessionEndpoint(
     endpoint: SessionEndpoint, method: string, args: readonly unknown[], signal: AbortSignal,
 ): Promise<unknown> {
     if (!Object.hasOwn(METHODS, method)) throw new Error("Unknown session control request");
+    if (method === "workRows") {
+        const ids = args[0];
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid work rows request");
+        return endpoint.workRows(ids.slice(0, 100));
+    }
     const invoke = endpoint[method as keyof SessionEndpoint] as (...values: unknown[]) => Promise<unknown>;
     return await invoke.apply(endpoint, method === "askSession" || method === "investigate" ? [...args, signal] : [...args]);
 }

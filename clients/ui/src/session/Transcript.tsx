@@ -13,6 +13,7 @@ import { DeliveryRow, NoticeRow, SubstitutionRow } from "./NoticeRows.tsx";
 import { Markdown } from "./Markdown.tsx";
 import type { AgentRunStatus, Block, CompactionState, RetryState, ThoughtBlock } from "./model.ts";
 import { RunSegments } from "./SubagentCards.tsx";
+import { SentImageCards } from "./SentImageCards.tsx";
 import { keepTurns, type Run, type Turn, type TurnRender } from "./turns.ts";
 
 function formatSeconds(total: number): string {
@@ -121,9 +122,9 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     return (
         <div className="turn">
             {turn.user === undefined ? null : first ? (
-                <div className="user-turn" data-find-entry={turn.user.entryId}>{turn.user.text}</div>
+                <div className="user-turn" data-find-entry={turn.user.entryId}>{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div>
             ) : (
-                <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{turn.user.text}</div></div>
+                <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div></div>
             )}
             {turn.work.length > 0 && !live ? (
                 <button type="button" className="working-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -165,7 +166,7 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {
     switch (block.kind) {
         case "user":
-            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{block.text}</div></div>;
+            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{block.text}<SentImageCards attachments={block.attachments ?? []} /></div></div>;
         case "thought":
             return <Thought block={block} next={next} />;
         case "text":

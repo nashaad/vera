@@ -53,6 +53,7 @@ import {
     writeCheckoutPackWrappers,
 } from "../src/release/wrappers.ts";
 import { packWebAssets } from "./pack-web.ts";
+import { buildSidecarGuard } from "./build-sidecar-guard.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -224,6 +225,7 @@ async function stageRelease(
         built_at: (options.now ?? (() => new Date()))().toISOString(),
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };
+    if ((options.platform ?? process.platform) === "win32") return { manifest, packed: packed.packed };
     writeCheckoutPackWrappers(
         target,
         process.execPath,
@@ -247,6 +249,9 @@ export interface InstallReleaseOptions {
     readonly cwd?: string;
     readonly sourceRoot?: string;
     readonly force?: boolean;
+    readonly platform?: NodeJS.Platform;
+    readonly arch?: string;
+    readonly bunPath?: string;
 }
 
 export interface InstalledRelease {
@@ -302,7 +307,15 @@ export async function packRunnableRelease(
     } catch {
         existing = undefined;
     }
-    if (existing?.build_id === identity.buildId && options.force !== true) {
+    let arcExecutable = false;
+    try {
+        const stat = lstatSync(join(target, "vera-arc"));
+        arcExecutable = stat.isFile() && (stat.mode & 0o111) !== 0;
+    } catch {
+        arcExecutable = false;
+    }
+    if (existing?.build_id === identity.buildId && options.force !== true
+        && ((options.platform ?? process.platform) === "win32" || arcExecutable)) {
         return { prefix, releaseRoot: target, manifest: existing };
     }
     const manifest = await buildThenSwap(target, async (staging) => {
@@ -310,8 +323,11 @@ export async function packRunnableRelease(
             cwd,
             force: options.force ?? true,
             sourceRoot: join(sourceRoot, "clients", "annex"),
+            ...(options.platform === undefined ? {} : { platform: options.platform }),
+            ...(options.arch === undefined ? {} : { arch: options.arch }),
         });
-        await assembleRunnableRelease(staging, sourceRoot);
+        await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath, options.arch);
+        buildSidecarGuard(sourceRoot, staging, staged.manifest.platform, staged.manifest.arch);
         await stampRelease(staging, staged.manifest);
         return staged.manifest;
     });
@@ -344,7 +360,9 @@ export async function packReleaseTarball(
         const releasesRoot = dirname(packed.releaseRoot);
         const temporary = `${target}.${process.pid}.tmp`;
         const tar = Bun.spawnSync(
+            ...((tarCommand(options.platform) === "tar.exe" ? [["tar.exe", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id]] : [
             ["tar", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id],
+            ]) as [string[]]),
             { stdout: "inherit", stderr: "inherit" },
         );
         if (tar.exitCode !== 0) {
@@ -361,6 +379,10 @@ export async function packReleaseTarball(
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }
+}
+
+export function tarCommand(platform: NodeJS.Platform = process.platform): string {
+    return platform === "win32" ? "tar.exe" : "tar";
 }
 
 // Built beside the target and moved in whole: building in place leaves a mixed tree

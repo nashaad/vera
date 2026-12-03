@@ -46,6 +46,8 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         resume: async () => { throw new Error("unused"); },
         release: async () => [],
         list: async () => [],
+        indexedWorkspace: async () => null,
+        workRows: async () => ({}),
         rememberStored: async () => {},
         forgetStored: async () => {},
         rename: async () => ({ status: "not_found" }),
@@ -702,6 +704,51 @@ test("trash records closed members when another owner cannot quiesce", async () 
     await expect(router.trash(root.id)).rejects.toThrow("worker unavailable");
     expect(recorded).toEqual([root.id]);
     expect(hostSessions.has(root.id)).toBe(false);
+});
+
+test("work rows route to their owners without restoring sessions", async () => {
+    const local = { id: "local", workspace: "/work", sessionPath: "/sessions/local.jsonl" };
+    const remote = { id: "remote", workspace: "/work", sessionPath: "/sessions/remote.jsonl" };
+    const host = endpoint(new Map([[local.id, local]]));
+    const worker = endpoint(new Map([[remote.id, remote]]));
+    const calls: string[] = [];
+    host.workRows = async (ids) => { calls.push(`host:${ids.join(",")}`); return { local: { turn_started_at: 1 } }; };
+    worker.workRows = async (ids) => { calls.push(`worker:${ids.join(",")}`); return { remote: { last_tool: { name: "read", at: 2 } }, parked: {} }; };
+    host.find = worker.find = async () => { throw new Error("must not restore"); };
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    expect(await router.workRows(["local", "remote", "parked", "unknown"])).toEqual({
+        local: { turn_started_at: 1 }, remote: { last_tool: { name: "read", at: 2 } }, parked: {},
+    });
+    expect(calls).toEqual(["host:local", "worker:remote,parked,unknown"]);
+});
+
+test("work row routing scans residents at most once per owner for a batch", async () => {
+    const sessions = Array.from({ length: 100 }, (_, index) => ({
+        id: `session-${index}`, workspace: "/work", sessionPath: `/sessions/${index}.jsonl`,
+    }));
+    const hostSessions = new Map(sessions.slice(0, 50).map((session) => [session.id, session]));
+    const workerSessions = new Map(sessions.slice(50).map((session) => [session.id, session]));
+    const host = endpoint(hostSessions);
+    const worker = endpoint(workerSessions);
+    const scans: string[] = [];
+    host.residents = async () => { scans.push("host"); return [...hostSessions.values()]; };
+    worker.residents = async () => { scans.push("worker"); return [...workerSessions.values()]; };
+    host.list = async () => { throw new Error("resident rows must not scan stored sessions"); };
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    await router.workRows(sessions.map((session) => session.id));
+    expect(scans).toEqual(["host", "worker"]);
+});
+
+test("work row routing uses known owners without scanning residents", async () => {
+    const session = { id: "remote", workspace: "/work", sessionPath: "/sessions/remote.jsonl" };
+    const host = endpoint(new Map());
+    const worker = endpoint(new Map([[session.id, session]]));
+    host.residents = worker.residents = async () => { throw new Error("must not rescan residents"); };
+    host.list = async () => { throw new Error("must not scan stored sessions"); };
+    worker.workRows = async () => ({ remote: { branch: "main" } });
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test", keepResidentOwner: true });
+    router.observe("w0", [session]);
+    expect(await router.workRows([session.id])).toEqual({ remote: { branch: "main" } });
 });
 
 test("session facts for stored sessions go to the worker", async () => {

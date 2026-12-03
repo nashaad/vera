@@ -28,6 +28,9 @@ export function createTuiMarkdownEntry(
     if (entry.kind !== "assistant" && entry.kind !== "notification") {
         return undefined;
     }
+    if (entry.kind === "notification" && entry.delivery?.messageAll === true) {
+        return undefined;
+    }
 
     return new MarkdownRenderable(renderer, {
         id,

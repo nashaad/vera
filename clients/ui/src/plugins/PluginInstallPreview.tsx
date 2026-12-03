@@ -42,6 +42,7 @@ export function PluginInstallPreview({ preview, busy, onCancel, onInstall }: Plu
     return (
         <OverlaySheet
             name="plugin-install"
+            prompt
             title={`Install ${preview.name}`}
             className="plugins-sheet"
             onClose={busy ? () => undefined : onCancel}

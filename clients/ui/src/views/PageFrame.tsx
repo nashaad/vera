@@ -17,7 +17,7 @@ interface PageFrameProps {
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
 export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false }: PageFrameProps) {
-    const { annex: liveAnnex, retainedAnnex, suspended, generation } = usePageLinks();
+    const { annex: liveAnnex, retainedAnnex, annexFailure, suspended, generation } = usePageLinks();
     const annex = liveAnnex ?? retainedAnnex;
     const [round, setRound] = useState(0);
     const page = annex === undefined ? undefined : pageAt(shown, annex.pages);
@@ -48,7 +48,13 @@ export function PageFrame({ path, shown = path, allowUnlisted = false, visible =
                     <ExternalIcon />
                 </button>
             </div>
-            {annex === undefined || suspended ? <p className="view-empty">Finding Vera's pages…</p> : null}
+            {(annex === undefined && annexFailure === undefined) || suspended ? <p className="view-empty">Finding Vera's pages…</p> : null}
+            {annex === undefined && annexFailure !== undefined ? (
+                <div className="browser-missing">
+                    <h3>Vera's pages are not available</h3>
+                    <p>{annexFailure}</p>
+                </div>
+            ) : null}
             {annex !== undefined && !suspended && !available ? (
                 <div className="browser-missing">
                     <h3>Not found</h3>

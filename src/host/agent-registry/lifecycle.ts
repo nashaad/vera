@@ -49,7 +49,6 @@ export function ownedTreeIds(reg: AgentRegistry, id: string): readonly string[] 
         return reg.agents.has(id) ? [id, ...reg.liveDescendantsOf(id)] : [];
     }
 
-// Returns "busy" without closing anything while a trash holds the id.
 export async function closeAgentTree(reg: AgentRegistry, id: string, reason: SessionEndReason = "closed"): Promise<CloseAgentTreeResult> {
         if (reg.trashingIds.has(id)) {
             return { status: "busy", sessionRetained: true, closed: [] };

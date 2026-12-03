@@ -8,6 +8,7 @@ import type {
     Presentation,
     QueuedPrompt,
     RetryState,
+    SentImage,
     TimelineReply,
     UsageRow,
 } from "./model.ts";
@@ -46,6 +47,7 @@ interface EntryBase {
 export interface UserEntry extends EntryBase {
     readonly kind: "user";
     readonly text: string;
+    readonly attachments?: readonly SentImage[];
 }
 
 export interface AssistantEntry extends EntryBase {
@@ -174,6 +176,7 @@ export interface SessionShowMessage {
 export interface UserPromptMessage {
     readonly type: "user_prompt";
     readonly content: string;
+    readonly attachments?: readonly SentImage[];
 }
 
 export interface AssistantDeltaMessage {
@@ -570,7 +573,8 @@ function parseLive(type: string, value: Fields): LiveMessage | undefined {
     switch (type) {
         case "user_prompt": {
             const content = str(value.content);
-            return content === undefined ? undefined : { type: "user_prompt", content };
+            const attachments = sentImagesOf(value.attachments);
+            return content === undefined ? undefined : { type: "user_prompt", content, ...(attachments === undefined ? {} : { attachments }) };
         }
         case "assistant_delta": {
             const text = str(value.text);
@@ -652,8 +656,10 @@ function parseEntry(raw: unknown): WireEntry {
     const base = { id: str(raw.id), recordedAt: finite(raw.recordedAt) };
     const body = str(raw.text);
     switch (raw.kind) {
-        case "user":
-            return body === undefined ? OTHER : { kind: "user", ...base, text: body };
+        case "user": {
+            const attachments = sentImagesOf(raw.attachments);
+            return body === undefined ? OTHER : { kind: "user", ...base, text: body, ...(attachments === undefined ? {} : { attachments }) };
+        }
         case "assistant":
             return body === undefined ? OTHER : { kind: "assistant", ...base, text: body };
         case "reasoning":
@@ -720,6 +726,18 @@ function refused(requestId: string | undefined, content: string | undefined, rea
         ...(content === undefined ? {} : { content }),
         reason: reason ?? "Vera did not take that message.",
     };
+}
+
+function sentImagesOf(value: unknown): SentImage[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const images: SentImage[] = [];
+    for (const item of value) {
+        if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0) continue;
+        const name = str(item.name);
+        images.push({ id: item.id, ...(name === undefined ? {} : { name }) });
+        if (images.length === 8) break;
+    }
+    return images.length === 0 ? undefined : images;
 }
 
 function queueOf(value: unknown): QueuedPrompt[] | undefined {

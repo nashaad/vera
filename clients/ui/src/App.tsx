@@ -16,6 +16,8 @@ import { PageLinksProvider } from "./pagepane/PageLinks.tsx";
 import { PagePaneSync } from "./pagepane/PagePaneSync.tsx";
 import { useAnnexPanes } from "./pagepane/useAnnexPanes.ts";
 import { Overlays } from "./overlays/Overlays.tsx";
+import { createArcSource } from "./pages/arc/arc-source.ts";
+import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
 import { RouterProvider } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
@@ -45,13 +47,19 @@ export function App() {
             recordVisit(event.url, event.title);
         }
     }), []);
+    const [arcSources] = useState(() => {
+        const bridge = window.veraDesktop;
+        if (typeof bridge?.arc !== "function") return {};
+        const arc = createArcSource(bridge);
+        return { arc, todos: arc, savedFilters: arc };
+    });
     const [log] = useState(() => new OutputLog());
-    const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents } = useHostConnection(log);
+    const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands } = useHostConnection(log);
     useWindowEvidence(state, log);
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
-    const { annex, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
-    const { loaded: layoutLoaded, layout, dispatch, run, commands } = useLayout(unavailable, pageKinds);
+    const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
+    const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;
     const panelEmpty = layout.locations.panel.all.length === 0;
     const hidden = useMemo(
@@ -67,8 +75,8 @@ export function App() {
     const flagsLoaded = useDesktopFlagsLoaded();
     const loaded = layoutLoaded && flagsLoaded;
     const environment = useMemo(
-        () => ({ connection: state, log, refreshSessions, showMoreSessions, listAgents }),
-        [state, log, refreshSessions, showMoreSessions, listAgents],
+        () => ({ connection: state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands }),
+        [state, log, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands],
     );
     const platform = window.veraDesktop?.platform ?? "";
 
@@ -84,9 +92,10 @@ export function App() {
     }, [state.phase]);
     const banner = bannerFor(state);
     return (
+        <ArcSourcesProvider sources={arcSources}>
         <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
-            <PageLinksProvider annex={annex} suspended={suspended} generation={generation}>
-            <RouterProvider commands={commands} layoutDispatch={dispatch}>
+            <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
+            <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>
                 <div className="app" data-platform={platform} data-sessions={state.sessions}>
@@ -121,5 +130,6 @@ export function App() {
             </RouterProvider>
             </PageLinksProvider>
         </WorkbenchProvider>
+        </ArcSourcesProvider>
     );
 }

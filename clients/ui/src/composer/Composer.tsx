@@ -12,14 +12,18 @@ export interface SessionComposerProps {
     readonly agentId: string;
     // The connection the session is watched on; the main pane unless a Chat tab shows it.
     readonly pane?: SessionPane;
+    readonly primary?: boolean;
     readonly watch: SessionWatch;
     readonly send: (line: string) => void;
     readonly folder: string | undefined;
     readonly chat: boolean;
     // Runs after the host moved the session to another folder.
     readonly onMoved: () => void;
+    // Runs after a move is refused; the caller reopens the watch if the host closed it.
+    readonly onMoveRefused: () => void;
     // What the session has answered about the agent it was opened for; a held first prompt waits on it.
     readonly agentStart: AgentStart;
+    readonly onAttachEnabled?: (enabled: boolean) => void;
 }
 
 export interface NewChatComposerProps {

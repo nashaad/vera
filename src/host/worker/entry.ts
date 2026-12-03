@@ -3,6 +3,7 @@ import { createInProcessChannel } from "../../engine/message-channel.ts";
 import { runHeadlessLoop } from "../../engine/run-turn.ts";
 import { sessionScratchDir } from "../../session-scratch.ts";
 import type { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
+import type { ModelRequestEvent } from "../../engine/events.ts";
 import type { ManagedProcessRegistry } from "../../tools/process-runtime.ts";
 import { clearCutHaltWhenIdle } from "../cut-release.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
@@ -27,6 +28,7 @@ import {
     createLastGoodVeraConfigReader,
     defaultVeraConfigPath,
     sandboxConfigOf,
+    searchToolOptionsOf,
     type VeraConfig,
 } from "../../config.ts";
 import {
@@ -57,8 +59,25 @@ export async function runWorker(
         pendingBlockControl.push(body);
     };
     let blockLatch: SessionBlockLatch | undefined;
+    let currentModelRequest = (): ModelRequestEvent | undefined => undefined;
+    let processOwnerId: string | undefined;
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
+        async onRequest(body: unknown): Promise<unknown> {
+            const request = body as { method?: string; ownerId?: unknown; processId?: unknown; action?: unknown };
+            if (request.method === "session.currentModelRequest") return currentModelRequest() ?? null;
+            if (request.method === "process.background") {
+                if (cleanupProcesses === undefined || request.ownerId !== processOwnerId || typeof request.ownerId !== "string") {
+                    throw new Error("The session process registry is unavailable.");
+                }
+                if (request.action === "list") return cleanupProcesses.listBackground(request.ownerId);
+                if (typeof request.processId !== "string") throw new Error("Invalid process id.");
+                if (request.action === "read") return cleanupProcesses.readBackground(request.ownerId, request.processId) ?? null;
+                if (request.action === "stop") return await cleanupProcesses.stopBackground(request.ownerId, request.processId) ?? null;
+                throw new Error("Invalid background process action.");
+            }
+            throw new Error(`The worker does not answer ${request.method}`);
+        },
         onNotification(body: unknown): void {
             const message = body as { readonly method?: string };
             if (message.method === "worker.start") {
@@ -160,6 +179,7 @@ export async function runWorker(
                     : failingWorkerAdapter(activationFailure, options.model);
                 if (hostDisconnected) return;
                 const sessionId = options.session.header.id;
+                processOwnerId = typeof sessionId === "string" ? sessionId : undefined;
                 if (
                     options.blockedDirectory !== undefined
                     && typeof sessionId === "string"
@@ -209,6 +229,7 @@ export async function runWorker(
                         if (reason !== undefined) ready.halt(reason);
                     },
                 });
+                currentModelRequest = () => remote.boundary.owned.eventBus?.currentModelRequest();
                 cleanupProcesses = remote.boundary.owned.processRegistry;
                 blockControl = (body: unknown): void => {
                     const message = body as {
@@ -302,7 +323,13 @@ export async function runWorker(
                         options.model,
                         options.reasoningEffort,
                         options.data,
-                        { scratchDir: sessionScratchDir(remote.boundary.owned.sessionStore!.header.id, options.home) },
+                        {
+                            scratchDir: sessionScratchDir(remote.boundary.owned.sessionStore!.header.id, options.home),
+                            readToolOptions: () => {
+                                const config = readWorkerConfig();
+                                return config === undefined ? {} : searchToolOptionsOf(config);
+                            },
+                        },
                         remote.boundary,
                     ),
                     replicaFailure,

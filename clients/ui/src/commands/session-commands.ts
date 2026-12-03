@@ -1,10 +1,11 @@
 import { showToast } from "../overlays/toasts.ts";
 import { activeSession } from "../session/activeSession.ts";
+import { openBackgroundTasks } from "../session/backgroundTasksPanel.ts";
 import { requestCompaction } from "../session/compact.ts";
 import { conversationText } from "../session/conversationText.ts";
 import { offerDraft } from "../session/drafts.ts";
 import { quoteReply } from "../session/quote.ts";
-import { openSessionSheet, type SessionSheet } from "../session/sessionSheets.ts";
+import { openSessionSheet } from "../session/sessionSheets.ts";
 import type { CommandRegistry } from "./registry.ts";
 
 export const SESSION_COMMANDS = {
@@ -20,21 +21,21 @@ export const SESSION_COMMANDS = {
     parent: "session.parent",
 } as const;
 
-const SHEETS: ReadonlyArray<readonly [string, string, SessionSheet]> = [
-    [SESSION_COMMANDS.rewind, "Rewind or Fork", "rewind"],
-    [SESSION_COMMANDS.tasks, "Show Background Tasks", "tasks"],
-];
-
-// Session commands do nothing while no session page is open.
+// Apart from the window-wide background tasks panel, these do nothing while no session page is open.
 export function registerSessionCommands(registry: CommandRegistry): () => void {
     const disposers = [
-        ...SHEETS.map(([id, title, sheet]) => registry.register({
-            id,
-            title,
+        registry.register({
+            id: SESSION_COMMANDS.rewind,
+            title: "Rewind or Fork",
             run: () => {
-                if (activeSession() !== undefined) openSessionSheet(sheet);
+                if (activeSession() !== undefined) openSessionSheet("rewind");
             },
-        })),
+        }),
+        registry.register({
+            id: SESSION_COMMANDS.tasks,
+            title: "Show Background Tasks",
+            run: openBackgroundTasks,
+        }),
         registry.register({
             id: SESSION_COMMANDS.compact,
             title: "Compact Conversation",

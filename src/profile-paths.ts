@@ -43,8 +43,16 @@ export function veraFeedbackDirectoryIn(veraHome: string): string {
     return join(veraMachineDirectoryIn(veraHome), "feedback");
 }
 
+export function veraArcStoreRecordPathIn(veraHome: string): string {
+    return join(veraMachineDirectoryIn(veraHome), "arc-store.json");
+}
+
 export function veraRuntimeDirectoryIn(veraHome: string): string {
     return join(veraHome, "runtime");
+}
+
+export function veraArcDatabasePathIn(veraHome: string): string {
+    return join(veraRuntimeDirectoryIn(veraHome), "arc.db");
 }
 
 export function hostLifecyclePathIn(veraHome: string): string {

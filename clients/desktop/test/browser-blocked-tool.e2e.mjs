@@ -56,7 +56,7 @@ try {
     await press(app, "K", [MODIFIER]);
     await palette.fill("Usage");
     await page.locator('[data-command="page.usage"]').click();
-    const frame = pane.locator('iframe[title="Usage"]');
+    const frame = page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]');
     await frame.waitFor();
     annexUrl = await frame.getAttribute("src");
     if (annexUrl === null) throw new Error("Usage has no annex URL.");

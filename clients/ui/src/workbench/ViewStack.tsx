@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from "react";
+import { useCallback, useMemo, useState, type DragEvent } from "react";
 
 import { viewMenu } from "../commands/menus.ts";
 import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
@@ -7,8 +7,9 @@ import type { ResolvedContainer, ResolvedView } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { renderView, renderViewHeaderAction } from "../views/registry.tsx";
 import { useWorkbench } from "./context.tsx";
-import { useDrag, useDropTarget } from "./drag.tsx";
+import { canDropInLocation, useDrag, useDropTarget } from "./drag.tsx";
 import { PaneContextScopeContext } from "./pane-context.tsx";
+import { ViewMenuContext, type ViewMenuOpener } from "./view-menu.tsx";
 
 interface ViewPaneProps {
     readonly container: ResolvedContainer;
@@ -24,6 +25,14 @@ function ViewPane({ container, view, active, merged, tab }: ViewPaneProps) {
     const { layout, dispatch, run, openMenu } = useWorkbench();
     const { start } = useDrag();
     const [edge, setEdge] = useState<"before" | "after" | undefined>(undefined);
+    const [ownMenu, setOwnMenu] = useState<ViewMenuOpener | undefined>();
+    const registerMenu = useCallback((open: ViewMenuOpener) => {
+        setOwnMenu(() => open);
+        return () => setOwnMenu((current: ViewMenuOpener | undefined) => current === open ? undefined : current);
+    }, []);
+    const entries = useMemo(() => viewMenu(layout, view.id), [layout, view.id]);
+    const headerDraggable = merged && view.id !== GENERIC_PAGE_KIND;
+    const viewMenuApi = useMemo(() => ({ active, headerDraggable, entries, run, register: registerMenu }), [active, headerDraggable, entries, run, registerMenu]);
 
     const edgeOf = (event: DragEvent): "before" | "after" => {
         const box = event.currentTarget.getBoundingClientRect();
@@ -32,7 +41,8 @@ function ViewPane({ container, view, active, merged, tab }: ViewPaneProps) {
 
     const drop = useDropTarget({
         id: `view.${view.id}`,
-        accepts: (dragged) => dragged.kind === "view" && dragged.id !== view.id && dragged.id !== GENERIC_PAGE_KIND && view.id !== GENERIC_PAGE_KIND,
+        accepts: (dragged) => dragged.kind === "view" && dragged.id !== view.id && dragged.id !== GENERIC_PAGE_KIND
+            && view.id !== GENERIC_PAGE_KIND && canDropInLocation(dragged, container.location),
         onOver: (event) => setEdge(edgeOf(event)),
         onDrop: (dragged, event) => {
             setEdge(undefined);
@@ -69,7 +79,9 @@ function ViewPane({ container, view, active, merged, tab }: ViewPaneProps) {
                 onDrop={drop.props.onDrop}
                 onContextMenu={(event) => {
                     event.preventDefault();
-                    openMenu(viewMenu(layout, view.id), { x: event.clientX, y: event.clientY });
+                    const at = { x: event.clientX, y: event.clientY };
+                    if (ownMenu === undefined) openMenu(entries, at);
+                    else ownMenu(at);
                 }}
             >
                 {merged ? null : (
@@ -84,23 +96,40 @@ function ViewPane({ container, view, active, merged, tab }: ViewPaneProps) {
                     </button>
                 )}
                 {renderViewHeaderAction(view.id)}
-                <button
+                {ownMenu === undefined || collapsed ? <button
                     type="button"
                     className="icon-button view-actions"
                     aria-label={`${view.title} actions`}
                     aria-haspopup="menu"
                     onClick={(event) => {
                         const box = event.currentTarget.getBoundingClientRect();
-                        openMenu(viewMenu(layout, view.id), { x: box.left, y: box.bottom });
+                        const at = { x: box.left, y: box.bottom };
+                        if (ownMenu === undefined) openMenu(entries, at);
+                        else ownMenu(at);
                     }}
                 >
                     <MoreIcon />
-                </button>
+                </button> : null}
             </header>
-            <div className="view-body" hidden={collapsed}>
-                <PaneContextScopeContext.Provider value={tab === undefined ? undefined : { tab, view: view.id }}>
-                    {renderView(view.id, { visible: active && !collapsed })}
-                </PaneContextScopeContext.Provider>
+            <div
+                className="view-body"
+                hidden={collapsed}
+                onContextMenu={(event) => {
+                    if (ownMenu === undefined || (event.target as Element).closest("[data-view-menu-header]") === null) return;
+                    event.preventDefault();
+                    ownMenu({ x: event.clientX, y: event.clientY });
+                }}
+                onDragStart={(event) => {
+                    if (headerDraggable && (event.target as Element).closest("[data-view-menu-header]") !== null) {
+                        start({ kind: "view", id: view.id }, event);
+                    }
+                }}
+            >
+                <ViewMenuContext.Provider value={viewMenuApi}>
+                    <PaneContextScopeContext.Provider value={tab === undefined ? undefined : { tab, view: view.id }}>
+                        {renderView(view.id, { visible: active && !collapsed })}
+                    </PaneContextScopeContext.Provider>
+                </ViewMenuContext.Provider>
             </div>
         </section>
     );

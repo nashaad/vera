@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { signalVerifiedProcess, signalVerifiedProcessGroup } from "../process-group.ts";
+import { stopWindowsProcessTree, windowsProcessAlive } from "../windows-process.ts";
+import { resolveWindowsBash } from "../windows-shell.ts";
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
+import { readWindowsProcessTableAsync, windowsFiletimeToEpochMs, type WindowsProcessEntry } from "../windows-process-table.ts";
 import { captureMarker } from "./bounded-capture.ts";
 import { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
 export { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
@@ -32,6 +36,7 @@ export interface ManagedProcessObservationStart extends ManagedProcessObservatio
     readonly processId: string;
     readonly pid: number;
     readonly startedAt: string;
+    readonly windowsCreatedAt?: string;
 }
 
 export interface ManagedProcessObservationSettlement extends ManagedProcessObservationStart {
@@ -51,6 +56,18 @@ export interface ManagedProcessSnapshot {
     readonly exitCode?: number;
     readonly exitObservationFailed?: boolean;
     readonly terminationError?: string;
+}
+
+export interface ManagedBackgroundCommand {
+    readonly processId: string;
+    readonly command: string;
+    readonly pid: number;
+    readonly startedAt: number;
+    readonly finishedAt?: number;
+    readonly exitCode?: number;
+    readonly exitObservationFailed?: boolean;
+    readonly terminationError?: string;
+    readonly stopped?: true;
 }
 
 export type ManagedProcessRunResult =
@@ -112,11 +129,15 @@ export interface ManagedProcessRegistryOptions {
     readonly processGroupAlive?: (pid: number) => boolean;
     readonly onProcessStarted?: (pid: number, startedAt: string, ownerId: string) => void;
     readonly onProcessSettled?: (pid: number, ownerId: string) => void;
-    readonly onLiveCountChanged?: (ownerId: string, count: number) => void;
+    readonly onLiveCountChanged?: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     readonly onObservationStarted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly onObservationSettled?: (settlement: ManagedProcessObservationSettlement) => Promise<void>;
     readonly onObservationInterrupted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly sandbox?: CommandSandbox;
+    readonly spawnPlatform?: NodeJS.Platform;
+    readonly spawn?: typeof Bun.spawn;
+    readonly windowsBash?: string;
+    readonly readWindowsProcessTable?: () => Promise<WindowsProcessEntry[] | undefined>;
 }
 
 interface OutputChunk {
@@ -129,6 +150,7 @@ interface SpawnedProcess {
     readonly stdout: ReadableStream<Uint8Array>;
     readonly stderr: ReadableStream<Uint8Array>;
     readonly exited: Promise<number>;
+    readonly exitCode?: number | null;
 }
 
 interface ManagedProcessRecord {
@@ -158,6 +180,7 @@ interface ManagedProcessRecord {
     exitObservationFailed?: boolean;
     finishedAt?: number;
     terminationError?: string;
+    stopped?: boolean;
     retentionTimer?: ReturnType<typeof setTimeout>;
     stopDrainTimer?: ReturnType<typeof setTimeout>;
     exitDrainTimer?: ReturnType<typeof setTimeout>;
@@ -194,11 +217,15 @@ export class ManagedProcessRegistry {
     private readonly groupAlive: (pid: number) => boolean;
     private readonly onProcessStarted: (pid: number, startedAt: string, ownerId: string) => void;
     private readonly onProcessSettled: (pid: number, ownerId: string) => void;
-    private readonly onLiveCountChanged: (ownerId: string, count: number) => void;
+    private readonly onLiveCountChanged: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     private onObservationStarted: ManagedProcessRegistryOptions["onObservationStarted"];
     private onObservationSettled: ManagedProcessRegistryOptions["onObservationSettled"];
     private onObservationInterrupted: ManagedProcessRegistryOptions["onObservationInterrupted"];
     readonly sandbox: CommandSandbox | undefined;
+    private readonly spawnPlatform: NodeJS.Platform;
+    private readonly spawn: typeof Bun.spawn;
+    private readonly windowsBash: string | undefined;
+    private readonly readWindowsProcessTable: () => Promise<WindowsProcessEntry[] | undefined>;
     private idSequence = 0;
     private closed = false;
 
@@ -242,6 +269,10 @@ export class ManagedProcessRegistry {
         this.onObservationInterrupted = options.onObservationInterrupted;
         this.onLiveCountChanged = options.onLiveCountChanged ?? (() => {});
         this.sandbox = options.sandbox;
+        this.spawnPlatform = options.spawnPlatform ?? process.platform;
+        this.spawn = options.spawn ?? Bun.spawn;
+        this.windowsBash = options.windowsBash;
+        this.readWindowsProcessTable = options.readWindowsProcessTable ?? (() => readWindowsProcessTableAsync(this.spawnPlatform));
     }
 
     bindObservationHandlers(handlers: ManagedProcessObservationHandlers): void {
@@ -340,20 +371,38 @@ export class ManagedProcessRegistry {
                 reason: `Process observation limit reached (${this.maxRetainedPerOwner} awaiting settlement for this session).`,
             };
         }
+        const windowsBash = this.spawnPlatform === "win32" && prepared === undefined
+            ? this.windowsBash ?? resolveWindowsBash(this.spawnPlatform, options.env)
+            : undefined;
+        if (this.spawnPlatform === "win32" && prepared === undefined && windowsBash === undefined) {
+            return { kind: "rejected", reason: "Git for Windows is needed to run shell commands." };
+        }
         // Record the spawn identity after potentially slow sandbox preparation.
         const identityStartedAt = new Date().toISOString();
         const subprocess = (() => {
             try {
-                return Bun.spawn(
-                    prepared === undefined
-                        ? ["bash", "-lc", options.command]
-                        : [...prepared.argv],
-                    {
+                if (this.spawnPlatform === "win32" && prepared === undefined) {
+                    return this.spawn([windowsBash!, "-lc", options.command], {
+                        ...backgroundWindowsSpawnOptions(this.spawnPlatform),
                         cwd: options.cwd,
                         stdin: "ignore",
                         stdout: "pipe",
                         stderr: "pipe",
-                        detached: process.platform !== "win32",
+                        detached: false,
+                        env: { ...options.env, CHERE_INVOKING: "1" },
+                    });
+                }
+                return this.spawn(
+                    prepared === undefined
+                        ? ["bash", "-lc", options.command]
+                        : [...prepared.argv],
+                    {
+                        ...backgroundWindowsSpawnOptions(this.spawnPlatform),
+                        cwd: options.cwd,
+                        stdin: "ignore",
+                        stdout: "pipe",
+                        stderr: "pipe",
+                        detached: this.spawnPlatform !== "win32",
                         env: prepared?.env ?? options.env,
                     },
                 );
@@ -364,6 +413,9 @@ export class ManagedProcessRegistry {
                 throw error;
             }
         })();
+        const windowsTable = options.observation !== undefined && this.spawnPlatform === "win32"
+            ? Promise.resolve().then(() => this.readWindowsProcessTable()).catch(() => undefined)
+            : undefined;
         const output = new ProcessOutputBuffer(options.observation !== undefined);
         const captures = [
             capture(subprocess.stdout, "stdout", output),
@@ -406,9 +458,16 @@ export class ManagedProcessRegistry {
                 pid: subprocess.pid,
                 startedAt: identityStartedAt,
             };
-            record.observationStarted = Promise.resolve().then(() =>
-                this.onObservationStarted!(record.observation!)
-            );
+            record.observationStarted = (async () => {
+                if (windowsTable !== undefined) {
+                    const table = await windowsTable;
+                    const createdAt = table?.find((entry) => entry.pid === subprocess.pid)?.createdAt;
+                    if (!record.leaderExited && record.subprocess.exitCode == null && windowsFiletimeToEpochMs(createdAt) !== undefined) {
+                        record.observation = { ...record.observation!, windowsCreatedAt: createdAt! };
+                    }
+                }
+                await this.onObservationStarted!(record.observation!);
+            })();
         }
         void Promise.all(captures.map((stream) => stream.completion)).then(() => {
             record.capturesDrained = true;
@@ -533,6 +592,36 @@ export class ManagedProcessRegistry {
             ? this.snapshot(record)
             : this.withSandboxOutcomeSync(record);
         return snapshot;
+    }
+
+    listBackground(ownerId: string): readonly ManagedBackgroundCommand[] {
+        this.pruneOwner(ownerId);
+        return this.ownerRecords(ownerId)
+            .filter((record) => record.visible && record.background)
+            .sort((left, right) => left.processId.localeCompare(right.processId))
+            .map((record) => ({
+                processId: record.processId,
+                command: record.command.slice(0, 4096),
+                pid: record.subprocess.pid,
+                startedAt: record.startedAt,
+                ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }),
+                ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
+                ...(record.exitObservationFailed === true ? { exitObservationFailed: true } : {}),
+                ...(record.terminationError === undefined ? {} : { terminationError: record.terminationError }),
+                ...(record.finishedAt !== undefined && record.stopped === true ? { stopped: true as const } : {}),
+            }));
+    }
+
+    readBackground(ownerId: string, processId: string): ManagedProcessSnapshot | undefined {
+        const snapshot = this.visibleRecord(ownerId, processId)?.background === true
+            ? this.read(ownerId, processId) : undefined;
+        return snapshot === undefined ? undefined : { ...snapshot, command: snapshot.command.slice(0, 4096) };
+    }
+
+    async stopBackground(ownerId: string, processId: string): Promise<ManagedProcessSnapshot | undefined> {
+        const snapshot = this.visibleRecord(ownerId, processId)?.background === true
+            ? await this.kill(ownerId, processId) : undefined;
+        return snapshot === undefined ? undefined : { ...snapshot, command: snapshot.command.slice(0, 4096) };
     }
 
     async readSettled(
@@ -700,9 +789,17 @@ export class ManagedProcessRegistry {
         record.visible = true;
         if (!background || record.background) return;
         record.background = true;
-        if (record.finishedAt === undefined) {
-            this.onLiveCountChanged(record.ownerId, this.liveCount(record.ownerId));
-        }
+        if (record.finishedAt === undefined) this.reportLiveCount(record.ownerId);
+    }
+
+    private reportLiveCount(ownerId: string): void {
+        const live = this.ownerRecords(ownerId)
+            .filter((record) => record.background && record.finishedAt === undefined);
+        this.onLiveCountChanged(
+            ownerId,
+            live.length,
+            live.length === 0 ? undefined : Math.min(...live.map((record) => record.startedAt)),
+        );
     }
 
     private makeRetainedRoom(ownerId: string): void {
@@ -773,6 +870,12 @@ export class ManagedProcessRegistry {
 
     private beginStop(record: ManagedProcessRecord): void {
         if (record.finishedAt !== undefined) return;
+        if (process.platform === "win32" && (record.leaderExited || record.subprocess.exitCode != null)) {
+            for (const stream of record.captures) stream.cancel();
+            record.capturesDrained = true;
+            this.finishIfSettled(record);
+            return;
+        }
         try {
             record.terminationError = this.signalTree === undefined
                 ? stopProcessTree(record.subprocess.pid, record.identityStartedAt)
@@ -780,6 +883,8 @@ export class ManagedProcessRegistry {
         } catch (error) {
             record.terminationError = errorMessage(error);
         }
+        // A signal that finds the group already gone did not end the command.
+        if (record.terminationError === undefined && !record.groupExited) record.stopped = true;
         if (record.stopDrainTimer === undefined) {
             record.stopDrainTimer = setTimeout(() => {
                 for (const stream of record.captures) stream.cancel();
@@ -888,15 +993,15 @@ export class ManagedProcessRegistry {
         this.onProcessSettled(record.subprocess.pid, record.ownerId);
         if (record.observation !== undefined && record.observationStarted !== undefined) {
             const output = record.output.observationTail();
-            const settlement: ManagedProcessObservationSettlement = {
-                ...record.observation,
-                elapsedMs: record.finishedAt - record.startedAt,
-                ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
-                outputTail: output.text,
-                outputTruncated: output.truncated,
-            };
+            const elapsedMs = record.finishedAt - record.startedAt;
             record.observationSettled = record.observationStarted.then(
-                () => this.onObservationSettled!(settlement),
+                () => this.onObservationSettled!({
+                    ...record.observation!,
+                    elapsedMs,
+                    ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
+                    outputTail: output.text,
+                    outputTruncated: output.truncated,
+                }),
                 () => {
                     if (this.onObservationInterrupted === undefined) {
                         throw new Error("Uncertain observation cleanup is unavailable");
@@ -912,9 +1017,7 @@ export class ManagedProcessRegistry {
                 },
             );
         }
-        if (record.background) {
-            this.onLiveCountChanged(record.ownerId, this.liveCount(record.ownerId));
-        }
+        if (record.background) this.reportLiveCount(record.ownerId);
         record.resolveCompletion();
         if (record.visible) this.retainExited(record);
     }
@@ -1186,16 +1289,7 @@ function decode(bytes: Uint8Array): string {
 function stopProcessTree(pid: number, startedAt: string): string | undefined {
     try {
         if (process.platform === "win32") {
-            const result = Bun.spawnSync(
-                ["taskkill", "/pid", String(pid), "/t", "/f"],
-                {
-                    stdout: "ignore",
-                    stderr: "ignore",
-                },
-            );
-            return result.exitCode === 0
-                ? undefined
-                : `taskkill exited with code ${result.exitCode}`;
+            return stopWindowsProcessTree(pid);
         }
         const record = { pid, started_at: startedAt };
         const group = signalVerifiedProcessGroup(record, "SIGKILL");
@@ -1213,7 +1307,7 @@ function stopProcessTree(pid: number, startedAt: string): string | undefined {
 }
 
 function processGroupAlive(pid: number): boolean {
-    if (process.platform === "win32") return false;
+    if (process.platform === "win32") return windowsProcessAlive(pid);
     try {
         process.kill(-pid, 0);
         return true;

@@ -1,92 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
-import { BellIcon, ChevronRightIcon } from "../components/Icons.tsx";
+import { BellIcon, BranchIcon, ChevronRightIcon } from "../components/Icons.tsx";
+import type { WorkRowFacts } from "../protocol/client.ts";
+import { MESSAGE_SESSIONS_MAX_IDS } from "../protocol/message-sessions.ts";
 import { rowFolderName, rowFolderPath } from "../protocol/sessionGroups.ts";
-import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
-import { type FinishedEntry, useFinished } from "../state/finished.ts";
+import type { SessionIcon as SavedSessionIcon } from "../protocol/session-tags.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
+import { tokenCount } from "../session/notices.ts";
+import { MESSAGE_ALL_NO_RECIPIENTS, MESSAGE_ALL_TOO_MANY } from "../session/messageAll.ts";
+import { useMessageAllCount } from "../session/messageAllList.ts";
+import { useFinished } from "../state/finished.ts";
 import { NOW_TICK_MS } from "../state/frameBudget.ts";
+import { useSessionTags } from "../state/useSessionTags.ts";
+import { setWorkGrouping, useWorkGrouping } from "../state/useSidebarGrouping.ts";
+import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState, Page } from "./Page.tsx";
+import { MessageAllAction, MessageAllControl } from "./MessageAllControl.tsx";
 import { useRouter } from "./router.tsx";
-
-export interface WorkRowView {
-    readonly id: string;
-    readonly name: string;
-    readonly workspace: string;
-    readonly chat: boolean;
-    readonly status: SessionStatus;
-    readonly detail: string;
-}
-
-export interface WorkBucket {
-    readonly id: string;
-    readonly title: string;
-    readonly note: string;
-    readonly warn: boolean;
-    readonly rows: readonly WorkRowView[];
-}
-
-export function runningDetail(updatedAt: number | undefined, now: number): string {
-    const age = relativeTime(updatedAt, now);
-    if (age === "") return "Running";
-    return age === "now" ? "Running · active now" : `Running · active ${age} ago`;
-}
-
-export function finishedDetail(finishedAt: number, now: number): string {
-    const age = relativeTime(finishedAt, now);
-    return age === "now" ? "Finished just now" : `Finished ${age} ago`;
-}
-
-function rowOf(row: SessionRow, detail: string): WorkRowView {
-    return { id: row.id, name: row.name, workspace: row.workspace, chat: row.chat, status: row.status, detail };
-}
-
-// A session that is waiting or running now is listed there only, even if it finished earlier.
-export function workBuckets(
-    rows: readonly SessionRow[],
-    finished: readonly FinishedEntry[],
-    now: number,
-): readonly WorkBucket[] {
-    const waiting = rows.filter((row) => row.status === "waiting").map((row) => rowOf(row, "Waiting on you"));
-    const working = rows
-        .filter((row) => row.status === "working")
-        .map((row) => rowOf(row, runningDetail(row.updatedAt, now)));
-    const claimed = new Set([...waiting, ...working].map((row) => row.id));
-    const settled = finished
-        .filter((entry) => !claimed.has(entry.agentId))
-        .map((entry): WorkRowView => ({
-            id: entry.agentId,
-            name: entry.name,
-            workspace: entry.workspace,
-            chat: entry.chat,
-            status: entry.status,
-            detail: finishedDetail(entry.finishedAt, now),
-        }));
-    const buckets: WorkBucket[] = [
-        {
-            id: "needs-you",
-            title: "Needs you",
-            note: "Stopped at an approval or a question.",
-            warn: true,
-            rows: waiting,
-        },
-        {
-            id: "running",
-            title: "Running",
-            note: "Working now. Nothing to do but let them finish.",
-            warn: false,
-            rows: working,
-        },
-        {
-            id: "finished",
-            title: "Finished since you last looked",
-            note: "Settled in the last hour while this window was open, and not opened since.",
-            warn: false,
-            rows: settled,
-        },
-    ];
-    return buckets.filter((bucket) => bucket.rows.length > 0);
-}
+import { runningDetail, waitingDetail, workBuckets, type WorkRowView } from "./workBuckets.ts";
 
 function useNow(): number {
     const [now, setNow] = useState(() => Date.now());
@@ -97,26 +29,70 @@ function useNow(): number {
     return now;
 }
 
-function WorkRow({ row }: { readonly row: WorkRowView }) {
-    const { navigate } = useRouter();
-    const running = row.status === "working" || row.status === "waiting";
+export function ContextMeter({ context }: { readonly context: WorkRowFacts["context"] }) {
+    if (context === undefined) return null;
+    if (context.window === undefined || context.window <= 0) {
+        return <span className="work-context" aria-label={`Context ${context.used} tokens`}>{tokenCount(context.used)} tokens</span>;
+    }
+    const percent = Math.round((context.used / context.window) * 100);
+    const fill = Math.max(0, Math.min(percent, 100));
     return (
-        <li>
+        <span className="work-context" aria-label={`Context ${percent}%`}>
+            <span className="work-context-track" aria-hidden="true">
+                <span className="work-context-fill" style={{ width: `${fill}%` }} />
+            </span>
+            <span>{percent}%</span>
+        </span>
+    );
+}
+
+function WorkRow({ row, facts, now, maxDepth, desktop, icon }: {
+    readonly row: WorkRowView;
+    readonly facts: WorkRowFacts | undefined;
+    readonly now: number;
+    readonly maxDepth: number;
+    readonly desktop: boolean;
+    readonly icon?: SavedSessionIcon;
+}) {
+    const { navigate } = useRouter();
+    const running = row.state === "running" || row.state === "needs-you";
+    const detail = row.state === "running" ? runningDetail(facts?.turn_started_at, now)
+        : row.state === "needs-you" ? waitingDetail(facts?.waiting_started_at, now)
+            : row.detail;
+    const style = { "--work-depth": row.depth, "--work-indent": `${45 / Math.max(maxDepth, 1)}%` } as CSSProperties;
+    return (
+        <li className="work-row-item" data-nested={row.depth > 0} style={style}>
+            {[...row.continuationDepths, ...(row.hasNextSibling ? [row.depth] : [])].map((depth) => (
+                <span
+                    key={depth}
+                    className="work-tree-continuation"
+                    data-start={depth === row.depth}
+                    style={{ "--work-line-depth": depth } as CSSProperties}
+                    aria-hidden="true"
+                />
+            ))}
             <button
                 type="button"
-                className="list-row"
+                className="list-row work-row"
                 data-session={row.id}
                 data-status={row.status}
+                data-state={row.state}
                 onClick={() => navigate({ kind: "session", agentId: row.id, title: row.name })}
             >
                 <span className="session-dot" data-running={running} aria-hidden="true" />
                 <span className="list-row-body">
                     <span className="list-row-name">
+                        {desktop && row.parentId !== undefined ? <SessionIcon sessionId={row.id} subagent icon={icon} className="session-row-icon" /> : null}
                         <span className="list-row-title">{row.name}</span>
-                        <span className="badge" title={rowFolderPath(row)}>{rowFolderName(row)}</span>
                     </span>
-                    <span className="list-row-detail">{row.detail}</span>
+                    <span className="work-row-detail">
+                        {facts?.last_tool === undefined ? null : <span className="work-tool">Last tool: {facts.last_tool.name}</span>}
+                        <span className="badge" title={rowFolderPath(row)}>{rowFolderName(row)}</span>
+                        {facts?.branch === undefined ? null : <span className="work-branch"><BranchIcon />{facts.branch}</span>}
+                        <span className="work-state">{detail}</span>
+                    </span>
                 </span>
+                <ContextMeter context={facts?.context} />
                 <ChevronRightIcon className="list-row-go" />
             </button>
         </li>
@@ -124,13 +100,56 @@ function WorkRow({ row }: { readonly row: WorkRowView }) {
 }
 
 export function WorkPage() {
-    const { connection } = useViewEnvironment();
+    const { connection, getWorkRows, listAgents } = useViewEnvironment();
+    const messageAllCount = useMessageAllCount(connection.phase === "attached", connection.sessionRows, listAgents);
+    const [messageAllOpen, setMessageAllOpen] = useState(false);
+    const [messageAllBusy, setMessageAllBusy] = useState(false);
+    const messageAllSending = useRef(false);
+    const messageAllReasonId = useId();
+    const messageAllBridge = typeof window === "undefined" ? undefined : window.veraDesktop;
+    const messageAllReason = messageAllCount === undefined ? undefined
+        : messageAllCount === 0 ? MESSAGE_ALL_NO_RECIPIENTS
+            : messageAllCount > MESSAGE_SESSIONS_MAX_IDS ? MESSAGE_ALL_TOO_MANY
+                : messageAllBridge === undefined ? "Message all is unavailable in this window." : undefined;
     const { navigate } = useRouter();
+    const tags = useSessionTags();
+    const desktop = window.veraDesktop !== undefined;
     const now = useNow();
     const finished = useFinished(now);
-    const buckets = workBuckets(connection.sessionRows ?? [], finished, now);
+    const grouping = useWorkGrouping();
+    const buckets = workBuckets(connection.sessionRows ?? [], finished, now, grouping);
+    const details = useWorkDetails(buckets.flatMap((bucket) => bucket.rows.map((row) => row.id)), connection.phase === "attached", getWorkRows);
     return (
-        <Page title="Work" lede="Every session that needs you, is running, or just finished." Icon={BellIcon}>
+        <Page
+            title="Work"
+            lede="Every session that needs you, is running, or just finished."
+            Icon={BellIcon}
+            actions={<MessageAllAction
+                count={messageAllCount}
+                open={messageAllOpen}
+                busy={messageAllBusy}
+                unavailableReason={messageAllReason}
+                reasonId={messageAllReasonId}
+                onToggle={() => { if (!messageAllSending.current) setMessageAllOpen(!messageAllOpen); }}
+            />}
+        >
+            <MessageAllControl
+                count={messageAllCount}
+                listAgents={listAgents}
+                bridge={messageAllBridge}
+                open={messageAllOpen}
+                busy={messageAllBusy}
+                unavailableReason={messageAllReason}
+                reasonId={messageAllReasonId}
+                sending={messageAllSending}
+                setOpen={setMessageAllOpen}
+                setBusy={setMessageAllBusy}
+            />
+            <div className="work-grouping" role="group" aria-label="Group by">
+                <span>Group by</span>
+                <button type="button" aria-pressed={grouping === "state"} onClick={() => setWorkGrouping("state")}>State</button>
+                <button type="button" aria-pressed={grouping === "folder"} onClick={() => setWorkGrouping("folder")}>Folder</button>
+            </div>
             {buckets.length === 0 ? (
                 <>
                     <EmptyState title="Nothing is waiting on you">
@@ -142,17 +161,28 @@ export function WorkPage() {
                         </button>
                     </div>
                 </>
-            ) : buckets.map((bucket) => (
-                <section key={bucket.id} data-bucket={bucket.id}>
-                    <h2 className="section-title" data-tone={bucket.warn ? "warn" : undefined}>
+            ) : buckets.map((bucket) => {
+                const maxDepth = bucket.rows.reduce((max, item) => Math.max(max, item.depth), 0);
+                return <section key={bucket.id} data-bucket={bucket.id}>
+                    <h2 className="section-title" data-tone={bucket.warn ? "warn" : undefined} title={bucket.workspace}>
                         {bucket.title} <span className="section-count">{bucket.rows.length}</span>
                     </h2>
-                    <p className="section-note">{bucket.note}</p>
+                    {bucket.note === "" ? null : <p className="section-note">{bucket.note}</p>}
                     <ul className="list">
-                        {bucket.rows.map((row) => <WorkRow key={row.id} row={row} />)}
+                        {bucket.rows.map((row) => (
+                            <WorkRow
+                                key={row.id}
+                                row={row}
+                                facts={details[row.id]}
+                                now={now}
+                                maxDepth={maxDepth}
+                                desktop={desktop}
+                                icon={tags.sessions[row.id]?.icon}
+                            />
+                        ))}
                     </ul>
-                </section>
-            ))}
+                </section>;
+            })}
         </Page>
     );
 }

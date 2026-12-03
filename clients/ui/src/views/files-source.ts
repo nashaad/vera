@@ -1,7 +1,7 @@
 import type { NewChatFolder } from "../composer/newChatFolder.ts";
 import type { Route } from "../pages/routes.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { ActiveSession } from "../session/activeSession.ts";
+import { sessionForPlacement, type ActiveSession, type RightSessionPlacement } from "../session/activeSession.ts";
 
 interface SessionFilesSource {
     readonly kind: "session";
@@ -24,15 +24,16 @@ interface EmptyFilesSource {
 export type FolderFilesSource = SessionFilesSource | NewChatFilesSource;
 export type FilesSource = FolderFilesSource | EmptyFilesSource;
 
-export function filesSource(route: Route, session: ActiveSession | undefined, newChat: NewChatFolder | undefined): FilesSource {
-    if (route.kind === "session") {
-        if (session === undefined || session.agentId !== route.agentId) {
+export function filesSource(route: Route, session: ActiveSession | undefined, newChat: NewChatFolder | undefined, rightPane?: RightSessionPlacement): FilesSource {
+    const primary = sessionForPlacement(route, session, rightPane);
+    if (route.kind === "session" || primary !== undefined) {
+        if (primary === undefined) {
             return { kind: "empty", reason: "Open a session to see its files." };
         }
-        if (session.folder === undefined || session.folder === "") {
+        if (primary.folder === undefined || primary.folder === "") {
             return { kind: "empty", reason: "This session has no folder." };
         }
-        return { kind: "session", bridge: session.bridge, folder: session.folder, session };
+        return { kind: "session", bridge: primary.bridge, folder: primary.folder, session: primary };
     }
     if (route.kind === "home") {
         if (newChat?.route !== route || newChat.folder === undefined || newChat.folder === "") {

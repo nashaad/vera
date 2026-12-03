@@ -9,7 +9,7 @@ const ANSWER: FolderCustomizationsAnswer = {
     skills: [{ name: "nest-check", description: "Checks the nest", manualOnly: false }],
     startsOn: "default",
     agents: [
-        { name: "default", scope: "extension", writable: false },
+        { name: "default", scope: "system", writable: false },
         { name: "plan", scope: "project", writable: true, description: "Plans before it edits" },
     ],
     sources: [

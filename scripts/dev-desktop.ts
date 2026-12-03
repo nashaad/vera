@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import { assertDistinctSockets, cloneVeraHome } from "../src/host/home-clone.ts";
 import { checkpointStoresThroughHost } from "../src/host/store-checkpoint-client.ts";
+import { desktopFactorySocket } from "./dev-desktop-socket.ts";
 import {
     candidateBuildId,
     candidateHomePath,
@@ -16,6 +17,7 @@ import {
     liftCloneHome,
     quarantineUnknownHomeEntries,
     resolveLinkedWorktreeRoot,
+    scrubWindowsForeignHostIdentity,
     stopOtherBuildHost,
 } from "./dev-tui.ts";
 
@@ -37,6 +39,18 @@ if (!existsSync(home)) {
     }
     mkdirSync(dirname(home), { recursive: true, mode: 0o700 });
     await cloneVeraHome({ sourceHome, destinationHome: home });
+    if (process.platform === "win32") {
+        try {
+            const pipe = await desktopFactorySocket(sourceHome, "win32");
+            if (pipe !== undefined) await checkpointStoresThroughHost(pipe, join(home, "runtime"));
+        } catch (error) {
+            rmSync(home, { recursive: true, force: true });
+            console.error(
+                `Checkpoint failed; clone refused: ${error instanceof Error ? error.message : String(error)}`,
+            );
+            process.exit(1);
+        }
+    } else {
     const dailySocket = join(sourceHome, "runtime", "host.sock");
     if (existsSync(dailySocket)) {
         try {
@@ -48,10 +62,12 @@ if (!existsSync(home)) {
             process.exit(1);
         }
     }
+    }
     dropClonedSchedules(home);
 }
 const lifted = liftCloneHome(home);
 if (lifted) dropClonedSchedules(home);
+if (!lifted && process.platform === "win32") scrubWindowsForeignHostIdentity(home, sourceHome);
 quarantineUnknownHomeEntries(home);
 assertDistinctSockets(home, sourceHome);
 

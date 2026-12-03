@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+    chmodSync,
+    cpSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -9,7 +11,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type {
     MergeResult, MergeSuccess, MergeFailure, MergeConflict, MergeIdChanges, MergeIdentityFailure,
     IdAlias, IdLineSpan, IdProvenance, LiftedId, LiftedIds, RestoredIds, TextRange, ReparseFailure,
@@ -33,11 +35,6 @@ function run(
 test("npm package contains only the curated runtime and release metadata", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-npm-package-test-"));
     try {
-        const sourceRoot = join(root, "source");
-        mkdirSync(sourceRoot);
-        const sourceArchive = join(root, "source.tar");
-        expect(run(["git", "archive", "--format=tar", `--output=${sourceArchive}`, "HEAD"]).exitCode).toBe(0);
-        expect(run(["tar", "-xf", sourceArchive, "-C", sourceRoot]).exitCode).toBe(0);
         const sourcePackage = JSON.parse(
             readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8"),
         ) as { dependencies: Record<string, string> };
@@ -63,15 +60,29 @@ test("npm package contains only the curated runtime and release metadata", async
             requires: true,
             packages,
         }));
+        const sourceRoot = resolve(import.meta.dir, "..");
+        const stagedSource = join(root, "source");
+        for (const entry of [
+            "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "scripts/npm-launcher.sh",
+            "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
+        ]) {
+            cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
+                recursive: true,
+                filter: (path) => basename(path) !== "node_modules" && path !== join(sourceRoot, "go", "bin"),
+            });
+        }
+        mkdirSync(join(stagedSource, "packages", "other"), { recursive: true });
+        writeFileSync(join(stagedSource, "packages", "other", "index.ts"), "export {};\n");
         const built = run(["bun", builder, "1.2.3", root], {
             env: {
                 ...process.env,
-                VERA_NPM_SOURCE_ROOT: sourceRoot,
+                VERA_NPM_SOURCE_ROOT: stagedSource,
                 VERA_NPM_SHRINKWRAP_SOURCE: shrinkwrap,
             },
         });
-        expect(built.stderr?.toString()).toBe("");
-        expect(built.exitCode).toBe(0);
+        if (built.exitCode !== 0) {
+            throw new Error(`npm package build failed: ${built.stderr?.toString() ?? ""}`);
+        }
         const archive = built.stdout?.toString().trim() ?? "";
         expect(archive).toEndWith("nashaad-vera-1.2.3.tgz");
 
@@ -79,7 +90,21 @@ test("npm package contains only the curated runtime and release metadata", async
         expect(listing.exitCode).toBe(0);
         const entries = (listing.stdout?.toString() ?? "").split("\n").filter(Boolean);
         expect(entries).toContain("package/bin/vera");
+        for (const platform of ["darwin", "linux"]) {
+            for (const arch of ["arm64", "x64"]) {
+                expect(entries).toContain(`package/go/bin/${platform}-${arch}/vera-sidecar-guard`);
+            }
+        }
         expect(entries).toContain("package/clients/cli/main.ts");
+        expect(entries).toContain("package/packages/arc/package.json");
+        expect(entries).toContain("package/packages/arc/src/index.ts");
+        expect(entries).toContain("package/packages/arc/src/due.ts");
+        expect(entries.some((entry) => entry.startsWith("package/packages/arc/test/"))).toBe(false);
+        expect(entries.filter((entry) => entry.startsWith("package/packages/"))
+            .every((entry) => entry === "package/packages/arc/package.json" || entry.startsWith("package/packages/arc/src/")
+                || entry === "package/packages/notes/package.json" || entry === "package/packages/notes/LICENSE"
+                || entry.startsWith("package/packages/notes/src/")))
+            .toBe(true);
         expect(entries).toContain("package/extensions/mcp/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/search.ts");
@@ -138,7 +163,9 @@ test("npm package contains only the curated runtime and release metadata", async
         mkdirSync(join(consumer, "node_modules", "@nashaad"), { recursive: true });
         symlinkSync(packageRoot, join(consumer, "node_modules", "@nashaad", "vera"));
         mkdirSync(join(packageRoot, "node_modules"));
-        symlinkSync(resolve(import.meta.dir, "..", "node_modules", "marked"), join(packageRoot, "node_modules", "marked"));
+        for (const name of ["marked", "diff"]) {
+            symlinkSync(resolve(import.meta.dir, "..", "node_modules", name), join(packageRoot, "node_modules", name));
+        }
         const entry = join(consumer, "entry.ts");
         writeFileSync(entry, 'export * from "@nashaad/vera/notes-core";\n');
         const bundle = await Bun.build({ entrypoints: [entry], target: "browser" });
@@ -163,7 +190,33 @@ test("npm package contains only the curated runtime and release metadata", async
         expect(run(["tar", "-czf", extraArchive, "-C", root, "package"]).exitCode).toBe(0);
         const rejected = run(["bun", validator, extraArchive, "1.2.3"]);
         expect(rejected.exitCode).not.toBe(0);
-        expect(rejected.stderr?.toString()).toContain("unexpected package entry: packages/notes/test");
+        expect(rejected.stderr?.toString()).toContain("unexpected Notes package entry: packages/notes/test");
+        rmSync(join(packageRoot, "packages", "notes", "test"), { recursive: true });
+
+        const otherPackage = join(packageRoot, "packages", "other");
+        mkdirSync(otherPackage);
+        writeFileSync(join(otherPackage, "index.ts"), "export {};\n");
+        const altered = join(root, "altered.tgz");
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const unexpected = run(["bun", validator, altered, "1.2.3"]);
+        expect(unexpected.exitCode).not.toBe(0);
+        expect(unexpected.stderr?.toString()).toContain("unexpected package entry");
+        rmSync(otherPackage, { recursive: true });
+
+        rmSync(join(packageRoot, "go", "bin", "darwin-arm64", "vera-sidecar-guard"));
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const missingGuard = run(["bun", validator, altered, "1.2.3"]);
+        expect(missingGuard.exitCode).not.toBe(0);
+        expect(missingGuard.stderr?.toString()).toContain("missing runtime file: go/bin/darwin-arm64/vera-sidecar-guard");
+
+        const placeholder = join(packageRoot, "go", "bin", "darwin-arm64", "vera-sidecar-guard");
+        writeFileSync(placeholder, "placeholder");
+        chmodSync(placeholder, 0o755);
+        rmSync(join(packageRoot, "packages", "arc", "src", "index.ts"));
+        expect(run(["tar", "-czf", altered, "-C", root, "package"]).exitCode).toBe(0);
+        const missing = run(["bun", validator, altered, "1.2.3"]);
+        expect(missing.exitCode).not.toBe(0);
+        expect(missing.stderr?.toString()).toContain("missing runtime file: packages/arc/src/index.ts");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

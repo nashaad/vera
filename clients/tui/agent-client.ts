@@ -30,6 +30,7 @@ export interface TuiAgentClient {
     send(command: ClientCommand): Promise<void>;
     receive(signal?: AbortSignal): Promise<AgentUpdate>;
     requestHistoryPage?: AttachedAgentClient["requestHistoryPage"];
+    readBackgroundCommandCount?: AttachedAgentClient["readBackgroundCommandCount"];
     listExtensionCommands?: AttachedAgentClient["listExtensionCommands"];
     runExtensionCommand?: AttachedAgentClient["runExtensionCommand"];
     release?: AttachedAgentClient["release"];

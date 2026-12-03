@@ -3,6 +3,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { MAX_PATCH_FILES, type GitChangedFile, type GitFileList, type GitPatchFile, type GitScope, type GitState } from "../../../shared/git-wire.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { capDiff } from "./diff/cap.ts";
+import { uiPlatform } from "./windows-paths.ts";
 import { parseKeyedPatches, type KeyedPatch } from "./diff/patches.ts";
 
 // The tree draws every changed file under one root, as the reference shows.
@@ -115,7 +116,26 @@ export function needsOneFile(list: GitFileList): boolean {
     return list.total > LARGE_CHANGES_FILES || list.added + list.removed > LARGE_CHANGES_LINES;
 }
 
-export function splitChangePath(path: string): { readonly folder: string; readonly name: string } {
+export function changesTreePath(path: string, platform: string = uiPlatform()): string {
+    if (platform === "win32") return path.replaceAll("\\", "/");
+    return path;
+}
+
+export function changesSourcePath(path: string, files: readonly GitChangedFile[], platform: string = uiPlatform()): string {
+    if (platform === "win32") {
+        const file = files.find((entry) => changesTreePath(entry.path, platform) === path);
+        if (file !== undefined) return file.path;
+        const folder = files.find((entry) => changesTreePath(entry.path, platform).startsWith(`${path.replace(/\/$/, "")}/`));
+        if (folder !== undefined) return folder.path.slice(0, path.replace(/\/$/, "").length) + (path.endsWith("/") ? folder.path[path.length - 1] : "");
+    }
+    return path;
+}
+
+export function splitChangePath(path: string, platform: string = uiPlatform()): { readonly folder: string; readonly name: string } {
+    if (platform === "win32") {
+        const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+        return slash < 0 ? { folder: "", name: path } : { folder: path.slice(0, slash + 1), name: path.slice(slash + 1) };
+    }
     const slash = path.lastIndexOf("/");
     return slash < 0 ? { folder: "", name: path } : { folder: path.slice(0, slash + 1), name: path.slice(slash + 1) };
 }
@@ -166,7 +186,8 @@ function compareSegments(left: string, right: string): number {
     return lowerLeft < lowerRight ? -1 : 1;
 }
 
-export function compareTreePaths(left: string, right: string): number {
+export function compareTreePaths(left: string, right: string, platform: string = uiPlatform()): number {
+    if (platform === "win32" && (left.includes("\\") || right.includes("\\"))) return compareTreePaths(left.replaceAll("\\", "/"), right.replaceAll("\\", "/"), platform);
     const leftParts = left.split("/");
     const rightParts = right.split("/");
     const shared = Math.min(leftParts.length, rightParts.length);

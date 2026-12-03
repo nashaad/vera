@@ -4,7 +4,7 @@ import { anyOverlayOpen, applyTimelineTransition, catalogRefreshSweepResult, def
 import { closeTransientOverlaysForUiRequest, focusedAgentState, hostOwnsPromptQueue, modelSettingsForOpenPicker, setSidebarFocused } from "../main/agents-dials.ts";
 import { adoptReportedPermission } from "../dials.ts";
 import { adoptFallbackSessionTitle, applyTerminalTitle, refreshTerminalTitle } from "../main/chrome.ts";
-import { isSettingsRetryTrigger, noticeRepeatedModelFailure, retryMissingAgentSettings } from "../main/diagnostics-ops.ts";
+import { isSettingsRetryTrigger, noticeRepeatedModelFailure, requestAgentSettings, retryMissingAgentSettings } from "../main/diagnostics-ops.ts";
 import { settleWizardVerification, wizardTookCatalogRefresh, wizardTookModelSettings } from "../main/onboarding-wizard-ops.ts";
 import { releaseDroppedImage } from "../main/prompt-routing.ts";
 import { submitPrompt } from "../main/submit-prompt.ts";
@@ -25,6 +25,7 @@ import { historyUserPrompts, historyWindowFirstUserText } from "../../shared/his
 import { cancelExtensionReveal, failExtensionReveal } from "./extension-reveal.ts";
 import { renderedExtensionNotice } from "../extension-notice.ts";
 import { applyExtensionConfigNotice } from "./extensions-ops.ts";
+import { holdLateSubagentViewport, resumeLateSubagentFollow } from "./late-subagent-notices.ts";
 
 export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
     const generation = rt.clientGeneration;
@@ -237,6 +238,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                         update.type === "ui_request_closed"
                         && rt.pendingUiRequest === undefined
                         && rt.followTranscriptAfterUiRequest
+                        && rt.state.lateSubagentUpdates === undefined
                     ) {
                         clearTranscriptAnchorPadding(rt);
                         rt.transcript.scrollTo(rt.transcript.scrollHeight);
@@ -361,6 +363,15 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
             if (update.type === "history" && rt.reconnectHistoryPending) {
                 rt.reconnectHistoryPending = false;
                 rt.state = { ...rt.state, entries: [] };
+            }
+            if ((update.type === "user_prompt"
+                || (update.type === "prompt_queue" && update.queue.prompts.length > 0))
+                && rt.state.lateSubagentUpdates !== undefined) {
+                resumeLateSubagentFollow(rt);
+            }
+            holdLateSubagentViewport(rt, update);
+            if (rt.state.sessionId !== source.agentId) {
+                rt.state = { ...rt.state, sessionId: source.agentId };
             }
             rt.state = applyAgentUpdate(rt.state, update);
             if (isSettingsRetryTrigger(rt, update)) {
@@ -527,12 +538,18 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                     };
                 }
             }
+            if (update.type === "model_settings_rejected"
+                && (rt.catalogRefreshSweep?.requestId === update.requestId
+                    || rt.catalogRefreshes.has(update.requestId))) {
+                requestAgentSettings(rt, source);
+            }
             if (
                 (update.type === "model_settings"
                     || update.type === "model_settings_rejected")
                 && catalogRefreshSweepResult(rt, 
                     update.requestId,
                     update.type === "model_settings",
+                    update.type === "model_settings_rejected" ? update.reason : undefined,
                 )
             ) {
             } else if (

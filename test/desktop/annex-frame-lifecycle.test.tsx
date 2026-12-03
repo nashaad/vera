@@ -6,6 +6,7 @@ import { installDOM } from "../../packages/notes/test/dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { AnnexFrame } from "../../clients/ui/src/views/AnnexFrame.tsx";
+import { initialWorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
 const annex = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [] };
@@ -27,7 +28,16 @@ function fixture() {
             await act(async () => {
                 root.render(
                     <WorkbenchContext.Provider value={{} as WorkbenchApi}>
-                        <RouterProvider commands={commands} layoutDispatch={() => {}}>
+                        <RouterProvider
+                            commands={commands}
+                            layoutDispatch={() => {}}
+                            loaded
+                            workbench={initialWorkbenchState()}
+                            restoredSessionId={undefined}
+                            dispatchWorkbench={() => {}}
+                            getWorkbench={() => initialWorkbenchState()}
+                            proposeWorkbench={() => initialWorkbenchState()}
+                        >
                             <AnnexFrame annex={annex} entry={entry} title="Source" path="/x/vera.notes-source/source" visible={visible} eligible round={round} />
                         </RouterProvider>
                     </WorkbenchContext.Provider>,

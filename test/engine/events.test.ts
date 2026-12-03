@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
     chmod,
     mkdir,
@@ -8,6 +8,8 @@ import {
     stat,
     writeFile,
 } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,6 +30,7 @@ import type { PromptContributionMetadata } from "../../src/engine/prompt-contrib
 import { runTurn, type RunTurnState } from "../../src/engine/run-turn.ts";
 import { emptyUsage, type AssistantMessage } from "../../src/model/types.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
+import { SessionStore } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { InMemorySessionStore } from "../support/in-memory-session-store.ts";
 import {
@@ -383,10 +386,13 @@ test("repeated model requests keep the log flat and the latest in the slot", asy
             (lines[0] ?? "").length * 2,
         );
 
+        await expect(stat(modelRequestSnapshotPath(logPath))).rejects.toThrow();
+        logger.turnEnded?.();
         const snapshot = JSON.parse(
             await readFile(modelRequestSnapshotPath(logPath), "utf8"),
         ) as { readonly messages: readonly unknown[] };
         expect(snapshot.messages).toHaveLength(20);
+        logger.close();
     } finally {
         await rm(workspace, { recursive: true, force: true });
     }
@@ -501,6 +507,7 @@ test("a process that exits mid-batch still leaves its last lines on disk", async
                 'events.emit({ type: "turn_started", message: { role: "user",'
                 + ' content: [{ type: "text", text: "hi" }] } });',
                 'events.emit({ type: "prompt_queued", content: "hi" });',
+                'events.emit({ type: "model_request", model: "test", maxTokens: 1024, systemPrompt: "system", messages: [], tools: [], promptContributions: [], toolResultBytes: 0 });',
                 // Exits inside the same tick the lines were queued in, so the
                 // batch has had no chance to drain on its own.
                 "process.exit(0);",
@@ -511,8 +518,157 @@ test("a process that exits mid-batch still leaves its last lines on disk", async
         expect(exited.exitCode).toBe(0);
 
         const lines = (await readFile(logPath, "utf8")).trim().split("\n");
-        expect(lines).toHaveLength(2);
+        expect(lines).toHaveLength(3);
+        expect(JSON.parse(await readFile(modelRequestSnapshotPath(logPath), "utf8")))
+            .toMatchObject({ model: "test", systemPrompt: "system" });
     } finally {
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("@core a turn saves only its last request and the next turn replaces it", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-snapshot-turn-"));
+    const logPath = join(workspace, "events.jsonl");
+    const snapshotPath = modelRequestSnapshotPath(logPath);
+    const renames = spyOn(fs, "renameSync");
+    const snapshotWrites = (): number => renames.mock.calls.filter(
+        ([, destination]) => destination === snapshotPath,
+    ).length;
+    const events = new EngineEventBus();
+    const logger = createJsonlEventLogger({ path: logPath, sessionId: "crow" });
+    events.subscribe(logger);
+    const recorded: string[] = [];
+    const observedInodes: (number | undefined)[] = [];
+    const observedWrites: number[] = [];
+    events.subscribe((event) => {
+        if (event.type === "ui_request" && event.request.type === "tool_approval") {
+            channel.client.send({
+                type: "ui_response",
+                requestId: event.requestId,
+                response: { type: "tool_approval", decision: "deny" },
+            });
+        }
+        if (event.type !== "model_request") return;
+        recorded.push(JSON.stringify(event));
+        observedInodes.push(existsSync(snapshotPath) ? statSync(snapshotPath).ino : undefined);
+        observedWrites.push(snapshotWrites());
+    });
+    const channel = createInProcessChannel();
+    const sessionPath = join(workspace, "session.jsonl");
+    const store = await SessionStore.create(sessionPath, { sessionId: "crow", cwd: workspace });
+    const state: RunTurnState = {
+        messages: [],
+        store,
+        toolRuntime: new ToolRuntime(workspace),
+        inbound: new InboundCommandRouter(channel.engine, events),
+        events,
+        hooks: new ToolHooks(),
+        approvalMode: "auto",
+        loadOptionalContext: false,
+    };
+    const response = (id: string): AssistantMessage => ({
+        role: "assistant",
+        content: [{ type: "tool_call", id, name: "unknown_crow_tool", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    const answer: AssistantMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: "done" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    };
+    try {
+        channel.client.send({ type: "prompt", content: "find the treasure" });
+        await runTurn(new FauxAdapter([response("one"), response("two"), answer]), "test", state);
+        expect(recorded).toHaveLength(3);
+        expect(observedInodes).toEqual([undefined, undefined, undefined]);
+        expect(observedWrites).toEqual([0, 0, 0]);
+        expect(snapshotWrites()).toBe(1);
+        const first = JSON.parse(await readFile(snapshotPath, "utf8"));
+        expect(first).toMatchObject(JSON.parse(recorded[2]!));
+        expect(events.currentModelRequest()).toBeUndefined();
+        const inode = (await stat(snapshotPath)).ino;
+
+        channel.client.send({ type: "prompt", content: "find another" });
+        await runTurn(new FauxAdapter([answer]), "test", state);
+        expect(observedInodes[3]).toBe(inode);
+        expect(observedWrites[3]).toBe(1);
+        expect(snapshotWrites()).toBe(2);
+        expect((await stat(snapshotPath)).ino).not.toBe(inode);
+        const second = JSON.parse(await readFile(snapshotPath, "utf8"));
+        expect(second).toMatchObject(JSON.parse(recorded[3]!));
+        expect(events.currentModelRequest()).toBeUndefined();
+        const reopened = await SessionStore.open(sessionPath);
+        expect(reopened.messages()).toEqual(state.messages);
+    } finally {
+        logger.close();
+        renames.mockRestore();
+        await state.toolRuntime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("@core a thrown turn saves and releases its last request", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-snapshot-throw-"));
+    const logPath = join(workspace, "events.jsonl");
+    const events = new EngineEventBus();
+    const logger = createJsonlEventLogger({ path: logPath, sessionId: "crow" });
+    events.subscribe(logger);
+    const channel = createInProcessChannel();
+    const store = new InMemorySessionStore();
+    const append = store.appendMessage.bind(store);
+    store.appendMessage = async (message) => {
+        if (message.role === "assistant") throw new Error("store failed");
+        return append(message);
+    };
+    const state: RunTurnState = {
+        messages: [], store, toolRuntime: new ToolRuntime(workspace),
+        inbound: new InboundCommandRouter(channel.engine, events), events,
+        hooks: new ToolHooks(), approvalMode: "auto", loadOptionalContext: false,
+    };
+    try {
+        channel.client.send({ type: "prompt", content: "find the treasure" });
+        const answer: AssistantMessage = {
+            role: "assistant", content: [{ type: "text", text: "done" }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(), stopReason: "stop",
+        };
+        await expect(runTurn(new FauxAdapter([answer]), "test", state)).rejects.toThrow("store failed");
+        expect(events.currentModelRequest()).toBeUndefined();
+        expect(JSON.parse(await readFile(modelRequestSnapshotPath(logPath), "utf8")))
+            .toMatchObject({ model: "test", messages: [{ role: "user" }] });
+    } finally {
+        logger.close();
+        await state.toolRuntime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("closing a logger saves and releases a held request", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-snapshot-close-"));
+    const logPath = join(workspace, "events.jsonl");
+    const events = new EngineEventBus();
+    const logger = createJsonlEventLogger({ path: logPath, sessionId: "crow" });
+    events.subscribe(logger);
+    try {
+        events.emit({ type: "model_request", model: "test", maxTokens: 10,
+            systemPrompt: "system", messages: [], tools: [], promptContributions: [], toolResultBytes: 0 });
+        expect(events.currentModelRequest()?.model).toBe("test");
+        await expect(stat(modelRequestSnapshotPath(logPath))).rejects.toThrow();
+        logger.close();
+        expect(events.currentModelRequest()).toBeUndefined();
+        expect(JSON.parse(await readFile(modelRequestSnapshotPath(logPath), "utf8"))).toMatchObject({ model: "test" });
+        const inode = (await stat(modelRequestSnapshotPath(logPath))).ino;
+        logger.close();
+        expect((await stat(modelRequestSnapshotPath(logPath))).ino).toBe(inode);
+        events.emit({ type: "prompt_queued", content: "after close" });
+        logger.flush();
+        expect(await readFile(logPath, "utf8")).toContain("after close");
+    } finally {
+        logger.close();
         await rm(workspace, { recursive: true, force: true });
     }
 });
@@ -545,6 +701,8 @@ test("the request slot is kept even at a level that logs no request line", async
         logger.flush();
 
         expect(await readFile(logPath, "utf8")).toBe("");
+        await expect(stat(modelRequestSnapshotPath(logPath))).rejects.toThrow();
+        logger.turnEnded?.();
         const slot = JSON.parse(
             await readFile(modelRequestSnapshotPath(logPath), "utf8"),
         ) as { messages: unknown[] };

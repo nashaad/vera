@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { windowsPipeName } from "../src/host/windows-pipe.ts";
 
 import { listAgentPageThroughHost } from "../src/host/agent-list-client.ts";
 import { requestHostIdentity } from "../src/host/protocol.ts";
@@ -26,6 +27,7 @@ import {
     type ProcessIdentityRecord,
 } from "../src/live-process.ts";
 import { sweepStaleTmuxSockets } from "./tmux-socket-doctor.ts";
+import { inspectWindowsProcesses, renderWindowsProcessDoctor, type WindowsProcessDoctorReport } from "./windows-process-doctor.ts";
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 750;
 const DEFAULT_HIGH_CPU_PERCENT = 50;
@@ -58,6 +60,7 @@ export interface DiagnosedVeraProcess extends VeraProcessSample {
 }
 
 export interface VeraDoctorReport {
+    readonly windows?: WindowsProcessDoctorReport;
     readonly healthy: boolean;
     readonly currentHostPid?: number;
     // Set when the lockfile exists but names no PID: which host is current is unknown.
@@ -75,6 +78,8 @@ export interface PoolDoctorStatus {
 }
 
 export interface VeraDoctorOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly inspectWindows?: (home: string) => Promise<WindowsProcessDoctorReport>;
     readonly readHostOwnership?: () => Promise<VeraHostOwnership>;
     readonly sampleProcesses?: () => Promise<readonly VeraProcessSample[]>;
     readonly wait?: (delayMs: number) => Promise<void>;
@@ -103,6 +108,21 @@ export async function diagnoseVeraProcesses(
     options: VeraDoctorOptions = {},
 ): Promise<VeraDoctorReport> {
     const runtimeDir = options.runtimeDir ?? veraRuntimeDirectory();
+    if ((options.platform ?? process.platform) === "win32") {
+        const windows = await (options.inspectWindows ?? inspectWindowsProcesses)(dirname(runtimeDir));
+        const pool = windows.hostPid === undefined ? undefined : await (options.inspectPool ?? (() => inspectPoolHealth(runtimeDir)))();
+        return {
+            windows,
+            healthy: windows.available && windows.issues.length === 0 && pool?.hostFault !== true
+                && (pool?.unavailableSessionProcesses.length ?? 0) === 0,
+            ...(windows.hostPid === undefined ? {} : { currentHostPid: windows.hostPid }),
+            currentHostMissing: false,
+            processes: [],
+            highCpuPercent: options.highCpuPercent ?? DEFAULT_HIGH_CPU_PERCENT,
+            ...(pool?.hostFault === true ? { poolHostFault: true } : {}),
+            ...(pool === undefined || pool.unavailableSessionProcesses.length === 0 ? {} : { unavailableSessionProcesses: pool.unavailableSessionProcesses }),
+        };
+    }
     const readHostOwnership = options.readHostOwnership
         ?? (() => hostOwnership(runtimeDir));
     const sampleProcesses = options.sampleProcesses ?? sampleVeraProcesses;
@@ -198,6 +218,16 @@ export async function diagnoseVeraProcesses(
 }
 
 export function renderVeraDoctor(report: VeraDoctorReport): string {
+    if (report.windows !== undefined) {
+        const lines = renderWindowsProcessDoctor(report.windows).trimEnd().split("\n");
+        if (report.poolHostFault === true) lines.push("Resident host did not answer its identity check.");
+        for (const id of report.unavailableSessionProcesses ?? []) lines.push(`Session process ${id} is unavailable.`);
+        if (!report.healthy) {
+            const index = lines.indexOf("Result: healthy");
+            if (index >= 0) lines[index] = "Result: issues found";
+        }
+        return `${lines.join("\n")}\n`;
+    }
     const hosts = report.processes.filter((process) => process.kind === "host");
     const clients = report.processes.filter((process) =>
         process.kind === "client"
@@ -303,7 +333,10 @@ export async function inspectPoolHealth(runtimeDir: string): Promise<PoolDoctorS
         return { hostFault: true, unavailableSessionProcesses: [] };
     }
     const workers = await Promise.all(Array.from({ length: lock.record.worker_count }, async (_, index) => {
-        const identity = await requestHostIdentity(join(runtimeDir, `w${index}.sock`));
+        const address = process.platform === "win32"
+            ? windowsPipeName(dirname(runtimeDir), `w${index}`)
+            : join(runtimeDir, `w${index}.sock`);
+        const identity = await requestHostIdentity(address);
         return identity?.role === "worker" && identity.worker_index === index
             && identity.worker_count === lock.record.worker_count && identity.build_id === host.build_id
             ? undefined : `w${index}`;
@@ -436,7 +469,7 @@ function strayProcess(
     if (sample.kind === "worker" || sample.kind === "supervisor") {
         return sample.ppid === 1 || strayHostPids.has(sample.ppid);
     }
-    if (sample.kind === "client" || sample.kind === "watchdog") {
+    if (sample.kind === "client") {
         return sample.ppid === 1;
     }
     return false;
@@ -639,7 +672,7 @@ const DOCTOR_HEADINGS = new Set([
     "High CPU activity",
 ]);
 
-const INVENTORY_ROLE = /^(?<indent>\s+)(?<role>TUI|host|worker|supervisor|watchdog)(?<rest>\s+PID \d+.*)$/;
+const INVENTORY_ROLE = /^(?<indent>\s+)(?<role>TUI|host|worker|supervisor)(?<rest>\s+PID \d+.*)$/;
 
 export type DoctorLineEmphasis =
     | "heading"
@@ -680,7 +713,6 @@ const ANSI_BOLD = "\x1b[1m";
 const ANSI_RED = "\x1b[31m";
 const ANSI_GREEN = "\x1b[32m";
 const ANSI_YELLOW = "\x1b[33m";
-const ANSI_BLUE = "\x1b[34m";
 const ANSI_MAGENTA = "\x1b[35m";
 const ANSI_CYAN = "\x1b[36m";
 
@@ -710,7 +742,6 @@ function roleAnsi(role: string): string {
     if (role === "host") return ANSI_YELLOW;
     if (role === "worker") return ANSI_GREEN;
     if (role === "supervisor") return ANSI_MAGENTA;
-    if (role === "watchdog") return ANSI_BLUE;
     return "";
 }
 
@@ -754,7 +785,6 @@ function bunTally(owned: readonly DiagnosedVeraProcess[]): string {
     push(count("host"), "host", "hosts");
     push(count("worker"), "worker", "workers");
     push(count("supervisor"), "supervisor", "supervisors");
-    push(count("watchdog"), "watchdog", "watchdogs");
     return `${owned.length} bun  ·  ${parts.join("  ")}`;
 }
 
@@ -785,7 +815,6 @@ function inventoryRows(
     const rows: DiagnosedVeraProcess[] = [
         ...ofKind("client"),
         ...ofKind("host"),
-        ...ofKind("watchdog"),
     ];
     for (const worker of workers) {
         rows.push(worker);

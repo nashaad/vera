@@ -102,12 +102,32 @@ export function axisMoney(value: number): string {
     return `$${value.toFixed(decimals).replace(/0+$/, "").replace(/\.$/, "")}`;
 }
 
-export type ChartTone = "m0" | "m1" | "m2" | "rest";
+const TOKEN_UNITS = [
+    { size: 1e9, suffix: "B" },
+    { size: 1e6, suffix: "M" },
+    { size: 1e3, suffix: "k" },
+] as const;
+
+export function tokenAmount(value: number): string {
+    // A value that rounds to 1000.0 of one unit moves up to the next.
+    const unit = TOKEN_UNITS.find((entry) => value >= entry.size * 0.99995);
+    if (unit === undefined) return String(Math.round(value));
+    return `${(value / unit.size).toFixed(1)}${unit.suffix}`;
+}
+
+export function axisTokens(value: number): string {
+    return tokenAmount(value).replace(".0", "");
+}
+
+export type ChartMetric = "spend" | "tokens";
+
+export type ChartTone = "m0" | "m1" | "m2" | "m3" | "m4" | "m5" | "rest";
 
 export interface ChartSeries {
     readonly key: string;
     readonly row: UsageModelRow;
     readonly tone: ChartTone;
+    readonly amount: number;
 }
 
 export const OTHER_KEY = "__other";
@@ -119,52 +139,87 @@ export interface ChartBand {
     readonly values: readonly number[];
 }
 
-const TOP_TONES = ["m0", "m1", "m2"] as const;
+const SPEND_TONES = ["m0", "m1", "m2"] as const;
+const TOKEN_TONES = ["m3", "m4", "m5"] as const;
+const TOP_COUNT = 3;
 
-function modelKey(row: UsageModelRow): string {
+function modelKey(row: { readonly provider: string; readonly model: string }): string {
     return `${row.provider}/${row.model}`;
 }
 
+function modelAmount(row: UsageModelRow, metric: ChartMetric): number {
+    return metric === "spend" ? row.spend : row.inputTokens + row.outputTokens;
+}
+
+function topKeys(models: readonly UsageModelRow[], metric: ChartMetric): string[] {
+    return models
+        .filter((row) => modelAmount(row, metric) > 0)
+        .sort((left, right) =>
+            modelAmount(right, metric) - modelAmount(left, metric)
+        )
+        .slice(0, TOP_COUNT)
+        .map(modelKey);
+}
+
+/** A route that leads both charts keeps one tone, so the two read together. */
+function chartTones(
+    models: readonly UsageModelRow[],
+    metric: ChartMetric,
+): Map<string, ChartTone> {
+    const spend = new Map<string, ChartTone>(
+        topKeys(models, "spend").map((key, index) => [key, SPEND_TONES[index]!]),
+    );
+    if (metric === "spend") return spend;
+    const spare = [...TOKEN_TONES];
+    return new Map(topKeys(models, "tokens").map((key) => [
+        key,
+        spend.get(key) ?? spare.shift()!,
+    ]));
+}
+
 /**
- * Every route in report order. The three routes with the most spend own the
- * m0..m2 tones; all other routes fold into Other. Unpriced routes stay in the
- * list with no spend and draw no area.
+ * Every route, largest first for tokens and in report order for spend. The
+ * three largest own a tone; all others fold into Other. Routes with none of
+ * the metric stay in the list and draw no area.
  */
 export function chartSeries(
     models: readonly UsageModelRow[],
+    metric: ChartMetric,
 ): ChartSeries[] {
-    const tones = new Map<string, ChartTone>();
-    [...models]
-        .filter((row) => row.spend > 0)
-        .sort((left, right) => right.spend - left.spend)
-        .slice(0, TOP_TONES.length)
-        .forEach((row, index) => {
-            tones.set(modelKey(row), TOP_TONES[index]!);
-        });
-    return models.map((row) => {
+    const tones = chartTones(models, metric);
+    const series = models.map((row): ChartSeries => {
         const key = modelKey(row);
-        return { key, row, tone: tones.get(key) ?? "rest" };
+        return {
+            key,
+            row,
+            tone: tones.get(key) ?? "rest",
+            amount: modelAmount(row, metric),
+        };
     });
+    return metric === "spend"
+        ? series
+        : series.sort((left, right) => right.amount - left.amount);
 }
 
-/** Only priced spend draws area; zero-spend routes never create a band. */
+/** Routes with none of the metric never create a band. */
 export function chartBands(
     timeline: readonly UsageTimelinePoint[],
     models: readonly UsageModelRow[],
+    metric: ChartMetric,
 ): { bands: ChartBand[]; totals: number[] } {
-    const priced = chartSeries(models).filter((series) =>
-        series.row.spend > 0
+    const drawn = chartSeries(models, metric).filter((series) =>
+        series.amount > 0
     );
-    const top = priced.filter((series) => series.tone !== "rest");
-    const rest = priced.filter((series) => series.tone === "rest");
-    const topKeys = new Set(top.map((series) => series.key));
+    const top = drawn.filter((series) => series.tone !== "rest");
+    const rest = drawn.filter((series) => series.tone === "rest");
+    const named = new Set(top.map((series) => series.key));
     const bands: ChartBand[] = top.map((series) => ({
         key: series.key,
         label: series.key,
         tone: series.tone,
         values: timeline.map((point) => point.byModel
-            .filter((row) => `${row.provider}/${row.model}` === series.key)
-            .reduce((sum, row) => sum + row.spend, 0)),
+            .filter((row) => modelKey(row) === series.key)
+            .reduce((sum, row) => sum + row[metric], 0)),
     }));
     if (rest.length > 0) {
         bands.push({
@@ -172,9 +227,9 @@ export function chartBands(
             label: `Other (${rest.length})`,
             tone: "rest",
             values: timeline.map((point) => point.byModel.reduce(
-                (sum, row) => topKeys.has(`${row.provider}/${row.model}`)
+                (sum, row) => named.has(modelKey(row))
                     ? sum
-                    : sum + row.spend,
+                    : sum + row[metric],
                 0,
             )),
         });

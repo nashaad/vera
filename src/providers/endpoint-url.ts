@@ -1,3 +1,18 @@
+export function normalizeOllamaHost(value: string): string {
+    const withScheme = /^https?:\/\//.test(value) ? value : `http://${value}`;
+    try {
+        const url = new URL(withScheme);
+        url.search = "";
+        url.hash = "";
+        url.username = "";
+        url.password = "";
+        url.pathname = url.pathname.replace(/\/v1\/*$/, "").replace(/\/+$/, "");
+        return url.toString().replace(/\/+$/, "");
+    } catch {
+        return withScheme.replace(/\/+$/, "");
+    }
+}
+
 export function providerEndpointUrl(baseUrl: string, path: string): string {
     const trimmed = baseUrl.replace(/\/+$/, "");
     const suffix = path.startsWith("/") ? path : `/${path}`;

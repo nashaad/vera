@@ -1,16 +1,24 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+
+import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
-import { BellIcon, BlocksIcon, ComposeIcon, PageIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
+import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, FolderIcon, ListIcon, PageIcon, SearchIcon, SquareIcon, type IconProps } from "../components/Icons.tsx";
 import { extensionPages } from "../pagepane/kinds.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { PageKind } from "../pages/routes.ts";
+import type { ArcSavedFilterSource } from "../pages/arc/saved-filters.ts";
 import { waitingCount } from "../protocol/sessionGroups.ts";
 import type { FlagKey } from "../state/desktopFlags.ts";
 import { useVisibility } from "../state/useSurfaces.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "./context.tsx";
+import { SavedFilterNav, type SavedFilterFocus } from "./SavedFilterNav.tsx";
+
+interface PendingFilterFocus extends SavedFilterFocus {
+    readonly source: ArcSavedFilterSource;
+}
 
 interface NavEntry {
     readonly page: PageKind;
@@ -29,13 +37,32 @@ const ENTRIES: readonly NavEntry[] = [
 ];
 
 // The pages of the main area; they stay above the sidebar's view containers wherever those move.
-export function SidebarNav() {
-    const { run } = useWorkbench();
+export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?: ArcSavedFilterSource } = {}) {
+    const { run, layout, dispatch } = useWorkbench();
     const { route, navigate } = useRouter();
     const { annex } = usePageLinks();
     const { connection } = useViewEnvironment();
     const visible = useVisibility();
     const waiting = waitingCount(connection.sessionRows ?? []);
+    const [pendingFilterFocus, setPendingFilterFocus] = useState<PendingFilterFocus | null>(null);
+
+    useEffect(() => {
+        if (!visible.arc || !layout.arcGroupCollapsed || savedFilterSource === undefined) return;
+        const onCreated = (event: Event) => {
+            const detail = (event as CustomEvent<{ source: ArcSavedFilterSource; savedFilter: SavedFilter }>).detail;
+            const active = document.activeElement;
+            if (detail.source !== savedFilterSource || !active?.closest("[data-arc-save-filter]")) return;
+            setPendingFilterFocus({ source: detail.source, filter: detail.savedFilter, previous: active });
+            dispatch({ type: "setArcGroupCollapsed", collapsed: false });
+        };
+        document.addEventListener("arc-saved-filter-created", onCreated);
+        return () => document.removeEventListener("arc-saved-filter-created", onCreated);
+    }, [visible.arc, layout.arcGroupCollapsed, savedFilterSource, dispatch]);
+
+    useEffect(() => {
+        if (!layout.arcGroupCollapsed && pendingFilterFocus !== null) setPendingFilterFocus(null);
+    }, [layout.arcGroupCollapsed, pendingFilterFocus]);
+
     return (
         <nav className="sidebar-nav" aria-label="Pages">
             {ENTRIES.filter((entry) => entry.flag === undefined || visible[entry.flag]).map(({ page, title, command, Icon }) => (
@@ -73,6 +100,33 @@ export function SidebarNav() {
                     </button>
                 );
             })}
+            {visible.arc ? <div className="nav-group" role="group" aria-label="Arc">
+                <button type="button" className="view-toggle nav-group-title"
+                    aria-expanded={!layout.arcGroupCollapsed} aria-controls="arc-nav-items"
+                    onClick={() => dispatch({ type: "toggleArcGroup" })}>
+                    ARC <ChevronRightIcon className="view-chevron" />
+                </button>
+                <div id="arc-nav-items" hidden={layout.arcGroupCollapsed}>
+                    {!layout.arcGroupCollapsed ? ([
+                        { kind: "arcTasks", title: "Tasks", Icon: ListIcon },
+                        { kind: "arcTodos", title: "Todos", Icon: SquareIcon },
+                        { kind: "arcProjects", title: "Projects", Icon: FolderIcon },
+                    ] as const).map(({ kind, title, Icon }) => {
+                        const active = route.kind === kind || (kind === "arcTasks" && route.kind === "arcTask");
+                        return <div key={kind}>
+                            <button type="button" className="nav-row" data-page={kind}
+                                data-active={active} aria-current={active ? "page" : undefined}
+                                onClick={() => navigate({ kind })}>
+                                <Icon className="nav-icon" />
+                                <span className="nav-title">{title}</span>
+                            </button>
+                            {kind === "arcTasks" && savedFilterSource !== undefined ? <SavedFilterNav
+                                source={savedFilterSource} route={route} navigate={navigate}
+                                initialFocus={pendingFilterFocus?.source === savedFilterSource ? pendingFilterFocus : undefined} /> : null}
+                        </div>;
+                    }) : null}
+                </div>
+            </div> : null}
         </nav>
     );
 }

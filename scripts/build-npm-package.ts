@@ -14,7 +14,8 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { buildSidecarGuard } from "./build-sidecar-guard.ts";
 
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
@@ -27,6 +28,8 @@ const RUNTIME_ENTRIES = [
     "packages/notes/package.json",
     "packages/notes/LICENSE",
     "src",
+    "packages/arc/src",
+    "packages/arc/package.json",
     "index.ts",
     "tsconfig.json",
     "bunfig.toml",
@@ -110,8 +113,14 @@ try {
         if (!existsSync(source)) fail(`runtime entry is missing: ${entry}`);
         rejectSymlinks(source);
         const destination = join(stage, entry);
-        mkdirSync(resolve(destination, ".."), { recursive: true });
+        mkdirSync(dirname(destination), { recursive: true });
         cpSync(source, destination, { recursive: true, errorOnExist: true });
+    }
+
+    for (const platform of ["darwin", "linux"]) {
+        for (const arch of ["arm64", "x64"]) {
+            buildSidecarGuard(sourceRoot, stage, platform, arch);
+        }
     }
 
     const launcher = join(sourceRoot, "scripts", "npm-launcher.sh");

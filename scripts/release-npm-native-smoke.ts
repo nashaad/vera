@@ -7,18 +7,14 @@ if (packageRoot === undefined) {
 }
 
 const root = resolve(packageRoot);
-const sharpUrl = pathToFileURL(join(root, "node_modules", "sharp", "dist", "index.mjs")).href;
-const sharp = (await import(sharpUrl)).default;
-const image = await sharp({
-    create: {
-        width: 2,
-        height: 3,
-        channels: 4,
-        background: { r: 1, g: 2, b: 3, alpha: 1 },
-    },
-}).png().toBuffer();
-const metadata = await sharp(image).metadata();
-if (metadata.width !== 2 || metadata.height !== 3 || image.byteLength === 0) {
+const inspectorUrl = pathToFileURL(join(root, "src", "attachments", "sharp-image-inspector.ts")).href;
+const { inspectImageWithSharp } = await import(inspectorUrl);
+const image = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWP4z8AAQVDqPwMDAEHSBfsYFwTiAAAAAElFTkSuQmCC",
+    "base64",
+);
+const metadata = await inspectImageWithSharp(image, { maxBytes: 1_024, maxWidth: 10, maxHeight: 10 });
+if (metadata.width !== 3 || metadata.height !== 2 || metadata.mediaType !== "image/png") {
     throw new Error("installed Sharp native smoke returned invalid image data");
 }
 

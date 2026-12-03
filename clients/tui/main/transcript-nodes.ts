@@ -278,7 +278,8 @@ export function updateTranscriptEntryNode(rt: TuiRuntime,
     }
     if (
         (entry.kind === "notice"
-            || entry.kind === "inbox")
+            || entry.kind === "inbox"
+            || (entry.kind === "notification" && entry.delivery?.messageAll === true))
         && existing instanceof TextRenderable
     ) {
         setTextContent(existing, renderTuiEntry(entry));
@@ -997,13 +998,16 @@ export function settleTranscriptScrollState(rt: TuiRuntime): void {
     const restore = rt.pendingTranscriptScrollRestore;
     if (restore !== undefined) {
         rt.pendingTranscriptScrollRestore = undefined;
-        rt.pendingTranscriptScrollAnchor = undefined;
-        if (restore.atBottom) {
-            clearTranscriptAnchorPadding(rt);
-            rt.transcriptResizeAnchor = undefined;
+        if (!restore.atBottom || rt.state.lateSubagentUpdates === undefined) {
+            rt.pendingTranscriptScrollAnchor = undefined;
+            if (restore.atBottom) {
+                clearTranscriptAnchorPadding(rt);
+                rt.transcriptResizeAnchor = undefined;
+                resumeTuiTranscriptFollow(rt.transcript);
+            } else {
+                rt.transcript.scrollTo(restore.scrollTop);
+            }
         }
-        if (restore.atBottom) resumeTuiTranscriptFollow(rt.transcript);
-        else rt.transcript.scrollTo(restore.scrollTop);
     }
     applyTranscriptScrollAnchor(rt);
 }

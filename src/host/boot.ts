@@ -62,7 +62,7 @@ export interface BootHostIdentity {
 
 export interface BootDependencies {
     // Cheap test for a published, live host; when true the full inspection is skipped.
-    hostPublished?(): Promise<boolean>;
+    hostPublished?(): Promise<boolean | HostLockRecord | undefined>;
     hostAnswer(): Promise<BootHostIdentity | undefined>;
     inspect(): Promise<BootInspection>;
     now?(): number;
@@ -70,7 +70,9 @@ export interface BootDependencies {
     adopt?(): Promise<HostLockRecord | undefined>;
     // Backs up records, stops this home's leftover processes and clears stale runtime files.
     recover(): Promise<RecoveryResult>;
-    start(mode: HostMode): Promise<HostLockRecord>;
+    start(mode: HostMode, published?: HostLockRecord): Promise<HostLockRecord>;
+    launchedHostRunning?(): boolean | undefined;
+    readPublishedHost?(): Promise<HostLockRecord | undefined>;
     // Moves current to the last known good release; returns its build or undefined when there is none.
     rollback(): Promise<string | undefined>;
     clearBootFailures(): void;
@@ -116,9 +118,11 @@ export async function bootResidentHost(deps: BootDependencies): Promise<HostLock
 }
 
 async function publishedHost(deps: BootDependencies): Promise<HostLockRecord | undefined> {
-    if (deps.hostPublished === undefined || !await deps.hostPublished().catch(() => false)) return undefined;
+    if (deps.hostPublished === undefined) return undefined;
+    const published = await deps.hostPublished().catch(() => undefined);
+    if (!published) return undefined;
     try {
-        return await deps.start("default");
+        return await deps.start("default", typeof published === "object" ? published : undefined);
     } catch (error) {
         if (isDiscoveryRefusal(error)) throw error;
         return undefined;
@@ -230,9 +234,20 @@ async function bootChecked(deps: BootDependencies, locked: boolean): Promise<Hos
         } catch (error) {
             if (isDiscoveryRefusal(error)) throw error;
             lastError = error;
-            const late = approvedHost === undefined && error instanceof HostStartDeadlineError
-                ? await waitForColdStartHost(deps, await deps.inspect())
-                : undefined;
+            let late: HostLockRecord | undefined;
+            if (approvedHost === undefined && error instanceof HostStartDeadlineError) {
+                if (deps.launchedHostRunning?.() !== undefined) {
+                    late = await waitForLaunchedHost({
+                        launchedHostRunning: () => deps.launchedHostRunning?.(),
+                        readPublishedHost: async () => deps.readPublishedHost?.(),
+                        now: deps.now,
+                        wait: deps.wait,
+                    });
+                }
+                if (late === undefined && deps.launchedHostRunning?.() !== true) {
+                    late = await waitForColdStartHost(deps, await deps.inspect());
+                }
+            }
             if (late !== undefined) {
                 checks.push({ label: attempt.label, status: "ok", detail: `PID ${late.pid}, finished starting after the wait` });
                 if (deps.full === true || checks.some((check) => check.status !== "ok")) deps.render(checks);
@@ -344,6 +359,32 @@ async function waitForPublishedHost(deps: BootDependencies): Promise<HostLockRec
         if (remaining <= 0) return undefined;
         await wait(Math.min(100, remaining));
     }
+}
+
+export interface LaunchedHostWaitDependencies {
+    launchedHostRunning(): boolean | undefined;
+    readPublishedHost(): Promise<HostLockRecord | undefined>;
+    now?(): number;
+    wait?(delayMs: number): Promise<void>;
+}
+
+export async function waitForLaunchedHost(deps: LaunchedHostWaitDependencies): Promise<HostLockRecord | undefined> {
+    const now = deps.now ?? (() => performance.now());
+    const wait = deps.wait ?? ((delayMs: number) => new Promise<void>((resolve) => setTimeout(resolve, delayMs)));
+    const deadline = now() + COLD_START_GRACE_MS;
+    while (deps.launchedHostRunning() === true) {
+        try {
+            const host = await deps.readPublishedHost();
+            if (host !== undefined) return host;
+        } catch (error) {
+            if (isDiscoveryRefusal(error)) throw error;
+        }
+        if (deps.launchedHostRunning() !== true) return undefined;
+        const remaining = deadline - now();
+        if (remaining <= 0) return undefined;
+        await wait(Math.min(100, remaining));
+    }
+    return undefined;
 }
 
 // A cold start can outlast the first wait. A lock published moments ago belongs

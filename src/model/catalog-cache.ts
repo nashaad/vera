@@ -104,6 +104,14 @@ export function readProviderCatalogSnapshot(
     return snapshotCache(path, [snapshot], () => snapshot ?? emptyCatalog(provider));
 }
 
+export function readSavedProviderCatalogSnapshot(
+    provider: string,
+    options: ProviderCatalogCacheOptions = {},
+): ProviderCatalog | undefined {
+    const snapshot = readSnapshot(providerCatalogCachePath(provider, options.cacheDir));
+    return snapshot?.provider === provider ? snapshot : undefined;
+}
+
 const readSnapshot = createFileReadCache((path): ProviderCatalog | undefined => {
     try {
         const value: unknown = JSON.parse(readRegularFileTextSync(path));

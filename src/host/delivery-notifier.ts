@@ -19,6 +19,7 @@ export async function recordDeliveryAndNotify(
             content: delivery.content,
             kind: delivery.kind ?? "completion",
             ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
+            ...(delivery.facts === undefined ? {} : { facts: { ...delivery.facts } }),
         });
     }
     return recorded;

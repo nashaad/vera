@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import {
     DESKTOP_PACKAGE_MANIFEST_NAME,
     isSafeHostBuildId,
@@ -230,6 +231,7 @@ function unpack(tarball: string, into: string): Promise<void> {
     return new Promise((resolvePromise, reject) => {
         const child = spawn("tar", ["-xzf", resolve(tarball), "-C", into], {
             stdio: ["ignore", "ignore", "pipe"],
+            ...backgroundWindowsSpawnOptions(),
         });
         let stderr = "";
         child.stderr.on("data", (chunk: Buffer) => {
@@ -247,12 +249,17 @@ function unpack(tarball: string, into: string): Promise<void> {
     });
 }
 
+export function tarMemberSpawnOptions(platform: NodeJS.Platform = process.platform) {
+    return {
+        stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"],
+        ...backgroundWindowsSpawnOptions(platform),
+    };
+}
+
 // Undefined when the archive has no such member or cannot be read.
 export function tarMemberText(tarball: string, member: string): Promise<string | undefined> {
     return new Promise((resolvePromise, reject) => {
-        const child = spawn("tar", ["-xzOf", resolve(tarball), member], {
-            stdio: ["ignore", "pipe", "ignore"],
-        });
+        const child = spawn("tar", ["-xzOf", resolve(tarball), member], tarMemberSpawnOptions());
         const chunks: Buffer[] = [];
         let size = 0;
         let tooLarge = false;

@@ -1,3 +1,5 @@
+import { isArcRequest } from "./arc-wire.ts";
+import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
@@ -31,8 +33,9 @@ import {
 import {
     HOST_MIN_COMPATIBLE_PROTOCOL_VERSION,
     HOST_PROTOCOL_VERSION,
+    INVALID_ARC_ENVELOPE,
     parseAttachedClientMessage,
-    parseHostRequest,
+    parseHostRequestFrame,
     requestHostIdentity,
     type HostIdentity,
     type HostRequester,
@@ -47,6 +50,8 @@ import {
     type CatalogRefreshOutcome,
     type BlockSessionRequest,
     type UnblockSessionRequest,
+    type MessageSessionResult,
+    type MessageSessionsRequest,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
 import type {
@@ -89,6 +94,8 @@ import type {
     SessionSearchResults,
 } from "../store/session-search.ts";
 import { acquireHostStartupClaim, type HostStartupClaim } from "./startup-claim.ts";
+import { selectedVeraHome, veraRuntimeDirectoryIn } from "../profile-paths.ts";
+import { startupClaimPath } from "./windows-pipe.ts";
 import {
     ExtensionCommandUnavailableError,
     InvalidExtensionCommandResultError,
@@ -106,6 +113,7 @@ import type { ScheduleOperation } from "../scheduler/types.ts";
 import {
     HOST_CAPABILITY_AGENT_ATTACHMENT_RELEASE,
     HOST_CAPABILITY_AGENT_ATTACH_RESUME,
+    HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT,
     HOST_CAPABILITY_AGENT_BRANCH_COMPACTION_BARRIERS,
     HOST_CAPABILITY_AGENT_BRANCH_INITIAL_MESSAGES,
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
@@ -131,6 +139,7 @@ import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
 const MAX_PENDING_EXTENSION_REQUESTS = 16;
 const MAX_PENDING_HISTORY_PAGES = 1;
+const MAX_PENDING_BACKGROUND_COMMAND_COUNTS = 4;
 // Idle time, not elapsed time: a frame carrying a large transcript or an attachment streams for longer than this and must not be mistaken for a stalled client.
 const REQUEST_TIMEOUT_MS = 1_000;
 const REQUEST_CEILING_MS = 60_000;
@@ -192,10 +201,14 @@ export interface RestartRecordsPort {
 type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" }>;
 
 function isHostOnlyRequest(request: HostRequest): boolean {
+    if (isArcRequest(request)) return true;
     switch (request.type) {
+        case "message_sessions":
         case "create_agent":
         case "resume_agent":
         case "list_agents":
+        case "get_work_rows":
+        case "background_commands":
         case "locate_agent":
         case "shutdown_if_idle":
         case "shutdown_for_replacement":
@@ -245,9 +258,14 @@ function isHostOnlyRequest(request: HostRequest): boolean {
 }
 
 export interface StartHostServerOptions {
+    readonly arcOwner?: HostArcOwner;
+    readonly readSessionTitles?: import("./session-titles.ts").SessionTitleLookup;
+    readonly readSessionWorkspace?: import("./session-workspaces.ts").SessionWorkspaceLookup;
+    readonly messageSessions?: (request: MessageSessionsRequest) => Promise<readonly MessageSessionResult[]>;
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
     readonly socketPath?: string;
+    readonly home?: string;
     readonly lockPath?: string;
     readonly pid?: number;
     readonly startedAt?: string;
@@ -266,6 +284,7 @@ export interface StartHostServerOptions {
     readonly readyLocation?: (agentId: string) => Promise<AgentLocationResponse | undefined>;
     readonly readWorkersReady?: () => number;
     readonly readUnavailableWorkers?: () => readonly string[];
+    readonly readWorkerHealth?: () => readonly { readonly id: string; readonly reason?: string }[];
     readonly forwardHostRequest?: (
         request: HostRequest,
         send: (message: object) => Promise<void>,
@@ -283,9 +302,13 @@ export interface StartHostServerOptions {
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>;
     readonly readAgentTree?: (rootAgentId: string) => readonly string[];
+    /** The attached agent's own live background command count, undefined when the host has no entry for it. */
+    readonly readBackgroundCommandCount?: (agentId: string) => number | undefined;
     readonly listAgents?: () =>
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>;
+    readonly readWorkRows?: (ids: readonly string[]) => Promise<Readonly<Record<string, import("./protocol.ts").WorkRowFacts>>>;
+    readonly backgroundCommands?: (request: import("./background-commands.ts").BackgroundCommandRequest) => Promise<import("./background-commands.ts").BackgroundCommandResult>;
     readonly listAgentsWithAvailability?: () => Promise<{
         readonly agents: readonly RegisteredAgentSummary[];
         readonly unavailableWorkers: readonly string[];
@@ -444,6 +467,12 @@ function resolveHostLimits(
     };
 }
 
+export function windowsListenerClaimPath(home: string | undefined, workerIndex?: number): string {
+    const selectedHome = selectedVeraHome(home);
+    return workerIndex === undefined ? startupClaimPath(selectedHome)
+        : join(veraRuntimeDirectoryIn(selectedHome), `w${workerIndex}.sock.starting`);
+}
+
 export async function startHostServer(
     options: StartHostServerOptions = {},
 ): Promise<HostServer> {
@@ -487,7 +516,9 @@ async function startListener(
         }),
     };
     const startupClaim = options.startupClaim ?? await acquireHostStartupClaim({
-        path: options.startupClaimPath ?? `${socketPath}.starting`,
+        path: options.startupClaimPath ?? (process.platform === "win32"
+            ? windowsListenerClaimPath(options.home, worker?.index)
+            : `${socketPath}.starting`),
         pid: identity.pid,
     });
     const sockets = new Set<Socket>();
@@ -536,9 +567,9 @@ async function startListener(
         await pauseLockRestoration();
         let idle = false;
         try {
-            idle = activeAttachments === 0
+            idle = activeAttachments === 0 && activeServerOperations === 0
                 && await (options.canShutdown?.() ?? true)
-                && activeAttachments === 0;
+                && activeAttachments === 0 && activeServerOperations === 0;
         } catch {
             idle = false;
         }
@@ -624,10 +655,14 @@ async function startListener(
             options.readyLocation,
             options.readWorkersReady,
             options.readUnavailableWorkers,
+            options.readWorkerHealth,
             options.forwardHostRequest,
+            options.messageSessions,
             options.routeRequest,
             options.listAgents ?? (() => []),
             options.listAgentsWithAvailability,
+            options.readWorkRows,
+            options.backgroundCommands,
             options.readSessionFacts ?? ((sessions) => Promise.resolve(sessions)),
             options.listBackgroundAgents ?? (() => {
                 const agents = options.listAgents?.();
@@ -698,6 +733,7 @@ async function startListener(
             options.storageCleanup,
             options.readNewSessionAgents,
             options.readFolderCustomizations,
+            options.readBackgroundCommandCount,
             options.checkpointStores,
             options.handleExtensionRequest,
             options.annexExtensionCalls,
@@ -707,6 +743,9 @@ async function startListener(
             resolveHostLimits(options.limits),
             options.subscribeSessionShow,
             options.scratchDirectory ?? sessionScratchDir,
+            options.arcOwner,
+            options.readSessionTitles,
+            options.readSessionWorkspace,
         );
     });
     let ownedSocketStat: Stats | undefined;
@@ -740,17 +779,29 @@ async function startListener(
                 lockRestoreRecord!,
                 () => !closing && !shutdownFenced && !restorationPermanentlyStopped,
                 options.log,
+                () => server.listening,
             ).catch(() => {}).finally(() => { lockRestorePending = undefined; });
         }, 1_000);
         lockRestoreTimer.unref();
     };
     try {
-        await prepareSocketDirectory(socketPath);
-        ownedSocketStat = await listenAfterRemovingStaleSocket(
-            server,
-            socketPath,
-            options.lockPath ?? defaultHostLockPath(),
-        );
+        if (process.platform === "win32") {
+            try {
+                await listen(server, socketPath);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+                    throw new Error(`Host pipe is already in use: ${socketPath}`, { cause: error });
+                }
+                throw error;
+            }
+        } else {
+            await prepareSocketDirectory(socketPath);
+            ownedSocketStat = await listenAfterRemovingStaleSocket(
+                server,
+                socketPath,
+                options.lockPath ?? defaultHostLockPath(),
+            );
+        }
         const publish = () => worker === undefined ? createHostLockfile({
             path: options.lockPath ?? defaultHostLockPath(),
             socketPath,
@@ -815,9 +866,10 @@ async function restoreMissingHostLock(
     record: HostLockRecord,
     canRestore: () => boolean,
     log?: (entry: HostLogEntry) => void,
+    listening: () => boolean = () => false,
 ): Promise<void> {
     const owned = ownedSocket;
-    if (owned === undefined) return;
+    if (owned === undefined && process.platform !== "win32") return;
     try {
         if (!canRestore()) return;
         try {
@@ -828,6 +880,8 @@ async function restoreMissingHostLock(
         }
         const ownsSocket = async (): Promise<boolean> => {
             if (!canRestore()) return false;
+            if (process.platform === "win32") return listening() && canRestore();
+            if (owned === undefined) return false;
             const current = await lstat(socketPath);
             return current.isSocket()
                 && current.dev === owned.dev
@@ -909,12 +963,16 @@ function receiveConnection(
     readyLocation: StartHostServerOptions["readyLocation"],
     readWorkersReady: StartHostServerOptions["readWorkersReady"],
     readUnavailableWorkers: StartHostServerOptions["readUnavailableWorkers"],
+    readWorkerHealth: StartHostServerOptions["readWorkerHealth"],
     forwardHostRequest: StartHostServerOptions["forwardHostRequest"],
+    messageSessions: StartHostServerOptions["messageSessions"],
     routeRequest: StartHostServerOptions["routeRequest"],
     listAgents: () =>
         | readonly RegisteredAgentSummary[]
         | Promise<readonly RegisteredAgentSummary[]>,
     listAgentsWithAvailability: StartHostServerOptions["listAgentsWithAvailability"],
+    readWorkRows: StartHostServerOptions["readWorkRows"],
+    backgroundCommands: StartHostServerOptions["backgroundCommands"],
     readSessionFacts: (
         sessions: readonly RegisteredAgentSummary[],
         include: readonly SessionFactName[],
@@ -1016,6 +1074,7 @@ function receiveConnection(
     storageCleanup: StartHostServerOptions["storageCleanup"],
     readNewSessionAgents: StartHostServerOptions["readNewSessionAgents"],
     readFolderCustomizations: StartHostServerOptions["readFolderCustomizations"],
+    readBackgroundCommandCount: StartHostServerOptions["readBackgroundCommandCount"],
     checkpointStores: ((
         destination: string,
     ) => Promise<{
@@ -1030,6 +1089,9 @@ function receiveConnection(
     limits: HostLimits,
     subscribeSessionShow: SessionShowHub["subscribe"] | undefined,
     scratchDirectory: (sessionId: string) => string,
+    arcOwner: HostArcOwner | undefined,
+    readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
+    readSessionWorkspace: import("./session-workspaces.ts").SessionWorkspaceLookup | undefined,
 ): void {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1077,6 +1139,7 @@ function receiveConnection(
     let sentSessionTitle: { readonly title: string | undefined } | undefined;
     const extensionRequests = new Set<AbortController>();
     const extensionRequestIds = new Set<string>();
+    const backgroundCommandCountIds = new Set<string>();
     let pendingBranchId: string | undefined;
 
     const send = (
@@ -1121,6 +1184,7 @@ function receiveConnection(
         }
         extensionRequests.clear();
         extensionRequestIds.clear();
+        backgroundCommandCountIds.clear();
         attachmentClosed?.();
         attachmentClosed = undefined;
         if (pendingBranchId !== undefined) {
@@ -1267,6 +1331,7 @@ function receiveConnection(
             }
             extensionRequests.clear();
             extensionRequestIds.clear();
+            backgroundCommandCountIds.clear();
             void deferredStops.catch(() => []).then((roots) => {
                 for (const rootId of roots) void interactiveAttachments.closeIfReady(rootId).catch(() => undefined);
                 return send({ type: "detached" });
@@ -1314,6 +1379,7 @@ function receiveConnection(
             for (const controller of extensionRequests) controller.abort();
             extensionRequests.clear();
             extensionRequestIds.clear();
+            backgroundCommandCountIds.clear();
             void interactiveAttachments.release(releasedLease, releasedAgentId, releasedClientId, message.policy).then(
                 async ({ remaining, rootsToStop, ignoredLeaseIds }) => {
                     if (rootsToStop.length === 0) {
@@ -1368,6 +1434,44 @@ function receiveConnection(
                 && extensionRequestIds.has(message.request_id)
             ).catch(() => socket.destroy()).finally(() => {
                 extensionRequestIds.delete(message.request_id);
+            });
+            return;
+        }
+        if (message.type === "read_background_command_count") {
+            const countedAgentId = attachedAgentId;
+            if (
+                countedAgentId === undefined
+                || !attachedCapabilities.includes(HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT)
+            ) {
+                finished = true;
+                attachment.detach();
+                attachment = undefined;
+                void send({
+                    type: "protocol_error",
+                    reason: "unsupported_or_invalid_command",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            if (
+                backgroundCommandCountIds.has(message.request_id)
+                || backgroundCommandCountIds.size >= MAX_PENDING_BACKGROUND_COMMAND_COUNTS
+            ) {
+                socket.destroy();
+                return;
+            }
+            backgroundCommandCountIds.add(message.request_id);
+            void send(() => {
+                const count = readBackgroundCommandCount?.(countedAgentId);
+                return {
+                    type: "background_command_count",
+                    request_id: message.request_id,
+                    ...(count === undefined ? {} : { count }),
+                };
+            }, () =>
+                !finished
+                && backgroundCommandCountIds.has(message.request_id)
+            ).catch(() => socket.destroy()).finally(() => {
+                backgroundCommandCountIds.delete(message.request_id);
             });
             return;
         }
@@ -1500,7 +1604,12 @@ function receiveConnection(
     }
 
     async function receiveInitialRequest(line: string): Promise<void> {
-        const request = parseHostRequest(line);
+        const request = parseHostRequestFrame(line);
+        if (request === INVALID_ARC_ENVELOPE) {
+            await send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
         if (request?.type === "attach"
             && request.requested_capabilities?.includes(HOST_CAPABILITY_AGENT_HISTORY_PAGING) !== true) {
             clearDeadline();
@@ -1519,6 +1628,21 @@ function receiveConnection(
             socket.once("close", () => controller.abort());
             void forwardHostRequest(request, send, controller.signal)
                 .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request !== undefined && isArcRequest(request) && arcOwner !== undefined) {
+            clearDeadline();
+            if (isShutdownFenced()) { socket.destroy(); return; }
+            const operationClosed = request.type === "arc_status" ? undefined : operationOpened();
+            try {
+                const response = await executeHostArc(arcOwner, request, () => socket.destroyed, readSessionTitles, readSessionWorkspace);
+                if (response !== undefined && !socket.destroyed) await send(response);
+                if (!socket.destroyed) socket.end();
+            } catch {
+                socket.destroy();
+            } finally {
+                operationClosed?.();
+            }
             return;
         }
         if ((request?.type === "attach" || request?.type === "branch_agent")
@@ -2091,6 +2215,32 @@ function receiveConnection(
             ).then(() => socket.end(), () => socket.destroy());
             return;
         }
+        if (request?.type === "background_commands") {
+            clearDeadline();
+            finished = true;
+            const operationClosed = operationOpened();
+            void Promise.resolve().then(async () => {
+                if (backgroundCommands === undefined) throw new Error("Background commands are unavailable.");
+                return await backgroundCommands(request.request);
+            }).then(
+                (result) => send({ type: "background_commands_result", request_id: request.request_id, result }),
+                () => send({ type: "background_commands_result", request_id: request.request_id, error: "Background commands are unavailable." }),
+            ).then(() => socket.end(), () => socket.destroy()).finally(operationClosed);
+            return;
+        }
+        if (request?.type === "get_work_rows") {
+            clearDeadline();
+            finished = true;
+            if (readWorkRows === undefined) {
+                void send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                    .then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            void readWorkRows(request.session_ids.slice(0, 100))
+                .then((sessions) => send({ type: "work_rows", sessions }))
+                .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
         if (request?.type === "list_agents") {
             clearDeadline();
             finished = true;
@@ -2108,6 +2258,9 @@ function receiveConnection(
                 const rows = listRequest.include === undefined
                     ? pageAgents
                     : await readSessionFacts(pageAgents, listRequest.include);
+                const reasons = (readWorkerHealth?.() ?? []).flatMap((worker) =>
+                    unavailableWorkers.includes(worker.id) && worker.reason !== undefined
+                        ? [{ id: worker.id, reason: worker.reason }] : []);
                 return send({
                     type: "agent_list",
                     agents: rows,
@@ -2116,12 +2269,28 @@ function receiveConnection(
                         : { next_cursor: page.next_cursor }),
                     total: page.total,
                     ...(unavailableWorkers.length === 0 ? {} : { unavailable_workers: unavailableWorkers }),
+                    ...(reasons.length === 0 ? {} : { unavailable_worker_reasons: reasons }),
                 });
             }).then(() => socket.end(), () => socket.destroy());
             return;
         }
         if (isShutdownFenced()) {
             socket.destroy();
+            return;
+        }
+        if (request?.type === "message_sessions") {
+            clearDeadline();
+            finished = true;
+            if (messageSessions === undefined) {
+                void send({ type: "protocol_error", reason: "unsupported_or_invalid_command" })
+                    .then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const operationClosed = operationOpened();
+            void Promise.resolve().then(() => messageSessions(request))
+                .then((results) => send({ type: "message_sessions_result", request_id: request.request_id, results }))
+                .then(() => socket.end(), () => socket.destroy())
+                .finally(operationClosed);
             return;
         }
         if (request?.type === "locate_agent") {

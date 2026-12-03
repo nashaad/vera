@@ -4,6 +4,7 @@ import {
     areaPath,
     axisMoney,
     axisTicks,
+    axisTokens,
     bucketAxisLabel,
     bucketRangeLabel,
     chartBands,
@@ -14,8 +15,9 @@ import {
     nearestIndex,
     niceMax,
     OTHER_KEY,
+    tokenAmount,
 } from "../../clients/annex/chart.ts";
-import type { UsageModelRow } from "../../src/annex/usage-report.ts";
+import type { UsageModelRow, UsageTimelineModel } from "../../src/annex/usage-report.ts";
 
 test("niceMax rounds up to a readable axis step", () => {
     expect(niceMax(0.01)).toBe(0.01);
@@ -83,7 +85,7 @@ test("chartScale centres a single bucket", () => {
 });
 
 test("bucket labels follow the bucket size", () => {
-    const point = { start: "2026-11-10", end: "2026-11-16", spend: 1, byModel: [] };
+    const point = { start: "2026-11-10", end: "2026-11-16", spend: 1, tokens: 20, byModel: [] };
     expect(bucketAxisLabel(point, "day")).toBe("Nov 10");
     expect(bucketAxisLabel(point, "week")).toBe("Nov 10");
     expect(bucketAxisLabel(point, "month")).toBe("Nov 2026");
@@ -92,9 +94,9 @@ test("bucket labels follow the bucket size", () => {
 });
 
 test("month ranges clip to the window and name both years at a boundary", () => {
-    const partial = { start: "2026-11-01", end: "2026-11-19", spend: 1, byModel: [] };
+    const partial = { start: "2026-11-01", end: "2026-11-19", spend: 1, tokens: 20, byModel: [] };
     expect(bucketRangeLabel(partial, "month")).toBe("Nov 1 to Nov 19");
-    const crossYear = { start: "2025-12-29", end: "2026-01-04", spend: 1, byModel: [] };
+    const crossYear = { start: "2025-12-29", end: "2026-01-04", spend: 1, tokens: 20, byModel: [] };
     expect(bucketRangeLabel(crossYear, "week"))
         .toBe("Dec 29, 2025 to Jan 4, 2026");
 });
@@ -141,13 +143,14 @@ function modelRow(
     model: string,
     spend: number,
     kind: UsageModelRow["kind"] = "reported",
+    tokens = 20,
 ): UsageModelRow {
     return {
         provider,
         model,
         calls: 1,
-        inputTokens: 10,
-        outputTokens: 10,
+        inputTokens: tokens - tokens / 10,
+        outputTokens: tokens / 10,
         cachedInputTokens: 0,
         cacheWriteInputTokens: 0,
         spend,
@@ -155,6 +158,15 @@ function modelRow(
         kind,
         tools: [],
     };
+}
+
+function bucketRow(
+    provider: string,
+    model: string,
+    spend: number,
+    tokens: number,
+): UsageTimelineModel {
+    return { provider, model, spend, tokens };
 }
 
 test("chart series list every route and tone only the top three spend", () => {
@@ -165,7 +177,7 @@ test("chart series list every route and tone only the top three spend", () => {
         modelRow("d", "four", 0.5),
         modelRow("u", "unpriced", 0, "unpriced"),
     ];
-    const series = chartSeries(models);
+    const series = chartSeries(models, "spend");
     expect(series.map((row) => [row.key, row.tone])).toEqual([
         ["a/one", "m0"],
         ["b/two", "m1"],
@@ -181,15 +193,19 @@ test("a zero-spend route never takes a tone or adds an Other band", () => {
         modelRow("b", "two", 1),
         modelRow("u", "unpriced", 0, "unpriced"),
     ];
-    expect(chartSeries(models).map((row) => row.tone))
+    expect(chartSeries(models, "spend").map((row) => row.tone))
         .toEqual(["m0", "m1", "rest"]);
     const timeline = [{
         start: "2026-11-10",
         end: "2026-11-10",
         spend: 2,
-        byModel: [{ provider: "a", model: "one", spend: 2 }],
+        tokens: 50,
+        byModel: [
+            bucketRow("a", "one", 2, 20),
+            bucketRow("u", "unpriced", 0, 30),
+        ],
     }];
-    expect(chartBands(timeline, models).bands.map((band) => band.key))
+    expect(chartBands(timeline, models, "spend").bands.map((band) => band.key))
         .toEqual(["a/one", "b/two"]);
 });
 
@@ -205,17 +221,93 @@ test("chart bands draw priced spend only and keep Other coherent", () => {
         start: "2026-11-10",
         end: "2026-11-10",
         spend: 4.5,
+        tokens: 100,
         byModel: [
-            { provider: "a", model: "one", spend: 2 },
-            { provider: "b", model: "two", spend: 1 },
-            { provider: "c", model: "three", spend: 1 },
-            { provider: "d", model: "four", spend: 0.5 },
+            bucketRow("a", "one", 2, 10),
+            bucketRow("b", "two", 1, 10),
+            bucketRow("c", "three", 1, 10),
+            bucketRow("d", "four", 0.5, 10),
+            bucketRow("u", "unpriced", 0, 60),
         ],
     }];
-    const { bands, totals } = chartBands(timeline, models);
+    const { bands, totals } = chartBands(timeline, models, "spend");
     expect(bands.map((band) => band.key))
         .toEqual(["a/one", "b/two", "c/three", OTHER_KEY]);
     expect(bands[3]!.label).toBe("Other (1)");
     expect(bands[3]!.values).toEqual([0.5]);
     expect(totals).toEqual([4.5]);
+});
+
+test("token labels step through k, M and B without repeating a unit", () => {
+    expect(tokenAmount(0)).toBe("0");
+    expect(tokenAmount(999)).toBe("999");
+    expect(tokenAmount(1_000)).toBe("1.0k");
+    expect(tokenAmount(999_949)).toBe("999.9k");
+    expect(tokenAmount(999_950)).toBe("1.0M");
+    expect(tokenAmount(14_280_400_000)).toBe("14.3B");
+});
+
+test("token axis ticks stay short and distinct", () => {
+    expect(axisTicks(niceMax(10)).map(axisTokens)).toEqual(["0", "5", "10"]);
+    expect(axisTicks(niceMax(1_400)).map(axisTokens)).toEqual(["0", "1k", "2k"]);
+    expect(axisTicks(niceMax(4_100_000_000)).map(axisTokens))
+        .toEqual(["0", "2.5B", "5B"]);
+});
+
+const TOKEN_MODELS = [
+    modelRow("a", "one", 5, "reported", 100),
+    modelRow("b", "two", 3, "reported", 900),
+    modelRow("c", "three", 1, "reported", 50),
+    modelRow("d", "four", 0.5, "reported", 10),
+    modelRow("u", "unpriced", 0, "unpriced", 2_000),
+    modelRow("z", "silent", 0, "unpriced", 0),
+];
+
+test("token series sort by tokens and keep a route's spend tone", () => {
+    const series = chartSeries(TOKEN_MODELS, "tokens");
+    expect(series.map((row) => [row.key, row.tone, row.amount])).toEqual([
+        ["u/unpriced", "m3", 2_000],
+        ["b/two", "m1", 900],
+        ["a/one", "m0", 100],
+        ["c/three", "rest", 50],
+        ["d/four", "rest", 10],
+        ["z/silent", "rest", 0],
+    ]);
+});
+
+test("token tones stay distinct when no token leader leads spend", () => {
+    const models = [
+        modelRow("a", "one", 5, "reported", 10),
+        modelRow("b", "two", 3, "reported", 10),
+        modelRow("c", "three", 1, "reported", 10),
+        modelRow("u", "first", 0, "unpriced", 300),
+        modelRow("u", "second", 0, "unpriced", 200),
+        modelRow("u", "third", 0, "unpriced", 100),
+    ];
+    expect(chartSeries(models, "tokens").map((row) => row.tone))
+        .toEqual(["m3", "m4", "m5", "rest", "rest", "rest"]);
+});
+
+test("token bands include unpriced routes and add up to the bucket", () => {
+    const timeline = [{
+        start: "2026-11-10",
+        end: "2026-11-10",
+        spend: 9.5,
+        tokens: 3_060,
+        byModel: [
+            bucketRow("a", "one", 5, 100),
+            bucketRow("b", "two", 3, 900),
+            bucketRow("c", "three", 1, 50),
+            bucketRow("d", "four", 0.5, 10),
+            bucketRow("u", "unpriced", 0, 2_000),
+        ],
+    }];
+    const { bands, totals } = chartBands(timeline, TOKEN_MODELS, "tokens");
+    expect(bands.map((band) => [band.key, band.label, band.values])).toEqual([
+        ["u/unpriced", "u/unpriced", [2_000]],
+        ["b/two", "b/two", [900]],
+        ["a/one", "a/one", [100]],
+        [OTHER_KEY, "Other (2)", [60]],
+    ]);
+    expect(totals).toEqual([3_060]);
 });

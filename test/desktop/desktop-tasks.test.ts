@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
+import { INCLUDED_EXTENSIONS } from "../../clients/desktop/included-extensions.ts";
 import type { TaskCancelMessage, TaskLog, TaskProgress, TaskRunMessage } from "../../clients/desktop/src/tasks/messages.ts";
 import { TaskRunner, type TaskProcess } from "../../clients/desktop/src/tasks/runner.ts";
 import { parseDesktopManifest } from "../../clients/ui/src/extensions/manifest.ts";
@@ -438,7 +439,14 @@ test("@core the shell and the window never name the importer, and the build name
     const core = [...sourcesUnder(DESKTOP_SOURCE), ...sourcesUnder(join(REPOSITORY, "clients", "ui", "src"))];
     expect(core.length).toBeGreaterThan(100);
     for (const file of core) for (const name of names) expect(name.test(readFileSync(file, "utf8")), `${relative(REPOSITORY, file)} ${name}`).toBe(false);
-    const build = readFileSync(join(REPOSITORY, "clients", "desktop", "build.ts"), "utf8");
+    const build = ["build.ts", "task-entries.ts", "included-extensions.ts"]
+        .map((file) => readFileSync(join(REPOSITORY, "clients", "desktop", file), "utf8"))
+        .join("\n");
+    expect(INCLUDED_EXTENSIONS.map((folder) => basename(folder))).toEqual([
+        "vscode-theme-import",
+        "browser-annotate",
+        "local-html-preview",
+    ]);
     expect(build.match(/vscode-theme-import/g)).toHaveLength(1);
     for (const name of [/vera\.vscode-theme-import/, /theme-import\.cjs/, /Vera Theme Import/]) expect(name.test(build)).toBe(false);
 });

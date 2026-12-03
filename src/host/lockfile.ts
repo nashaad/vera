@@ -23,6 +23,7 @@ import {
 } from "../profile-paths.ts";
 import { checkRecordIdentity, processStartStamp } from "./process-identity.ts";
 import { thisProcessBuildId } from "../release/stamp.ts";
+import { windowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
 export const HOST_LOCK_SCHEMA_VERSION = 3;
 
@@ -42,10 +43,22 @@ export interface HostLockRecord {
     readonly start_stamp?: string;
 }
 
+export interface VerifiedHostLock {
+    readonly record: HostLockRecord;
+    readonly identity?: HostIdentity;
+}
+
 export interface HostLockfile {
     publish(): Promise<HostLockRecord>;
     read(): Promise<HostLockRecord | undefined>;
+    readWithIdentity?(): Promise<VerifiedHostLock | undefined>;
     diagnose?(): Promise<HostLockDiagnosis>;
+}
+
+export async function readVerifiedHostLock(lockfile: HostLockfile): Promise<VerifiedHostLock | undefined> {
+    if (lockfile.readWithIdentity !== undefined) return lockfile.readWithIdentity();
+    const record = await lockfile.read();
+    return record === undefined ? undefined : { record };
 }
 
 export interface HostLockDiagnosis {
@@ -95,6 +108,8 @@ export class HostUnresponsiveError extends Error {
 }
 
 export interface HostLockfileOptions {
+    readonly platform?: NodeJS.Platform;
+    readonly pipeOccupied?: (socketPath: string) => Promise<boolean>;
     readonly path?: string;
     readonly socketPath?: string;
     readonly pid?: number;
@@ -164,7 +179,8 @@ export function defaultHostLockPath(home?: string): string {
     return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "host.json");
 }
 
-export function defaultHostSocketPath(home?: string): string {
+export function defaultHostSocketPath(home?: string, platform: NodeJS.Platform = process.platform): string {
+    if (platform === "win32") return windowsPipeName(selectedVeraHome(home), "host");
     return join(veraRuntimeDirectoryIn(selectedVeraHome(home)), "host.sock");
 }
 
@@ -226,10 +242,17 @@ export function createHostLockfile(
             return diagnosis.wedged === true ? undefined : diagnosis.record;
         },
 
+        async readWithIdentity(): Promise<VerifiedHostLock | undefined> {
+            let identity: HostIdentity | undefined;
+            const diagnosis = await diagnose((answer) => { identity = answer; });
+            if (diagnosis.wedged === true || diagnosis.record === undefined || identity === undefined) return undefined;
+            return { record: diagnosis.record, identity };
+        },
+
         diagnose,
     };
 
-    async function diagnose(): Promise<HostLockDiagnosis> {
+    async function diagnose(onIdentity?: (identity: HostIdentity) => void): Promise<HostLockDiagnosis> {
         const serialized = await readLockSource(path);
         if (serialized === undefined) {
             return {};
@@ -249,6 +272,8 @@ export function createHostLockfile(
         }
         const identity = await inspectSocket(socketPath);
         if (identity === undefined) {
+            if ((options.platform ?? process.platform) === "win32"
+                && !await (options.pipeOccupied ?? windowsPipeOccupied)(socketPath)) return {};
             const wedged = isProcessAlive(record.pid)
                 && matchesRecord(record);
             return wedged ? { record, wedged: true } : {};
@@ -269,6 +294,7 @@ export function createHostLockfile(
                 socketPath,
             );
         }
+        onIdentity?.(identity);
         // The answering host supplies the start time the file lacks.
         return startTimeUnreadable
             ? { record: { ...record, started_at: identity.started_at } }

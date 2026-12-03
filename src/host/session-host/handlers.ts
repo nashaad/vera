@@ -1,4 +1,8 @@
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
+import { backgroundCommands as readBackgroundCommands } from "../background-commands.ts";
+import { titlesFromSessionIndex } from "../session-titles.ts";
+import { workspaceFromSessionIndex, type IndexedSessionWorkspace } from "../session-workspaces.ts";
+import { WorkRowBranchCache } from "../work-row-branch.ts";
 import type { HostLog } from "../host-log.ts";
 import type { SessionEndReason } from "../../sdk/hooks.ts";
 import { basename } from "node:path";
@@ -57,6 +61,7 @@ import {
 export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     "findAgent"
     | "readAgentTree"
+    | "readBackgroundCommandCount"
     | "handleExtensionRequest"
     | "readModelSettings"
     | "refreshCatalog"
@@ -64,6 +69,10 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "readNewSessionAgents"
     | "readFolderCustomizations"
     | "listAgents"
+    | "readSessionTitles"
+    | "readSessionWorkspace"
+    | "readWorkRows"
+    | "backgroundCommands"
     | "readSessionFacts"
     | "listBackgroundAgents"
     | "readWorkIndex"
@@ -99,6 +108,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     readonly resumeAgentReserved: (sessionPath: string, ownershipTransfer?: boolean) => Promise<ResidentAgent>;
     readonly findAgentReserved: (agentId: string) => Promise<ResidentAgent | undefined>;
     readonly storedSessionPath: (agentId: string) => Promise<string | undefined>;
+    readonly indexedWorkspace: (agentId: string) => Promise<IndexedSessionWorkspace | null>;
     readonly renameSessionReserved: (agentId: string, name: string | null) => Promise<RenameSessionOutcome>;
     readonly setSessionArchivedReserved: (agentId: string, archived: boolean) => Promise<"updated" | "not_found" | "failed">;
     readonly moveSessionReserved: (agentId: string, request: MoveSessionInput) => Promise<MoveSessionOutcome>;
@@ -140,6 +150,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         modelFailureLedgerPath, storedSessionIndex, storedSessions, eventLogPathForId,
         forgetRestartRecords, recentScheduleRuns, onWorkChanged, hostLog } = options;
     const restoringSessions = options.restoringSessions ?? new Map();
+    const branchCache = new WorkRowBranchCache();
     const resumeSession = (sessionPath: string, ownershipTransfer = false) =>
         resumeOrFind(registry, sessionPath, restoringSessions, ownershipTransfer);
     const resumeSessionReserved = (sessionPath: string, ownershipTransfer = false) =>
@@ -294,6 +305,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         storedSessionPath: async (agentId) =>
             storedSessionPath(agentId, sessionDirectory, await storedSessions),
         readAgentTree: (agentId) => registry.ownedTreeIds(agentId),
+        readBackgroundCommandCount: (agentId) => registry.backgroundCommandCount(agentId),
         handleExtensionRequest: (extensionId, name, payload, signal) =>
             extensions.handleRequest(extensionId, name, payload, signal),
         readModelSettings: (workspace) =>
@@ -308,10 +320,27 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             registry.listNewSessionAgents(workspace),
         readFolderCustomizations: (workspace) =>
             registry.listFolderCustomizations(workspace),
+        readSessionTitles: (ids) => titlesFromSessionIndex(ids, registry, storedSessionIndex, storedSessions),
+        indexedWorkspace: (id) => workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions),
+        readSessionWorkspace: async (id) => (await workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions))?.workspace ?? null,
         listAgents: async () => mergeStoredAndResidentAgents(
             await storedSessions,
             registry.list(),
         ),
+        backgroundCommands: (request) => readBackgroundCommands(registry, request),
+        async readWorkRows(ids) {
+            await storedSessions;
+            const rows: Record<string, import("../protocol.ts").WorkRowFacts> = Object.create(null);
+            await Promise.all(ids.slice(0, 100).map(async (id) => {
+                const entry = registry.agents.get(id);
+                const stored = storedSessionIndex.get(id);
+                if (entry === undefined && stored === undefined) return;
+                const workspace = entry?.agent.workspace ?? stored?.workspace;
+                const branch = workspace === undefined ? undefined : await branchCache.read(workspace);
+                rows[id] = { ...entry?.agent.workRowFacts, ...(branch === undefined ? {} : { branch }) };
+            }));
+            return rows;
+        },
         readSessionFacts: (sessions, include) =>
             enrichSessionsWithFacts(
                 sessions,

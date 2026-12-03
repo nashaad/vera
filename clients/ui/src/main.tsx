@@ -17,6 +17,8 @@ import "./styles/sidebar-foot.css";
 import "./styles/updates.css";
 import "./styles/sidebar-nav.css";
 import "./styles/pages.css";
+import "./styles/arc.css";
+import "./styles/message-all.css";
 import "./styles/transcript.css";
 import "./styles/composer.css";
 import "./styles/slash.css";

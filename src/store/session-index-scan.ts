@@ -163,6 +163,7 @@ async function scanSessionIndexFromFile(path: string, source: FileHandle, repair
                 }
                 if ((fields.message.role !== "user" && fields.message.role !== "assistant" && fields.message.role !== "tool_result")
                     || (fields.message.internal !== undefined && typeof fields.message.internal !== "boolean")
+                    || fields.message.approvalUserTextValid === false
                     || (fields.message.exitCode !== undefined
                         && (fields.message.role !== "tool_result"
                             || !Number.isSafeInteger(fields.message.exitCode)))) {

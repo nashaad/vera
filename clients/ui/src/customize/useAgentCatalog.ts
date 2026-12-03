@@ -25,6 +25,7 @@ export function useAgentCatalog(session: ActiveSession | undefined): AgentCatalo
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const bridge = session?.bridge;
     const agentId = session?.agentId;
+    const pane = session?.pane;
     const send = session?.send;
     const attached = session?.watch.phase === "attached";
 
@@ -35,7 +36,7 @@ export function useAgentCatalog(session: ActiveSession | undefined): AgentCatalo
         setError(undefined);
         const timer = setTimeout(() => setError("The session did not list its agents in time."), CATALOG_TIMEOUT_MS);
         const off = bridge.onEvent((event) => {
-            if (event.type !== "session_frame" || event.pane !== "main" || event.agentId !== agentId) return;
+            if (event.type !== "session_frame" || event.pane !== pane || event.agentId !== agentId) return;
             const reply = parseCatalogLine(event.text);
             if (reply?.type !== "agents" || reply.requestId !== requestId) return;
             clearTimeout(timer);
@@ -46,12 +47,12 @@ export function useAgentCatalog(session: ActiveSession | undefined): AgentCatalo
             clearTimeout(timer);
             off();
         };
-    }, [bridge, agentId, send, attached]);
+    }, [bridge, agentId, pane, send, attached]);
 
     useEffect(() => {
         if (bridge === undefined || agentId === undefined || pending === undefined) return undefined;
         return bridge.onEvent((event) => {
-            if (event.type !== "session_frame" || event.pane !== "main" || event.agentId !== agentId) return;
+            if (event.type !== "session_frame" || event.pane !== pane || event.agentId !== agentId) return;
             const reply = parseCatalogLine(event.text);
             if (reply === undefined || reply.requestId !== pending.requestId) return;
             if (reply.type === "agent_selected") {
@@ -63,7 +64,7 @@ export function useAgentCatalog(session: ActiveSession | undefined): AgentCatalo
                 setPending(undefined);
             }
         });
-    }, [bridge, agentId, pending]);
+    }, [bridge, agentId, pane, pending]);
 
     const select = useCallback((name: string) => {
         if (send === undefined) return;

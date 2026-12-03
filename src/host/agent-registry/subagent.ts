@@ -68,6 +68,7 @@ export function liveWorkerCount(reg: AgentRegistry): number {
 function hostToolRuntime(
     store: SessionStore,
     data: RunHeadlessLoopData,
+    services: RunHeadlessLoopServices,
 ): ToolRuntime {
     const runtime = new ToolRuntime(
         store.header.cwd,
@@ -78,6 +79,7 @@ function hostToolRuntime(
         undefined,
         store.header.parentId !== undefined,
     );
+    runtime.readToolOptions = services.readToolOptions;
     runtime.sessionId = store.header.id;
     runtime.readRoots = store.header.readRoots;
     return runtime;
@@ -160,12 +162,15 @@ export async function runInWorker(reg: AgentRegistry, options: {
                 ? {}
                 : {
                     extensionTools: options.extensionTools,
-                    toolRuntime: hostToolRuntime(store, options.data),
+                    toolRuntime: hostToolRuntime(store, options.data, services),
                 }),
-            onProcessCountChanged: (ownerId, count) => {
+            onProcessCountChanged: (ownerId, count, oldestStartedAt) => {
                 if (ownerId !== store.header.id) return;
+                options.entry.backgroundCommandsChangedAt = Date.now();
                 if (count === 0) delete options.entry.backgroundCommands;
                 else options.entry.backgroundCommands = count;
+                if (count === 0 || oldestStartedAt === undefined) delete options.entry.backgroundCommandsOldestStartedAt;
+                else options.entry.backgroundCommandsOldestStartedAt = oldestStartedAt;
                 reg.notifyRosterChanged();
             },
             onUpdate: (update, ownerId) => {

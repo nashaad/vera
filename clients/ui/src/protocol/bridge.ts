@@ -1,10 +1,15 @@
+import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
+import type { DesktopArcOperation } from "./arc-operations.ts";
+import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
 import type { LayoutState } from "../layout/model.ts";
+import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
 import type { PluginInstallPreview, PluginInstallResult as InstalledPluginResult } from "./plugin-install.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "./assignments.ts";
 import type { IncludedExtensionsResult } from "./included-extensions.ts";
 import type { DesktopFlags, FlagPatch } from "../state/desktopFlags.ts";
 import type { SessionPane } from "./panes.ts";
 import type { SavedPins } from "./pins.ts";
+import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
 import type { ImportedThemeSummary } from "../theme/imported.ts";
@@ -23,6 +28,11 @@ import type {
     StoragePreviewed,
 } from "./storage.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../../shared/git-wire.ts";
+
+export type { DesktopArcOperation } from "./arc-operations.ts";
+export type DesktopArcResult<N extends DesktopArcOperation> =
+    | { readonly ok: true; readonly result: HostArcOperationResults[N] }
+    | { readonly ok: false; readonly code: ArcOperationErrorCode | "result_too_large" | "transport"; readonly message: string };
 
 export type { FileLineChange } from "../../../shared/git-wire.ts";
 
@@ -349,6 +359,7 @@ export type PluginInstallResult =
     | { readonly ok: false; readonly reason: string };
 
 export interface DesktopBridge {
+    arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;
@@ -387,6 +398,7 @@ export interface DesktopBridge {
     // With no folder the host creates a chat, a session that works in a folder of its own.
     // With notesOffer true the session may offer to keep notes; the host fixes that when it creates the session.
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
+    messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
     readModelSettings(workspace?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;
@@ -516,6 +528,9 @@ export interface DesktopBridge {
     // Pinned sessions from the desktop's own directory under the home; none when there is no file.
     loadPins(): Promise<SavedPins>;
     savePins(pins: SavedPins): void;
+    loadSessionTags(): Promise<SavedSessionTags>;
+    updateSessionTag(id: string, field: "color" | "icon", value: SessionTagColor | SessionIcon | undefined): Promise<SavedSessionTags>;
+    showEmojiPanel(): void;
     // The sidebar's own settings, beside pins and the layout; the build's default when there is no file.
     loadSidebarSettings(): Promise<SidebarSettings>;
     saveSidebarSettings(settings: SidebarSettings): void;
@@ -525,6 +540,7 @@ export interface DesktopBridge {
     saveFlags(patch: FlagPatch): Promise<DesktopFlags | undefined>;
     // Tells the shell which commands the window has taken out of its menus.
     reportHiddenCommands(ids: readonly string[]): void;
+    getWindowShown(): boolean | undefined;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
 }
 

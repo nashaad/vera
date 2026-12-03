@@ -34,6 +34,7 @@
   "include": [
     "index.ts",
     "src/**/*.ts",
+    "packages/**/*.ts",
     "python/**/*.ts",
     "clients/tui/**/*.ts",
     "examples/sdk-reviewer/**/*.ts",
@@ -43,6 +44,7 @@
   ],
   "exclude": [
     "python/vera/_bun",
+    "packages/notes",
     "test/desktop",
     "test/annex/syntax-palette.test.ts",
     "test/extensions/notes/syntax-colors.test.ts",

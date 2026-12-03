@@ -12,6 +12,7 @@ import {
 } from "../../src/config.ts";
 import { shippedProviderIds } from "../../src/providers/definitions.ts";
 import { resolveAgentIdentifier } from "./agent-id.ts";
+import { exportLastReply, LastReplyExportError } from "./last-reply.ts";
 import { abortAgentThroughHost, abortPoolAgentThroughHost } from "../../src/host/agent-abort-client.ts";
 import {
     closeAgentThroughHost,
@@ -41,10 +42,13 @@ import type {
 } from "../../src/host/session-import-service.ts";
 import {
     createHostLockfile,
+    inspectHostLockFile,
     HostLockUnreadableError,
     HostUnresponsiveError,
     assertMatchingHostBuild,
     type HostLockRecord,
+    type HostLockfile,
+    type VerifiedHostLock,
 } from "../../src/host/lockfile.ts";
 import {
     forceStopResidentHost,
@@ -56,6 +60,7 @@ import {
 } from "../../src/host/force-stop.ts";
 import { runHostReset as runResidentHostReset, type ResetSystem } from "../../src/host/reset.ts";
 import { cliHostRequester } from "../../src/host/requester.ts";
+import { requestHostStop, type HostStopResult } from "../../src/host/protocol.ts";
 import type { HostRequester } from "../../src/host/requester.ts";
 import { realResetSystem } from "../../src/host/reset-system.ts";
 import type { StopWaitTarget } from "../../src/host/stop-when-idle.ts";
@@ -137,9 +142,14 @@ interface PoolAddOptions {
     readonly onStep?: (step: PoolAdmissionStep) => void;
 }
 import type { TuiStartOptions, TuiStartTarget } from "../tui/main.ts";
+import type { FindOrStartHostOptions } from "../host/launch.ts";
+
+type CliHostLaunch = Pick<FindOrStartHostOptions, "dispatchedHost" | "lockfile">;
 import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } from "./help.ts";
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
+import { runArcCli } from "./arc.ts";
+import type { ArcHostClient } from "../../src/host/arc-client.ts";
 import type { ScheduleOperation } from "../../src/scheduler/types.ts";
 import { runScheduleOperationThroughHost } from "../../src/host/schedule-client.ts";
 import {
@@ -172,6 +182,7 @@ import {
     type LiveProcessReads,
     type LiveProcessRecord,
 } from "../../src/live-process.ts";
+import { inspectWindowsProcesses, type WindowsProcessDoctorReport } from "../windows-process-doctor.ts";
 import {
     diagnoseProviders,
     renderProviderDoctor,
@@ -298,6 +309,7 @@ export interface CliDependencies {
     readonly closeAgent?: (agentId: string) => Promise<CloseAgentResult>;
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
     readonly listAgentPage?: () => Promise<ListedAgentsPage>;
+    readonly arcClient?: (onStoreRecreated?: () => void) => Promise<ArcHostClient>;
     readonly scheduleOperation?: (
         operation: ScheduleOperation,
     ) => Promise<Record<string, unknown>>;
@@ -347,9 +359,13 @@ export interface CliDependencies {
         readonly onWaiting: (waiting: readonly StopWaitTarget[]) => void;
         readonly force?: boolean;
         readonly requester?: HostRequester;
+        readonly reportUnverifiedWindowsWorkers?: boolean;
     }) => Promise<StopWhenIdleOutcome | undefined>;
-    readonly forceStopHost?: () => Promise<ForceStopOutcome | undefined>;
+    readonly forceStopHost?: (options?: { readonly reportUnverifiedWindowsWorkers?: boolean }) => Promise<ForceStopOutcome | undefined>;
     readonly doctor?: () => Promise<VeraDoctorReport>;
+    readonly platform?: NodeJS.Platform;
+    readonly inspectWindowsProcesses?: (home: string) => Promise<WindowsProcessDoctorReport>;
+    readonly requestWindowsPruneStop?: (record: HostLockRecord) => Promise<HostStopResult>;
     readonly prune?: () => Promise<readonly LiveProcessRecord[]>;
     readonly confirmPruneProcess?: (
         process: LiveProcessRecord,
@@ -391,6 +407,7 @@ export interface CliDependencies {
     readonly extensionManager?: Partial<ExtensionManagerOperations>;
     readonly pluginManager?: Partial<PluginManagerOperations>;
     readonly version?: string;
+    readonly hostLockfile?: HostLockfile;
     readonly dispatchToHostRelease?: (
         argv: readonly string[],
     ) => Promise<number | undefined>;
@@ -435,7 +452,7 @@ export async function runCli(
             : `vera: ${rootFlag} can only be used when starting a new session.\n`);
         return 1;
     }
-    const tuiOptions: TuiStartOptions = {
+    let tuiOptions: TuiStartOptions = {
         confirmBusyUpgrade: assumeYes ? () => true : confirmBusyHostUpgrade,
     };
 
@@ -449,7 +466,8 @@ export async function runCli(
         return 0;
     }
 
-    if (args.length > 1 && args.slice(1).some(isHelpFlag)) {
+    const arcFlagEnd = args[0] === "arc" ? args.indexOf("--") : -1;
+    if (args.length > 1 && args.slice(1, arcFlagEnd < 0 ? undefined : arcFlagEnd).some(isHelpFlag)) {
         const commandHelp = renderCommandHelp(args[0]!, helpColumns(output));
         if (commandHelp !== undefined) {
             output.write(commandHelp);
@@ -513,11 +531,22 @@ export async function runCli(
     // The dispatch below reads the host lock, which fails with a bare ENOTDIR when the home is a file.
     const unusableHome = hostHomeProblem();
     if (unusableHome !== undefined) throw unusableHome;
+    let dispatchedHost: VerifiedHostLock | undefined;
     const dispatched = await (dependencies.dispatchToHostRelease
-        ?? ((argv: readonly string[]) => dispatchToHostRelease({ argv })))(originalArgs);
+        ?? ((argv: readonly string[]) => dispatchToHostRelease({
+            argv,
+            lockfile: dependencies.hostLockfile,
+            onHost: (host) => { dispatchedHost = host; },
+        })))(originalArgs);
     if (dispatched !== undefined) {
         return dispatched;
     }
+    const hostLaunch: CliHostLaunch = { dispatchedHost, lockfile: dependencies.hostLockfile };
+    tuiOptions = {
+        ...tuiOptions,
+        ...(dispatchedHost === undefined ? {} : { dispatchedHost }),
+        ...(dependencies.hostLockfile === undefined ? {} : { hostLockfile: dependencies.hostLockfile }),
+    };
 
     if (args.length === 0) {
         await runTui(rootFlag === undefined
@@ -695,11 +724,7 @@ export async function runCli(
         && (args.length === 1 || (args.length === 2 && args[1] === "--all"))
     ) {
         const all = args.length === 2;
-        const listing = dependencies.listAgentPage !== undefined
-            ? await dependencies.listAgentPage()
-            : dependencies.listAgents === undefined
-                ? await listLiveAgentPage()
-                : { agents: await dependencies.listAgents() };
+        const listing = await listCliAgentPage(dependencies);
         const agents = listing.agents;
         const here = workspaceKey(process.cwd());
         output.write(renderAgentList(
@@ -712,7 +737,11 @@ export async function runCli(
         ));
         if ("unavailableWorkers" in listing && listing.unavailableWorkers !== undefined
             && listing.unavailableWorkers.length > 0) {
-            output.write(`Unavailable session processes: ${listing.unavailableWorkers.join(", ")}.\n`);
+            const reasons = "unavailableWorkerReasons" in listing ? listing.unavailableWorkerReasons : undefined;
+            output.write(`Unavailable session processes: ${listing.unavailableWorkers.map((id) => {
+                const reason = reasons?.find((entry) => entry.id === id)?.reason;
+                return reason === undefined ? id : `${id} (${reason})`;
+            }).join(", ")}.\n`);
         }
         return 0;
     }
@@ -722,7 +751,7 @@ export async function runCli(
         && (args.length === 1 || (args.length === 2 && args[1] === "--all"))
     ) {
         const all = args.length === 2;
-        const listing = await (dependencies.listImportableSessions ?? listImportableSessionsFromCli)(
+        const listing = await (dependencies.listImportableSessions ?? ((workspace) => listImportableSessionsFromCli(workspace, hostLaunch)))(
             all ? undefined : process.cwd(),
         );
         if (listing === undefined) {
@@ -739,7 +768,7 @@ export async function runCli(
         && typeof args[1] === "string"
         && args[1].length > 0
     ) {
-        const outcome = await (dependencies.importSession ?? importSessionFromCli)(
+        const outcome = await (dependencies.importSession ?? ((path) => importSessionFromCli(path, hostLaunch)))(
             args[1],
         );
         if (outcome.status === "rejected") {
@@ -752,6 +781,19 @@ export async function runCli(
 
     const exportRequest = parseExportRequest(args);
     if (exportRequest !== undefined) {
+        if (exportRequest.kind === "last_reply") {
+            try {
+                output.write(await exportLastReply(
+                    exportRequest.selector,
+                    () => listCliAgentPage(dependencies),
+                ));
+                return 0;
+            } catch (error) {
+                if (!(error instanceof LastReplyExportError)) throw error;
+                errorOutput.write(`${error.message}\n`);
+                return 1;
+            }
+        }
         const rendered = await (dependencies.exportSession ?? exportSession)(
             exportRequest.sessionPath,
             exportRequest.format,
@@ -843,7 +885,8 @@ export async function runCli(
             errorOutput.write(renderCliUsage());
             return 1;
         }
-        await (dependencies.runStdio ?? runStdioProcess)(target);
+        if (dependencies.runStdio !== undefined) await dependencies.runStdio(target);
+        else await runStdioProcess(target, hostLaunch);
         return 0;
     }
 
@@ -851,6 +894,43 @@ export async function runCli(
         if (args.length !== 1) {
             errorOutput.write(renderCliUsage());
             return 1;
+        }
+        if ((dependencies.platform ?? process.platform) === "win32") {
+            const report = await (dependencies.inspectWindowsProcesses ?? inspectWindowsProcesses)(veraHomeDirectory());
+            for (const record of report.records) output.write(`PID ${record.pid} ${record.kind}: ${record.status}.\n`);
+            for (const issue of report.issues) output.write(`${issue}\n`);
+            if (!report.available) return 1;
+            if (report.hostPid === undefined) {
+                output.write(report.records.length === 0 ? "No recorded Vera processes.\n"
+                    : report.records.some((record) => record.status === "unverified")
+                        ? "Unverified processes were left running.\n"
+                        : report.records.some((record) => record.status === "running")
+                            ? "Recorded processes were left running.\n" : "Stale records were left in place.\n");
+                return report.issues.length === 0 ? 0 : 1;
+            }
+            const confirmed = await (dependencies.confirmHostStop ?? confirmResidentHostStop)(false);
+            if (!confirmed) {
+                output.write("Resident Vera host was left running.\n");
+                return 0;
+            }
+            const lock = await inspectHostLockFile(join(veraRuntimeDirectory(), "host.json"));
+            if (lock.state !== "valid" || report.hostRecord === undefined
+                || lock.record.pid !== report.hostRecord.pid
+                || lock.record.started_at !== report.hostRecord.started_at
+                || lock.record.socket_path !== report.hostRecord.socket_path) {
+                output.write("Resident host identity changed; left it running.\n");
+                return 1;
+            }
+            const result = await (dependencies.requestWindowsPruneStop ?? ((record) => requestHostStop(
+                record.socket_path, record, () => {}, { requester: cliHostRequester("prune") },
+            )))(lock.record);
+            if (result.type === "accepted" || result.type === "stopped") {
+                output.write(`Resident Vera host PID ${report.hostPid} accepted the stop request.\n`);
+            } else {
+                output.write(`Resident Vera host PID ${report.hostPid} did not accept the stop request; left it running.\n`);
+            }
+            if (report.records.some((record) => record.status === "running" || record.status === "unverified")) output.write("Other recorded processes were left running.\n");
+            return result.type === "accepted" || result.type === "stopped" ? 0 : 1;
         }
         const records = (await (dependencies.prune ?? (async () =>
             listLiveProcesses()
@@ -936,7 +1016,10 @@ export async function runCli(
             return 0;
         }
         const report = await (
-            dependencies.doctor ?? diagnoseVeraProcesses
+            dependencies.doctor ?? (() => diagnoseVeraProcesses({
+                ...(dependencies.platform === undefined ? {} : { platform: dependencies.platform }),
+                ...(dependencies.inspectWindowsProcesses === undefined ? {} : { inspectWindows: dependencies.inspectWindowsProcesses }),
+            }))
         )();
         const sockets = await diagnoseDoctorTmuxSockets(dependencies);
         output.write(colorizeVeraDoctor(renderVeraDoctor(report), {
@@ -985,10 +1068,14 @@ export async function runCli(
         );
     }
 
+    if (args[0] === "arc") {
+        return runArcCli(args.slice(1), dependencies.arcClient ?? ((onStoreRecreated) => arcClientOnResidentHost(onStoreRecreated, hostLaunch)), output, errorOutput);
+    }
+
     if (args[0] === "schedule") {
         const code = await runScheduleCli(
             args.slice(1),
-            dependencies.scheduleOperation ?? scheduleOperationOnResidentHost,
+            dependencies.scheduleOperation ?? ((operation) => scheduleOperationOnResidentHost(operation, hostLaunch)),
             output,
         );
         if (code !== 0) errorOutput.write(renderCliUsage());
@@ -1099,7 +1186,8 @@ export async function runCli(
             };
             if (force) {
                 const stopPool = async (): Promise<boolean> => {
-                    if (dependencies.stopHost !== undefined || dependencies.forceStopHost !== undefined) return false;
+                    if ((dependencies.platform ?? process.platform) === "win32"
+                        || dependencies.stopHost !== undefined || dependencies.forceStopHost !== undefined) return false;
                     const pool = await forceStopPool(veraHomeDirectory());
                     if (pool === undefined) return false;
                     if (pool.hostPid !== undefined) {
@@ -1117,12 +1205,15 @@ export async function runCli(
                 try {
                     cut = await (dependencies.stopHost ?? stopResidentHostWhenIdle)({
                         onWaiting, force: true, requester: cliHostRequester("host stop --force"),
+                        reportUnverifiedWindowsWorkers: true,
                     });
                 } catch (error) {
                     if (await stopPool()) return 0;
                     throw error;
                 }
                 if (cut !== undefined && !cutNeedsSignal(cut)) {
+                    const workers = renderUnverifiedWorkers(cut);
+                    if (workers !== undefined) { output.write(workers.text); return workers.exitCode; }
                     const rendered = cut.endedBy === "stopped"
                         ? {
                             text: `Stopped resident Vera host PID ${cut.pid} after cutting its running turns.\n`,
@@ -1140,23 +1231,23 @@ export async function runCli(
                 output.write(cutFallbackNotice(cut));
                 const outcome = await (
                     dependencies.forceStopHost ?? forceStopResidentHost
-                )();
+                )({ reportUnverifiedWindowsWorkers: true });
                 if (outcome === undefined) {
                     output.write("No resident Vera host is recorded.\n");
                     return 0;
                 }
-                const rendered = renderForceStopOutcome(outcome);
+                const rendered = renderUnverifiedWorkers(outcome) ?? renderForceStopOutcome(outcome);
                 output.write(rendered.text);
                 return rendered.exitCode;
             }
             const outcome = await (
                 dependencies.stopHost ?? stopResidentHostWhenIdle
-            )({ onWaiting, requester: cliHostRequester("host stop") });
+            )({ onWaiting, requester: cliHostRequester("host stop"), reportUnverifiedWindowsWorkers: true });
             if (outcome === undefined) {
                 output.write("No resident Vera host is running.\n");
                 return 0;
             }
-            const rendered = renderStopWhenIdleOutcome(outcome);
+            const rendered = renderUnverifiedWorkers(outcome) ?? renderStopWhenIdleOutcome(outcome);
             output.write(rendered.text);
             return rendered.exitCode;
         } catch (error) {
@@ -1177,7 +1268,7 @@ export async function runCli(
     }
 
     if (args[0] === "boot" && args.slice(1).every((flag) => flag === "--json")) {
-        return runBoot(args.includes("--json"), output, errorOutput);
+        return runBoot(args.includes("--json"), output, errorOutput, hostLaunch);
     }
 
     if (
@@ -1361,25 +1452,38 @@ export async function runHostlessPrint(request: {
     };
 }
 
+async function arcClientOnResidentHost(onStoreRecreated: (() => void) | undefined, launch: CliHostLaunch): Promise<ArcHostClient> {
+    const { findOrStartResidentHost } = await import("../host/launch.ts");
+    const { createArcHostClient } = await import("../../src/host/arc-client.ts");
+    let verified: VerifiedHostLock | undefined;
+    const host = await findOrStartResidentHost({ ...launch, onVerifiedHost: (value) => { verified = value; } });
+    return createArcHostClient(host.socket_path, {
+        onStoreRecreated,
+        initialCapabilities: verified?.identity === undefined ? undefined : verified.identity.capabilities ?? null,
+    });
+}
+
 async function scheduleOperationOnResidentHost(
     operation: ScheduleOperation,
+    launch: CliHostLaunch,
 ): Promise<Record<string, unknown>> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return runScheduleOperationThroughHost(host.socket_path, operation);
 }
 
-async function importSessionFromCli(path: string): Promise<SessionImportOutcome> {
+async function importSessionFromCli(path: string, launch: CliHostLaunch): Promise<SessionImportOutcome> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return importSessionThroughHost(host.socket_path, path);
 }
 
 async function listImportableSessionsFromCli(
     workspace: string | undefined,
+    launch: CliHostLaunch,
 ): Promise<ImportableSessionListing | undefined> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const host = await findOrStartResidentHost();
+    const host = await findOrStartResidentHost(launch);
     return listImportableSessionsThroughHost(host.socket_path, workspace);
 }
 
@@ -1458,14 +1562,17 @@ function renderForceStopOutcome(outcome: ForceStopOutcome): StopRendering {
     });
     switch (outcome.endedBy) {
         case "sigterm":
+            if (process.platform === "win32") return { text: `Stopped resident Vera host PID ${outcome.pid}.\n`, exitCode: 0 };
             return stopped("SIGTERM");
         case "sigkill":
+            if (process.platform === "win32") return stopped("process tree stopped");
             return stopped("killed after it ignored SIGTERM");
         case "already_dead":
             return clearedExitedHostLockfile(outcome);
         case "not_ours":
             return clearedStaleLockfile(outcome);
         case "survived":
+            if (process.platform === "win32") return { text: `Resident Vera host PID ${outcome.pid} is still running after the tree stop.\n`, exitCode: 1 };
             return {
                 text: `Resident Vera host PID ${outcome.pid} is still running`
                     + " after SIGKILL, which means it is stuck in the kernel."
@@ -1490,6 +1597,7 @@ function cutNeedsSignal(outcome: StopWhenIdleOutcome): boolean {
 
 function cutFallbackNotice(outcome: StopWhenIdleOutcome): string {
     const pid = outcome.pid === undefined ? "" : ` PID ${outcome.pid}`;
+    if (process.platform === "win32") return `Checking resident Vera host${pid} before stopping it.\n`;
     switch (outcome.endedBy) {
         case "unsupported":
             return `Resident Vera host${pid} is a build that cannot cut its turns. Sending it the stop signal.\n`;
@@ -1498,6 +1606,15 @@ function cutFallbackNotice(outcome: StopWhenIdleOutcome): string {
         default:
             return `Resident Vera host${pid} did not answer the cut request. Sending it the stop signal.\n`;
     }
+}
+
+function renderUnverifiedWorkers(outcome: StopWhenIdleOutcome): StopRendering | undefined {
+    if (outcome.unverifiedWorkerPids === undefined || outcome.unverifiedWorkerPids.length === 0) return undefined;
+    return {
+        text: `Stopped resident Vera host PID ${outcome.pid}.\n`
+            + outcome.unverifiedWorkerPids.map((pid) => `Session process PID ${pid}: left running, not verified.\n`).join(""),
+        exitCode: 1,
+    };
 }
 
 function renderStopWhenIdleOutcome(outcome: StopWhenIdleOutcome): StopRendering {
@@ -1514,6 +1631,7 @@ function renderStopWhenIdleOutcome(outcome: StopWhenIdleOutcome): StopRendering 
                 exitCode: 1,
             };
         case "no_answer":
+            if (process.platform === "win32" && outcome.pid !== undefined) return { text: `${unverifiedHostMessage({ pid: outcome.pid })}\n`, exitCode: 1 };
             return {
                 text: `Resident Vera host PID ${outcome.pid} did not answer the stop request, so it was left running.`
                     + " Run 'vera host stop --force' to stop it now and cut its running turns.\n",
@@ -1595,21 +1713,36 @@ export function renderImportOutcome(
     return `${lead}\nResume it with: vera resume ${outcome.sessionId}\n`;
 }
 
-function parseExportRequest(
-    args: readonly string[],
-): { readonly sessionPath: string; readonly format: SessionExportFormat } | undefined {
-    if (args[0] !== "export" || typeof args[1] !== "string" || args[1].length === 0) {
+interface TranscriptExportRequest {
+    readonly kind: "transcript";
+    readonly sessionPath: string;
+    readonly format: SessionExportFormat;
+}
+
+interface LastReplyExportRequest {
+    readonly kind: "last_reply";
+    readonly selector: string;
+}
+
+type ExportRequest = TranscriptExportRequest | LastReplyExportRequest;
+
+function parseExportRequest(args: readonly string[]): ExportRequest | undefined {
+    if (args[0] !== "export" || typeof args[1] !== "string"
+        || args[1].length === 0 || args[1].startsWith("--")) {
         return undefined;
     }
     if (args.length === 2) {
-        return { sessionPath: args[1], format: "markdown" };
+        return { kind: "transcript", sessionPath: args[1], format: "markdown" };
+    }
+    if (args.length === 3 && args[2] === "--last-reply") {
+        return { kind: "last_reply", selector: args[1] };
     }
     if (
         args.length === 4
         && args[2] === "--format"
         && (args[3] === "markdown" || args[3] === "json")
     ) {
-        return { sessionPath: args[1], format: args[3] };
+        return { kind: "transcript", sessionPath: args[1], format: args[3] };
     }
     return undefined;
 }
@@ -1815,6 +1948,12 @@ async function listLiveAgents(): Promise<readonly RegisteredAgentSummary[]> {
 async function listLiveAgentPage(): Promise<ListedAgentsPage> {
     const host = await readPairedLiveHost();
     return host === undefined ? { agents: [] } : await listAgentPageThroughHost(host.socket_path);
+}
+
+async function listCliAgentPage(dependencies: CliDependencies): Promise<ListedAgentsPage> {
+    if (dependencies.listAgentPage !== undefined) return await dependencies.listAgentPage();
+    if (dependencies.listAgents !== undefined) return { agents: await dependencies.listAgents() };
+    return await listLiveAgentPage();
 }
 
 async function abortLiveAgent(agentId: string): Promise<void | "no_turn"> {
@@ -2261,6 +2400,7 @@ async function diagnoseDoctorTmuxSockets(
     if (dependencies.tmuxSockets !== undefined) {
         return dependencies.tmuxSockets();
     }
+    if (dependencies.platform === "win32") return diagnoseTmuxSockets({ platform: "win32" });
     if (dependencies.doctor !== undefined) {
         return { healthy: true, directory: "", sockets: [] };
     }
@@ -2327,6 +2467,10 @@ export function cliRequiresMigratedHome(args: readonly string[]): boolean {
 
 export async function runCliEntrypoint(): Promise<void> {
     const args = process.argv.slice(2);
+    if (args[0] === "arc") {
+        const { handleArcPipeErrors } = await import("./arc-format.ts");
+        handleArcPipeErrors();
+    }
     if (args[0] === RELAUNCH_RESTORE_ARG) {
         const launcherKey = args[1];
         if (args.length !== 2 || launcherKey !== String(process.ppid) || !/^[0-9]+$/.test(launcherKey)) {
@@ -2357,26 +2501,35 @@ if (import.meta.main) {
     await runCliEntrypoint();
 }
 
+interface BootCliDependencies {
+    readonly input?: NodeJS.ReadableStream;
+    readonly findOrStartHost?: typeof import("../host/launch.ts").findOrStartResidentHost;
+    readonly readAnnexUrl?: typeof import("../../src/annex/host-client.ts").readAnnexUrlThroughHost;
+}
+
 // Runs the startup check and starts the host. A GUI runs 'vera boot --json' first and draws the box from its lines.
-async function runBoot(
+export async function runBoot(
     json: boolean,
     output: { write(text: string): unknown },
     errorOutput: { write(text: string): unknown },
+    launch: CliHostLaunch,
+    dependencies: BootCliDependencies = {},
 ): Promise<number> {
-    const { findOrStartResidentHost } = await import("../host/launch.ts");
+    const findOrStartResidentHost = dependencies.findOrStartHost ?? (await import("../host/launch.ts")).findOrStartResidentHost;
     const { renderBootBox } = await import("../../src/host/boot.ts");
     const line = (value: Record<string, unknown>): void => { output.write(`${JSON.stringify(value)}\n`); };
     let stdinLines: AsyncIterator<string> | undefined;
     const readStdinLine = async (): Promise<string | undefined> => {
         if (stdinLines === undefined) {
             const { createInterface } = await import("node:readline");
-            stdinLines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+            stdinLines = createInterface({ input: dependencies.input ?? process.stdin })[Symbol.asyncIterator]();
         }
         const next = await stdinLines.next();
         return next.done === true ? undefined : next.value;
     };
     try {
         const host = await findOrStartResidentHost({
+            ...launch,
             requester: cliHostRequester("boot"),
             boot: json
                 ? {
@@ -2385,17 +2538,18 @@ async function runBoot(
                     onWaiting: (pid) => line({ type: "waiting", holder_pid: pid ?? null }),
                     render: () => {},
                     confirm: async (question) => {
-                        const stopAnsweringHost = question.id === "stop_answering_host";
                         line({ type: "question", id: question.id, text: question.text });
-                        return parseBootAnswer(await readStdinLine(), stopAnsweringHost);
+                        const answer = await readStdinLine();
+                        if (answer === undefined && question.id === "keep_fresh_runtime") return true;
+                        return parseBootAnswer(answer, question.id === "stop_answering_host");
                     },
                 }
                 : { full: true, render: (checks) => { output.write(renderBootBox(checks)); } },
         });
         if (json) {
             // A GUI outside the Linux side of WSL cannot open the socket, but can reach the annex over localhost.
-            const { readAnnexUrlThroughHost } = await import("../../src/annex/host-client.ts");
-            const annex = await readAnnexUrlThroughHost(host.socket_path).catch(() => undefined);
+            const readAnnexUrl = dependencies.readAnnexUrl ?? (await import("../../src/annex/host-client.ts")).readAnnexUrlThroughHost;
+            const annex = await readAnnexUrl(host.socket_path).catch(() => undefined);
             line({
                 type: "ready", pid: host.pid, socket_path: host.socket_path, build_id: host.build_id ?? null,
                 annex_url: annex !== undefined && "url" in annex ? annex.url : null,
@@ -2414,7 +2568,7 @@ async function runBoot(
 
 // A GUI answers a question with one line: yes, no, or {"answer": true|false}.
 export function parseBootAnswer(text: string | undefined, requireYes = false): boolean {
-    if (text === undefined) return !requireYes;
+    if (text === undefined) return false;
     const trimmed = text.trim();
     try {
         const value = JSON.parse(trimmed) as unknown;

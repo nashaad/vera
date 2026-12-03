@@ -3,6 +3,7 @@ import {
     type ProviderCatalogCacheOptions,
     readProviderCatalogSnapshot,
 } from "./catalog-cache.ts";
+import type { ProviderCatalog } from "./catalog-shape.ts";
 import type { SuggestedModel } from "./supported-models.ts";
 
 /**
@@ -94,14 +95,18 @@ export function withCachedWindows(
 export function cachedProviderModels(
     providers: readonly string[],
     known: readonly SuggestedModel[],
-    options: ProviderCatalogCacheOptions = {},
+    options: ProviderCatalogCacheOptions & {
+        readonly acceptSnapshot?: (provider: string, snapshot: ProviderCatalog) => boolean;
+    } = {},
 ): readonly SuggestedModel[] {
     const seen = new Set(known.map((model) => `${model.provider}/${model.model}`));
     const discovered = new Set(listDiscoveredProviders(options));
     const added: SuggestedModel[] = [];
     for (const provider of providers) {
         if (!discovered.has(provider)) continue;
-        for (const model of readProviderCatalogSnapshot(provider, options).models) {
+        const snapshot = readProviderCatalogSnapshot(provider, options);
+        if (options.acceptSnapshot?.(provider, snapshot) === false) continue;
+        for (const model of snapshot.models) {
             const id = `${provider}/${model.id}`;
             if (seen.has(id)) continue;
             seen.add(id);

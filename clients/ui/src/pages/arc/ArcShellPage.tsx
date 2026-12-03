@@ -1,0 +1,197 @@
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { ViewEnvContext } from "../../views/env.tsx";
+
+import type { Route } from "../routes.ts";
+import { ArcDesktopProvider } from "./ArcDesktop.tsx";
+import { LiveProjects } from "./LiveProjects.tsx";
+import { LiveTasks } from "./LiveTasks.tsx";
+import { ArcProjectsPage } from "./ProjectsPage.tsx";
+import { ArcTaskPage } from "./TaskPage.tsx";
+import { ArcTasksPage } from "./TasksPage.tsx";
+import type { ArcTaskListOptions } from "./TaskFilters.tsx";
+import { ArcTodosPage } from "./TodosPage.tsx";
+import type { ArcSource } from "./arc-source.ts";
+import { ArcCreatedTaskContext } from "./create-focus.ts";
+import { notifySavedFilters, type ArcSavedFilterSource } from "./saved-filters.ts";
+import { openSavedTaskView, savedTaskInput, type OpenedSavedTaskView } from "./saved-task-view.ts";
+import { useArcSources, type ArcSources } from "./sources.tsx";
+import type { ArcDisplaySettings, ArcTodosPageSource } from "./types.ts";
+import { useArcDisplay } from "./use-arc-display.ts";
+
+interface TasksViewProps {
+    readonly onOpenTask: (id: string) => void;
+    readonly source?: ArcSavedFilterSource;
+    readonly arc?: ArcSource;
+    readonly saved?: OpenedSavedTaskView;
+}
+
+function TasksView({ onOpenTask, source, arc, saved }: TasksViewProps) {
+    const [display, setDisplay] = useArcDisplay("tasks", saved?.display);
+    const saveFilter = source === undefined ? undefined : async (name: string, filter: ArcTaskListOptions, view: ArcDisplaySettings): Promise<void> => {
+        const input = savedTaskInput(name, filter, view);
+        const savedFilter = await source.createSavedFilter(input);
+        document.dispatchEvent(new CustomEvent("arc-saved-filter-created", { detail: { source, savedFilter } }));
+        notifySavedFilters(source);
+    };
+    return <>
+        {arc ? <LiveTasks
+            source={arc}
+            display={display}
+            onDisplayChange={setDisplay}
+            onOpenTask={onOpenTask}
+            onSaveFilter={saveFilter}
+            initialFilter={saved?.filter}
+        /> : <ArcTasksPage
+            rows={{ state: "unknown" }}
+            display={display}
+            onDisplayChange={setDisplay}
+            onOpenTask={onOpenTask}
+            onSaveFilter={saveFilter}
+            initialFilter={saved?.filter}
+        />}
+    </>;
+}
+
+interface SavedTasksProps {
+    readonly id: number;
+    readonly source?: ArcSavedFilterSource;
+    readonly arc?: ArcSource;
+    readonly onOpenTask: (id: string) => void;
+}
+
+function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
+    const [state, setState] = useState<{ value?: OpenedSavedTaskView; error?: string }>({});
+    useEffect(() => {
+        let current = true;
+        if (source === undefined) {
+            setState({ error: "Saved filters are not available." });
+        } else {
+            setState({});
+            void source.getSavedFilter(id).then((saved) => {
+                if (!current) return;
+                if (saved === null) {
+                    setState({ error: "Saved filter not found." });
+                    notifySavedFilters(source, id);
+                    return;
+                }
+                try {
+                    const value = openSavedTaskView(saved);
+                    if (arc !== undefined && value.filter.staleAfterMs !== undefined) {
+                        throw new Error("This saved filter contains criteria or display settings that this page cannot use.");
+                    }
+                    setState({ value });
+                } catch (cause) {
+                    setState({ error: cause instanceof Error ? cause.message : "Could not open the saved filter." });
+                }
+            }, (cause: unknown) => {
+                if (current) setState({ error: cause instanceof Error ? cause.message : "Could not open the saved filter." });
+            });
+        }
+        return () => {
+            current = false;
+        };
+    }, [id, source, arc]);
+    if (state.value !== undefined) {
+        return <TasksView onOpenTask={onOpenTask} source={source} arc={arc} saved={state.value} />;
+    }
+    return <div className="arc-page-scroll">
+        <main className="arc-page">
+            <h1>Tasks</h1>
+            <div className="arc-empty" role={state.error === undefined ? "status" : "alert"}>
+                {state.error ?? "Loading saved filter..."}
+            </div>
+        </main>
+    </div>;
+}
+
+function Projects({ source }: { readonly source?: ArcSource }) {
+    const [display, setDisplay] = useArcDisplay("projects");
+    if (source) return <LiveProjects source={source} display={display} onDisplayChange={setDisplay} />;
+    return <ArcProjectsPage rows={{ state: "unknown" }} display={display} onDisplayChange={setDisplay} />;
+}
+
+function Todos({ source }: { readonly source?: ArcTodosPageSource }) {
+    const [display, setDisplay] = useArcDisplay("todos");
+    return <ArcTodosPage
+        rows={{ state: "unknown" }}
+        source={source}
+        display={display}
+        onDisplayChange={setDisplay}
+    />;
+}
+
+function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; readonly sources: ArcSources; readonly onOpenTask: (id: string) => void }) {
+    if (route.kind === "arcTasks") {
+        if (route.savedFilterId !== undefined) {
+            return <SavedTasks key={route.savedFilterId} id={route.savedFilterId} source={sources.savedFilters} arc={sources.arc} onOpenTask={onOpenTask} />;
+        }
+        return <TasksView onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc} />;
+    }
+    if (route.kind === "arcProjects") return <Projects source={sources.arc} />;
+    if (route.kind === "arcTodos") return <Todos source={sources.todos} />;
+    if (route.kind === "arcTask") {
+        if (sources.arc) return <ArcTaskPage key={route.taskId} taskRef={route.taskId} source={sources.arc} onOpenTask={onOpenTask} />;
+        return <div className="arc-page-scroll">
+            <main className="arc-page">
+                <h1>Task</h1>
+                <div className="arc-empty" role="status">Task data is not loaded.</div>
+            </main>
+        </div>;
+    }
+    return null;
+}
+
+export function ArcShellPage({ route, onOpenTask }: { readonly route: Route; readonly onOpenTask: (id: string) => void }) {
+    const sources = useArcSources();
+    const availability = sources.availability;
+    const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
+    const [readySource, setReadySource] = useState<ArcSource>();
+    const pendingFocus = useRef<{ id: string; active: Element | null } | null>(null);
+    const destination = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const pending = pendingFocus.current;
+        if (!pending || route.kind !== "arcTask") return;
+        pendingFocus.current = null;
+        if (route.taskId !== pending.id) return;
+        const active = document.activeElement;
+        if (active === pending.active || (active === document.body && !pending.active?.isConnected)) {
+            const main = destination.current?.querySelector<HTMLElement>("main");
+            if (main) {
+                main.tabIndex = -1;
+                main.focus();
+            }
+        }
+    }, [route]);
+    useEffect(() => {
+        if (availability?.state === "ready") setReadySource(sources.arc);
+    }, [availability?.state, sources.arc]);
+    const waiting = sources.arc !== undefined && availability?.state !== "ready";
+    const retainRoute = !waiting || readySource === sources.arc;
+    const reason = !starting && availability?.state === "unavailable" ? availability.reason : undefined;
+    const label = route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? "Projects"
+        : route.kind === "arcTodos" ? "Todos" : "Task";
+    const pending = route.kind === "arcTask" ? "Task data is not loaded."
+        : route.kind === "arcTasks" && route.savedFilterId !== undefined ? "Loading saved filter..."
+            : `${label} not loaded.`;
+    return <ArcDesktopProvider><ArcCreatedTaskContext.Provider value={(id, focus) => {
+        pendingFocus.current = focus ? { id, active: document.activeElement } : null;
+        onOpenTask(id);
+    }}><div className="arc-desktop" style={{ display: "contents" }}>
+        {sources.storeRecreatedAt ? <div className="session-notice session-notice-warning" role="status">
+            <span>The Arc store was missing. A new empty store was created at {sources.storeRecreatedAt}.</span>{" "}
+            <button type="button" className="ghost-btn" onClick={sources.dismissStoreNotice}>Dismiss</button>
+        </div> : null}
+        {waiting ? <div className="arc-page-scroll"><main className="arc-page">
+            <h1>{label}</h1>
+            <div className="arc-empty" role={reason ? "alert" : "status"}>
+                {starting ? "Starting the host..." : reason ?? pending}
+            </div>
+        </main></div> : null}
+        {retainRoute ? <div hidden={waiting} style={waiting ? undefined : { display: "contents" }}>
+            <div ref={destination} style={{ display: "contents" }}>
+                <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />
+            </div>
+        </div> : null}
+    </div></ArcCreatedTaskContext.Provider></ArcDesktopProvider>;
+}

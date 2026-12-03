@@ -11,7 +11,7 @@ const LISTING = {
     type: "new_session_agents",
     starts_on: "default",
     agents: [
-        { name: "default", scope: "extension", writable: false },
+        { name: "default", scope: "system", writable: false },
         { name: "plan", scope: "project", writable: true, description: "Plans before it edits", posture: "readonly" },
     ],
     notices: ["Skipped broken.md"],
@@ -23,7 +23,7 @@ describe("the host's answer", () => {
             ok: true,
             startsOn: "default",
             agents: [
-                { name: "default", scope: "extension", writable: false },
+                { name: "default", scope: "system", writable: false },
                 { name: "plan", scope: "project", writable: true, description: "Plans before it edits", posture: "readonly" },
             ],
             notices: ["Skipped broken.md"],

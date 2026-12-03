@@ -11,22 +11,23 @@ interface PageLinks {
     readonly retainedAnnex: AnnexPagesAnswer | undefined;
     readonly suspended: boolean;
     readonly generation: number;
+    readonly annexFailure: string | undefined;
     readonly open: (link: AnnexLink) => void;
 }
 
-const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, suspended: false, generation: 0, open: () => undefined });
+const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, annexFailure: undefined, suspended: false, generation: 0, open: () => undefined });
 
 export function usePageLinks(): PageLinks {
     return useContext(PageLinksContext);
 }
 
 // Lets text anywhere in the window open a page of the host's annex inside the window.
-export function PageLinksProvider({ annex, suspended = false, generation = 0, children }: { readonly annex: AnnexPagesAnswer | undefined; readonly suspended?: boolean; readonly generation?: number; readonly children: ReactNode }) {
+export function PageLinksProvider({ annex, annexFailure, suspended = false, generation = 0, children }: { readonly annex: AnnexPagesAnswer | undefined; readonly annexFailure?: string | undefined; readonly suspended?: boolean; readonly generation?: number; readonly children: ReactNode }) {
     const workbench = useWorkbench();
     const latest = useRef(workbench);
     latest.current = workbench;
     const open = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path), []);
-    const value = useMemo(() => ({ annex: suspended ? undefined : annex, retainedAnnex: suspended ? annex : undefined, suspended, generation, open }), [annex, suspended, generation, open]);
+    const value = useMemo(() => ({ annex: suspended ? undefined : annex, retainedAnnex: suspended ? annex : undefined, annexFailure, suspended, generation, open }), [annex, annexFailure, suspended, generation, open]);
     return <PageLinksContext.Provider value={value}>{children}</PageLinksContext.Provider>;
 }
 

@@ -36,6 +36,7 @@ interface SourceModel {
     readonly thinking_support?: boolean;
     readonly pricing?: ModelPricing;
     readonly default_level?: string;
+    readonly levels_known?: boolean;
     readonly levels?: readonly ReasoningLevel[];
 }
 
@@ -207,6 +208,7 @@ function parseModel(value: unknown): SourceModel | undefined {
         || !optionalType(model.image_support, "boolean")
         || !optionalType(model.thinking_support, "boolean")
         || !optionalType(model.default_level, "string")
+        || !optionalType(model.levels_known, "boolean")
         || (model.levels !== undefined
             && (!Array.isArray(model.levels)
                 || !model.levels.every(isReasoningLevel)))) {

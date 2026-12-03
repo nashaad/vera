@@ -136,6 +136,9 @@ function latestModelRequest(
             if (value.sessionId !== sessionId) {
                 continue;
             }
+            if (value.messages === undefined) {
+                throw new Error(`No saved model request for session ${sessionId}. One is saved when a turn ends.`);
+            }
             if (!isLoggedModelRequest(value)) {
                 throw new Error(`${path} contains an invalid model request`);
             }
@@ -203,6 +206,7 @@ function isModelMessage(value: unknown): value is ModelMessage {
     }
     if (value.role === "user") {
         return (value.internal === undefined || typeof value.internal === "boolean")
+            && (value.approvalUserText === undefined || typeof value.approvalUserText === "string")
             && (value.compactionBarrier === undefined
                 || typeof value.compactionBarrier === "boolean")
             && (value.arrivedDuringTurn === undefined

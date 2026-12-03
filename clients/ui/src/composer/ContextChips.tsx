@@ -1,5 +1,7 @@
 import { BranchIcon, FolderIcon, LaptopIcon } from "../components/Icons.tsx";
 import { CHAT_FOLDER_LABEL, folderName } from "../protocol/sessionGroups.ts";
+import { deviceLabel } from "../pages/devices.ts";
+import { uiPlatform } from "../session/windows-paths.ts";
 import { ChatFolderChip, type ChatFolderChipProps } from "./ChatFolderChip.tsx";
 import { FolderPicker, type FolderPickerActions } from "./FolderPicker.tsx";
 import { FOLDER_MISSING_TITLE } from "./rules.ts";
@@ -7,6 +9,7 @@ import { FOLDER_MISSING_TITLE } from "./rules.ts";
 export const NO_FOLDER_LABEL = "No folder";
 
 export interface ContextChipsProps {
+    readonly platform?: string;
     readonly folder: string | undefined;
     readonly branch: string | undefined;
     // A chat names no folder; its chip says Chat and shows no path.
@@ -19,12 +22,12 @@ export interface ContextChipsProps {
     readonly move?: ChatFolderChipProps;
 }
 
-export function ContextChips({ folder, branch, chat = false, missing = false, picker, move }: ContextChipsProps) {
+export function ContextChips({ platform = uiPlatform(), folder, branch, chat = false, missing = false, picker, move }: ContextChipsProps) {
     return (
         <div className="context-chips">
             <span className="chip">
                 <LaptopIcon className="chip-icon" />
-                This Mac
+                {deviceLabel(platform)}
             </span>
             {picker !== undefined ? (
                 <FolderPicker

@@ -1,6 +1,7 @@
 import { LOCATION_TITLES, LOCATIONS, type LocationId } from "../layout/model.ts";
 import { findContainer, findView, type ResolvedLayout } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 import { LAYOUT_COMMANDS } from "./layout-commands.ts";
 
 export type MenuEntry =
@@ -14,6 +15,7 @@ export type MenuEntry =
         readonly disabled?: boolean;
         // A right-hand note, such as a setting's current value.
         readonly hint?: string;
+        readonly swatch?: string;
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };
@@ -69,10 +71,9 @@ export function viewMenu(layout: ResolvedLayout, viewId: string): readonly MenuE
 export function containerMenu(layout: ResolvedLayout, containerId: string): readonly MenuEntry[] {
     const container = findContainer(layout, containerId);
     if (container === undefined) return [];
-    const entries: MenuEntry[] = [
-        item(`Hide ${container.title}`, LAYOUT_COMMANDS.containerHide, { container: container.id }),
-        SEPARATOR,
-    ];
+    const entries: MenuEntry[] = [item(`Hide ${container.title}`, LAYOUT_COMMANDS.containerHide, { container: container.id })];
+    if (container.id === CORE_CONTAINERS.chat) return entries;
+    entries.push(SEPARATOR);
     for (const location of LOCATIONS) {
         entries.push(item(
             `Move to ${LOCATION_TITLES[location]}`,
@@ -85,13 +86,16 @@ export function containerMenu(layout: ResolvedLayout, containerId: string): read
     return entries;
 }
 
-// The menu on a right-pane tab: close it, then the menu of its container. Hiding or moving the
-// container closes all of that kind's tabs.
-export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string): readonly MenuEntry[] {
+export const MOVE_TAB_TO_CENTER = "content.moveToCenter";
+export const MOVE_TAB_TO_SIDE = "content.moveToSide";
+
+export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, moveToCenter?: boolean): readonly MenuEntry[] {
     const tab = layout.locations.rightPane.tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) return [];
-    if (tab.container.id === GENERIC_PAGE_KIND) return [item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id })];
+    const move = moveToCenter === undefined ? [] : [item("Move to center", MOVE_TAB_TO_CENTER, { tab: tab.id }, { disabled: !moveToCenter }), SEPARATOR];
+    if (tab.container.id === GENERIC_PAGE_KIND) return [...move, item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id })];
     return [
+        ...move,
         item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id }),
         SEPARATOR,
         ...containerMenu(layout, tab.container.id),

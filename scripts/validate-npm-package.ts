@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { sidecarGuardRelativePath } from "../src/sidecar-guard-path.ts";
 
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
@@ -22,12 +23,20 @@ const ALLOWED_ROOTS = new Set([
     "clients",
     "config",
     "extensions",
+    "go",
     "index.ts",
     "npm-shrinkwrap.json",
     "package.json",
     "packages",
     "src",
     "tsconfig.json",
+]);
+
+const GUARD_PATHS = ["darwin", "linux"].flatMap((platform) =>
+    ["arm64", "x64"].map((arch) => sidecarGuardRelativePath(platform, arch)));
+const GUARD_ENTRIES = new Set([
+    "go", "go/bin", ...GUARD_PATHS,
+    ...GUARD_PATHS.map((path) => path.slice(0, path.lastIndexOf("/"))),
 ]);
 
 function fail(message: string): never {
@@ -67,12 +76,25 @@ for (const entry of entries) {
     const root = relative.split("/", 1)[0]!;
     if (!ALLOWED_ROOTS.has(root)) fail(`unexpected package root: ${root}`);
     if (relative.split("/").includes("..")) fail(`unsafe package path: ${entry}`);
+    if (root === "go" && !GUARD_ENTRIES.has(relative.replace(/\/$/, ""))) {
+        fail(`unexpected package entry: ${relative}`);
+    }
     if (root === "packages") {
-        const path = relative.replace(/\/$/, "");
-        if (path !== "packages" && path !== "packages/notes" && path !== "packages/notes/src"
-            && !path.startsWith("packages/notes/src/")
-            && path !== "packages/notes/package.json" && path !== "packages/notes/LICENSE") {
-            fail(`unexpected package entry: ${relative}`);
+        const parts = relative.split("/").filter(Boolean);
+        if (parts.length > 1 && parts[1] !== "arc" && parts[1] !== "notes") fail(`unexpected package entry: ${relative}`);
+        if (parts[1] === "arc") {
+            if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json") {
+                fail(`unexpected Arc package entry: ${relative}`);
+            }
+            if (parts[2] === "package.json" && parts.length > 3) fail(`unexpected Arc package entry: ${relative}`);
+        }
+        if (parts[1] === "notes") {
+            if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json" && parts[2] !== "LICENSE") {
+                fail(`unexpected Notes package entry: ${relative}`);
+            }
+            if ((parts[2] === "package.json" || parts[2] === "LICENSE") && parts.length > 3) {
+                fail(`unexpected Notes package entry: ${relative}`);
+            }
         }
     }
 }
@@ -88,6 +110,26 @@ try {
     run(["tar", "-xzf", archive, "-C", temporary]);
     const root = join(temporary, "package");
     rejectSymlinks(root);
+    for (const path of [
+        ...GUARD_PATHS,
+        "packages/arc/package.json",
+        "packages/arc/src/index.ts",
+        "packages/arc/src/due.ts",
+        "packages/arc/src/operation-names.ts",
+        "packages/arc/src/operations.ts",
+        "packages/arc/src/value-validation.ts",
+    ]) {
+        let stat: ReturnType<typeof statSync>;
+        try {
+            stat = statSync(join(root, path));
+        } catch {
+            fail(`missing runtime file: ${path}`);
+        }
+        if (!stat.isFile()) fail(`runtime entry is not a file: ${path}`);
+        if (GUARD_PATHS.includes(path) && (stat.size === 0 || (stat.mode & 0o111) === 0)) {
+            fail(`sidecar guard is empty or not executable: ${path}`);
+        }
+    }
 
     const metadata = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
         name?: string;

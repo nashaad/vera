@@ -50,9 +50,14 @@ same as `/clear`. Home and file-view Ctrl+N start immediately.
 When you quit the TUI with Ctrl+C, Vera checks the background commands in
 all attached conversations that would be released on exit. If any are running,
 choose `1. Stop them and quit` to stop those conversations, or `2. Keep running` to
-leave them running and quit; Escape cancels. The message identifies whether the
-commands are in this conversation, another one, or spread across conversations.
-With no affected background commands, quitting works as before.
+leave them running and quit; Escape cancels. Ctrl+C on the prompt stops them
+and quits, the same as `1. Stop them and quit`. The message identifies whether
+the commands are in this conversation, another one, or spread across
+conversations. Commands running in a side pane such as `/btw`'s sidekick are
+counted too.
+With no affected background commands, quitting works as before. When Vera cannot
+check for background commands and knows of none, quitting keeps the conversation
+running, the same as `2. Keep running`.
 
 To park live work, use `/close` or Ctrl+W from the composer. When background
 commands or work are in flight, choose Stop & close or Keep running in the

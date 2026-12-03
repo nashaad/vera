@@ -4,6 +4,7 @@ import { sessionPlace } from "../pages/routes.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
 import { QueueStrip } from "../session/QueueStrip.tsx";
 import { conversationPaneSnapshot, hasConversationPaneMessages } from "../session/pane-snapshot.ts";
+import { SessionIconView } from "../session/SessionIcon.tsx";
 import { RequestCards } from "../session/RequestCards.tsx";
 import { SubagentTranscript } from "../session/SubagentTranscript.tsx";
 import { isRunningRow, statusWord } from "../session/subagents.ts";
@@ -57,7 +58,7 @@ function DetailBody({ session, childId }: { readonly session: ActiveSession; rea
                 >
                     <ArrowLeftIcon />
                 </button>
-                <AgentIcon className="subagent-icon" />
+                <SessionIconView sessionId={childId} subagent className="subagent-icon" fallback={<AgentIcon className="subagent-icon" />} />
                 <span className="subagent-title" title={title}>{title}</span>
                 {status === "completed" ? (
                     <span className="subagent-state" data-completed="true" role="img" aria-label="Done" title="Done"><CheckIcon /></span>

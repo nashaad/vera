@@ -1,18 +1,14 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-import { CATALOG_TASK_FILE } from "./src/extension-catalog/task-protocol.ts";
 import { DESKTOP_MANIFEST_FILENAME, parseDesktopManifest } from "../ui/src/extensions/manifest.ts";
-import { EXTENSION_TASK_FILE } from "./src/extension-install/task-protocol.ts";
-import { PLUGIN_INSTALL_TASK_FILE } from "./src/plugin-install/task-protocol.ts";
 import { releaseBuildId } from "../../src/release/build-id.ts";
 import { DESKTOP_BUILD_ID_SYMBOL } from "./src/client-build.ts";
 import { extensionFramePage } from "./extension-frame-page.ts";
 import { EXTENSION_FRAME_FILE } from "./src/extension-frame-file.ts";
-import { GIT_TASK_FILE } from "./src/git/task-protocol.ts";
-import { ASSIGNMENT_TASK_FILE } from "./src/model-assignments/task-protocol.ts";
-import { UPDATE_TASK_FILE } from "./src/update/task-protocol.ts";
-import { ANNEX_FILE_SAVE_TASK_FILE } from "./src/annex-file-save/task-protocol.ts";
+import { INCLUDED_EXTENSIONS, TASKS } from "./task-entries.ts";
+import { checkBuildPaths } from "./check-build-paths.ts";
+import { copyHostManifests } from "./host-manifests.ts";
 
 const root = import.meta.dir;
 
@@ -49,6 +45,16 @@ const main = await Bun.build({
 });
 if (!main.success) fail(main.logs);
 
+const cjsDefine = {
+    "import.meta.dirname": "__veraBundleDir",
+    "import.meta.dir": "__veraBundleDir",
+    "import.meta.filename": "__veraBundleFile",
+    "import.meta.path": "__veraBundleFile",
+    "import.meta.url": "__veraBundleUrl",
+    __VERA_DESKTOP_MANIFESTS_ONLY__: "true",
+};
+const cjsBanner = 'const __veraBundleDir = __dirname; const __veraBundleFile = __filename; const __veraBundleUrl = require("node:url").pathToFileURL(__filename).href;';
+
 const preload = await Bun.build({
     entrypoints: [join(root, "src", "preload.ts")],
     outdir: out,
@@ -60,17 +66,8 @@ const preload = await Bun.build({
 if (!preload.success) fail(preload.logs);
 
 // Each task runs in a process of its own, from a bundle that main.js never loads.
-const TASKS = [
-    { entry: join(root, "src", "annex-file-save", "worker.ts"), file: ANNEX_FILE_SAVE_TASK_FILE },
-    { entry: join(root, "src", "model-assignments", "worker.ts"), file: ASSIGNMENT_TASK_FILE },
-    { entry: join(root, "src", "extension-install", "worker.ts"), file: EXTENSION_TASK_FILE },
-    { entry: join(root, "src", "plugin-install", "worker.ts"), file: PLUGIN_INSTALL_TASK_FILE },
-    { entry: join(root, "src", "extension-catalog", "worker.ts"), file: CATALOG_TASK_FILE },
-    { entry: join(root, "src", "update", "worker.ts"), file: UPDATE_TASK_FILE },
-    { entry: join(root, "src", "git", "worker.ts"), file: GIT_TASK_FILE },
-];
 async function bundleTask(entry: string, outdir: string, file: string): Promise<void> {
-    const bundle = await Bun.build({ entrypoints: [entry], outdir, target: "node", format: "cjs", external: ["electron"], naming: file });
+    const bundle = await Bun.build({ entrypoints: [entry], outdir, target: "node", format: "cjs", external: ["electron"], naming: file, define: cjsDefine, banner: cjsBanner });
     if (!bundle.success) fail(bundle.logs);
 }
 for (const task of TASKS) await bundleTask(task.entry, out, task.file);
@@ -78,7 +75,6 @@ for (const task of TASKS) await bundleTask(task.entry, out, task.file);
 // Desktop extensions that ship with the app, each a folder of the repository holding a vera.desktop.json. The
 // manifest is copied to dist/extensions/<id>/, and each task's `main` (`<name>.cjs`) is bundled from `<name>.ts`
 // in the same folder.
-const INCLUDED_EXTENSIONS = ["vscode-theme-import", "browser-annotate", "local-html-preview"].map((name) => join(root, "..", "..", "extensions", name));
 const TASK_MAIN = /^([A-Za-z0-9][A-Za-z0-9_-]*)\.cjs$/;
 for (const folder of INCLUDED_EXTENSIONS) {
     const manifestFile = join(folder, DESKTOP_MANIFEST_FILENAME);
@@ -164,6 +160,15 @@ cpSync(join(root, "..", "..", "src", "providers", "definitions"), join(out, "def
 // Desktop extensions that ship with the app: one folder each, with its vera.desktop.json at the root.
 const included = join(root, "extensions");
 if (existsSync(included)) cpSync(included, join(out, "extensions"), { recursive: true });
+
+for (const [source, destination] of [
+    [join(root, "..", "..", "src", "core-extensions"), "core"],
+    [join(root, "..", "..", "extensions"), "shipped"],
+] as const) {
+    copyHostManifests(source, join(out, "host-extension-manifests", destination));
+}
+
+checkBuildPaths(out, resolve(root, "..", ".."));
 
 // The id a release packed from this checkout carries, so the installed-build check compares like with like.
 function sourceBuildId(): string | undefined {

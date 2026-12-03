@@ -117,6 +117,7 @@ export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps)
                         <span className="menu-check">
                             {entry.checked === true ? <CheckIcon /> : null}
                         </span>
+                        {entry.swatch === undefined ? null : <span className="menu-color-swatch" aria-hidden="true" style={{ background: entry.swatch }} />}
                         <span className="menu-label">{entry.label}</span>
                         {entry.hint === undefined ? null : <span className="menu-hint">{entry.hint}</span>}
                     </div>

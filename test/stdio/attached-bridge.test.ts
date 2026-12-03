@@ -116,6 +116,35 @@ test("stdio forwards a history page request and reports a failed page", async ()
     expect(client.sent).toEqual([]);
 });
 
+test("stdio forwards a background command count request and reports a failed read without a count", async () => {
+    const answering = new FakeAttachedAgentClient();
+    answering.backgroundCommandCount = 3;
+    const failing = new FakeAttachedAgentClient();
+    const frames = async (client: FakeAttachedAgentClient): Promise<unknown[]> => {
+        let output = "";
+        await runAttachedStdioBridge(
+            Readable.from([
+                '{"type":"read_background_command_count","request_id":"count-1"}\n',
+                '{"type":"detach"}\n',
+            ]),
+            { write: (text) => output += text },
+            client,
+        );
+        return output.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    expect(await frames(answering)).toContainEqual({
+        type: "background_command_count",
+        request_id: "count-1",
+        count: 3,
+    });
+    expect(await frames(failing)).toContainEqual({
+        type: "background_command_count",
+        request_id: "count-1",
+    });
+    expect(answering.sent).toEqual([]);
+});
+
 test("the reusable NDJSON endpoint frames engine messages and EOF", async () => {
     let output = "";
     const endpoint = createNdjsonEngineEndpoint(
@@ -849,6 +878,14 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
 
     requestHistoryPage(): Promise<never> {
         return Promise.reject(new Error("History paging is not supported"));
+    }
+
+    backgroundCommandCount: number | undefined;
+
+    readBackgroundCommandCount(): Promise<number> {
+        return this.backgroundCommandCount === undefined
+            ? Promise.reject(new Error("Background command counts are not supported"))
+            : Promise.resolve(this.backgroundCommandCount);
     }
 
     get backgroundAgents(): BackgroundAgentsSnapshot {

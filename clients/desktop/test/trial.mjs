@@ -144,29 +144,29 @@ export async function waitForAnnexPages(page, app) {
 const CLOSE_LIMIT_MS = 15_000;
 const closes = new WeakMap();
 
-export function closeApp(app) {
+export function closeApp(app, { timeoutMs = CLOSE_LIMIT_MS } = {}) {
     let closing = closes.get(app);
     if (closing === undefined) {
-        closing = closeOnce(app);
+        closing = closeOnce(app, timeoutMs);
         closes.set(app, closing);
     }
     return closing;
 }
 
-async function closeOnce(app) {
+async function closeOnce(app, timeoutMs) {
     let timer;
-    const limit = new Promise((resolve) => { timer = setTimeout(resolve, CLOSE_LIMIT_MS, "limit"); });
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs, "limit"); });
     try {
         const outcome = await Promise.race([app.close().then(() => "closed", () => "closed"), limit]);
         if (outcome === "closed") return;
-        console.error(`${basename(process.argv[1])}: close timed out after ${CLOSE_LIMIT_MS / 1000} s`);
+        console.error(`${basename(process.argv[1])}: close timed out after ${timeoutMs / 1000} s`);
         throw new Error("Trial app did not exit; refusing to signal an unverified process group.");
     } finally {
         clearTimeout(timer);
     }
 }
 
-function hostRequest(socketPath, request, terminal, timeout = 3000) {
+export function hostRequest(socketPath, request, terminal, timeout = 3000) {
     return new Promise((resolve, reject) => {
         const socket = createConnection(socketPath);
         let buffer = "";
@@ -197,8 +197,7 @@ function hostRequest(socketPath, request, terminal, timeout = 3000) {
     });
 }
 
-async function stopTrialHost(home) {
-    const record = JSON.parse(readFileSync(join(home, "runtime", "host.json"), "utf8"));
+export async function stopTrialHost(home, record = JSON.parse(readFileSync(join(home, "runtime", "host.json"), "utf8"))) {
     const path = typeof record.socket_path === "string" ? relative(home, record.socket_path) : "";
     if (!Number.isInteger(record.pid) || record.pid <= 0 || typeof record.started_at !== "string" || Number.isNaN(Date.parse(record.started_at)) || !path || path.startsWith("..") || isAbsolute(path)) throw new Error("Invalid trial host lock");
     const identity = await hostRequest(record.socket_path, { type: "host_identity" }, (result) => result.type === "host_identity");

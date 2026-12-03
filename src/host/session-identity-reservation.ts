@@ -65,7 +65,8 @@ export async function reserveSessionIdentity(
     }
 }
 
-async function syncDirectory(path: string): Promise<void> {
+export async function syncDirectory(path: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+    if (platform === "win32") return;
     const handle = await open(path, "r");
     try {
         await handle.sync();

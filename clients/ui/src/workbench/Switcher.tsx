@@ -1,10 +1,13 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { containerMenu, switcherMenu, tabMenu } from "../commands/menus.ts";
 import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
 import { XIcon } from "../components/Icons.tsx";
 import type { LocationId } from "../layout/model.ts";
 import type { ResolvedContainer, ResolvedTab } from "../layout/resolve.ts";
+import { useRouter } from "../pages/router.tsx";
+import { moveToCenter } from "./content-moves.ts";
+import { isMovableContent } from "./state.ts";
 import { ContainerIcon } from "./ContainerIcon.tsx";
 import { canDropInLocation, draggedContainer, dropIndex, useDrag, useDropTarget } from "./drag.tsx";
 import { useWorkbench } from "./context.tsx";
@@ -25,10 +28,13 @@ interface Marker {
 
 export function Switcher({ location, variant }: SwitcherProps) {
     const { layout, dispatch, run, openMenu } = useWorkbench();
-    const { start, payload } = useDrag();
+    const { payload } = useDrag();
     const ref = useRef<HTMLDivElement>(null);
     const [marker, setMarker] = useState<Marker | undefined>(undefined);
     const resolved = layout.locations[location];
+    useEffect(() => {
+        if (payload === undefined || payload.kind === "center") setMarker(undefined);
+    }, [payload]);
     const horizontal = variant !== "nav";
     const paneTabs = variant === "pills";
     const idOf = (element: HTMLElement): string => (paneTabs ? element.dataset.tab : element.dataset.container) as string;
@@ -55,6 +61,7 @@ export function Switcher({ location, variant }: SwitcherProps) {
         id: `switcher.${location}`,
         accepts: (dragged) => canDropInLocation(dragged, location),
         onOver: (event) => {
+            if (payload?.kind === "center") return;
             const items = remaining();
             const index = indexAt(event);
             const before = items[index];
@@ -69,6 +76,7 @@ export function Switcher({ location, variant }: SwitcherProps) {
         },
         onDrop: (dragged, event) => {
             setMarker(undefined);
+            if (dragged.kind === "center") return;
             const index = indexAt(event);
             if (dragged.kind === "tab" && paneTabs) {
                 dispatch({ type: "moveTab", tab: dragged.id, index });
@@ -115,7 +123,7 @@ export function Switcher({ location, variant }: SwitcherProps) {
             className="switcher"
             data-variant={variant}
             data-switcher={location}
-            data-drop={drop.over ? "over" : drop.active ? "available" : undefined}
+            data-drop={paneTabs && payload?.kind === "tab" ? undefined : drop.over ? "over" : drop.active ? "available" : undefined}
             role="tablist"
             aria-orientation={orientation}
             aria-label={label}
@@ -170,9 +178,12 @@ function ContainerItem({ container, active, marker: side }: ItemProps & { readon
 
 function PaneTabItem({ tab, active, marker: side }: ItemProps & { readonly tab: ResolvedTab }) {
     const { layout, run, openMenu } = useWorkbench();
+    const { workbench, canMoveContent } = useRouter();
     const { start } = useDrag();
     const title = useTabTitle(tab.id) ?? tab.container.title;
     const changed = useTabDot(tab.container.id) && !active;
+    const move = isMovableContent(tab.container.id) ? moveToCenter(workbench, layout, tab.id) : undefined;
+    const moveEnabled = isMovableContent(tab.container.id) ? move !== undefined && canMoveContent(move) : undefined;
     // The close button is a sibling of the tab, laid over its right edge, so the tab holds no button.
     return (
         <span className="switcher-pill" role="presentation" data-active={active} data-changed={changed}>
@@ -192,7 +203,7 @@ function PaneTabItem({ tab, active, marker: side }: ItemProps & { readonly tab: 
                 onContextMenu={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    openMenu(tabMenu(layout, tab.id, title), { x: event.clientX, y: event.clientY });
+                    openMenu(tabMenu(layout, tab.id, title, moveEnabled), { x: event.clientX, y: event.clientY });
                 }}
                 onDragStart={(event) => start({ kind: "tab", id: tab.id, container: tab.container.id }, event)}
             >
@@ -206,6 +217,7 @@ function PaneTabItem({ tab, active, marker: side }: ItemProps & { readonly tab: 
                 aria-label={`Close ${title}`}
                 title={`Close ${title}`}
                 data-close={tab.id}
+                draggable={false}
                 onClick={() => run(LAYOUT_COMMANDS.tabClose, { tab: tab.id })}
             >
                 <XIcon />

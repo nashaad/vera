@@ -18,7 +18,7 @@ import { filesSource } from "../../clients/ui/src/views/files-source.ts";
 const bridge = {} as DesktopBridge;
 const home = { kind: "home" } as const;
 const sessionRoute = { kind: "session", agentId: "crow", title: "Crow" } as const;
-const session = { agentId: "crow", folder: "/nest", bridge } as ActiveSession;
+const session = { agentId: "crow", contentId: "tab.crow", folder: "/nest", bridge } as ActiveSession;
 
 test("@core the active composer's folder publishes, switches and clears without a stale withdrawal", () => {
     const changes: Array<string | undefined> = [];
@@ -54,6 +54,18 @@ test("@core Files follows the active New Chat folder and a session takes precede
     expect(filesSource(home, session, shore)).toEqual({ kind: "new-chat", bridge, folder: "/shore" });
     expect(filesSource(sessionRoute, session, shore)).toEqual({ kind: "session", bridge, folder: "/nest", session });
     expect(filesSource(home, undefined, nest)).toEqual({ kind: "new-chat", bridge, folder: "/nest" });
+});
+
+test("@core Files follows a primary session retained in the visible right pane", () => {
+    const newChat = { bridge, folder: "/shore", route: home };
+    const right = { visible: true, tabs: [{ id: "tab.crow" }] };
+    const source = { kind: "session" as const, bridge, folder: "/nest", session };
+    expect(filesSource(home, session, newChat, right)).toEqual(source);
+    expect(filesSource({ kind: "extension", path: "/x/notes", title: "Notes" }, session, newChat, right)).toEqual(source);
+    expect(filesSource(home, session, newChat, { ...right, visible: false })).toEqual({ kind: "new-chat", bridge, folder: "/shore" });
+    expect(filesSource(home, session, newChat, { ...right, tabs: [{ id: "other" }] })).toEqual({ kind: "new-chat", bridge, folder: "/shore" });
+    expect(filesSource(home, { ...session, folder: undefined }, newChat, right)).toEqual({ kind: "empty", reason: "This session has no folder." });
+    expect(filesSource({ ...sessionRoute, agentId: "other" }, session, newChat, right)).toEqual({ kind: "empty", reason: "Open a session to see its files." });
 });
 
 test("@core a previous New Chat page cannot supply the active page's Files", () => {

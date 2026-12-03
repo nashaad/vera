@@ -71,7 +71,8 @@ in the main pane, a chat tab or a subagent pane, a confirmation counts them and 
 conversations running; the host parks them after ten idle minutes. Stop and quit
 asks the host to close each counted conversation still open in a pane before
 quitting, with a three-second deadline.
-Cancel or Escape leaves the app open. The warning appears for menu Quit, Cmd+Q,
+The confirmation opens with `Cancel` focused. Cancel or Escape leaves the app
+open and returns focus to where it was. The warning appears for menu Quit, Cmd+Q,
 and closing the last window when that closes the app.
 
 ## Pages
@@ -105,12 +106,43 @@ window.
   conversation. A title-only result does not open Find. Find does not search
   unloaded history; its usual keys and Escape apply. When the host stops at its
   first 20 sessions, a note under the results asks for more words.
-- Work lists sessions in three sections: Needs you, for sessions stopped at an
-  approval or a question, Running, and Finished since you last looked, for
-  sessions whose turn ended while the window was open and that you have not
+- Work lists sessions waiting at an approval or a question, running sessions,
+  and sessions whose turn ended while the window was open and that you have not
   opened since. A finished session leaves the list after an hour or when you open
-  it. A section appears only when it has a session. With none, the page says that
-  nothing is waiting on you.
+  it. Group by State shows Needs you, Running and Finished since you last looked
+  sections. Group by Folder shows a section per folder, with families ordered by
+  their most urgent member: Needs you, then Running, then Finished. The choice is
+  kept per home. A section appears only when it has a session. With none, the
+  page says that nothing is waiting on you.
+  A row shows the session's title and, when known, its last tool, folder and
+  branch. Context use appears as a token count when the window is unknown, or as
+  a meter and percentage when it is known. When the time is known, the row shows
+  how long a running turn has run, how long a session has waited for you, or how
+  long ago a turn finished. Wait age is kept in host memory and may be unknown
+  after a host restart; an unknown age is omitted. A subagent sits beneath its
+  direct parent at any depth when the parent is listed; otherwise it stands
+  alone. Under State, the whole family sits in the section of its most urgent
+  member: Needs you, then Running, then Finished. Under Folder, the family sits
+  under its root's folder, even when a child has another folder. Each row keeps
+  its own status and details. Click a row to open its conversation. An older host
+  that does not provide the extra details still shows Work without them.
+  Message all opens a text box below the subtitle. Cancel, Escape in the form,
+  or the Message all button closes it and keeps the draft, except while sending.
+  It sends to live, non-archived, top-level interactive conversations, including
+  idle ones, but excludes conversations explicitly known to have no user message.
+  Parked sessions and subagents do not receive it. The sending session is included
+  only when eligible. An idle recipient starts a turn. The recipient count covers
+  the host's full paged list and refreshes as session rows change; before it loads,
+  the button is disabled without a no-sessions reason. With no eligible sessions,
+  it says why. The list is read again before sending; if it cannot be read,
+  nothing is sent and the draft stays. Vera stores the text in each recipient's
+  inbox without an admission prompt, including when detached, and it survives a
+  host restart. Automatic approval review treats it as your request. A delivery
+  card shows the text and its source, with a link only to another source chat.
+  After sending, `Sent to N sessions` counts accepted messages; a line opens to
+  any failures and their reasons. If the host needs a restart to support Message
+  all, the form says so. If delivery cannot be confirmed, check the sessions
+  before sending again; Vera does not retry automatically.
 - A workspace page opens when you click a folder's title in the Sessions view. It
   shows the folder's path, its git branch and the machine, a New chat here
   button that opens New Chat in that folder, and Show in Finder (Open folder on
@@ -130,9 +162,11 @@ window.
 - A session page opens when you pick a row in the Sessions view, on Work, on
   Search or on a workspace or device page. Its title is the session's title, as
   its sidebar row shows it. It is described under Session view. A desktop window
-  reload restores the open session page when that session still exists;
-  otherwise it opens New Chat. Other main-area pages start at New Chat after a
-  window reload.
+  reload restores an open session page when that session still exists; otherwise
+  it opens New Chat. An app page with its own pane returns when it was open in
+  the main area, taking precedence over a saved conversation. A generic page is
+  not restored; the window shows a saved main-area conversation if one is
+  available, or New Chat.
 - Plugins shows plugin packages, extensions and skills available for a session
   in one folder. The folder menu picks the
   folder; it starts on the folder of the session last open, stays on it until
@@ -258,11 +292,23 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these. The row of the current
-page is filled. Work shows a count of sessions waiting on
+A page an extension gives a pane adds a row under these. The Arc section follows
+when Arc is shown and holds Tasks, Todos, Projects and saved task filters. Select
+its heading to collapse or expand those rows without leaving the current page.
+The section starts expanded, and the desktop remembers the choice per home. If
+a saved filter is created while the section is collapsed and focus is still in
+the save form, the section expands and the new filter receives focus.
+The row of the current page is filled. Work shows a count of sessions waiting on
 you. Tour, Devices, Feedback and Settings open from the buttons in the
 sidebar's footer, where Tour and Devices show only when their parts are on. Help
 in the same footer opens a Chat tab.
+
+Right-click the title of a conversation or app page in the main area and choose
+Move to side pane to move it to the right pane. Right-click a Chat or app page
+tab there and choose Move to center to move it back. You can also drag the main
+title to the open right pane or a right-pane tab to the main area. When both places
+show movable content, the items exchange places. A move is disabled when the
+destination cannot accept it. Home and Settings do not move.
 
 Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.
@@ -627,6 +673,12 @@ Cmd+/ opens Keyboard Shortcuts, a sheet with every shortcut by group and a
 filter box. The Help menu holds it and the sheets below. Each sheet closes with
 Escape, its close button or a click outside it.
 
+One sheet shows at a time. Opening the command palette, a sheet or Background
+tasks replaces the one that is open, and anything typed in it is dropped. A
+confirmation, such as the quit warning, and the Connect a provider dialog open
+on top instead. While one is up the palette and other sheets do not open, and
+Escape closes only the dialog on top.
+
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
   to that agent. On New Chat it lists the agents a new session in the picked
@@ -778,10 +830,27 @@ Eight views ship with the app:
   the sidebar's three-second refresh, without another turn. The title bar and
   the empty session page read the title of the open session from the host.
 
+  Subagents have a generated icon based on their session id. The same icon
+  appears in the sidebar, conversation, Subagents tab and session summaries.
+  Choosing an icon on a subagent replaces it in those places; Remove returns
+  the generated icon.
+  Top-level sessions and chats show no icon until one is chosen. Colors and
+  chosen icons are kept in `machine/desktop/session-tags.json` under the home,
+  independently of the session name and the terminal UI. Changes survive a
+  desktop restart. A failed save shows a notice.
+
   Hovering a row shows a `…` button in place of its time; it and a right-click
   on the row open the row's menu:
 
   - Rename… opens the session and its rename sheet.
+  - Color picks a colored dot before the name, or None removes it.
+  - Change icon… opens a picker for an emoji or a shaded glyph. Filter finds
+    entries by name, Shuffle picks one, and the tabs switch between emoji and
+    glyphs. Choose a skin tone or glyph color in the picker. Recent shows the
+    last selections; the emoji category buttons jump to their sections. Arrow
+    keys move through the grid, Enter picks and Escape closes. Emoji availability
+    depends on the system's fonts. Remove clears a chosen icon. On macOS and
+    Windows, System emoji opens the system panel.
   - Pin Session is offered on a top-level row, and moves it and its subagents
     into a `Pinned` group at the top of the list, in the order the sessions were
     pinned. Unpin Session puts it back in the plain list or under its folder.
@@ -799,7 +868,8 @@ Eight views ship with the app:
     archive control, and archiving does not hide a session there.
   - Open Files Pane opens the session and the right pane on its Files view. The
     row is offered while Files is shown.
-  - Clone Session copies the session and opens the copy.
+  - Clone Session copies the session and opens the copy, without the original's
+    desktop color or chosen icon.
   - Close Session stops the session, and is offered only while the host runs it.
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
@@ -824,17 +894,19 @@ right pane tabs.
 
 View headers show the view's title in mixed case in a muted color. A container
 with a single shown view draws no title for it, since the switcher already names
-it; the view's actions button stays at its top right. The chevron and the
-actions button appear when the pointer is over the header or the header
-has keyboard focus, and the chevron stays visible while the view is collapsed.
-Views in a container are separated by space and shade, not by lines.
+it. The chevron and view actions button appear when the pointer is over the
+header or the header has keyboard focus, and the chevron stays visible while the
+view is collapsed. Files and Changes put the view actions in their own More
+menu when it is available, rather than showing a second actions button in the
+header. Right-clicking the view header opens that same menu. Views in a
+container are separated by space and shade, not by lines.
 
 You can:
 
 - Drag a view header onto another container's header or body to move it there,
   onto the sidebar's rows, the right pane's tabs or the panel's tabs to give it a
-  container of its own, or onto the strip that appears at the edge of an empty
-  location.
+  container of its own, or onto the strip that appears at the edge of a hidden
+  sidebar or panel. Open the right pane before dragging a view or container there.
 - Drag a container's row or tab to another place in the same strip,
   or to another location.
 - Drag a right pane tab to another place in the strip to reorder it. Except for
@@ -867,8 +939,9 @@ Each of these is a command. The commands are `layout.toggleSidebar`,
 `theme.imported.<name>` (one per theme a desktop extension adds), `vera.vscode-theme-import.import`,
 `vera.vscode-theme-import.installed`, `go.newChat`,
 `go.search`, `go.work`, `go.customize`, `go.settings`, `go.back`, `go.forward`,
-`session.rewind`, `session.compact`, `session.subagents` (shows the Subagents tab), `session.tasks`,
-`session.copyConversation` and `session.quote`. `container.activate` and the shortcuts of a kind show the most
+`session.rewind`, `session.compact`, `session.subagents` (shows the Subagents tab), `session.tasks`
+(opens the Background tasks panel), `session.copyConversation` and
+`session.quote`. `container.activate` and the shortcuts of a kind show the most
 recently active tab of that kind, and open one when there is none; `tab.open`
 always opens a new tab of the kind, and `tab.activate` and `tab.close` take a
 tab's id.
@@ -887,10 +960,12 @@ returns to where you last put it. A file that cannot be read is moved to
 `layout.json.bad` and the defaults apply.
 
 The file also holds the right pane's tabs: each tab's kind and order, and which
-one is active. Browser, Chat, Subagents and generic page tabs are not saved, so none
-returns after a restart, and a layout that holds only those tabs comes back with none.
-A tab of an extension page with its own pane is saved and comes back showing the page's list. A layout saved before the
-right pane held tabs opens with one tab, of the container that was active in the
+one is active. Chat tabs holding conversations are saved and return after a
+restart. Help tabs are saved after the host confirms the switch to the help
+agent. Browser, Subagents, `/btw` and generic page tabs are not saved. A tab of
+an extension page with its own pane is saved and comes back showing the page's
+list. A layout saved before the right pane held tabs opens with one tab, of the
+container that was active in the
 pane. A tab saved for a kind that is not registered is ignored, and a tab list
 that cannot be read is dropped and the pane opens with no tabs.
 
@@ -1103,6 +1178,14 @@ the full value. The branch is read from the folder's `.git` without
 running git; a detached checkout shows the short commit id. The bar has a round
 `+` button at the left that attaches files and the send button at the right.
 
+On New Chat or in a session, begin a message with the exact prefix `@all ` to
+send its text as Work's Message all. The prefix is removed, and the composer
+shows the recipient count once it loads and refreshes it as session rows change.
+On New Chat, this does not create a chat or leave the page. Broadcasts need text
+and cannot include staged files, images, page captures or review comments; the
+composer keeps the draft and asks you to remove them first. See Work above for
+recipients, delivery and results.
+
 In a session:
 
 - Enter sends the message and Shift+Enter adds a line. The box is disabled
@@ -1117,6 +1200,10 @@ In a session:
 - With the box empty: Escape releases the oldest queued message, Enter releases
   all of them, and Up takes the newest one back out of the queue into the box
   to edit. Releasing a message ends the running turn so the message goes next.
+- With no held message, Up in an empty box recalls the newest prompt sent in the
+  loaded part of the conversation. Up and Down step through those prompts until
+  you edit one; Down past the newest restores the draft. Earlier prompts become
+  available when you load earlier messages.
 - With the box empty and a turn running, the send button becomes a stop button,
   and Enter with nothing queued stops the turn too.
 - Escape stops a running turn from the composer or transcript. An open card,
@@ -1141,7 +1228,9 @@ sidebar row moves from `Chats` to that folder's group on the next listing. The
 box keeps what you had typed. If the host refuses, a line above the box says
 why: a file in the picked folder has the same name as one of the chat's files
 (nothing is moved), Vera is still working in the conversation, the folder can't
-be used, the conversation no longer exists, or the move failed. The terminal has
+be used, the conversation no longer exists, or the move failed. When the host had
+already closed the session for the move, the window opens the same session
+again after a refusal, so the box is connected once more. The terminal has
 no command for this move.
 
 On New Chat the folder chip is a menu: the folders of your eight most recent
@@ -1152,9 +1241,9 @@ time New Chat opens. The chip says `No folder` until you pick one, and New chat
 here on a folder page or a workspace row starts with that folder picked. Returning
 to a New Chat page through Back or Forward restores the folder picked on that
 page while the window remains open.
-Sending with no folder starts a chat: a session with no outside working
+Sending an ordinary message with no folder starts a chat: a session with no outside working
 folder, whose files the host keeps in a folder of its own under the home.
-Sending with a folder creates a session in that folder. Either way the session
+Sending an ordinary message with a folder creates a session there. Either way the session
 starts with the host's default settings, the approval mode, agent, model and
 effort chosen on the bar's pills, opens its page, and sends the message as soon
 as the page is attached and, when another agent was picked, the session has
@@ -1165,8 +1254,9 @@ the box says so, and the text you typed stays in the box.
 Files and images:
 
 - The `+` button opens the system file picker. You can also drop files on the
-  composer or transcript, paste files, or paste a line of absolute paths.
-  A pasted non-image file needs a path on disk.
+  composer or transcript, paste files, or paste a line of absolute paths. While
+  files are dragged over the transcript, it shows a drop target. A pasted
+  non-image file needs a path on disk.
 - A message can hold up to eight files, images and pane context items together;
   each file is at most 20 MB. A file over a limit
   is refused and the other selected files stay in the composer. Each file has
@@ -1187,13 +1277,14 @@ Files and images:
   into the session; while it does, the chip says `attaching` and the message
   cannot be sent. An image the host refuses is removed, and a line above the box
   names it and gives the reason.
-- A message needs text; images go with it.
+- A message needs text or an image. Other files cannot be sent alone.
 - Comments added to selected patch lines appear as removable composer chips.
   They are sent with the message as text containing the file path, side, line or
   range, selected code and note.
 - On New Chat the images are attached once the new session is open, and the
   message is sent when they are all attached. If one is refused, the message
-  stays in the box.
+  stays in the box. Sent images appear as numbered cards with the message,
+  including in reopened conversations.
 
 Slash commands:
 
@@ -1356,7 +1447,7 @@ A Chat tab shows one session's conversation in the right pane: the transcript,
 the approval and question cards and a composer of its own, the same ones the
 main area uses, except that its approval cards do not offer `Yes, and switch to
 Approve for me`. It needs no session open in the main area and works on New Chat.
-Each tab holds one chat. A Help tab is titled with the chat's name, and `Help` until it has one.
+Each tab holds one conversation. A Help tab is titled with the chat's name, and `Help` until it has one.
 
 Help opens a new Chat tab on a new chat that runs as the help agent. The sidebar's
 Help button, the Help tile, the launcher's Help row, `New Help Chat` in the Help
@@ -1402,8 +1493,11 @@ sidekick tab is titled `Btw`.
 
 Chat tabs are limited to 6. At the limit, Help and `/btw` say `Close a Chat tab
 to open another.` and start nothing, and the launcher disables the Chat row. A
-Chat tab is not saved in the layout, so none returns after a restart. A tab whose
-chat is gone says `This tab holds no chat. Open one from Help or with /btw.`
+conversation moved into a Chat tab returns after a restart. A Help tab returns
+once the host has confirmed the switch to the help agent; a Help tab whose switch
+has not been confirmed is not saved. A `/btw` tab is temporary and does not
+return after a restart. A tab whose chat is gone says
+`This tab holds no chat. Open one from Help or with /btw.`
 
 `/pair` stays in the terminal. The desktop has no peer pane.
 
@@ -1434,6 +1528,9 @@ has the full name and the provider. It opens a menu:
   model the provider dropped stays, marked current.
 - When the session runs a model that is not a favorite, it shows first under
   `Running, not in favorites`.
+- `Refresh models` refreshes all enabled providers that support catalog refresh
+  in place. The menu reports catalogs that need a refresh or whose latest refresh
+  failed; a saved list remains available after a failure.
 - `All models…` opens the Models browser.
 
 Picking a model in a session switches it and makes it the default for new
@@ -1508,12 +1605,49 @@ window.
 Settings > Models lists the kept models first and the connected providers'
 other catalog models below. Search filters both groups. A switch keeps a model
 or removes it from the model picker; it does not change the running model.
-Refresh lists models again from connected providers that support it. When no
+Refresh lists models again from connected providers that support it; individual
+provider refresh controls remain here. When no
 provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
 
-While a session is open, the title bar holds its tools: a background tasks pill
+While background shell commands are running in resident conversations, including
+subagents, the title bar shows an indicator with their number and how long the
+oldest has run. It shows `?` when nothing is counted as running and a host or
+session process cannot answer. Nothing is drawn when nothing runs. The indicator
+opens the Background tasks panel, and so does `Show Background Tasks` in the
+command palette, even when no session is open.
+
+The panel has a `Running` and a `Finished` section, and a click on a heading
+closes or opens it. Each command has a card with the command text, its kind and
+the time. The kind is `Test`, `Build`, `Server` or `Shell`, read from the command
+text, and a command the window does not recognize is `Shell`. A finished card
+says `Completed`, `Stopped` or `Failed`, with the exit code when it failed. A
+command stopped through Vera is `Stopped`. A card says `Finished` when no exit
+code was reported, and `Exit unknown` when the exit could not be observed.
+
+The round button on a running card stops the command. A click on a card shows its
+output, with `Copy output`, `Open its session` and the folder the command's
+conversation works in. The output of a running command follows new lines until
+you scroll up.
+
+The panel reads 50 commands at a time. `Load more` adds the next ones. Running
+commands are ordered oldest first and finished commands newest first, among those
+loaded.
+
+`Clear finished` hides finished commands in this window, without deleting them
+from the conversation's process tool. The choice lasts until the window reloads.
+Finished commands remain available for at most ten minutes and can leave sooner
+when their conversation closes or its retained command limit is reached.
+
+If a host or session process cannot answer, the count or list can be incomplete
+and the panel says so. A command that has expired or whose conversation has
+closed no longer has output to show. If a stop cannot be confirmed, the card says
+so; check the command before trying again. While the window is not connected, or
+on an older host without this feature, no indicator is drawn and the panel
+opened by command shows an error in place of the list.
+
+While a session is open, the title bar also holds its tools: a subagents pill
 when work is running, the context pill and the session menu.
 
 The context pill shows how full the context window is, as a percent when the
@@ -1552,12 +1686,12 @@ The session menu (the `…` button) has:
 - `Subagents`, which shows the Subagents tab in the right pane and opens the
   pane if it is closed. The tab is described below.
 
-The background tasks pill shows how many subagents and background agents are
-running. It opens the tasks sheet, which lists the subagents with their status.
-`Open` on a row shows that subagent in the Subagents tab and closes the sheet,
-`Go to` opens its own page, and `Stop` stops a running one. Subagents still
-starting, which the host has not listed yet, show by title. The host does not
-list background shell processes, and the sheet says so.
+The session's subagents pill shows how many subagents and background agents are
+running. It opens the Subagents sheet, which lists the subagents with their
+status. `Open` on a row shows that subagent in the Subagents tab and
+closes the sheet, `Go to` opens its own page, and `Stop` stops a running one.
+Subagents still starting, which the host has not listed yet, show by title.
+Background shell commands are in the Background tasks panel.
 
 A subagent is a session the open session started. Each `subagent` or
 `async_subagent` call in the conversation shows as a card of its own in place of
@@ -1573,7 +1707,7 @@ A card opens the Subagents tab on that subagent.
 The Subagents tab is also opened by the session menu's `Subagents`, by a
 delivery's `Open it` when the delivery comes from a subagent of the open session
 (a delivery from any other session opens that session's page), and by `Open` in
-the tasks sheet. It opens the right pane if that is closed and is always the same
+the Subagents sheet. It opens the right pane if that is closed and is always the same
 tab: the kind holds one tab, so opening another subagent changes what it shows.
 When the pane already holds 16 tabs and none is Subagents, a notice says to close
 a tab first and nothing changes. The tab shows the list for the open session, or
@@ -1970,9 +2104,10 @@ stops before the switch and reports that nothing changed.
 
 When the startup check asks a question, such as whether to restart a busy host,
 the banner shows the question text with Yes and No. The app sends only the
-answer the person picks, never an automatic yes. A closed stdin counts as yes to
-most questions, so closing the window, cancelling, or timing out writes no to
-the child before closing its stdin.
+answer the person picks, never an automatic yes. Closing the window, cancelling,
+or timing out writes no to the child before closing its stdin. If stdin closes
+without an answer, Vera keeps a fresh host and its stash when asked whether to
+keep them; the other boot questions are answered no.
 
 ## Themes
 
@@ -2520,6 +2655,18 @@ and its first error line. A name argument filters the scripts, for example
 homes are created under a scratch folder that the runner sets as `TMPDIR`, and
 the runner stops any host a script left behind.
 
+`bun run test:journeys` runs on macOS, installs a release from a local feed into
+a throwaway home, runs the installed Vera.app hidden, and walks ten release
+journeys. `--feed <dir>` uses an existing feed without building the desktop from
+this checkout; `--only <j1,j2,...>` selects journeys, `--version <version>` picks
+the release except for J9, which chooses two compatible versions, and
+`--report <absolute-dir>` selects a new or empty report folder.
+Without `--feed` it builds a two-version feed; without `--report` it creates a
+report folder under the system temp directory. It prints the report path and each
+step's result and time, and exits 0 on success or skips, 1 on failure, or 130 on
+interrupt. Forced host termination in J8 and the real launcher stop and
+AppleScript quit in J10 run only in CI.
+
 `bun run typecheck` also checks the shared UI and `test/desktop`;
 `typecheck:desktop` checks the Electron layer.
 
@@ -2576,8 +2723,9 @@ The chat tab test presses Help on New Chat and checks that the right pane opens 
 Chat tab titled Help holding an attached help chat, that the main area stays on New Chat,
 and that closing the tab brings the tiles back. It starts more chats from the tile,
 the launcher and the command palette, fills the Chat limit and checks Help says so
-without starting a session, and checks the layout on disk holds no Chat tab and
-a relaunch brings none back. The help test answers a question typed at once on the
+without starting a session. It checks confirmed Help tabs and their session IDs
+are saved, then relaunches the window to check the same tabs reattach and a
+conversation returns. The help test answers a question typed at once on the
 Chat tab with a request to open the themes sheet, checks the question reached the
 help agent with the help tools only, and checks another chat is never offered
 them. The btw test runs a session against a local provider and checks that

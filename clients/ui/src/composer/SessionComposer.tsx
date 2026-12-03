@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { fileReferences } from "../../../../src/attachments/file-limits.ts";
 import { appendDiffComments } from "../../../shared/diff-comment.ts";
 
@@ -6,10 +6,13 @@ import { effortCommand, switchModelCommand } from "../models/commands.ts";
 import { ModelPills } from "../models/ModelPills.tsx";
 import { useSessionModels } from "../models/useSessionModels.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
 import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
+import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
+import { useViewEnvironment } from "../views/env.tsx";
 import { abortCommand, releaseQueuedCommand, withdrawQueuedCommand } from "../session/wire.ts";
 import type { SessionComposerProps } from "./Composer.tsx";
 import { ApprovalPill } from "./ApprovalPill.tsx";
@@ -27,12 +30,14 @@ import { IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.
 import { appendPageCaptureText, subscribePageCaptures, type PageCapture } from "./page-captures.ts";
 import { freshRequestId, sendPrompt, type SentPrompt } from "./requests.ts";
 import { NO_ANSWER } from "./slash/run.ts";
-import { arrowUpAction, enterAction, escapeAction, folderMissingNotice, MOVE_TO_FOLDER_LABEL } from "./rules.ts";
+import { enterAction, escapeAction, folderMissingNotice, MOVE_TO_FOLDER_LABEL, promptRecallAction, type PromptRecall } from "./rules.ts";
 import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { useBranch } from "./useBranch.ts";
 import { useDiffComments } from "./useDiffComments.ts";
 import { useFolderMissing } from "./useFolderMissing.ts";
 import { useMoveToFolder } from "./useMoveToFolder.ts";
+import { useMessageAll } from "./useMessageAll.ts";
+import { usePromptHistory } from "./usePromptHistory.ts";
 import { useSessionImages } from "./useImages.ts";
 import { useFiles } from "./useFiles.ts";
 
@@ -56,14 +61,19 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", watch, send, folder, chat, onMoved, agentStart }: SessionComposerProps) {
+export function SessionComposer({ bridge, agentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
     const [text, setText] = useState("");
     const [contextItems, setContextItems] = useState<readonly PaneTextContext[]>([]);
+    const [recall, setRecall] = useState<PromptRecall | undefined>(undefined);
+    const recallCaret = useRef(false);
+    const history = usePromptHistory(watch);
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
+    const { connection, listAgents } = useViewEnvironment();
     // Set when a New Chat prompt waits for its images before it goes out.
     const [autoSend, setAutoSend] = useState(false);
     const [preparing, setPreparing] = useState(false);
+    const messageAll = useMessageAll({ bridge, listAgents, rows: connection.sessionRows, active: connection.phase === "attached", origin: { type: "session", session_id: agentId }, text, setText, setNotice, setBusy: setPreparing });
     const lastSent = useRef<(SentPrompt & { readonly hasDiffComments?: boolean; readonly hasPaneContexts?: boolean }) | undefined>(undefined);
     const captureHandoff = useRef<DraftCaptureRecipient | undefined>(undefined);
     const pendingFirst = useRef<PendingPrompt | undefined>(undefined);
@@ -82,6 +92,11 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     // A New Chat prompt waits here until the session has confirmed the agent chosen for it.
     const agentGate = useRef<AgentGate | undefined>(undefined);
     const attached = watch.phase === "attached";
+    const attachEnabled = attached && !preparing;
+    useLayoutEffect(() => {
+        onAttachEnabled?.(attachEnabled);
+        return () => onAttachEnabled?.(false);
+    }, [attachEnabled, onAttachEnabled]);
     // Typing waits while the session switches to the agent it was opened for, so nothing reaches the first agent.
     const hold = attached && agentStart.name !== undefined && !agentStart.selected && agentStart.refused === undefined
         ? "Switching agent"
@@ -92,16 +107,17 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     const held = watch.queue.some((prompt) => prompt.state === "held");
     const comments = useDiffComments(agentId);
     const promptText = appendDiffComments(appendPageCaptureText(text.trim(), pageCaptures.map(({ capture }) => capture)), comments);
-    const empty = promptText.trim().length === 0 && contextItems.length === 0;
+
     const branch = useBranch(bridge, chat ? undefined : folder);
     const missing = useFolderMissing(bridge, folder, chat);
-    const move = useMoveToFolder(bridge, agentId, onMoved);
+    const move = useMoveToFolder(bridge, agentId, onMoved, onMoveRefused);
     const onRefused = useCallback((reason: string) => {
         setNotice(reason);
         setAutoSend(false);
         finishCaptureHandoff();
     }, [finishCaptureHandoff]);
     const { images, add, remove, clear } = useSessionImages(send, watch.images, onRefused);
+    const empty = promptText.trim().length === 0 && images.length === 0 && contextItems.length === 0;
     const previousImages = useRef(images);
     const selected = useFiles(bridge, folder, chat, images.length + contextItems.length, add, setNotice);
     usePaneOffers({
@@ -124,7 +140,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         setPageCaptures((current) => current.filter((capture) => imageIds.has(capture.key)));
     }, [images]);
     useEffect(() => {
-        if (pane !== "main" || !captureReady) return undefined;
+        if (!primary || !captureReady) return undefined;
         return subscribePageCaptures(agentId, (capture) => {
             if (selected.isBusy()) { setNotice("Wait for files to finish attaching."); return; }
             if (attachmentCount.current >= IMAGE_LIMIT) { setNotice(`A message can have up to ${IMAGE_LIMIT} attachments.`); return; }
@@ -134,21 +150,37 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 setPageCaptures((current) => [...current, { key: image.requestId, number: image.number, capture }]);
             }
         });
-    }, [agentId, add, pane, captureReady, selected.isBusy]);
+    }, [agentId, add, primary, captureReady, selected.isBusy]);
     const ready = readyAttachments(images, watch.images);
     const models = useSessionModels(bridge, watch, send, folder);
     const slash = useSlashMenu({
         text,
         setText,
         session: { bridge, agentId, pane, send, attached, running, folder, chat },
+        primary,
         notify: setNotice,
     });
 
     useEffect(() => {
-        if (pane !== "main") return undefined;
+        if (!primary) return undefined;
         const timer = setTimeout(() => bridge.reportComposerDraft(agentId, text), DRAFT_REPORT_MS);
         return () => clearTimeout(timer);
-    }, [bridge, agentId, pane, text]);
+    }, [bridge, agentId, primary, text]);
+
+    useLayoutEffect(() => {
+        if (!recallCaret.current) return;
+        recallCaret.current = false;
+        const box = input.current;
+        if (box !== null) box.setSelectionRange(box.value.length, box.value.length);
+    }, [recall, text]);
+
+    useEffect(() => {
+        if (recall !== undefined && text !== recall.prompts[recall.index]) setRecall(undefined);
+    }, [recall, text]);
+
+    useEffect(() => {
+        if (watch.refused?.requestId !== undefined) history.forget(watch.refused.requestId);
+    }, [history.forget, watch.refused]);
 
     // A refusal of the last prompt sent from here gives the text back and says why.
     useEffect(() => {
@@ -187,13 +219,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         const withdrawn = watch.withdrawn;
         if (withdrawn === undefined || withdrawn.requestId !== withdrawing.current) return;
         withdrawing.current = undefined;
+        history.forgetWithdrawn(withdrawn.content);
         setText((current) => (current.trim().length === 0 ? withdrawn.content : `${current}\n${withdrawn.content}`));
-    }, [watch.withdrawn]);
+    }, [history.forgetWithdrawn, watch.withdrawn]);
 
     const startPending = useCallback((pending: PendingPrompt): void => {
         if (pending.slashCommand !== true && pending.images.length === 0 && (pending.files?.length ?? 0) === 0) {
             try {
                 lastSent.current = { ...sendPrompt(send, pending.text), hasPaneContexts: pending.hasPaneContexts === true };
+                history.remember(lastSent.current);
             } catch {
                 setText((current) => current.length === 0 ? pending.text : `${pending.text}\n\n${current}`);
                 setNotice("Could not send this message.");
@@ -206,7 +240,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
         setAutoSend(true);
-    }, [send, add, selected.replace, finishCaptureHandoff]);
+    }, [send, add, selected.replace, finishCaptureHandoff, history.remember]);
 
     // A prompt that was held and not sent goes back into the box with what was attached to it.
     const restorePending = useCallback((pending: PendingPrompt, reason: string): void => {
@@ -285,11 +319,23 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     }, [watch.models, watch.modelRefused, startPending, restorePending]);
 
     const submit = async (): Promise<void> => {
+        if (!attached || hold !== undefined || preparing || messageAll.isSending()) return;
+        if (messageAll.isBroadcast) {
+            await messageAll.submit({
+                files: selected.files.length,
+                images: images.length,
+                pageCaptures: pageCaptures.length,
+                reviewComments: comments.length,
+                preparingFiles: selected.busy,
+            });
+            return;
+        }
+        if (selected.busy) return;
         const content = text.trim();
         const captureText = appendPageCaptureText(content, pageCaptures.map(({ capture }) => capture));
         const sentComments = getDiffComments(agentId);
         let sentContent = appendPaneContexts(appendDiffComments(captureText, sentComments), contextItems);
-        if (!attached || hold !== undefined || sentContent.trim().length === 0 || preparing || selected.busy) return;
+        if (sentContent.trim().length === 0 && images.length === 0) return;
         if (content.length > 0 && slash.runLine(content)) return;
         if (ready.kind === "waiting") {
             setNotice(IMAGES_WAITING);
@@ -320,12 +366,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             return;
         }
         setNotice(undefined);
+        messageAll.clearReport();
         setText("");
+        setRecall(undefined);
         lastSent.current = {
             ...sent,
             hasDiffComments: sentComments.length > 0,
             hasPaneContexts: contextItems.length > 0 || pendingFirst.current?.hasPaneContexts === true,
         };
+        history.remember(lastSent.current);
         const sentContextIds = new Set(contextItems.map((item) => item.id));
         setContextItems((current) => current.filter((item) => !sentContextIds.has(item.id)));
         removeDiffComments(agentId, sentComments.map((comment) => comment.id));
@@ -347,7 +396,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
         if (slash.onKeyDown(event)) return;
         const composing = event.nativeEvent.isComposing;
         if (event.key === "Enter") {
-            if (!event.shiftKey && !composing && empty && (images.length > 0 || selected.files.length > 0)) {
+            if (!event.shiftKey && !composing && empty && selected.files.length > 0) {
                 event.preventDefault();
                 return;
             }
@@ -364,13 +413,33 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
             if (escapeAction({ composing, empty: empty && images.length === 0 && selected.files.length === 0, queued }) !== "release-one") return;
             event.preventDefault();
             send(releaseQueuedCommand("one"));
-        } else if (event.key === "ArrowUp") {
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
             if (images.length > 0 || selected.files.length > 0) return;
-            if (arrowUpAction({ composing, empty, held }) !== "withdraw") return;
+            const action = promptRecallAction({
+                key: event.key,
+                text,
+                empty,
+                held,
+                composing,
+                modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey,
+                popup: document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-popover]') !== null,
+                selectionStart: event.currentTarget.selectionStart,
+                selectionEnd: event.currentTarget.selectionEnd,
+                prompts: history.prompts,
+                identities: history.identities,
+                ...(recall === undefined ? {} : { recall }),
+            });
+            if (action.kind === "passthrough") return;
             event.preventDefault();
-            const requestId = freshRequestId("withdraw");
-            withdrawing.current = requestId;
-            send(withdrawQueuedCommand(requestId));
+            if (action.kind === "withdraw") {
+                const requestId = freshRequestId("withdraw");
+                withdrawing.current = requestId;
+                send(withdrawQueuedCommand(requestId));
+                return;
+            }
+            recallCaret.current = true;
+            setRecall(action.recall);
+            setText(action.text);
         }
     };
 
@@ -384,7 +453,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
     useEffect(() => {
         const onDrop = (event: Event): void => {
             const detail = (event as CustomEvent<{ agentId: string; files: readonly File[] }>).detail;
-            if (detail?.agentId === agentId) addFiles(detail.files);
+            if (attachEnabled && detail?.agentId === agentId) addFiles(detail.files);
         };
         window.addEventListener("vera-composer-drop", onDrop);
         return () => window.removeEventListener("vera-composer-drop", onDrop);
@@ -401,12 +470,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 ? "Queue a message for when this turn ends"
                 : "Reply to Vera";
     const captureIds = new Set(pageCaptures.map((capture) => capture.key));
+    const fileChips = uiPlatform() === "win32"
+        ? selected.files.map((path) => ({ key: path, label: windowsPathName(path, "win32")!, name: path, attaching: false }))
+        : selected.files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }));
     const chips = [...images.filter((image) => !captureIds.has(image.requestId)).map((image) => ({
         key: image.requestId,
         label: imageLabel(image),
         name: image.name,
         attaching: imageState(image, watch.images).kind === "attaching",
-    })), ...selected.files.map((path) => ({ key: path, label: path.split("/").at(-1) ?? path, name: path, attaching: false }))];
+    })), ...fileChips];
 
     return (
         <div className="composer-inner wide">
@@ -450,9 +522,11 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 <p className="composer-notice" data-tone="danger" role="alert">{move.problem}</p>
             )}
             {notice === undefined ? null : <p className="composer-notice" role="status">{notice}</p>}
+            {messageAll.hint === undefined ? null : <p className="composer-notice">{messageAll.hint}</p>}
+            {messageAll.report === undefined ? null : <MessageAllSummary report={messageAll.report} />}
             <ComposerBox
                 text={text}
-                onText={setText}
+                onText={(next) => { setRecall(undefined); setText(next); }}
                 placeholder={placeholder}
                 disabled={!attached || preparing || hold !== undefined}
                 onKeyDown={onKeyDown}
@@ -460,12 +534,12 @@ export function SessionComposer({ bridge, agentId, pane = "main", watch, send, f
                 onBlur={slash.onBlur}
                 inputRef={input}
                 buttonMode={stopping ? "stop" : "send"}
-                buttonEnabled={hold === undefined && !preparing && !selected.busy && (stopping ? attached : attached && !empty && ready.kind === "ready")}
+                buttonEnabled={hold === undefined && !preparing && (stopping ? attached : attached && !empty && (messageAll.isBroadcast || (!selected.busy && ready.kind === "ready")))}
                 onPress={() => (stopping ? send(abortCommand()) : void submit())}
                 onFiles={addFiles}
                 onPaths={(paths) => void selected.add(paths)}
                 onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
-                attachEnabled={attached && !preparing}
+                attachEnabled={attachEnabled}
                 barStart={
                     <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} />
                 }
