@@ -1475,11 +1475,16 @@ from Review file headers and chat edit-card file menus. The comment button opens
 a file comment whose chip shows only the path, and line comments follow Review.
 Changes refreshes when it opens, when the scope or destination changes, when you
 choose Refresh, and when a turn ends. Git runs in a separate short-lived process,
-and the pane shows one line when it cannot read the changes. Files and Changes
-can Fill window to hide the sidebar and session; Restore or Escape while focus is
-within the right pane returns to the prior layout. Settings hides the pane without
-clearing the fill; switching between sessions keeps it, while opening another page
-restores the window.
+and the pane shows one line when it cannot read the changes. Fill window appears
+only on Files or Changes when it is the shown tab in the right pane, not in the
+sidebar, panel or a generated container. It hides the sidebar and session;
+Restore or Escape while focus is within the right pane returns to the prior layout.
+The right pane's top-row hide toggle is hidden during fill. Selecting another
+right-pane tab, closing the filled tab, moving its view or container out, hiding
+the view or container, collapsing the view, using Reset Location, or hiding the
+pane with a shortcut, the View menu or a command restores the window. Settings
+hides the pane without clearing the fill; switching between sessions keeps it,
+while opening another page restores the window.
 
 Plan shows the newest checklist
 Vera wrote in its scratch folder: the title, how many items are done, a bar and

@@ -1,39 +1,26 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { RestoreIcon, WindowFillIcon } from "../components/Icons.tsx";
+import { useWorkbench } from "./context.tsx";
+import { usePaneTab } from "./tab-context.tsx";
+import {
+    canFillWindow,
+    fillWindow,
+    restoreWindowFill,
+    subscribeWindowFill,
+    windowFillSnapshot,
+    type WindowFillTarget,
+} from "./window-fill.ts";
 
-let filled = false;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-}
-
-function snapshot(): boolean {
-    return filled;
-}
-
-function setFilled(value: boolean): void {
-    if (filled === value) return;
-    filled = value;
-    if (typeof document !== "undefined") {
-        document.documentElement.toggleAttribute("data-window-fill", value);
-    }
-    for (const listener of listeners) listener();
-}
-
-export function restoreWindowFill(): void {
-    setFilled(false);
-}
+export { restoreWindowFill } from "./window-fill.ts";
 
 export function useWindowFillEscape(): void {
     useEffect(() => {
         const restoreOnEscape = (event: KeyboardEvent): void => {
-            if (!filled || event.key !== "Escape") return;
+            if (!windowFillSnapshot() || event.key !== "Escape") return;
             const pane = document.querySelector('[data-location="rightPane"]');
             const live = document.querySelector('[data-placement="rightPane"]:not([hidden])');
-            if (pane?.contains(document.activeElement) || live?.contains(document.activeElement)) setFilled(false);
+            if (pane?.contains(document.activeElement) || live?.contains(document.activeElement)) restoreWindowFill();
         };
         document.addEventListener("keydown", restoreOnEscape);
         return () => document.removeEventListener("keydown", restoreOnEscape);
@@ -41,10 +28,17 @@ export function useWindowFillEscape(): void {
 }
 
 export function useWindowFill(): boolean {
-    return useSyncExternalStore(subscribe, snapshot, () => false);
+    return useSyncExternalStore(subscribeWindowFill, windowFillSnapshot, () => false);
 }
 
-export function WindowFillButton() {
+export function ViewWindowFillButton({ view }: { readonly view: string }) {
+    const { layout } = useWorkbench();
+    const tab = usePaneTab();
+    if (tab === undefined || !canFillWindow(layout, { tab, view })) return null;
+    return <WindowFillButton target={{ tab, view }} />;
+}
+
+export function WindowFillButton({ target }: { readonly target: WindowFillTarget }) {
     const active = useWindowFill();
 
     return (
@@ -55,8 +49,11 @@ export function WindowFillButton() {
             title={active ? "Restore window" : "Fill window"}
             aria-pressed={active}
             onClick={(event) => {
-                setFilled(!active);
-                if (!active) event.currentTarget.focus();
+                if (active) restoreWindowFill();
+                else {
+                    fillWindow(target);
+                    event.currentTarget.focus();
+                }
             }}
         >{active ? <RestoreIcon /> : <WindowFillIcon />}</button>
     );

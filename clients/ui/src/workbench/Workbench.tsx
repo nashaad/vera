@@ -16,6 +16,7 @@ import { LocationPane } from "./LocationPane.tsx";
 import { Sash } from "./Sash.tsx";
 import { rightPaneAllowed } from "./state.ts";
 import { restoreWindowFill, useWindowFill, useWindowFillEscape } from "./WindowFillButton.tsx";
+import { reconcileWindowFill } from "./window-fill.ts";
 import { useContentDropTarget } from "./useContentDrop.ts";
 
 function SizedSash({ location, direction }: { readonly location: LocationId; readonly direction: 1 | -1 }) {
@@ -43,6 +44,7 @@ export interface WorkbenchProps {
 }
 
 export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps) {
+    const { layout } = useWorkbench();
     const sidebar = useIsShown("sidebar");
     const rightPane = useIsShown("rightPane");
     const panel = useIsShown("panel");
@@ -63,6 +65,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const arcTaskId = route.kind === "arcTask" ? route.taskId : undefined;
     useLayoutEffect(() => setArcTitle(undefined), [arcTaskId]);
     useWindowFillEscape();
+    useLayoutEffect(() => reconcileWindowFill(layout), [layout, filled]);
     const previousPage = useRef(route);
     useLayoutEffect(() => {
         if (route.kind === "settings") return;

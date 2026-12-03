@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 
 import { MAX_GIT_FILES, type GitFileList, type GitScope, type GitState } from "../../../../shared/git-wire.ts";
 import { ArrowRightIcon, BranchIcon, CollapseIcon, ExpandIcon, MoreIcon, RefreshIcon, SearchIcon, SidebarRightIcon, SplitIcon, UnifiedIcon, WrapIcon } from "../../components/Icons.tsx";
-import { WindowFillButton } from "../../workbench/WindowFillButton.tsx";
+import { ViewWindowFillButton } from "../../workbench/WindowFillButton.tsx";
+import { CORE_VIEWS } from "../../registry/core.ts";
 import { ContextMenu } from "../../workbench/ContextMenu.tsx";
 import { useOwnViewMenu } from "../../workbench/view-menu.tsx";
 import type { MenuEntry } from "../../commands/menus.ts";
@@ -201,7 +202,7 @@ export function ChangesHeader({
                         aria-pressed={treeShown}
                         onClick={() => onTreeShown(!treeShown)}
                     ><SidebarRightIcon /></button>
-                    <WindowFillButton />
+                    <ViewWindowFillButton view={CORE_VIEWS.changes} />
                     <button
                         type="button"
                         className="icon-button"

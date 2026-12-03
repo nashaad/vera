@@ -17,6 +17,7 @@ import { SidebarTop } from "./SidebarTop.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { PaneTabContext } from "./tab-context.tsx";
 import { ViewStack } from "./ViewStack.tsx";
+import { useWindowFill } from "./WindowFillButton.tsx";
 
 export interface LocationPaneProps {
     readonly location: LocationId;
@@ -29,6 +30,7 @@ export interface LocationPaneProps {
 // tabs above the panel, and in the right pane's top row the pane's own tabs, the "+" and the toggle.
 export function LocationPane({ location, bodyRef, paneRef, contentDrop }: LocationPaneProps) {
     const { layout, dispatch } = useWorkbench();
+    const filled = useWindowFill();
     const { savedFilters } = useArcSources();
     const resolved = layout.locations[location];
     const active = resolved.active;
@@ -112,7 +114,7 @@ export function LocationPane({ location, bodyRef, paneRef, contentDrop }: Locati
                     <Switcher location="rightPane" variant="pills" />
                     <PaneLauncher />
                     <span className="spacer" />
-                    <HeaderToggle location="rightPane" />
+                    {filled ? null : <HeaderToggle location="rightPane" />}
                 </div>
             ) : null}
             {body}
