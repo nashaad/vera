@@ -12,14 +12,11 @@ test("@core idle Notes host and page activation defer editor languages", () => {
         }});
         await import("./clients/host/main.ts");
         const notes = await import("./extensions/notes/extension.ts");
-        const source = await import("./extensions/notes-source/extension.ts");
         const notesPage = await import("./extensions/notes/page-server.ts");
-        const sourcePage = await import("./extensions/notes-source/page-server.ts");
         const disposers = [];
         notes.activate({ requests: { handle() {} }, onDispose(fn) { disposers.push(fn); } });
-        source.activate();
         const page = { route() {} };
-        disposers.push(notesPage.activatePage(page), sourcePage.activatePage(page));
+        disposers.push(notesPage.activatePage(page));
         const idleLoads = [...loads];
         await import("./packages/markdown-editor/src/index.ts");
         const activatedLoads = [...loads];

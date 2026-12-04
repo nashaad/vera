@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../../..");
-const directories = ["extensions/notes/browser", "extensions/notes-source/browser", "packages/notes/src"];
+const directories = ["extensions/notes/browser", "packages/notes/src"];
 const colorNames = new Set(`
     aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
     burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan

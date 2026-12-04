@@ -35,14 +35,8 @@ core       vera.arc, vera.command-hooks, vera.context, vera.customize,
            vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.feedback, vera.mcp, vera.notes, vera.notes-source, vera.titles
+           vera.feedback, vera.mcp, vera.notes, vera.titles
 ```
-
-## Markdown source for Notes
-
-The included `vera.notes-source` extension provides the Markdown source editor
-for Notes. Open a note and choose Markdown source from Open with. See
-[Notes](desktop.md#notes).
 
 ## BTW and Pair
 

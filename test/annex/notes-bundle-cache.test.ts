@@ -6,13 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { activatePage as activateNotes } from "../../extensions/notes/page-server.ts";
-import { activatePage as activateSource } from "../../extensions/notes-source/page-server.ts";
 import { veraRuntimeDirectory } from "../../src/profile-paths.ts";
 import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../src/sdk/annex-pages.ts";
 
 const editors = [
     { name: "notes", entry: "extensions/notes/page-server.ts", activate: activateNotes },
-    { name: "source", entry: "extensions/notes-source/page-server.ts", activate: activateSource },
 ] as const;
 
 function cacheFiles(): string[] {
@@ -105,9 +103,7 @@ for (const editor of editors) {
 
     test(`@core ${editor.name} lazy routes match the loaded routes`, async () => {
         const lazy = activate(editor.activate);
-        const loaded = editor.name === "notes"
-            ? await import("../../extensions/notes/page-routes.ts")
-            : await import("../../extensions/notes-source/page-routes.ts");
+        const loaded = await import("../../extensions/notes/page-routes.ts");
         const handlers = new Map<string, VeraAnnexRouteHandler>();
         const dispose = loaded.activatePage({
             route: (name, handler) => { handlers.set(name, handler); },
@@ -313,7 +309,6 @@ for (const editor of editors) {
     test(`@core ${editor.name} bundle builds when cache listing fails`, async () => {
         const fixture = sweepFixture(editor.activate);
         if (editor.name === "notes") await import("../../extensions/notes/page-routes.ts");
-        else await import("../../extensions/notes-source/page-routes.ts");
         const listing = spyOn(fs, "readdirSync").mockImplementationOnce(() => {
             throw Object.assign(new Error("listing failed"), { code: "EACCES" });
         });

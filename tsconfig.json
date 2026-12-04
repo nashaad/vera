@@ -78,9 +78,6 @@
     "test/extensions/notes/offline-retry-page.test.ts",
     "test/extensions/notes/offline-retry-random.test.ts",
     "test/extensions/notes/offline-retry-real-buffer.test.ts",
-    "test/extensions/notes/source-open-with.test.ts",
-    "test/extensions/notes/source-conflict-integration.test.ts",
-    "test/extensions/notes/source-ux.test.ts",
     "test/extensions/notes/menu.test.ts",
     "test/extensions/notes/menu-bounds.test.ts",
     "test/extensions/notes/page-ux.test.ts",
@@ -96,7 +93,6 @@
     "test/fixtures/notes/editor/page.ts",
     "test/extensions/notes/editor-conformance.test.ts",
     "test/extensions/notes/editor-conformance-adapter.ts",
-    "test/extensions/notes/page-restore-scroll.test.ts",
     "test/extensions/notes/page-upload-warnings.test.ts"
   ]
 }

@@ -100,24 +100,23 @@ try {
     const initial = `Crow ${idWord} keeps the treasure`;
     const created = await api(frame, prefix, "create", { title, text: initial });
     assert.equal(typeof created.id, "string");
-    const search = frame.getByLabel("Search notes");
-    await search.fill(idWord);
-    await frame.locator(".notes-row", { hasText: title }).first().click({ timeout: 30_000 });
-    await until("created note", async () => await frame.locator(".notes-title").inputValue() === title);
-    let editorFrame = frame;
+    await frame.getByRole("button", { name: "Search notes" }).click();
+    await page.getByRole("textbox", { name: "Command palette" }).fill(idWord);
+    await page.getByRole("option").filter({ hasText: title }).first().click({ timeout: 30_000 });
+    let editorFrame;
+    await until("created note editor", async () => {
+        editorFrame = page.frames().find(candidate => new URL(candidate.url()).searchParams.get("note") === created.id);
+        return editorFrame !== undefined;
+    });
     if (selected.source) {
-        await frame.getByRole("button", { name: "Open with" }).click();
-        await frame.getByRole("menuitemradio", { name: /Markdown source/ }).click();
-        await until("source frame", async () => {
-            editorFrame = page.frames().find((candidate) => candidate.url().includes("/x/vera.notes-source/source"));
-            return editorFrame !== undefined;
-        });
+        await editorFrame.getByRole("button", { name: "Note menu" }).click();
+        await editorFrame.getByRole("button", { name: "Edit as Markdown" }).click();
     }
     const editor = editorFrame.locator('.cm-content[contenteditable="true"]');
     await editor.getByText(initial).waitFor({ timeout: 30_000 });
     const sentinel = randomUUID();
     await frame.evaluate((value) => { window.__retentionSentinel = value; }, sentinel);
-    if (selected.source) await editorFrame.evaluate((value) => { window.__retentionSentinel = value; }, sentinel);
+    await editorFrame.evaluate((value) => { window.__retentionSentinel = value; }, sentinel);
     const prior = await api(frame, prefix, "read", { id: created.id });
     assert.equal(prior.text, initial);
     console.log(`Opened ${name}`);
@@ -171,7 +170,9 @@ try {
         assert.notEqual(newPid, oldPid);
         console.log(`Reconnected to trial host ${newPid}`);
         try {
-            await until("retried save in real store", async () => {
+            await until("visible retained frame", async () => await frameElement.evaluate(element => !element.hidden && !element.inert));
+            await editor.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
+            await until("saved draft in real store", async () => {
                 try { return (await api(frame, prefix, "read", { id: created.id })).text === expected; }
                 catch { return false; }
             }, 60_000);
@@ -181,7 +182,7 @@ try {
                 notesDetached: frame.isDetached(),
                 editorDetached: editorFrame.isDetached(),
                 text: await editor.innerText({ timeout: 2_000 }).catch(() => undefined),
-                status: await editorFrame.locator(selected.source ? ".notes-source-status" : ".notes-save-status").first().textContent({ timeout: 2_000 }).catch(() => undefined),
+                status: await editorFrame.locator('[role="status"]').first().textContent({ timeout: 2_000 }).catch(() => undefined),
                 stored: await api(frame, prefix, "read", { id: created.id }).catch(() => undefined),
                 frames: page.frames().map((item) => item.url()),
             }));

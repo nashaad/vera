@@ -38,7 +38,7 @@ function fixture() {
                             getWorkbench={() => initialWorkbenchState()}
                             proposeWorkbench={() => initialWorkbenchState()}
                         >
-                            <AnnexFrame annex={annex} entry={entry} title="Source" path="/x/vera.notes-source/source" visible={visible} eligible round={round} />
+                            <AnnexFrame annex={annex} entry={entry} title="Notes" path="/x/vera.notes/notes" visible={visible} eligible round={round} />
                         </RouterProvider>
                     </WorkbenchContext.Provider>,
                 );
@@ -64,9 +64,9 @@ async function delay(ms: number): Promise<void> {
 test("@core a new annex entry replaces the old theme registration and falls back", async () => {
     const f = fixture();
     try {
-        const first = await f.render("/x/vera.notes-source/source?id=a");
+        const first = await f.render("/x/vera.notes/notes?id=a");
         expect(first.hasAttribute("data-annex-theme-pending")).toBe(true);
-        const second = await f.render("/x/vera.notes-source/source?id=b");
+        const second = await f.render("/x/vera.notes/notes?id=b");
         expect(second).not.toBe(first);
         expect(first.hasAttribute("data-annex-theme-pending")).toBe(false);
         expect(second.hasAttribute("data-annex-theme-pending")).toBe(true);
@@ -80,8 +80,8 @@ test("@core a new annex entry replaces the old theme registration and falls back
 test("a theme switch after an entry change reaches only the new frame", async () => {
     const f = fixture();
     try {
-        const first = await f.render("/x/vera.notes-source/source?id=a");
-        const second = await f.render("/x/vera.notes-source/source?id=b");
+        const first = await f.render("/x/vera.notes/notes?id=a");
+        const second = await f.render("/x/vera.notes/notes?id=b");
         const oldPosts: unknown[] = [];
         const newPosts: unknown[] = [];
         first.contentWindow!.postMessage = (message: unknown) => { oldPosts.push(message); };
@@ -102,10 +102,10 @@ test("a theme switch after an entry change reaches only the new frame", async ()
 test("an entry changed while hidden gets a theme when shown", async () => {
     const f = fixture();
     try {
-        await f.render("/x/vera.notes-source/source?id=a", false);
-        const second = await f.render("/x/vera.notes-source/source?id=b", false);
+        await f.render("/x/vera.notes/notes?id=a", false);
+        const second = await f.render("/x/vera.notes/notes?id=b", false);
         expect(second.hasAttribute("data-annex-theme-pending")).toBe(false);
-        expect(await f.render("/x/vera.notes-source/source?id=b", true)).toBe(second);
+        expect(await f.render("/x/vera.notes/notes?id=b", true)).toBe(second);
         expect(second.hasAttribute("data-annex-theme-pending")).toBe(true);
         await delay(350);
         expect(second.hasAttribute("data-annex-theme-pending")).toBe(false);
@@ -117,8 +117,8 @@ test("an entry changed while hidden gets a theme when shown", async () => {
 test("a reload replaces the frame and keeps the fallback", async () => {
     const f = fixture();
     try {
-        const first = await f.render("/x/vera.notes-source/source?id=a", true, 0);
-        const second = await f.render("/x/vera.notes-source/source?id=a", true, 1);
+        const first = await f.render("/x/vera.notes/notes?id=a", true, 0);
+        const second = await f.render("/x/vera.notes/notes?id=a", true, 1);
         expect(second).not.toBe(first);
         expect(first.hasAttribute("data-annex-theme-pending")).toBe(false);
         expect(second.hasAttribute("data-annex-theme-pending")).toBe(true);

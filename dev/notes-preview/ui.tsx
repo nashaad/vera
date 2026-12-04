@@ -6,14 +6,20 @@ import {applyTheme} from "../../clients/ui/src/theme/apply";
 import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
 import {markers,addGutter} from './markers';
 import {applyIncoming, hunks, inspectDraft, preview, type Edit} from './incoming';
-import {imageURL} from './demo-images';
+import {NotesApi} from '../../extensions/notes/browser/api';
+import {TabDocument, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
+import {imageURL as demoImageURL} from './demo-images';
 import {tableReviewMarkers} from './table-review';
 import {Compartment} from '@codemirror/state';
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
 const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
-let snapshot=await fetch('state').then(r=>r.json()),base=snapshot.headRev,seen=snapshot.version;
+const noteId = inDesktopNotesPane() ? new URL(location.href).searchParams.get('note') : null;
+const tab = noteId ? new TabDocument(new NotesApi(new URL('.', location.href).href), noteId) : undefined;
+const imageURL = tab ? (ref: string) => tab.image(ref) : demoImageURL;
+const readState = () => tab ? tab.read() : fetch('state').then(r=>r.json());
+let snapshot=await readState(),base=snapshot.headRev,seen=snapshot.version;
 const initial=snapshot.text;
 let baseText=initial;
 let insertAt: number | null=null;
@@ -139,12 +145,72 @@ sync();localStorage.setItem("notes.theme",theme);if(theme==="system")mq.addEvent
 return ()=>mq.removeEventListener("change",sync)},[theme]);
 const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);
 React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})])})},[source]);
-async function read(){return await fetch('state').then(r=>r.json())}
-React.useEffect(()=>{let alive=true;const timer=setInterval(async()=>{try{const n=await read();if(alive&&n.version>seen){snapshot=n;seen=n.version;if(!finishReview(n))setNotice('Note changed');refreshReview(x=>x+1)}}catch{}},400);return ()=>{alive=false;clearInterval(timer)}},[]);
-async function save(){lock(true);try{await post('save',{baseRev:base,text:draft});const n=await read();snapshot=n;seen=n.version;if(n.conflicts.length){setNotice('Review change');inspect(true)}else{base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice('Saved');inspect(false)}}catch(e){setNotice(e.message)}finally{lock(false)}}
-async function restoreTo(rev){lock(true);try{await post('restore',{rev});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice(`Restored revision ${rev}`);list(false)}catch(e){setNotice(e.message)}finally{lock(false)}}
-async function resolve(c,choice){try{await post('resolve',{conflict:c.id,choice});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);inspect(!!n.conflicts.length);setNotice(n.conflicts.length?'Review change':'Saved')}catch(e){setNotice(e.message)}}
+const read = readState;
 React.useEffect(() => {
+    let alive = true;
+    let polling = false;
+    const timer = setInterval(async () => {
+        if (polling) return;
+        polling = true;
+        try {
+            const next = await read();
+            if (alive && next.version > seen) {
+                snapshot = next;
+                seen = next.version;
+                if (!finishReview(next)) setNotice('Note changed');
+                refreshReview(tick => tick + 1);
+            }
+        } catch {
+            // A later poll retries after a disconnect.
+        } finally {
+            polling = false;
+        }
+    }, 400);
+    return () => { alive = false; clearInterval(timer); };
+}, []);
+const saveRequest = React.useRef<Promise<boolean> | undefined>(undefined);
+function save(): Promise<boolean> {
+    if (saveRequest.current) return saveRequest.current;
+    saveRequest.current = saveDraft().finally(() => { saveRequest.current = undefined; });
+    return saveRequest.current;
+}
+async function saveDraft() {
+    lock(true);
+    try {
+        if (tab) await tab.save(base, draft);
+        else await post('save', {baseRev: base, text: draft});
+        const next = await read();
+        snapshot = next;
+        seen = next.version;
+        if (next.conflicts.length) {
+            setNotice('Review change');
+            inspect(true);
+            return false;
+        }
+        base = next.headRev;
+        baseText = draft = next.text;
+        load(next.text);
+        setNotice('Saved');
+        inspect(false);
+        return true;
+    } catch (error) {
+        setNotice(error.message);
+        return false;
+    } finally {
+        lock(false);
+    }
+}
+async function restoreTo(rev){lock(true);try{if(tab)await tab.restore(rev);else await post('restore',{rev});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice(`Restored revision ${rev}`);list(false)}catch(e){setNotice(e.message)}finally{lock(false)}}
+async function resolve(c,choice){try{if(tab)await tab.resolve(c.id,choice);else await post('resolve',{conflict:c.id,choice});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);inspect(!!n.conflicts.length);setNotice(n.conflicts.length?'Review change':'Saved')}catch(e){setNotice(e.message)}}
+React.useEffect(() => {
+    if (tab) (window as TabEditorWindow).noteTab = {
+        flush: async () => saveRequest.current ?? (!pending && (draft === baseText || await save())),
+        context: () => window.getSelection()?.toString() || draft,
+        dispose: () => {
+            delete (window as TabEditorWindow).noteTab;
+            root.unmount();
+        },
+    };
     function shortcut(event: KeyboardEvent) {
         if (event.isComposing) return;
         if (event.key === 'Escape' && (details || hist)) {
@@ -210,7 +276,7 @@ React.useEffect(()=>{
     if(view) view.dispatch({effects:inlineMode.reconfigure(inline && !snapshot.conflicts.length
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&!notice.startsWith('Restored')&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(tab ? await tab.history() : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&!notice.startsWith('Restored')&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");
@@ -221,4 +287,5 @@ return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"
         {!snapshot.conflicts.length&&<footer>{overlap?<div>Your draft also changed here{states.map((r,i)=>r.state==="overlap"&&<code key={i}>{r.local.insert||"(deleted)"}</code>)}</div>:applied?<span className={shining.has(JSON.stringify([snapshot.headRev,group]))?"applied-shine":undefined}>Applied to draft</span>:<button disabled={pending} onClick={()=>accept(group)}>Apply to draft</button>}</footer>}
     </section>
 })}</div>{snapshot.conflicts.map(c=><section key={c.id}><p>Your submitted edit: {c.mine}</p>{c.suggested&&<button onClick={()=>resolve(c,'suggested')}>Use {c.suggested}</button>}<button onClick={()=>resolve(c,'theirs')}>Keep saved</button><button onClick={()=>resolve(c,'mine')}>Use my edit</button></section>)}</dialog>}{hist&&<dialog open><button onClick={()=>list(false)}>Close</button><h2>History</h2><ol className="revision-list">{rows.map(v=><li key={v.rev}><span>Revision {v.rev}</span><span>{REVISION_KINDS[v.kind]??v.kind} · {new Date(v.createdAt).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</span>{v.rev!==base&&<button disabled={pending||draft!==baseText} title={draft!==baseText?"Save or discard your edits first":undefined} onClick={()=>restoreTo(v.rev)}>Restore</button>}</li>)}</ol></dialog>}</>}
-createRoot(document.getElementById('app')).render(<App/>)
+const root = createRoot(document.getElementById('app'));
+root.render(<App/>);

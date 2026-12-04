@@ -43,24 +43,13 @@ When the desktop window reloads, it restores the current main-area conversation 
 An app page with its own pane returns when it was open in the main area.
 A generic app page does not return; the desktop shows a saved main-area conversation if available, or New Chat.
 Annex pages, including Notes, Usage and Artifacts, follow the desktop theme and Appearance settings. Manual: `docs/desktop.md`.
-In the desktop, open Notes from the sidebar or right pane to create, search by word prefixes, rename and edit notes stored locally; edits save automatically, on leaving or with Cmd+S (Ctrl+S on Windows and Linux). Notes reads and saves in its own `vera-notes` process, which the host starts when Notes is first used and stops with itself. Manual: `docs/desktop.md`.
-In the Vera Notes editor, edit Markdown with a live preview. If a note is too large to save, shorten it and save again. Manual: `docs/desktop.md`.
-In the Vera Notes editor, resize images in the preview or in Markdown. Manual: `docs/desktop.md`.
-In the Vera editor, edit Markdown tables in place or as source. Manual: docs/desktop.md.
-In Notes, link to a note, heading or paragraph with an optional label, embed a paragraph, copy its link from the editor, browse backlinks and restore a linked paragraph that was deleted locally. Manual: `docs/desktop.md`.
-If copying a paragraph link fails, Notes shows the link for manual copying. Manual: `docs/desktop.md`.
-An embedded paragraph refreshes when its target note is edited. Manual: `docs/desktop.md`.
-In Notes, upload a Markdown file with its local images from selected files or a folder, either as a new note or into an open note, and export a note with its linked images as a ZIP. A new file or folder pick clears the missing Markdown file message. Resolve open conflicts before uploading into an existing note. Manual: `docs/desktop.md`.
-Notes carries paragraph link metadata through export and upload, and reports metadata it cannot import. Manual: `docs/desktop.md`.
-Imported deleted paragraphs cannot be restored from their links. Manual: `docs/desktop.md`.
-Open with lets you choose Markdown source or another Notes editor and make it the default. Manual: `docs/desktop.md`.
-Notes colors fenced code for supported languages in the Vera and Markdown source editors. Typing HTML does not add closing tags. Manual: `docs/desktop.md`.
-Desktop Notes Discovery supports folders, tags, pins, keyword and semantic search, metadata filters and a profile-persisted sort. Manual: `docs/desktop.md`.
-Notes counts visible conflict boxes in the saved status. Manual: `docs/desktop.md`.
-An open Notes page shows changes and renames made elsewhere while visible and lets you resolve conflicts with your draft. Saved conflicts return when you reopen the note, and a refused conflict choice lets you copy the draft before keeping the stored text. During a host disconnect, the desktop keeps open extension pages where possible until reconnect. Notes retries body saves and live updates after reconnect, but an unsaved draft can still be lost on app quit or reload. Title renames do not retry automatically. If saving and live updates pause, copy your draft before reopening the note. Manual: `docs/desktop.md`.
-In the right pane, add an open note or selection to context and offer note-specific drafts to an open composer. Manual: `docs/desktop.md`.
-When a Notes save meets changes made elsewhere, Vera merges them; the Vera editor offers choices for each conflict, while Markdown source shows a conflict notice. A stale conflict draft does not block other text from saving, and an oversized draft stays visible while other text can save. Manual: `docs/desktop.md`.
-In Notes, switch between Note and History with the keyboard; History shows revisions and lets the user restore an earlier one after resolving open conflicts. History does not show text saved only in a conflict draft. Manual: `docs/desktop.md`.
+Open Notes in the sidebar or right pane to browse, search, rename and open notes in tabs. Manual: `docs/desktop.md`.
+The host starts the local Notes process on first use and stops it when the host exits. Manual: `docs/desktop.md`.
+Discovery supports folders, tags, pins, keyword and semantic search, filters and saved sort settings. Manual: `docs/desktop.md`.
+In the right pane, Add to context attaches the selected passage or the open note. Manual: `docs/desktop.md`.
+Each note's ··· menu switches between Live preview, Edit as Markdown and Reading view, controls gutter changes and opens History. Manual: `docs/desktop.md`.
+Save a note with Cmd+S or Ctrl+S. Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.
+Choose View change to review incoming edits, apply changes to your draft or resolve a save conflict. Manual: `docs/desktop.md`.
 The Browser pane's pointer button selects an element or draws on a website, then Add to chat includes a screenshot and selection details with the next message, including on New Chat before a session exists, while the tools stay open for more captures. Vera's pages do not have annotation. Close or Escape keeps the page's draft for reopening until navigation or reload. See `docs/browser-annotation.md`.
 When a site needs a human check, Vera can ask you to complete it in the Browser pane and choose Done or Skip; see `docs/browser-use.md`.
 In the desktop, choose `Open a web page` from the command palette to open the Browser and focus its address bar. Use `/usage` to open Usage in the right pane. In the Files view, open an HTML file and choose Preview to render it and reload it after an edit; in a session, annotate it for the conversation. Cmd+R (Ctrl+R on other platforms) reloads a visible Browser page or HTML preview without reloading the window. See `docs/desktop.md` and `docs/browser-use.md`.

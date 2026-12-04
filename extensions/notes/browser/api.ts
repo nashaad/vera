@@ -185,6 +185,10 @@ export class NotesApi {
         return `${this.prefix}image?${new URLSearchParams({ doc: id, path, version: String(version) })}`;
     }
 
+    editorUrl(id: string): string {
+        return `${this.prefix}editor?${new URLSearchParams({ note: id })}`;
+    }
+
     exportUrl(id: string): string {
         return `${this.prefix}export?${new URLSearchParams({ doc: id })}`;
     }

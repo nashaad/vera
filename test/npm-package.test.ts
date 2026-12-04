@@ -71,7 +71,7 @@ test("npm package contains only the curated runtime and release metadata", async
         const sourceRoot = resolve(import.meta.dir, "..");
         const stagedSource = join(root, "source");
         for (const entry of [
-            "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "packages/markdown-editor", "scripts/npm-launcher.sh",
+            "dev/notes-preview", "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "packages/markdown-editor", "scripts/npm-launcher.sh",
             "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
         ]) {
             cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
@@ -98,6 +98,7 @@ test("npm package contains only the curated runtime and release metadata", async
         expect(listing.exitCode).toBe(0);
         const entries = (listing.stdout?.toString() ?? "").split("\n").filter(Boolean);
         expect(entries).toContain("package/bin/vera");
+        expect(entries).toContain("package/extensions/notes/editor.html");
         for (const platform of ["darwin", "linux"]) {
             for (const arch of ["arm64", "x64"]) {
                 expect(entries).toContain(`package/go/bin/${platform}-${arch}/vera-sidecar-guard`);

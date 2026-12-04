@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
 import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
-import { mount } from "../../../extensions/notes-source/browser/main.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -104,21 +103,4 @@ test("focus returns to Note when saving before History fails", async () => {
         expect((note.element.querySelector('.notes-editor-content') as HTMLElement).hidden).toBe(false);
         expect(note.text()).toBe("Sails north");
     } finally { note.destroy(); restore(); }
-});
-
-test("the source contenteditable has a Markdown source name", async () => {
-    const restore = installDOM();
-    const previous = globalThis.fetch;
-    globalThis.fetch = (async () => Response.json({ title: "Crow", text: "Sails", rev: 1 })) as unknown as typeof fetch;
-    let close: (() => void) | undefined;
-    try {
-        window.history.replaceState(null, "", "?note=note_01ARZ3NDEKTSV4RRFFQ69G5FAV");
-        const root = document.createElement("div"); document.body.append(root);
-        close = mount(root, { api: "/api/" });
-        await tick();
-        const content = root.querySelector<HTMLElement>('.cm-content')!;
-        expect(content.getAttribute("aria-label")).toBe("Markdown source");
-        expect(EditorView.findFromDOM(content)!.state.doc.toString()).toBe("Sails");
-        expect(root.querySelector('.notes-source-title')?.textContent).toBe("Crow");
-    } finally { close?.(); globalThis.fetch = previous; restore(); }
 });

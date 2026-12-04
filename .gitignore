@@ -164,3 +164,5 @@ python/vera/_bun/
 
 # Built sidecar guards
 go/bin/
+
+/extensions/notes/editor.html

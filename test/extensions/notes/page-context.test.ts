@@ -30,72 +30,28 @@ describe("Notes page draft and context", () => {
         restoreDOM();
     });
 
-    test("@core registers only an open note and offers each draft without attaching context", async () => {
+    test("@core the open note supplies the active editor selection to desktop context", async () => {
         const desktop = new FakeDesktop();
-        desktop.setDraftAvailable(true);
         const root = document.createElement("div");
         document.body.append(root);
-        const summaries = ["Map", "Trail"].map((title, index) => ({
-            id: `note_${index + 1}`, title, kind: "markdown", headRev: 1,
-            bytes: 6, createdAt: 1, updatedAt: 1, deletedAt: null,
-        }));
-        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-            const action = String(input).split("/").pop();
-            const request = JSON.parse(String(init?.body));
-            if (action === "library") return Response.json([]);
-            if (action === "discover") return Response.json({ notes: summaries, nextOffset: null, sort: "relevance" });
-            if (action === "conflicts") return Response.json({ conflicts: [], next_before: null });
-            if (action === "read") {
-                const title = summaries.find((note) => note.id === request.id)?.title;
-                return Response.json({ rev: 1, title, text: `${title} text` });
-            }
-            throw new Error(`Unexpected request: ${action}`);
+        globalThis.fetch = (async (url: RequestInfo | URL) => {
+            const name = String(url).split("/").pop();
+            if (name === "library") return Response.json([]);
+            if (name === "discover") return Response.json({ notes: [], nextOffset: null });
+            if (name === "head") return Response.json({ rev: 1, title: "Map" });
+            throw new Error(String(url));
         }) as typeof fetch;
         const stop = mount(root, { api: "/notes/", desktop });
         try {
-            await settle();
-            expect(root.querySelector(".notes-draft-chips")).toBeNull();
             expect(desktop.provider).toBeUndefined();
-            (root.querySelectorAll<HTMLButtonElement>(".notes-row")[0]!).click();
-            await settle();
-            const group = root.querySelector<HTMLElement>(".notes-draft-chips")!;
-            expect(group.hidden).toBe(false);
-            expect(group.getAttribute("aria-label")).toBe("Draft about this note");
-            expect(await desktop.provider?.()).toEqual({ label: "Map", text: "Map text" });
-            const provider = desktop.provider;
-            const buttons = Array.from(group.querySelectorAll("button"));
-            expect(buttons.map((button) => button.textContent)).toEqual([
-                "Capture an idea", "Save an observation", "Develop this later", "Turn it into a brief",
-            ]);
-            for (const button of buttons) {
-                expect(button.type).toBe("button");
-                expect(button.tabIndex).toBe(0);
-                button.click();
-            }
-            expect(desktop.drafts).toEqual([
-                'Help me capture an idea in my note "Map".',
-                'Help me save an observation in my note "Map".',
-                'Help me develop my note "Map" later.',
-                'Help me turn my note "Map" into a brief.',
-            ]);
-            expect(desktop.provider).toBe(provider);
-            expect(desktop.providerCalls).toBe(1);
-            desktop.setDraftAvailable(false);
-            expect(group.hidden).toBe(true);
-            desktop.setDraftAvailable(true);
-            expect(group.hidden).toBe(false);
-            (root.querySelectorAll<HTMLButtonElement>(".notes-row")[1]!).click();
-            await settle();
-            expect(desktop.listenerCount).toBe(1);
-            expect(await desktop.provider?.()).toEqual({ label: "Trail", text: "Trail text" });
-            root.querySelectorAll<HTMLButtonElement>(".notes-draft-chips button")[0]!.click();
-            expect(desktop.drafts.at(-1)).toBe('Help me capture an idea in my note "Trail".');
+            expect(await desktop.openHandler!({ note: "map" })).toBe(true);
+            const frame = root.querySelector("iframe")!;
+            Object.defineProperty(frame, "contentWindow", { value: { noteTab: { dispose() {}, context: () => "Selected text" } } });
+            expect(desktop.provider!()).toEqual({ label: "Map", text: "Selected text" });
         } finally {
             stop();
-            await settle();
         }
         expect(desktop.provider).toBeUndefined();
-        expect(desktop.listenerCount).toBe(0);
     });
 
     test("history and restore keep draft chips attached to the open note", async () => {

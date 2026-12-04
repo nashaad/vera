@@ -46,6 +46,9 @@ async function jsonBody(request: Request, limit: number): Promise<unknown> {
 
 export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
     installImageRoutes(page);
+    page.route("editor", () => new Response(Bun.file(new URL("./editor.html", import.meta.url)), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+    }));
     page.route("editors", (request, url) => {
         if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
         const offset = url.searchParams.get("offset") ?? "0";

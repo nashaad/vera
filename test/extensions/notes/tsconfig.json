@@ -39,11 +39,7 @@
         "editor-conformance.test.ts",
         "editor-conformance-adapter.ts",
         "editor-conformance-suite.ts",
-        "page-restore-scroll.test.ts",
         "page-upload-warnings.test.ts",
-        "source-open-with.test.ts",
-        "source-conflict-integration.test.ts",
-        "source-ux.test.ts",
         "menu.test.ts",
         "menu-bounds.test.ts",
         "page-ux.test.ts",
@@ -55,9 +51,7 @@
         "notes-accessibility.test.ts",
         "history-scroll.test.ts",
         "revision-display.test.ts",
-        "source-*.test.tsx",
-        "../../../extensions/notes/browser/**/*.ts",
-        "../../../extensions/notes-source/browser/**/*.ts"
+        "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []
 }

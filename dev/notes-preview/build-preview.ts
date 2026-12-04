@@ -30,4 +30,10 @@ const result = await build({
 const template = await Bun.file("page.html").text();
 const styles = await Bun.file(join(editor, "src", "theme.css")).text();
 const bundle = Buffer.from(result.outputFiles[0].contents).toString("base64");
-await Bun.write("live.html", template.replace("__EDITOR_STYLES__", () => styles).replace("__EDITOR_BUNDLE__", "data:text/javascript;base64," + bundle));
+const page = template.replace("__EDITOR_STYLES__", () => styles).replace("__EDITOR_BUNDLE__", "data:text/javascript;base64," + bundle);
+if (Bun.argv[2]) {
+    await Bun.write(Bun.argv[2], page);
+} else {
+    await Bun.write("live.html", page);
+    await Bun.write(join(import.meta.dir, "../../extensions/notes/editor.html"), page);
+}

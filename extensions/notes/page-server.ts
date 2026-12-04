@@ -24,7 +24,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
         "upload-start", "upload-image", "upload-finish", "upload-abort", "read", "image", "export",
         "editors", "editor-default", "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete",
         "history", "revision", "restore", "conflicts", "resolve", "resolve-link", "backlinks",
-        "broken-links", "block-id", "restore-block", "bundle",
+        "editor", "broken-links", "block-id", "restore-block", "bundle",
     ]) {
         page.route(name, async (request, url) => {
             if (disposed) throw new Error("page is disposed");

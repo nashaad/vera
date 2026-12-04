@@ -48,6 +48,7 @@ export function installStyle(): void {
         .notes-row-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
         .notes-row-date, .notes-muted, .notes-status { color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-paging { justify-content: space-between; margin-top: calc(var(--vera-space) * 2); flex-wrap: wrap; }
+        .notes-tab-editor { flex: 1; width: 100%; min-height: 0; border: 0; }
         .notes-editor { display: flex; flex-direction: column; container-type: inline-size; min-width: 0; min-height: 0; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-panel); }
         .notes-editor-head { justify-content: space-between; flex-wrap: wrap; padding: calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 4.5); }
         .notes-editor-actions { margin-left: auto; }

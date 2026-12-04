@@ -54,11 +54,7 @@ export class EditorPicker {
             add(duplicate ? `${page.title} · ${page.extensionId}${this.pages.some(other => other !== page && other.title === page.title && other.extensionId === page.extensionId) ? ` / ${page.pageId}` : ""}` : page.title, { extensionId: page.extensionId, pageId: page.pageId });
         };
         add("Vera editor", null);
-        const source = this.pages.find(page => page.extensionId === "vera.notes-source" && page.pageId === "source");
-        if (source !== undefined) addPage(source);
-        for (const page of this.pages) {
-            if (page !== source) addPage(page);
-        }
+        for (const page of this.pages) addPage(page);
         const makeDefault = document.createElement("button");
         makeDefault.type = "button";
         makeDefault.setAttribute("role", "menuitem");

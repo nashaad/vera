@@ -1,3 +1,4 @@
+import { buildNotesPage } from "./notes-page.ts";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -47,6 +48,7 @@ export async function assembleRunnableRelease(
         );
     }
     copyRuntimeEntries(releaseRoot, sourceRoot, platform);
+    buildNotesPage(sourceRoot, join(releaseRoot, "extensions", "notes", "editor.html"));
     // docs/site is the website build project, not reading material.
     rmSync(join(releaseRoot, "docs", "site"), { recursive: true, force: true });
     for (const entry of ARC_RUNTIME_ENTRIES) {

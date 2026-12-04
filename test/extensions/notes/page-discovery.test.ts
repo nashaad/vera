@@ -108,7 +108,7 @@ beforeEach(() => {
         if (name === "editors") return json({ pages: [], nextOffset: null });
         if (name === "editor-default") return json({ editor: null });
         if (name === "backlinks") return json({ backlinks: [], next_cursor: null });
-        if (name === "head") return json({ rev: 1, title: notes[0]!.title });
+        if (name === "head") return json({ rev: 1, title: notes.find(note => note.id === body.id)!.title });
         throw new Error(`Unexpected route ${name}`);
     }) as typeof fetch;
     root = document.createElement("div");
@@ -177,13 +177,13 @@ test("R renames only from the open row menu", async () => {
 test("renaming the open note updates its title field", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     row("Harbor log")!.click();
-    await waitFor(() => root.querySelector<HTMLInputElement>(".notes-title")?.value === "Harbor log");
+    await waitFor(() => openTitle() === "Harbor log");
     key(openMenu(row("Harbor log")!), "R");
     const input = root.querySelector<HTMLInputElement>(".notes-list .notes-rename")!;
     input.value = "Harbor diary";
     key(input, "Enter");
     await waitFor(() => row("Harbor diary") !== undefined);
-    expect(root.querySelector<HTMLInputElement>(".notes-title")!.value).toBe("Harbor diary");
+    expect(openTitle()).toBe("Harbor diary");
     expect(row("Harbor diary")!.getAttribute("aria-current")).toBe("true");
 });
 
@@ -236,16 +236,16 @@ test("Undo move explains when the item moved again", async () => {
 test("opening a folder shows its page, and Back returns to the note that was open", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     row("Harbor log")!.click();
-    await waitFor(() => root.querySelector(".notes-title") !== null);
+    await waitFor(() => root.querySelector(".notes-tab-editor") !== null);
     row("Projects")!.click();
     await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
-    expect(root.querySelector(".notes-title")).toBeNull();
+    expect(root.querySelector(".notes-tab-editor")).toBeNull();
     expect(root.querySelector(".notes-discovery h1")!.textContent).toBe("Projects");
     await waitFor(() => row("Drift log") !== undefined);
     const back = root.querySelector<HTMLButtonElement>('[aria-label="Back"]')!;
     expect(back.hidden).toBe(false);
     back.click();
-    await waitFor(() => root.querySelector<HTMLInputElement>(".notes-title")?.value === "Harbor log");
+    await waitFor(() => openTitle() === "Harbor log");
     await waitFor(() => row("Harbor log") !== undefined);
     expect(root.querySelector(".notes-folder-page")).toBeNull();
 });
@@ -304,7 +304,8 @@ function tab(title: string): HTMLElement {
 }
 
 function openTitle(): string | undefined {
-    return root.querySelector<HTMLInputElement>(".notes-title")?.value;
+    if (!root.querySelector("iframe.notes-tab-editor")) return undefined;
+    return root.querySelector('.notes-tab[aria-selected=true] .notes-tab-title')?.textContent ?? undefined;
 }
 
 test("@core reading tabs: a click replaces the tab, Cmd-click adds one, and an open note switches to its tab", async () => {
@@ -322,11 +323,11 @@ test("@core reading tabs: a click replaces the tab, Cmd-click adds one, and an o
     row("Quay log")!.click();
     await waitFor(() => openTitle() === "Quay log");
     expect(tabTitles()).toEqual(["*Quay log", "Harbor log"]);
-    expect(root.querySelectorAll(".notes-title")).toHaveLength(1);
+    expect(root.querySelectorAll(".notes-tab-editor")).toHaveLength(1);
     tab("Harbor log").click();
     await waitFor(() => openTitle() === "Harbor log");
     expect(tabTitles()).toEqual(["Quay log", "*Harbor log"]);
-    expect(root.querySelectorAll(".notes-title")).toHaveLength(1);
+    expect(root.querySelectorAll(".notes-tab-editor")).toHaveLength(1);
 });
 
 test("closing the active tab opens its neighbour, and closing the last tab leaves an empty one", async () => {

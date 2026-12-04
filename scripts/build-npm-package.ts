@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { buildNotesPage } from "../src/release/notes-page.ts";
 import {
     chmodSync,
     cpSync,
@@ -171,6 +172,7 @@ try {
         cpSync(source, destination, { recursive: true, errorOnExist: true });
     }
 
+    buildNotesPage(sourceRoot, join(stage, "extensions", "notes", "editor.html"));
     for (const platform of ["darwin", "linux"]) {
         for (const arch of ["arm64", "x64"]) {
             buildSidecarGuard(sourceRoot, stage, platform, arch);
