@@ -6,6 +6,7 @@ import * as comments from "./comments.ts";
 import * as dependencies from "./dependencies.ts";
 import * as events from "./events.ts";
 import * as epics from "./epics.ts";
+import { exportArcFile } from "./export.ts";
 import { ArcStoreError } from "./errors.ts";
 import { validateShortName } from "./ids.ts";
 import * as identity from "./identity.ts";
@@ -126,6 +127,8 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         unarchiveEpic(ref) { return epics.unarchiveEpic(context, ref); },
         listEpics(options) { return epics.listEpics(context, options); },
         epicProgress(refs) { return epics.epicProgress(context, refs); },
+        exportArc(destinationPath) { return exportArcFile(context, destinationPath); },
+        identity() { return { account: context.account, place: context.place }; },
     };
     register(store, context);
     return store;

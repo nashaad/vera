@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { runCli } from "../clients/cli/main.ts";
 import type { ArcHostClient } from "../src/host/arc-client.ts";
-import { openArcStore } from "../packages/arc/src/index.ts";
+import { importArcDatabase, openArcStore } from "../packages/arc/src/index.ts";
 
 const task = { shortId: "mbp-1", status: "ready", title: "Crow", priority: 2 };
 const project = { name: "123", status: "planned" };
@@ -278,4 +280,30 @@ test("@core arc invalid commands and errors fail on stderr", async () => {
     }
     const missing = await invoke(["arc", "task", "show", "missing"], { getTask: () => null });
     expect(missing.code).toBe(1); expect(missing.err).toContain("not found");
+});
+
+test("@core arc export then import moves records between stores through the CLI", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "arc-cli-export-"));
+    const source = openArcStore({ path: join(dir, "source.sqlite"), account: "nash", place: "mbp" });
+    const target = openArcStore({ path: join(dir, "target.sqlite"), account: "ana", place: "desk" });
+    try {
+        source.createTask({ title: "Carry me" });
+        const file = join(dir, "arc.jsonl");
+        const client = {
+            exportArc: (destination: string) => source.exportArc(destination),
+            importArc: (sourcePath: string) => importArcDatabase(target, sourcePath),
+        } as unknown as ArcHostClient;
+        const run = (args: string[]) => runCli(args, {
+            stdout: { write: () => undefined }, stderr: { write: () => undefined },
+            dispatchToHostRelease: async () => undefined, arcClient: async () => client,
+        });
+        expect(await run(["arc", "export", file])).toBe(0);
+        expect(await run(["arc", "import", file])).toBe(0);
+        expect(target.identity()).toEqual({ account: "nash", place: "mbp" });
+        expect(target.listTasks({ limit: 10 }).items.map(task => task.title)).toEqual(["Carry me"]);
+    } finally {
+        source.close();
+        target.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

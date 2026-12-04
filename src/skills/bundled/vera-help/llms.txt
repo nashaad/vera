@@ -99,6 +99,7 @@ Use `vera arc` to manage tasks, todos, projects and epics in the current Vera ho
 Ask Vera to work with Arc or invoke `/arc` to use the bundled task-work skill.
 A resident-host session can use Arc tools to read and change user tasks and record its work; the tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
 Arc reads run without asking in ask, auto and readonly, while writes skip classifier review in auto, ask separately in ask and are refused in readonly by default.
+Export the Arc store to one JSON Lines file with `vera arc export <file>`, and import that file with `vera arc import <file>`.
 An asynchronous subagent's Arc work is recorded under its own session, and a synchronous subagent's work under its host-known resident parent; a call without an active assigned session is refused.
 Sessions can filter tasks by epic, assign or clear an epic on a task, and mark a task as needing breakdown or make it ready again.
 Use `vera arc epic` to manage epics within projects and inspect their progress; `vera arc epic unarchive REF` restores an archived epic and `vera arc epic edit REF --status in_progress` reopens a completed epic.
