@@ -108,6 +108,12 @@ export const EXTENSION_DATA_DIRECTORY = "extension-data";
 export const PLUGINS_DIRECTORY = "plugins";
 export const PLUGIN_REGISTRY_FILENAME = "plugins.json";
 
+// The folder an extension writes profile state to, the same one the host hands it as `vera.storage.profile`.
+export function extensionDataDirectoryIn(veraHome: string, id: string): string {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) throw new Error(`Invalid extension id: ${id}`);
+    return join(veraHome, EXTENSION_DATA_DIRECTORY, id);
+}
+
 export function pluginsDirectoryIn(veraHome: string): string {
     return join(veraHome, PLUGINS_DIRECTORY);
 }

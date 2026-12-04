@@ -11,6 +11,7 @@ import {
     LaptopIcon,
     LayersIcon,
     RefreshIcon,
+    SearchIcon,
     ShieldIcon,
     ViewIcon,
     type IconProps,
@@ -68,6 +69,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         group: "Settings",
         Icon: LayersIcon,
         terms: "model picker favorites shortlist catalog search refresh",
+    },
+    {
+        id: "search",
+        name: "Search providers",
+        group: "Settings",
+        Icon: SearchIcon,
+        terms: "web search brave exa duckduckgo provider api key fallback order verify enable disable",
     },
     {
         id: "workspaces",

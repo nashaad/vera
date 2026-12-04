@@ -13,6 +13,7 @@ import { ModelsSection } from "./settings/ModelsSection.tsx";
 import { ProvidersSection } from "./settings/ProvidersSection.tsx";
 import { RowHighlightContext, useRowHighlight } from "./settings/RowHighlight.tsx";
 import { ShowSection } from "./settings/ShowSection.tsx";
+import { SearchProvidersSection } from "./settings/SearchProvidersSection.tsx";
 import { focusAndSelectSearch, settingsSearchFocus } from "./focusSearch.ts";
 import { subscribeRequestedSection, takeRequestedSection } from "./settings/requestedSection.ts";
 import { nextActiveIndex, searchSettings, type SettingsSearchHit } from "./settings/rows.ts";
@@ -195,6 +196,7 @@ export function SettingsPage() {
                         {current?.id === "approvals" ? <ApprovalsSection /> : null}
                         {current?.id === "providers" ? <ProvidersSection /> : null}
                         {current?.id === "models" ? <ModelsSection onProviders={() => pick("providers")} /> : null}
+                        {current?.id === "search" ? <SearchProvidersSection /> : null}
                         {current?.id === "workspaces" ? <WorkspacesSection /> : null}
                         {current?.id === "git" ? <GitSection /> : null}
                         {current?.id === "devices" ? <DevicesSection /> : null}

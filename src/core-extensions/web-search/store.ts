@@ -7,6 +7,8 @@ import { BUILT_IN_PROVIDERS } from "./providers.ts";
 
 export interface SavedChoice { readonly id: string; readonly enabled: boolean }
 export interface ProviderEntry<P extends VeraSearchProviderInfo> { readonly provider: P; readonly enabled: boolean }
+/** Where a provider's key comes from: a saved credential, its environment variable, nowhere, or none is needed. */
+export type SearchKeySource = "saved" | "environment" | "missing" | "none";
 
 export class SearchStore<P extends VeraSearchProviderInfo> {
     constructor(
@@ -25,10 +27,18 @@ export class SearchStore<P extends VeraSearchProviderInfo> {
         return (credential?.type === "api_key" ? credential.key
             : provider.keyEnv ? this.env[provider.keyEnv] : undefined)?.trim() || undefined;
     }
+    keySource(provider: VeraSearchProviderInfo): SearchKeySource {
+        if (!provider.requiresKey && this.credential(provider)?.type !== "api_key" && !this.key(provider)) return "none";
+        if (this.credential(provider)?.type === "api_key") return "saved";
+        return this.key(provider) ? "environment" : "missing";
+    }
     credentialSource(provider: VeraSearchProviderInfo): string {
-        if (!provider.requiresKey && this.credential(provider)?.type !== "api_key" && !this.key(provider)) return "No key required";
-        if (this.credential(provider)?.type === "api_key") return "Saved key";
-        return this.key(provider) ? `Environment: ${provider.keyEnv}` : "Key missing";
+        switch (this.keySource(provider)) {
+            case "none": return "No key required";
+            case "saved": return "Saved key";
+            case "environment": return `Environment: ${provider.keyEnv}`;
+            case "missing": return "Key missing";
+        }
     }
     saveKey(provider: VeraSearchProviderInfo, key: string): void {
         if (!key.trim()) throw new Error("A non-empty API key is required.");
