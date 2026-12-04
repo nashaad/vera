@@ -1,4 +1,5 @@
 import type {
+    VeraAnnexCloseTabHandler,
     VeraAnnexContextProvider,
     VeraAnnexDesktopContext,
     VeraAnnexOpenHandler,
@@ -11,6 +12,7 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
     readonly drafts: string[] = [];
     readonly searches: VeraAnnexSearchRequest[] = [];
     openHandler: VeraAnnexOpenHandler | undefined;
+    closeTabHandler: VeraAnnexCloseTabHandler | undefined;
     private available = false;
     private readonly listeners = new Set<(available: boolean) => void>();
 
@@ -41,6 +43,10 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
 
     setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void {
         this.openHandler = handler;
+    }
+
+    setCloseTabHandler(handler: VeraAnnexCloseTabHandler | undefined): void {
+        this.closeTabHandler = handler;
     }
 
     openSearch(request: VeraAnnexSearchRequest): boolean {

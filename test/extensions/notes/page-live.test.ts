@@ -1426,7 +1426,7 @@ test("@core a head sent during a failed leaving rename cannot overwrite the titl
 test("live polling refreshes image links when only the image changes", async () => {
     const text = "Chart\n\n![map](map.png)\n";
     await withPage(text, async ({ store, id, note, clock }) => {
-        const before = note.element.querySelector<HTMLImageElement>(".notes-image img");
+        const before = note.element.querySelector<HTMLImageElement>(".cm-md-image img");
         expect(before?.src).toContain("version=0");
         const item = { id: "img_map", hash: "map-hash", mime: "image/png", size: 1 };
         const result = store.saveWithImages(
@@ -1438,7 +1438,7 @@ test("live polling refreshes image links when only the image changes", async () 
         expect(result.rev).toBe(1);
         expect(store.headState(id)).toEqual({ rev: 1, title: "Chart", image_version: 1, conflict_version: "0" });
         await clock.tick();
-        expect(note.element.querySelector<HTMLImageElement>(".notes-image img")?.src).toContain("version=1");
+        expect(note.element.querySelector<HTMLImageElement>(".cm-md-image img")?.src).toContain("version=1");
         expect(store.read(id)?.text).toBe(text);
     });
 });

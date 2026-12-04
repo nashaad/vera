@@ -2,7 +2,7 @@ import { blocks, type Block } from "../blocks.ts";
 import { liftIds } from "../core/ids.ts";
 import { parseLinks, type NoteLink } from "../core/parse.ts";
 import { parseWikiTarget, wikiImageTarget } from "../link-target.ts";
-import { decodeTablePipes, encodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
+import { decodeTablePipes, encodeTablePipes } from "@corvines/markdown-editor/table";
 import { WikiMarkdownLine } from "./wiki-markdown.ts";
 import { wikiTableCells, type WikiTableCell } from "./wiki-table-cells.ts";
 

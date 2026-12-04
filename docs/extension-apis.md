@@ -755,6 +755,12 @@ the requesting tab. An older desktop without this API does not answer; update
 and restart the desktop to use it.
 The discovery and Notes request handlers also require a host that has them.
 
+`context.desktop.setCloseTabHandler(handler)` lets a page that keeps its own
+tabs answer Close Tab (Cmd+W, or Ctrl+W on other platforms) while the page has
+focus. The handler returns `true`, or a promise of it, when it closed one of the
+page's tabs; `false` or a throw lets the desktop close its own tab as usual, and
+no answer within 10 seconds closes nothing. Pass `undefined` to unregister.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 

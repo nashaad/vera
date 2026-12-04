@@ -10,6 +10,9 @@ export type VeraAnnexOpenQuery = Readonly<Record<string, string>>;
 // Answers whether the page showed what the query names.
 export type VeraAnnexOpenHandler = (query: VeraAnnexOpenQuery) => boolean | Promise<boolean>;
 
+// Answers whether the page closed one of its own tabs.
+export type VeraAnnexCloseTabHandler = () => boolean | Promise<boolean>;
+
 export interface VeraAnnexSearchRequest {
     // A tab of the desktop's search palette, such as "notes".
     readonly tab: string;
@@ -29,6 +32,8 @@ export interface VeraAnnexDesktopContext {
     // The desktop asks the page to show something, with the same query a page link would carry.
     // A request that arrives before a handler is set waits for one.
     setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void;
+    // Close Tab (Cmd+W) while the page has focus asks this first; false lets the desktop close its own tab.
+    setCloseTabHandler(handler: VeraAnnexCloseTabHandler | undefined): void;
     // Opens the desktop's search palette on a tab. False when the desktop is not listening.
     openSearch(request: VeraAnnexSearchRequest): boolean;
 }

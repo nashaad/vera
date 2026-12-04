@@ -2,18 +2,20 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { undo } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import { addRemoteMarks, remoteMarks } from "../../../extensions/notes/browser/remote-marks.ts";
-import { applyRemoteChange, getText, mountEditor } from "../../../packages/notes/src/index.ts";
+import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 
 describe("remote marks", () => {
     let restore: () => void;
+    let buffer: EditorBuffer | undefined;
     let view: EditorView;
     beforeEach(() => { restore = installDOM(); });
-    afterEach(() => { view?.destroy(); restore(); });
+    afterEach(() => { buffer?.destroy(); buffer = undefined; restore(); });
     function open(text: string): void {
         const parent = document.createElement("div");
         document.body.append(parent);
-        view = mountEditor(parent, { text, source: true, extensions: [remoteMarks] });
+        buffer = new EditorBuffer(parent, text, () => {}, undefined, [remoteMarks], { source: true });
+        view = buffer.view;
     }
     function labels(): string[] {
         return Array.from(view.dom.querySelectorAll(".notes-remote-line"), line => line.querySelector(".notes-remote-label")?.textContent ?? "");
@@ -38,7 +40,7 @@ describe("remote marks", () => {
             { start: 10, end: 15, author: "editor:x", rev: 3 },
         ]);
         expect(labels()).toEqual(["agent, rev 2", "editor, rev 3"]);
-        applyRemoteChange(view, [{ from: 0, to: 0, insert: "new\r\n" }]);
+        buffer!.applyRemote([{ from: 0, to: 0, insert: "new\r\n" }]);
         expect(labels()).toEqual(["agent, rev 2", "editor, rev 3"]);
         view.dispatch({ changes: { from: view.state.doc.line(3).from + 1, insert: "!" } });
         expect(labels()).toEqual(["editor, rev 3"]);
@@ -49,13 +51,13 @@ describe("remote marks", () => {
     test("@core handles deletion points and line joins without changing selection or undo", () => {
         open("one\ntwo\nthree");
         view.dispatch({ selection: { anchor: 2 } });
-        applyRemoteChange(view, [{ from: 4, to: 8, insert: "" }]);
+        buffer!.applyRemote([{ from: 4, to: 8, insert: "" }]);
         const selection = view.state.selection.main.head;
         addRemoteMarks(view, [{ start: 4, end: 4, author: "person", rev: 4 }]);
         expect(labels()).toEqual(["person, rev 4"]);
         expect(view.state.selection.main.head).toBe(selection);
         expect(undo(view)).toBe(false);
-        expect(getText(view)).toBe("one\nthree");
+        expect(view.state.doc.toString()).toBe("one\nthree");
         view.dispatch({ changes: { from: 3, to: 4 } });
         expect(labels()).toEqual([]);
     });

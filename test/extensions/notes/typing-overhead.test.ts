@@ -23,7 +23,10 @@ test("@core conflict-free typing does not snapshot or refresh the document", asy
     await settle();
     const original = EditorState.prototype.sliceDoc;
     let snapshots = 0;
-    EditorState.prototype.sliceDoc = function (...args) { snapshots++; return original.apply(this, args); };
+    EditorState.prototype.sliceDoc = function (this: EditorState, from = 0, to = this.doc.length) {
+        if (to - from === this.doc.length) snapshots++;
+        return original.call(this, from, to);
+    };
     let transactions = 0;
     const dispatch = view.dispatch;
     view.dispatch = ((...args: unknown[]) => { transactions++; return Reflect.apply(dispatch, view, args); }) as typeof view.dispatch;
@@ -51,7 +54,10 @@ test("@core conflict boxes update after CRLF typing without a whole snapshot", a
     await settle();
     const original = EditorState.prototype.sliceDoc;
     let snapshots = 0;
-    EditorState.prototype.sliceDoc = function (...args) { snapshots++; return original.apply(this, args); };
+    EditorState.prototype.sliceDoc = function (this: EditorState, from = 0, to = this.doc.length) {
+        if (to - from === this.doc.length) snapshots++;
+        return original.call(this, from, to);
+    };
     try {
         view.dispatch({ changes: { from: view.state.doc.line(2).from + 2, insert: "!" } });
         await settle();

@@ -6,6 +6,7 @@
     "include": [
         "../../annex/syntax-palette.test.ts",
         "syntax-colors.test.ts",
+        "inline-text.test.ts",
         "highlighting-store.test.ts",
         "conflict-boxes.test.ts",
         "conflict-boundary-store.test.ts",
@@ -26,9 +27,6 @@
         "page-table.test.ts",
         "page-table-marks.test.ts",
         "table-conflict-span.test.ts",
-        "table-look-browser-cases.ts",
-        "note-view-typing-browser-cases.ts",
-        "note-view-typing-browser-entry.ts",
         "page-open-with.test.ts",
         "page-exit-live.test.ts",
         "page-lifecycle-events.test.ts",

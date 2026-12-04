@@ -4,7 +4,7 @@ import type { EditorView } from "@codemirror/view";
 import { createConflictBoxes, type ConflictBox, type ConflictBoxes } from "../../../extensions/notes/browser/conflict-boxes.ts";
 import { addRemoteMarks, remoteMarks } from "../../../extensions/notes/browser/remote-marks.ts";
 import type { ConflictChoice, NoteConflict } from "../../../extensions/notes/types.ts";
-import { getText, mountEditor } from "../../../packages/notes/src/index.ts";
+import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 
 const conflict: NoteConflict = {
@@ -14,6 +14,7 @@ const conflict: NoteConflict = {
 
 describe("conflict boxes", () => {
     let restore: () => void;
+    let buffer: EditorBuffer;
     let view: EditorView;
     let boxes: ConflictBoxes;
     let calls: Array<[number, ConflictChoice, string | undefined]>;
@@ -23,9 +24,10 @@ describe("conflict boxes", () => {
         boxes = createConflictBoxes((id, choice, text) => calls.push([id, choice, text]));
         const parent = document.createElement("div");
         document.body.append(parent);
-        view = mountEditor(parent, { text: "their crow\nnext line", source: true, extensions: [remoteMarks, boxes.extension] });
+        buffer = new EditorBuffer(parent, "their crow\nnext line", () => {}, undefined, [remoteMarks, boxes.extension], { source: true });
+        view = buffer.view;
     });
-    afterEach(() => { view.destroy(); restore(); });
+    afterEach(() => { buffer.destroy(); restore(); });
     function show(overrides: Partial<ConflictBox> = {}): void {
         boxes.update(view, [{ conflict, anchor: 10, ...overrides }]);
     }
@@ -54,7 +56,7 @@ describe("conflict boxes", () => {
         expect(box.querySelector("img")).toBeNull();
         expect(box.querySelector(".notes-conflict-added")?.textContent).toContain("<img");
         expect(view.dom.querySelector(".notes-remote-label")?.textContent).toBe("person, rev 2");
-        expect(getText(view)).toBe("their crow\nnext line");
+        expect(buffer.getText()).toBe("their crow\nnext line");
         expect(view.state.selection.main.head).toBe(3);
         expect(undo(view)).toBe(false);
         boxes.update(view, []);

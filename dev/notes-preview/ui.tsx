@@ -1,24 +1,17 @@
 import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
-import {emphasisKeys,formatSelection,hasFormattingText} from "./inline-format";
-import {navigation} from './navigation';
-import {mouseSelection} from './mouse-selection';
+import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,imagePreview,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,renderNote,tableGrid,tableReview} from "@corvines/markdown-editor";
+import {MarkdownEditor} from "@corvines/markdown-editor/react";
 import {Prec} from '@codemirror/state';
 import {applyTheme} from "../../clients/ui/src/theme/apply";
 import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
-import {headings,notePreview} from './note-flavor-preview';
-import {colEditor} from './col-editor';
 import {markers,addGutter} from './markers';
 import {applyIncoming, hunks, inspectDraft, preview, type Edit} from './incoming';
-import {renderNote} from './note-render';
-import {imagePreview} from './editor/images';
-import {imageURL} from './note-render';
-import {tableGrid,tableReview} from './grid';
+import {imageURL} from './demo-images';
+import {tableReviewMarkers} from './table-review';
 import {Compartment} from '@codemirror/state';
-import {notesFlavor} from "./flavor";
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
-import {MarkdownEditor} from './editor/MarkdownEditor.tsx';
 const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
 let snapshot=await fetch('state').then(r=>r.json()),base=snapshot.headRev,seen=snapshot.version;
 const initial=snapshot.text;
@@ -124,7 +117,7 @@ function refresh(){
 document.addEventListener('keydown',e=>{if(!items.length)return;if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Enter')return choose(active);if(e.key==='Escape'){insertAt=null;const l=view.state.doc.lineAt(view.state.selection.main.head);dismiss=l.from+l.text}else active=(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;refresh()},true);
 const gridMode=new Compartment();
 const inlineMode=new Compartment();
-const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
  const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
@@ -215,9 +208,9 @@ async function accept(group: Edit[]) {
 }
 React.useEffect(()=>{
     if(view) view.dispatch({effects:inlineMode.reconfigure(inline && !snapshot.conflicts.length
-        ? [markers(baseText,snapshot.text,draft,accept),tableReview.of({base:baseText,saved:snapshot.text,apply:accept})] : [])});
+        ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&!notice.startsWith('Restored')&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&!notice.startsWith('Restored')&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");

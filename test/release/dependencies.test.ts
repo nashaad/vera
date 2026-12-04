@@ -53,11 +53,11 @@ function fixture(root: string, layout: Layout): { source: string; release: strin
     const release = join(root, "release");
     const modules = join(source, "node_modules");
     const workspace = join(source, "packages", "notes");
-    for (const directory of ["clients", "config", "docs", "extensions", "src", "packages/notes/src"]) {
+    for (const directory of ["clients", "config", "docs", "extensions", "src", "packages/notes/src", "packages/markdown-editor/src"]) {
         mkdirSync(join(source, directory), { recursive: true });
     }
     mkdirSync(join(release, "annex"), { recursive: true });
-    for (const file of ["index.ts", "tsconfig.json", "bunfig.toml", "packages/notes/LICENSE"]) {
+    for (const file of ["index.ts", "tsconfig.json", "bunfig.toml", "packages/notes/LICENSE", "packages/markdown-editor/LICENSE"]) {
         write(join(source, file), "");
     }
     write(join(source, "scripts/release-role-entry.ts"), "console.log('release fixture');\n");
@@ -82,6 +82,7 @@ function fixture(root: string, layout: Layout): { source: string; release: strin
         },
     });
     link(workspace, join(modules, "notes"));
+    writePackage(join(source, "packages", "markdown-editor"), { name: "@corvines/markdown-editor" });
 
     const paths = new Map<string, string>();
     const packages: FixturePackage[] = [

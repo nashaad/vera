@@ -41,7 +41,7 @@
     "test:desktop": "bun run scripts/test-desktop.ts",
     "test:journeys": "bun run scripts/test-release-journeys.ts",
     "test:soak": "bun test ./dev/soak/memory-soak.test.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/notes/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/notes/tsconfig.json && tsc --noEmit -p packages/markdown-editor/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -65,6 +65,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "6.43.15",
+    "@corvines/markdown-editor": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.7.2",
     "@openrouter/sdk": "^0.13.55",

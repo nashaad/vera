@@ -393,3 +393,24 @@ test("@core the desktop opens a note by id in a new reading tab", async () => {
     stop = undefined;
     expect(desktop.openHandler).toBeUndefined();
 });
+
+test("@core Close Tab from the desktop closes the active note tab and passes on a lone empty tab", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const closeHidden = () => [...document.querySelectorAll<HTMLButtonElement>(".notes-tab-close")].map(button => button.hidden);
+    expect(closeHidden()).toEqual([true]);
+    expect(await desktop.closeTabHandler!()).toBe(false);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(await desktop.openHandler!({ note: "n3" })).toBe(true);
+    expect(tabTitles()).toEqual(["Harbor log", "*Quay log"]);
+    expect(closeHidden()).toEqual([false, false]);
+    expect(await desktop.closeTabHandler!()).toBe(true);
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(tabTitles()).toEqual(["*Harbor log"]);
+    expect(await desktop.closeTabHandler!()).toBe(true);
+    await waitFor(() => openTitle() === undefined);
+    expect(await desktop.closeTabHandler!()).toBe(false);
+    stop?.();
+    stop = undefined;
+    expect(desktop.closeTabHandler).toBeUndefined();
+});

@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { createConflictBoxes } from "../../../extensions/notes/browser/conflict-boxes.ts";
 import { addRemoteMarks, remoteMarks } from "../../../extensions/notes/browser/remote-marks.ts";
-import { mountEditor } from "../../../packages/notes/src/index.ts";
+import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 
 test("@core conflict anchors and remote marks track their document lines", () => {
     const restore = installDOM();
     const boxes = createConflictBoxes(() => {});
-    const view = mountEditor(document.body, { text: "intro\n| a |\n|---|\n| b |\noutro", source: true, extensions: [remoteMarks, boxes.extension] });
+    const buffer = new EditorBuffer(document.body, "intro\n| a |\n|---|\n| b |\noutro", () => {}, undefined, [remoteMarks, boxes.extension], { source: true });
+    const view = buffer.view;
     try {
         const tableFrom = view.state.doc.line(2).from;
         const tableTo = view.state.doc.line(4).to;
@@ -22,5 +23,5 @@ test("@core conflict anchors and remote marks track their document lines", () =>
         expect(boxes.intersects(view, tableFrom, tableTo + 1)).toBe(true);
         boxes.update(view, []);
         expect(boxes.intersects(view, tableFrom, tableTo + 1)).toBe(false);
-    } finally { view.destroy(); restore(); }
+    } finally { buffer.destroy(); restore(); }
 });

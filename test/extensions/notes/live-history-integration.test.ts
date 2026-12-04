@@ -119,10 +119,10 @@ test("@core a table cell edit saves to the store and appears as one history chan
     const base = "intro\n\n| Name | Count |\n| --- | --- |\n| crow | 2 |\n| nest | 3 |\n\nafter\n";
     const updated = base.replace("crow", "raven");
     await withPage(base, async ({ store, id, note }) => {
-        const cells = note.element.querySelectorAll<HTMLElement>(".cm-note-table-grid th, .cm-note-table-grid td");
+        const cells = note.element.querySelectorAll<HTMLElement>(".notes-table th, .notes-table td");
         expect(cells).toHaveLength(6);
-        cells[2]!.click();
-        const input = note.element.querySelector<HTMLInputElement>(".cm-note-table-input")!;
+        cells[2]!.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const input = document.querySelector<HTMLInputElement>(".notes-cell-input")!;
         expect(input).not.toBeNull();
         input.value = "raven";
         input.dispatchEvent(new window.Event("input", { bubbles: true }));

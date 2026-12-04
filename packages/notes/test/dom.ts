@@ -4,7 +4,7 @@ const globals = [
     "window", "Window", "document", "navigator", "MutationObserver", "Node", "Element",
     "HTMLElement", "Document", "DocumentFragment", "Range", "DOMRect", "Event",
     "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame",
-    "cancelAnimationFrame",
+    "cancelAnimationFrame", "NodeFilter",
 ] as const;
 
 export function installDOM(): () => void {

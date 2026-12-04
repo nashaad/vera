@@ -12,17 +12,18 @@ test("@core copies the Arc runtime into a Unix release without other packages", 
     try {
         const source = join(root, "source");
         const release = join(root, "release");
-        for (const name of ["clients", "config", "docs", "extensions", "src", "packages/arc/src", "packages/arc/test", "packages/other", "packages/notes/src"]) {
+        for (const name of ["clients", "config", "docs", "extensions", "src", "packages/arc/src", "packages/arc/test", "packages/other", "packages/notes/src", "packages/markdown-editor/src"]) {
             mkdirSync(join(source, name), { recursive: true });
         }
         mkdirSync(join(release, "annex"), { recursive: true });
         for (const name of [
             "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
             ...ARC_RUNTIME_FILES,
-                "packages/notes/src/index.ts", "packages/notes/LICENSE",
+                "packages/notes/src/index.ts", "packages/notes/LICENSE", "packages/markdown-editor/LICENSE",
             "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
         ]) writeFileSync(join(source, name), name.endsWith("package.json") ? "{}" : "fixture");
         writeFileSync(join(source, "packages", "notes", "package.json"), "{}");
+        writeFileSync(join(source, "packages", "markdown-editor", "package.json"), "{}");
         await expect(assembleRunnableRelease(release, source, "linux")).rejects.toThrow("Release source has no node_modules");
         expect(readFileSync(join(release, "packages", "arc", "src", "index.ts"), "utf8")).toBe("fixture");
         expect(readFileSync(join(release, "packages", "arc", "package.json"), "utf8")).toBe("{}");
@@ -45,16 +46,17 @@ describe("Windows release packing", () => {
         try {
             const source = join(root, "source");
             const release = join(root, "release");
-            for (const name of ["clients/cli", "clients/desktop", "config", "docs", "extensions", "src/sdk", "packages/arc/src", "packages/arc/test", "packages/other", "packages/notes/src", "node_modules/@opentui/core", "node_modules/@opentui/core-win32-x64", "node_modules/@opentui/core-darwin-arm64", "node_modules/@img/sharp-win32-x64", "node_modules/@img/sharp-linux-x64", "release/annex"]) {
+            for (const name of ["clients/cli", "clients/desktop", "config", "docs", "extensions", "src/sdk", "packages/arc/src", "packages/arc/test", "packages/other", "packages/notes/src", "packages/markdown-editor/src", "node_modules/@opentui/core", "node_modules/@opentui/core-win32-x64", "node_modules/@opentui/core-darwin-arm64", "node_modules/@img/sharp-win32-x64", "node_modules/@img/sharp-linux-x64", "release/annex"]) {
                 mkdirSync(join(root, name.startsWith("release/") ? name : `source/${name}`), { recursive: true });
             }
             for (const name of [
                 "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
                 ...ARC_RUNTIME_FILES,
-                "packages/notes/src/index.ts", "packages/notes/LICENSE",
+                "packages/notes/src/index.ts", "packages/notes/LICENSE", "packages/markdown-editor/LICENSE",
                 "packages/arc/test/fixture.ts", "packages/other/fixture.ts",
             ]) writeFileSync(join(source, name), name.endsWith("package.json") ? "{}" : "fixture");
             writeFileSync(join(source, "packages", "notes", "package.json"), "{}");
+            writeFileSync(join(source, "packages", "markdown-editor", "package.json"), "{}");
             writeFileSync(join(source, "src", "sdk", "index.ts"), "sdk");
             mkdirSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin"), { recursive: true });
             writeFileSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin", "rg.exe"), "rg");
@@ -114,11 +116,12 @@ function windowsFixture(root: string, arch: "x64" | "arm64"): { source: string; 
     const source = join(root, "source");
     const release = join(root, "release");
     const modules = join(source, "node_modules");
-    for (const name of ["source/clients/cli", "source/config", "source/docs", "source/extensions", "source/packages/arc/src", "source/packages/notes/src", "source/src/sdk", "release/annex"]) {
+    for (const name of ["source/clients/cli", "source/config", "source/docs", "source/extensions", "source/packages/arc/src", "source/packages/notes/src", "source/packages/markdown-editor/src", "source/src/sdk", "release/annex"]) {
         mkdirSync(join(root, name), { recursive: true });
     }
-    for (const name of ["index.ts", "package.json", "tsconfig.json", "bunfig.toml", ...ARC_RUNTIME_FILES, "packages/notes/src/index.ts", "packages/notes/LICENSE"]) writeFileSync(join(source, name), name.endsWith("package.json") ? "{}" : "fixture");
+    for (const name of ["index.ts", "package.json", "tsconfig.json", "bunfig.toml", ...ARC_RUNTIME_FILES, "packages/notes/src/index.ts", "packages/notes/LICENSE", "packages/markdown-editor/LICENSE"]) writeFileSync(join(source, name), name.endsWith("package.json") ? "{}" : "fixture");
     writeFileSync(join(source, "packages", "notes", "package.json"), "{}");
+    writeFileSync(join(source, "packages", "markdown-editor", "package.json"), "{}");
     mkdirSync(join(modules, "@opentui", "core"), { recursive: true });
     writeFileSync(join(modules, "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
     mkdirSync(join(modules, "@opentui", `core-win32-${arch}`), { recursive: true });

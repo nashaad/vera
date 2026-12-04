@@ -19,6 +19,9 @@ const RUNTIME_ENTRIES = [
     "packages/notes/src",
     "packages/notes/package.json",
     "packages/notes/LICENSE",
+    "packages/markdown-editor/src",
+    "packages/markdown-editor/package.json",
+    "packages/markdown-editor/LICENSE",
     "src",
     "index.ts",
     "package.json",
@@ -68,6 +71,13 @@ export async function assembleRunnableRelease(
     if (platform === "win32") copyWindowsModules(modules, join(releaseRoot, "node_modules"));
     else
     copyInto(modules, join(releaseRoot, "node_modules"));
+    // An isolated install links the editor's dependencies only from its own node_modules.
+    const editorModules = join(sourceRoot, "packages", "markdown-editor", "node_modules");
+    if (existsSync(editorModules)) {
+        const to = join(releaseRoot, "packages", "markdown-editor", "node_modules");
+        if (platform === "win32") copyWindowsInto(editorModules, to);
+        else copyInto(editorModules, to);
+    }
     pruneWorkspaceDevelopmentDependencies(sourceRoot, releaseRoot);
     const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
     const parserSource = readFileSync(parserWorker, "utf8");

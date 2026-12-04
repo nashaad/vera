@@ -8,7 +8,7 @@ import { parseWikiTarget, wikiImageTarget } from "../../../extensions/notes/link
 import { parseWikiLinks, type ParsedWikiLink } from "../../../extensions/notes/store/link-parse.ts";
 import { WikiMarkdownLine } from "../../../extensions/notes/store/wiki-markdown.ts";
 import { wikiTableCells } from "../../../extensions/notes/store/wiki-table-cells.ts";
-import { decodeTablePipes, encodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
+import { decodeTablePipes, encodeTablePipes } from "@corvines/markdown-editor/table";
 
 interface Cell {
     from: number;

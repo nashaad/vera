@@ -39,8 +39,16 @@ test("npm package contains only the curated runtime and release metadata", async
             readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8"),
         ) as { dependencies: Record<string, string> };
         const bunLock = readFileSync(resolve(import.meta.dir, "..", "bun.lock"), "utf8");
-        const packages: Record<string, Record<string, string>> = {};
-        for (const name of Object.keys(sourcePackage.dependencies)) {
+        const packages: Record<string, Record<string, string | boolean>> = {};
+        const editorManifest = JSON.parse(
+            readFileSync(resolve(import.meta.dir, "..", "packages", "markdown-editor", "package.json"), "utf8"),
+        ) as { version: string; dependencies: Record<string, string> };
+        packages["node_modules/@corvines/markdown-editor"] = { version: editorManifest.version, inBundle: true };
+        const registryNames = [...new Set([
+            ...Object.keys(sourcePackage.dependencies).filter((name) => name !== "@corvines/markdown-editor"),
+            ...Object.keys(editorManifest.dependencies),
+        ])];
+        for (const name of registryNames) {
             const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             const version = bunLock.match(
                 new RegExp(`^\\s*"${escaped}": \\["${escaped}@([^"\\s]+)"`, "m"),
@@ -63,7 +71,7 @@ test("npm package contains only the curated runtime and release metadata", async
         const sourceRoot = resolve(import.meta.dir, "..");
         const stagedSource = join(root, "source");
         for (const entry of [
-            "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "scripts/npm-launcher.sh",
+            "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "packages/markdown-editor", "scripts/npm-launcher.sh",
             "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
         ]) {
             cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
@@ -118,6 +126,15 @@ test("npm package contains only the curated runtime and release metadata", async
                 || entry === "package/packages/notes/package.json"
                 || entry === "package/packages/notes/LICENSE",
         )).toBe(true);
+        const editor = "package/node_modules/@corvines/markdown-editor/";
+        expect(entries).toContain(`${editor}src/index.ts`);
+        expect(entries).toContain(`${editor}package.json`);
+        expect(entries).toContain(`${editor}LICENSE`);
+        expect(entries.filter((entry) => entry.startsWith("package/node_modules/")).every(
+            (entry) => entry.startsWith(`${editor}src/`)
+                || entry === `${editor}package.json`
+                || entry === `${editor}LICENSE`,
+        )).toBe(true);
         expect(entries).toContain("package/npm-shrinkwrap.json");
         expect(entries.some((entry) => entry.startsWith("package/test/"))).toBe(false);
         expect(entries.some((entry) => entry.startsWith("package/scripts/"))).toBe(false);
@@ -138,6 +155,11 @@ test("npm package contains only the curated runtime and release metadata", async
             ".": "./index.ts",
             "./notes-core": "./src/sdk/notes-core.ts",
         });
+        expect(metadata.bundleDependencies).toEqual(["@corvines/markdown-editor"]);
+        expect((metadata.dependencies as Record<string, string>)["@corvines/markdown-editor"]).toBe("0.1.0");
+        for (const name of ["markdown-it", "dompurify", "highlight.js"]) {
+            expect((metadata.dependencies as Record<string, string>)[name]).toMatch(/^\d+\.\d+\.\d+$/);
+        }
         expect(metadata.engines).toEqual({ bun: ">=1.4.4" });
         expect(metadata.repository).toEqual({
             type: "git",
@@ -153,7 +175,7 @@ test("npm package contains only the curated runtime and release metadata", async
             "@lezer/markdown",
         ]) {
             expect((metadata.dependencies as Record<string, string>)[name]).toBe(
-                packages[`node_modules/${name}`]?.version,
+                packages[`node_modules/${name}`]?.version as string | undefined,
             );
         }
         expect(readFileSync(join(packageRoot, "VERSION"), "utf8")).toBe("1.2.3\n");
@@ -162,7 +184,6 @@ test("npm package contains only the curated runtime and release metadata", async
         const consumer = join(root, "consumer");
         mkdirSync(join(consumer, "node_modules", "@nashaad"), { recursive: true });
         symlinkSync(packageRoot, join(consumer, "node_modules", "@nashaad", "vera"));
-        mkdirSync(join(packageRoot, "node_modules"));
         for (const name of ["marked", "diff"]) {
             symlinkSync(resolve(import.meta.dir, "..", "node_modules", name), join(packageRoot, "node_modules", name));
         }
@@ -177,7 +198,7 @@ test("npm package contains only the curated runtime and release metadata", async
             "normalizePastedIds", "restoreIds",
         ].sort());
         expect(api.liftIds("Ahoy ^crow").text).toBe("Ahoy");
-        rmSync(join(packageRoot, "node_modules"), { recursive: true });
+        for (const name of ["marked", "diff"]) rmSync(join(packageRoot, "node_modules", name));
 
         const validated = run(["bun", validator, archive, "1.2.3"]);
         expect(validated.exitCode).toBe(0);

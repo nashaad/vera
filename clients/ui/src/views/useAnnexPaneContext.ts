@@ -11,6 +11,7 @@ import { requestPaneDraft, usePaneContextProvider, usePaneContextScope } from ".
 import { searchKindOf } from "../overlays/search-kinds.ts";
 import { openSearchOn, searchOptionsOf } from "../overlays/search-start.ts";
 import { listenForPageShow, type PageShowQuery } from "./page-show.ts";
+import { registerFocusedTabClose } from "../commands/focused-tab-close.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -82,14 +83,23 @@ export function useAnnexPaneContext(
         let pending: PendingRequest | undefined;
         let stopListening: (() => void) | undefined;
         const shows = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly resolve: (shown: boolean) => void }>();
+        const closes = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly resolve: (closed: boolean) => void }>();
+        let stopClosing: (() => void) | undefined;
         const endShows = (): void => {
             stopListening?.();
             stopListening = undefined;
+            stopClosing?.();
+            stopClosing = undefined;
             for (const show of shows.values()) {
                 clearTimeout(show.timer);
                 show.resolve(false);
             }
+            for (const close of closes.values()) {
+                clearTimeout(close.timer);
+                close.resolve(true);
+            }
             shows.clear();
+            closes.clear();
         };
         const listen = (): void => {
             if (stopListening !== undefined) return;
@@ -98,6 +108,14 @@ export function useAnnexPaneContext(
                 const timer = setTimeout(() => { shows.delete(id); resolve(false); }, REQUEST_TIMEOUT_MS);
                 shows.set(id, { timer, resolve });
                 element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query }, origin);
+            }));
+            stopClosing = registerFocusedTabClose(element, () => new Promise<boolean>((resolve) => {
+                if (!valid() || token === undefined) { resolve(false); return; }
+                const id = crypto.randomUUID();
+                // A late fallback would close another tab long after the key press, so silence closes nothing.
+                const timer = setTimeout(() => { closes.delete(id); resolve(true); }, REQUEST_TIMEOUT_MS);
+                closes.set(id, { timer, resolve });
+                element.contentWindow?.postMessage({ channel: CHANNEL, kind: "close-tab", token, id }, origin);
             }));
         };
         const cancel = (reason: string): void => {
@@ -158,6 +176,13 @@ export function useAnnexPaneContext(
                     shows.delete(message.id);
                     clearTimeout(show.timer);
                     show.resolve(message.shown === true);
+                }
+            } else if (message.kind === "close-tab-result" && typeof message.id === "string") {
+                const close = closes.get(message.id);
+                if (close !== undefined) {
+                    closes.delete(message.id);
+                    clearTimeout(close.timer);
+                    close.resolve(message.closed === true);
                 }
             } else if (message.kind === "search" && typeof message.tab === "string" && typeof message.query === "string" && message.query.length <= 1000) {
                 const kind = searchKindOf(message.tab);

@@ -1,5 +1,5 @@
 import { GFM, parser } from "@lezer/markdown";
-import { renderTableInline } from "../../../packages/notes/src/table-inline.ts";
+import { renderTableInline } from "./inline-text.ts";
 
 const markdown = parser.configure(GFM);
 

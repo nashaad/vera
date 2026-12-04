@@ -1,6 +1,7 @@
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
 import { pageTargetQuery, type VeraAnnexPageTarget } from "../../src/sdk/annex-page-open.ts";
 import type {
+    VeraAnnexCloseTabHandler,
     VeraAnnexContextProvider,
     VeraAnnexDesktopContext,
     VeraAnnexOpenHandler,
@@ -61,6 +62,16 @@ export function setupDesktopPageContext(target: Window = window): {
             () => false,
         ).then((shown) => {
             if (!disposed && token === request.token) post({ channel: CHANNEL, kind: "show-result", token: request.token, id: request.id, shown });
+        });
+    };
+    let closeTabHandler: VeraAnnexCloseTabHandler | undefined;
+    const answerCloseTab = (requestToken: string, id: string): void => {
+        const handler = closeTabHandler;
+        void Promise.resolve().then(() => handler?.()).then(
+            (closed) => closed === true,
+            () => false,
+        ).then((closed) => {
+            if (!disposed && token === requestToken) post({ channel: CHANNEL, kind: "close-tab-result", token: requestToken, id, closed });
         });
     };
     const pendingPages = new Map<string, PendingPage>();
@@ -157,6 +168,11 @@ export function setupDesktopPageContext(target: Window = window): {
             const query = openQuery(message.query);
             if (query === undefined) post({ channel: CHANNEL, kind: "show-result", token, id: message.id, shown: false });
             else answerOpen({ token, id: message.id, query });
+            return;
+        }
+        if (message.kind === "close-tab" && token !== undefined && message.token === token
+            && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
+            answerCloseTab(token, message.id);
             return;
         }
         if (message.kind === "open-result" && token !== undefined && message.token === token && typeof message.id === "string") {
@@ -263,6 +279,9 @@ export function setupDesktopPageContext(target: Window = window): {
                 waitingOpen = undefined;
                 if (waiting.token === token) answerOpen(waiting);
             },
+            setCloseTabHandler(handler) {
+                if (!disposed) closeTabHandler = typeof handler === "function" ? handler : undefined;
+            },
             openSearch(request) {
                 if (disposed || token === undefined || request === null || typeof request !== "object") return false;
                 const query = request.query ?? "";
@@ -290,6 +309,7 @@ export function setupDesktopPageContext(target: Window = window): {
             draftListeners.clear();
             openHandler = undefined;
             waitingOpen = undefined;
+            closeTabHandler = undefined;
             target.removeEventListener("message", onMessage);
         },
     };

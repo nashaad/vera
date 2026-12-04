@@ -1,6 +1,10 @@
-import type { ImageEmbedResolver, ImageResolver } from "../../../packages/notes/src/index.ts";
+import type { ImageEmbedResolver, ImageResolver } from "@corvines/markdown-editor";
 import { wikiImageTarget } from "../link-target.ts";
 import type { NotesApi } from "./api.ts";
+
+export function imageUrl(api: NotesApi, id: string, version: () => number): (path: string) => string {
+    return path => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(path) ? path : api.imageUrl(id, path, version());
+}
 
 export function imageResolver(api: NotesApi, id: string, version: () => number): ImageResolver {
     return (path, alt, load) => {
@@ -8,7 +12,7 @@ export function imageResolver(api: NotesApi, id: string, version: () => number):
         const wrapper = document.createElement("span");
         wrapper.className = "notes-image";
         const image = document.createElement("img");
-        image.className = "cm-note-image";
+        image.className = "cm-md-sized-image";
         image.alt = alt;
         image.hidden = true;
         const missing = document.createElement("span");

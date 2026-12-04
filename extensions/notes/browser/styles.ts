@@ -1,18 +1,26 @@
-import { notesPalette } from "./palette.ts";
+import editorTheme from "@corvines/markdown-editor/styles.css" with { type: "text" };
 import { discoveryStyles } from "./discovery-styles.ts";
 import { installSyntaxStyles } from "./syntax-styles.ts";
 
 const STYLE_ID = "notes-page-style";
+const THEME_ID = "notes-editor-theme";
+// The cell editor input is appended to body, outside the page.
+const EDITOR_PALETTE = ".notes-page, .notes-cell-input { --paper: var(--vera-surface-panel); --panel: var(--vera-surface-panel); --card: var(--vera-surface-panel); --raised: var(--vera-surface-raised); --line: var(--vera-border); --ink: var(--vera-text); --accent: var(--vera-accent); --link: var(--vera-link); --selection: var(--vera-selection); --muted: var(--vera-text-muted); --warning: var(--vera-warning); --success: var(--vera-success); --danger: var(--vera-danger); }";
 
 export function installStyle(): void {
     installSyntaxStyles(document);
     if (document.getElementById(STYLE_ID)) return;
+    const theme = document.createElement("style");
+    theme.id = THEME_ID;
+    theme.textContent = editorTheme;
+    document.head.append(theme);
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
         .page:has(.notes-page) { display: flex; flex-direction: column; box-sizing: border-box; height: 100dvh; max-width: calc(var(--vera-space) * 300); padding: calc(var(--vera-space) * 6.5) calc(var(--vera-space) * 4); }
         .page > div:has(> .notes-page) { flex: 1 1 0; min-height: 0; }
-        .notes-page { ${notesPalette} display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--vera-text); font-family: var(--vera-font-ui); }
+        ${EDITOR_PALETTE}
+        .notes-page { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--vera-text); font-family: var(--vera-font-ui); }
         .notes-paging, .notes-editor-head { display: flex; align-items: center; gap: calc(var(--vera-space) * 3); }
         .notes-editor-actions, .notes-upload-tools, .notes-upload-choice { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--vera-space) * 2); }
         .notes-upload-choice[hidden] { display: none; }
@@ -93,9 +101,6 @@ export function installStyle(): void {
         .notes-editor-content .cm-cursor, .notes-editor-content .cm-dropCursor { border-left-color: var(--vera-focus); }
         .notes-editor-content .cm-selectionBackground { background: var(--vera-selection) !important; }
         .notes-editor-content .cm-scroller { font-family: inherit; }
-        .notes-page .notes-editor-content .cm-note-table-toolbar button { min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; }
-        .notes-page .notes-editor-content .cm-note-table-toolbar button:hover:not(:disabled) { background: var(--vera-surface-hover); }
-        .notes-editor-content :is(.cm-note-h1, .cm-note-h2, .cm-note-h3, .cm-note-h4, .cm-note-h5, .cm-note-h6) { font-weight: 500 !important; }
         .notes-conflict-label { font-weight: 500; }
         .notes-conflict-actions { display: flex; gap: calc(var(--vera-space) * 2); grid-column: 1 / -1; }
         .notes-notice pre { margin: calc(var(--vera-space) * 1.5) 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

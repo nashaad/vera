@@ -1,5 +1,4 @@
-import { mountEditor } from "../../../packages/notes/src/index.ts";
-import { wikiDisplays } from "../../../packages/notes/src/inline-markup.ts";
+import { mountMarkdownEditor, notesFlavor, wikiDisplays, type MarkdownEditorHandle } from "@corvines/markdown-editor";
 import { escapeWikiTitle, parseWikiTarget } from "../link-target.ts";
 import type { BacklinkCursor, LinkResolution, NotesApi } from "./api.ts";
 
@@ -8,7 +7,7 @@ export type OpenLink = (id: string, paragraph: number | null, blockId?: string |
 interface EmbedSlot {
     readonly target: string;
     version: number;
-    editor?: ReturnType<typeof mountEditor>;
+    editor?: MarkdownEditorHandle;
 }
 
 interface CachedTarget {
@@ -196,7 +195,7 @@ export class NoteLinks {
             const parsed = parseWikiTarget(slot.target);
             if (result.status === "resolved" && parsed && (parsed.blockId || (parsed.heading === null && parsed.label === null))) {
                 element.replaceChildren();
-                slot.editor = mountEditor(element, { text: result.text, readOnly: true });
+                slot.editor = mountMarkdownEditor(element, { value: result.text, readOnly: true, flavour: notesFlavor });
             } else if (result.status === "resolved") this.describe(element, { status: "missing" });
             else this.describe(element, result);
         } catch (error) {

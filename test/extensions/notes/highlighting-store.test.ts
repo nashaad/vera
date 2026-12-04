@@ -34,9 +34,14 @@ test("@core highlighted edits save exact bytes to the Notes store", async () => 
         const position = initial.indexOf("\n\n```", initial.indexOf("```ts")) + 1;
         buffer.view.dispatch({ changes: { from: position, insert } });
         const expected = initial.slice(0, position) + insert + initial.slice(position);
-        forceParsing(buffer.view, buffer.view.state.doc.length, 1000);
-        buffer.view.dispatch({});
-        expect(parent.querySelector(".cm-notes-syntax-keyword")?.textContent).toBe("const");
+        const tokens = (): Array<string | null> => [...parent.querySelectorAll(".cm-md-code-block span")].map(span => span.textContent);
+        // Fence languages load by dynamic import, so highlighting lands a few ticks later.
+        for (let tries = 0; tries < 100 && !tokens().includes("const"); tries++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            forceParsing(buffer.view, buffer.view.state.doc.length, 1000);
+            buffer.view.dispatch({});
+        }
+        expect(tokens()).toContain("const");
         expect(await loop.saveNow()).toBe(true);
         expect(buffer.getText()).toBe(expected);
         expect(Buffer.from(store.read(note.id)!.text)).toEqual(Buffer.from(expected));

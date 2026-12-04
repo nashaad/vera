@@ -423,6 +423,10 @@
     color: var(--vera-text-dim);
 }
 
+.files-view:focus {
+    outline: none;
+}
+
 .files-view {
     display: flex;
     flex-direction: column;

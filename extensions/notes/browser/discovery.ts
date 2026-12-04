@@ -131,7 +131,7 @@ export class Discovery {
             error: error => this.actions.error(error),
         });
         this.body.className = "notes-branchbody";
-        this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 32, 18, 65), this.list.element);
+        this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 45, 18, 65), this.list.element);
         this.element.append(head, this.body, this.list.paging);
     }
 

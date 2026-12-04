@@ -1,20 +1,58 @@
 import { ChangeSet, Compartment, EditorState, Prec, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { remoteChange } from "../../../packages/notes/src/editor.ts";
-import { applyRemoteChange, getText, mountEditor, type PreviewOptions } from "../../../packages/notes/src/index.ts";
+import {
+    colEditor,
+    embeds,
+    emphasisKeys,
+    imagePreview,
+    imageResolver,
+    keepSource,
+    mountMarkdownEditor,
+    mouseSelection,
+    navigation,
+    notePreview,
+    notesFlavor,
+    refreshPreview,
+    tableGrid,
+    wikiLinks,
+    type EmbedOptions,
+    type KeepSource,
+    type MarkdownEditorHandle,
+} from "@corvines/markdown-editor";
+import { lineSeparator, remoteChange, separatorCompartment } from "../../../packages/notes/src/editor.ts";
+import { applyRemoteChange } from "../../../packages/notes/src/remote.ts";
 import { liftIds } from "../../../src/sdk/notes-core.ts";
 import type { NoteTextChange } from "../types.ts";
 import type { SaveBuffer } from "./save-loop.ts";
 import type { ConflictText } from "./conflict-buffer.ts";
 import { sourceChangeSet } from "./source-change-set.ts";
+import { tableGridNames } from "./table-shim.ts";
 
-interface EditorBufferOptions extends PreviewOptions {
+interface EditorBufferOptions extends EmbedOptions {
     source?: boolean;
+    keepSource?: KeepSource;
+    // Turns a relative image path into a URL the page can load.
+    imageUrl?: (path: string) => string;
     onSourceTransaction?: (changes: readonly NoteTextChange[], oldText: ConflictText) => void;
+}
+
+function preview(options: EditorBufferOptions): Extension[] {
+    const url = options.imageUrl ?? ((path: string) => path);
+    return [
+        imageResolver.of(url),
+        notePreview,
+        tableGrid,
+        tableGridNames,
+        colEditor,
+        imagePreview({ store: async () => null, resolve: url }),
+        wikiLinks,
+        embeds(options),
+    ];
 }
 
 export class EditorBuffer implements SaveBuffer {
     readonly view: EditorView;
+    private readonly editor: MarkdownEditorHandle;
     private localChanges: ChangeSet | undefined;
     private readonly editability = new Compartment();
 
@@ -26,11 +64,19 @@ export class EditorBuffer implements SaveBuffer {
         extensions: readonly Extension[] = [],
         options: EditorBufferOptions = {},
     ) {
-        this.view = mountEditor(parent, {
-            text,
-            ...options,
+        this.editor = mountMarkdownEditor(parent, {
+            value: text,
+            flavour: notesFlavor,
+            sourceMode: options.source ?? false,
             extensions: [
+                separatorCompartment.of(EditorState.lineSeparator.of(lineSeparator(text))),
+                EditorState.allowMultipleSelections.of(true),
                 Prec.high(this.editability.of([])),
+                Prec.highest(emphasisKeys),
+                navigation,
+                Prec.highest(mouseSelection),
+                options.keepSource ? keepSource.of(options.keepSource) : [],
+                options.source ? [] : preview(options),
                 ...extensions,
                 EditorState.transactionFilter.of((transaction) => {
                     if (!transaction.isUserEvent("input.paste") || !transaction.docChanged) return transaction;
@@ -60,10 +106,11 @@ export class EditorBuffer implements SaveBuffer {
                 }),
             ],
         });
+        this.view = this.editor.view;
     }
 
     getText(): string {
-        return getText(this.view);
+        return this.view.state.sliceDoc();
     }
 
     sourceText(): ConflictText {
@@ -139,7 +186,7 @@ export class EditorBuffer implements SaveBuffer {
     }
 
     destroy(): void {
-        this.view.destroy();
+        this.editor.destroy();
     }
 
     private record(_transaction: Transaction, changes: readonly NoteTextChange[]): void {
@@ -199,4 +246,8 @@ function sourcePosition(state: EditorState, offset: number): { position: number;
 function sourceOffset(state: EditorState, position: number): number {
     const line = state.doc.lineAt(position);
     return position + (line.number - 1) * (state.lineBreak.length - 1);
+}
+
+export function refreshImageSources(view: EditorView): void {
+    view.dispatch({ effects: refreshPreview.of(null) });
 }

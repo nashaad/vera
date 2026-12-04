@@ -18,7 +18,7 @@ test("source and packed Notes browser and server bundles build", async () => {
             "extensions/notes/browser/links.ts",
             "extensions/notes/image-host.ts",
             "extensions/notes/page-images.ts",
-            "packages/notes/src/preview.ts",
+            "packages/notes/src/remote.ts",
         ]) {
             expect(existsSync(join(releaseRoot, entry))).toBe(true);
         }

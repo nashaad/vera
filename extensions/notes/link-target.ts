@@ -1,6 +1,6 @@
-import { parseWikiTarget } from "../../packages/notes/src/wiki-target.ts";
+import { parseWikiTarget } from "@corvines/markdown-editor/wiki";
 
-export { escapeWikiTitle, parseWikiTarget } from "../../packages/notes/src/wiki-target.ts";
+export { escapeWikiTitle, parseWikiTarget } from "@corvines/markdown-editor/wiki";
 
 export function wikiImageTarget(target: string): { path: string; alt: string } | null {
     if (parseWikiTarget(target)?.blockId) return null;

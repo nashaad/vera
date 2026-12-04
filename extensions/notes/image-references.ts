@@ -1,5 +1,5 @@
 import { GFM, parser } from "@lezer/markdown";
-import { decodeTablePipes } from "../../packages/notes/src/table-escaping.ts";
+import { decodeTablePipes } from "@corvines/markdown-editor/table";
 import { parseWikiTarget } from "./link-target.ts";
 import { wikiTableCells, type WikiTableCell } from "./store/wiki-table-cells.ts";
 

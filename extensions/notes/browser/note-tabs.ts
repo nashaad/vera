@@ -119,6 +119,7 @@ export class NoteTabs {
             event.stopPropagation();
             this.events.close(index);
         });
+        if (this.items.length === 1 && tab.id === null) close.hidden = true;
         item.append(icon(), label, close);
         item.addEventListener("click", () => this.events.activate(index));
         item.addEventListener("auxclick", event => {

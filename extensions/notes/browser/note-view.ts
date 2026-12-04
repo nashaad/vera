@@ -1,8 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { refreshImageSources } from "../../../packages/notes/src/index.ts";
-import { decodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
+import { decodeTablePipes } from "@corvines/markdown-editor/table";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { VeraAnnexContextItem, VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
 import { LINK_INDEX_EXPORT_MESSAGE } from "../block-frontmatter.ts";
@@ -19,11 +18,11 @@ import { showContextMenu } from "./context-menu.ts";
 import { lines } from "../core/diff.ts";
 import { escapeWikiTitle } from "../link-target.ts";
 import { createDraftChips } from "./draft-chips.ts";
-import { EditorBuffer } from "./editor-buffer.ts";
+import { EditorBuffer, refreshImageSources } from "./editor-buffer.ts";
 import { HistoryView } from "./history-view.ts";
 import { headingLine } from "./heading.ts";
 import { NoteLinks, type OpenLink } from "./links.ts";
-import { imageEmbed, imageResolver } from "./image-view.ts";
+import { imageEmbed, imageResolver, imageUrl } from "./image-view.ts";
 import type { ImportFiles } from "./import-files.ts";
 import { PollLoop, type PollLoopOptions, type PollRequest } from "./poll-loop.ts";
 import { addRemoteMarks, remoteMarks, remoteMarksChanged } from "./remote-marks.ts";
@@ -312,6 +311,7 @@ export class NoteView {
                     }
                 },
                 imageResolver: resolve,
+                imageUrl: imageUrl(this.api, this.id, () => this.imageVersion),
                 resolveImageEmbed,
                 imageVersion: () => this.imageVersion,
                 resolveEmbed: target => this.links.embed(target),
@@ -338,7 +338,7 @@ export class NoteView {
             pendingLinkClick = null;
             const mac = /^Mac/i.test(navigator.platform);
             if (event.button !== 0 || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey)) return;
-            if (event.target instanceof Element && event.target.tagName === "INPUT" && event.target.classList.contains("cm-note-table-input")) {
+            if (event.target instanceof Element && event.target.tagName === "INPUT" && event.target.classList.contains("notes-cell-input")) {
                 const input = event.target as HTMLInputElement;
                 const position = input.selectionStart ?? 0;
                 for (const match of input.value.matchAll(/(?<!!)\[\[((?:\\.|[^\\\]\r\n])+)\]\]/g)) {

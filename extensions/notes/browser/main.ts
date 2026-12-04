@@ -86,13 +86,14 @@ class NotesPage {
         strip.className = "notes-strip";
         strip.append(this.tabs.element, this.discovery.parts.toggle);
         column.append(strip, this.editor);
-        layout.append(this.discovery.element, divider(layout, "--notes-browse-width", "Resize Discovery", 68, 22, 78), column);
+        layout.append(this.discovery.element, divider(layout, "--notes-browse-width", "Resize Discovery", 42, 22, 78), column);
         page.append(this.error, this.editorError, layout);
         this.root.replaceChildren(page);
     }
 
     start(): void {
         this.desktop.setOpenHandler(query => query.note === undefined ? false : this.open(query.note, null, undefined, undefined, undefined, true));
+        this.desktop.setCloseTabHandler(() => this.closeActiveTab());
         this.discovery.start();
     }
 
@@ -114,6 +115,7 @@ class NotesPage {
         this.stopped = true;
         this.desktop.setContextProvider(undefined);
         this.desktop.setOpenHandler(undefined);
+        this.desktop.setCloseTabHandler(undefined);
         this.picker?.destroy();
         this.discovery.stop();
         const active = this.active;
@@ -178,6 +180,14 @@ class NotesPage {
         } finally {
             this.setSwitching(false);
         }
+    }
+
+    // A lone empty tab has nothing to close, so Close Tab falls through to the desktop's own tab.
+    private closeActiveTab(): boolean {
+        const tabs = this.tabs.tabs;
+        if (tabs.length === 1 && tabs[0]!.id === null) return false;
+        void this.closeTab(this.tabs.active);
+        return true;
     }
 
     private async closeTab(index: number): Promise<void> {

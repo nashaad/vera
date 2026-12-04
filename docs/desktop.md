@@ -336,6 +336,7 @@ Use Next page or First page to browse the results. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
 Choose New note in the page header to create a note, then edit its title and text.
+Cmd+W (Ctrl+W on other platforms) with focus in Notes closes the active note tab.
 Notes and Markdown source follow the desktop theme and Appearance settings.
 The list and open note scroll separately. Tab to a note in the list, then use Up,
 Down, Home and End to move between notes and Enter or Space to open one. While a
@@ -755,7 +756,9 @@ only filters. Up/Down move through the rows, Enter opens the focused row and Esc
 closes the launcher. A view's own empty state shows inside its tab as before.
 Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab;
 with the right pane hidden or no tab open it does nothing, so it never closes the
-window. Closing the last tab brings the tiles back.
+window. When focus is in a view with its own tabs, it closes that view's active
+tab instead: a file tab in Files, or a note tab in Notes. Notes with only an
+empty tab left passes it on to the right pane. Closing the last tab brings the tiles back.
 
 When a tool in the open session returns a notice with a link to a page that has
 its own pane, as `artifact_write` does, the window makes sure that page has a tab
@@ -1823,7 +1826,8 @@ folders. Picking a file opens it beside the tree in a tab. Files has up to 12
 tabs, including one replaceable preview tab. With Preview tabs on, a single
 click in the tree opens or replaces the preview tab; double-clicking or
 requesting to keep a file opens a kept tab. With Preview tabs off, every open
-creates a tab. Close buttons and middle-click close tabs. When the tab limit is
+creates a tab. Close buttons, middle-click and Cmd+W (Ctrl+W on other
+platforms) while focus is in the Files view close tabs. When the tab limit is
 reached, the least recently used kept tab is evicted. Tab labels use the shortest
 unique path suffix needed to distinguish matching file names. Tabs are marked
 when selected.

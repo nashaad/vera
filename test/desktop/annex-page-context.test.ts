@@ -224,4 +224,28 @@ describe("annex page context", () => {
         expect(posts.some((post) => post.data.id === "new" && typeof post.data.error === "string")).toBe(true);
         context.dispose();
     });
+
+    test("close tab requests reach the page handler only with the current token", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        send("hello", { token: "t1" });
+        send("close-tab", { token: "t1", id: "c1" });
+        await flush();
+        expect(posts.at(-1)?.data).toEqual({ channel: "vera-pane-context-v1", kind: "close-tab-result", token: "t1", id: "c1", closed: false });
+        let calls = 0;
+        context.desktop.setCloseTabHandler(() => { calls++; return true; });
+        send("close-tab", { token: "stale", id: "c2" });
+        send("close-tab", { token: "t1", id: "c3" }, "https://evil.test");
+        await flush();
+        expect(calls).toBe(0);
+        send("close-tab", { token: "t1", id: "c4" });
+        await flush();
+        expect(calls).toBe(1);
+        expect(posts.at(-1)?.data).toEqual({ channel: "vera-pane-context-v1", kind: "close-tab-result", token: "t1", id: "c4", closed: true });
+        context.desktop.setCloseTabHandler(() => { throw new Error("boom"); });
+        send("close-tab", { token: "t1", id: "c5" });
+        await flush();
+        expect(posts.at(-1)?.data.closed).toBe(false);
+        context.dispose();
+    });
 });

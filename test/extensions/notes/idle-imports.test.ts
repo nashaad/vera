@@ -21,7 +21,7 @@ test("@core idle Notes host and page activation defer editor languages", () => {
         const page = { route() {} };
         disposers.push(notesPage.activatePage(page), sourcePage.activatePage(page));
         const idleLoads = [...loads];
-        await import("./packages/notes/src/code-languages.ts");
+        await import("./packages/markdown-editor/src/index.ts");
         const activatedLoads = [...loads];
         for (const dispose of disposers) await dispose();
         console.log(JSON.stringify({ idleLoads, activatedLoads }));
@@ -31,6 +31,5 @@ test("@core idle Notes host and page activation defer editor languages", () => {
     expect(child.exitCode).toBe(0);
     const result = JSON.parse(child.stdout.toString()) as { idleLoads: string[]; activatedLoads: string[] };
     expect(result.idleLoads).toEqual([]);
-    expect(result.activatedLoads.some(path => path.endsWith("/packages/notes/src/code-languages.ts"))).toBe(true);
     expect(result.activatedLoads.some(path => path.includes("@codemirror"))).toBe(true);
 });

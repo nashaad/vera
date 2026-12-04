@@ -1,0 +1,651 @@
+/* CodeMirror live-preview markdown theme.
+
+   The palette tokens below are the editor's only colour contract. A host
+   that wants a different look redefines them on the wrapper element. */
+
+.md-editor,
+.reading:not(.md-editor *),
+.notes-cell-input {
+  --color-base-100: var(--panel, #1e1d24);
+  --color-base-200: var(--raised, #26252d);
+  --color-base-300: var(--line, #302f38);
+  --color-base-content: var(--ink, #e6e3dd);
+  --color-primary: var(--accent, #7fd1b9);
+  --color-primary-content: #10231d;
+  --color-secondary: #b79bd8;
+  --color-accent: #7fd1b9;
+  --color-info: #7fb2e0;
+  --color-success: #86c98a;
+  --color-warning: #e0bb72;
+  --color-error: #e08b72;
+  --color-paper: var(--paper, var(--color-base-100));
+  --color-card: var(--card, var(--color-base-200));
+  --color-link: var(--link, #7fb2e0);
+  --color-selection: var(--selection, #3d4a5f);
+  --color-muted: var(--muted, color-mix(in srgb, var(--color-base-content) 65%, transparent));
+}
+
+/* Strip any inherited text-decoration from the editor body. Issue
+   detail / new-issue dialog ancestors run through prose / tiptap
+   stylesheets whose heading rules can underline anything that ends up
+   nested inside; explicit none here is the firebreak. */
+.md-editor,
+.md-editor .cm-editor,
+.md-editor .cm-content,
+.md-editor .cm-line,
+.md-editor .cm-line * {
+  text-decoration: none;
+}
+
+.md-editor .cm-editor {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  height: 100%;
+}
+
+.md-editor .cm-scroller {
+  overflow: auto;
+}
+
+.md-editor .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.md-editor .cm-content {
+  caret-color: var(--color-base-content);
+  padding: 0.75rem 0;
+  margin-inline: 1.25rem;
+}
+
+.md-editor .cm-line {
+  padding: 0 0.5rem;
+}
+
+.md-editor .cm-cursor,
+.md-editor .cm-dropCursor {
+  border-left-color: var(--color-base-content);
+}
+
+.md-editor ::selection,
+.md-editor .cm-selectionBackground,
+.md-editor .cm-editor.cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--color-primary) 35%, transparent) !important;
+}
+
+.md-editor .cm-activeLine {
+  background: transparent;
+}
+
+/* Markers hidden when cursor is off the line. */
+.cm-md-hidden {
+  display: none;
+}
+
+/* Markers visible (cursor on line) get a faint tint. */
+.cm-md-marker {
+  color: color-mix(in srgb, var(--color-base-content) 50%, transparent);
+}
+
+/* Heading sizes. The `# ` markers are inline; the line itself gets sized via cm-md-h{n}. */
+.cm-md-h1 { font-size: 1.875rem; font-weight: 700; line-height: 1.25; }
+.cm-md-h2 { font-size: 1.5rem;   font-weight: 700; line-height: 1.3; }
+.cm-md-h3 { font-size: 1.25rem;  font-weight: 600; line-height: 1.35; }
+.cm-md-h4 { font-size: 1.125rem; font-weight: 600; }
+.cm-md-h5 { font-size: 1rem;     font-weight: 600; }
+.cm-md-h6 { font-size: 0.95rem;  font-weight: 600; color: color-mix(in srgb, var(--color-base-content) 75%, transparent); }
+
+.cm-md-code-inline {
+  background: var(--color-base-200);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.35em;
+  font-family: "Berkeley Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.9em;
+  color: var(--color-base-content);
+}
+
+.cm-md-link {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+.cm-md-link.cm-md-link-clickable { cursor: pointer; }
+
+/* Bold / italic / strike marks: explicit text-decoration so they win
+   against the editor-wide none above and any leaked underline. */
+.cm-md-bold { font-weight: 700; text-decoration: none; }
+.cm-md-italic { font-style: italic; text-decoration: none; }
+.cm-md-strike { text-decoration: line-through; opacity: 0.7; }
+
+.cm-md-blockquote {
+  border-left: 3px solid color-mix(in srgb, var(--color-base-content) 30%, transparent);
+  padding-left: 0.75rem;
+  color: color-mix(in srgb, var(--color-base-content) 80%, transparent);
+}
+
+/* The widget replaces the "---" text inline, so it needs a width of its
+   own: a bare span with a border-top draws nothing. */
+.cm-md-hr {
+  display: inline-block;
+  width: 100%;
+  vertical-align: middle;
+  border-top: 1px solid color-mix(in srgb, var(--color-base-content) 40%, transparent);
+  height: 0;
+}
+.cm-md-hr-line { color: color-mix(in srgb, var(--color-base-content) 45%, transparent); }
+
+.cm-md-embed {
+  overflow: hidden;
+  margin: 0.75rem 1.75rem;
+  border: 1px solid var(--color-base-300);
+  border-radius: 0.375rem;
+  background: var(--color-base-200);
+}
+
+.cm-md-embed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--color-base-300);
+  color: color-mix(in srgb, var(--color-base-content) 65%, transparent);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+}
+
+.cm-md-embed-bar button {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+}
+
+.cm-md-embed iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.cm-md-code-block {
+  background: var(--color-base-200);
+  font-family: "Berkeley Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.88em;
+}
+.cm-md-code-block-first {
+  border-top-left-radius: 0.375rem;
+  border-top-right-radius: 0.375rem;
+  padding-top: 0.5rem;
+}
+.cm-md-code-block-last {
+  border-bottom-left-radius: 0.375rem;
+  border-bottom-right-radius: 0.375rem;
+  padding-bottom: 0.5rem;
+}
+
+/* The active-line rule above is transparent, and it outranks the code
+   block background, so the line under the cursor would punch a hole in
+   the block. */
+.md-editor .cm-activeLine.cm-md-code-block {
+  background: var(--color-base-200);
+}
+
+.cm-md-task-checkbox {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  vertical-align: -0.15em;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 45%, transparent);
+  border-radius: 0.2em;
+  background: var(--color-base-100);
+  position: relative;
+  cursor: pointer;
+}
+.cm-md-task-checkbox.cm-md-task-checked {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.cm-md-task-checkbox.cm-md-task-checked::after {
+  content: "";
+  position: absolute;
+  left: 0.22em;
+  top: 0.04em;
+  width: 0.3em;
+  height: 0.55em;
+  border: solid var(--color-primary-content);
+  border-width: 0 0.14em 0.14em 0;
+  transform: rotate(45deg);
+}
+.cm-md-task-done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.cm-md-bullet {
+  color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
+}
+
+/* Callouts. The line itself gets a colored left border + tinted background. */
+.cm-md-callout {
+  border-left: 3px solid var(--color-info);
+  background: color-mix(in srgb, var(--color-info) 8%, var(--color-base-200));
+  padding-left: 0.75rem;
+}
+.cm-md-callout-title { font-weight: 600; }
+.cm-md-callout-note     { border-left-color: var(--color-info);    background: color-mix(in srgb, var(--color-info) 8%, var(--color-base-200)); }
+.cm-md-callout-tip      { border-left-color: var(--color-success); background: color-mix(in srgb, var(--color-success) 8%, var(--color-base-200)); }
+.cm-md-callout-warning  { border-left-color: var(--color-warning); background: color-mix(in srgb, var(--color-warning) 8%, var(--color-base-200)); }
+.cm-md-callout-danger   { border-left-color: var(--color-error);   background: color-mix(in srgb, var(--color-error) 10%, var(--color-base-200)); }
+
+/* Search panel (cmd-f) themed dark. */
+.md-editor .cm-panels {
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+}
+.md-editor .cm-panels input,
+.md-editor .cm-panels button {
+  background: var(--color-base-300);
+  color: var(--color-base-content);
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 15%, transparent);
+}
+
+/* Tooltips / autocomplete portals are global since they portal to body. */
+.cm-tooltip,
+.cm-tooltip-autocomplete {
+  background: var(--color-base-200) !important;
+  color: var(--color-base-content) !important;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 15%, transparent) !important;
+}
+
+.md-editor {
+  container-type: inline-size;
+}
+
+.md-editor .cm-md-image {
+  padding: 6px 0 10px;
+}
+
+.md-editor .cm-md-image img {
+  max-width: 100%;
+  max-height: 340px;
+  border-radius: 6px;
+  border: 1px solid var(--color-base-300);
+  display: block;
+}
+
+/* Justification. The wrapper is the full column; the frame is the
+   picture, so justify-content is the whole story. */
+.md-editor .cm-md-image {
+  display: flex;
+}
+.md-editor .cm-md-image-frame {
+  position: relative;
+  max-width: 100%;
+}
+.md-editor .cm-md-align-center { justify-content: center; }
+.md-editor .cm-md-align-left { justify-content: flex-start; }
+.md-editor .cm-md-align-right { justify-content: flex-end; }
+.md-editor .cm-md-image-full .cm-md-image-frame,
+.md-editor .cm-md-image-wide .cm-md-image-frame { width: 100%; }
+
+/* Named sizes. Same three the site renders, so the editor is a preview
+   of the published width rather than its own guess. */
+.md-editor .cm-md-image-small img {
+  max-height: none;
+  max-width: 20rem;
+}
+
+.md-editor .cm-md-image-full img {
+  max-height: none;
+  width: 100%;
+}
+
+.md-editor .cm-md-image-wide img {
+  max-height: none;
+  width: 100%;
+}
+
+.md-editor .cm-md-image-wide {
+  /* Full bleed, the way the site renders it: the writing column is
+     centred, so pulling back half the wrapper's width lands its edges on
+     the pane's edges. 100cqw is the pane, not the window, so the post
+     list does not push it off screen. */
+  width: 100cqw;
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
+
+.md-editor .cm-md-image-wide img {
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+}
+
+.md-editor .cm-md-image-broken::after {
+  content: "image not found";
+  color: var(--color-error);
+  font-size: 0.8rem;
+}
+
+.md-editor .cm-md-image-broken img {
+  display: none;
+}
+
+/* Tables. The source stays the source; monospace is what lets the columns
+   line up, and the delimiter row becomes the rule under the header. */
+.md-editor .cm-md-table-row {
+  font-family: "Berkeley Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.88em;
+  background: color-mix(in srgb, var(--color-base-200) 55%, transparent);
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.md-editor .cm-md-table-first {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  padding-top: 0.35rem;
+}
+
+.md-editor .cm-md-table-last {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  padding-bottom: 0.35rem;
+}
+
+.md-editor .cm-md-table-sep {
+  /* The dashes carry no information once the header is styled, so the
+     row collapses to the rule it is drawing. */
+  font-size: 0;
+  line-height: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 30%, transparent);
+}
+
+.cm-md-table-delim {
+  color: color-mix(in srgb, var(--color-base-content) 30%, transparent);
+}
+
+.cm-md-table-head-cell {
+  font-weight: 700;
+}
+
+/* Size picker on the image itself. Hidden until you look at the image,
+   so it does not sit on top of the writing. */
+.md-editor .cm-md-image {
+  position: relative;
+}
+
+.md-editor .cm-md-image-bar {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  width: max-content;
+  display: none;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  border: 1px solid var(--color-base-300);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.md-editor .cm-md-image:hover .cm-md-image-bar {
+  display: flex;
+}
+
+.md-editor .cm-md-image-bar button {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 7px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: color-mix(in srgb, var(--color-base-content) 65%, transparent);
+  cursor: pointer;
+}
+
+.md-editor .cm-md-image-bar button:hover {
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+}
+
+.md-editor .cm-md-image-bar button.active {
+  background: var(--color-base-300);
+  color: var(--color-base-content);
+}
+
+/* Drag the corner for an exact width. Only visible on hover, so it is
+   not a permanent handle sitting on every picture. */
+.md-editor .cm-md-image-grip {
+  position: absolute;
+  right: 0;
+  bottom: 10px;
+  width: 14px;
+  height: 14px;
+  cursor: ew-resize;
+  opacity: 0;
+  border-right: 2px solid var(--color-base-content);
+  border-bottom: 2px solid var(--color-base-content);
+  border-bottom-right-radius: 4px;
+}
+
+.md-editor .cm-md-image:hover .cm-md-image-grip {
+  opacity: 0.7;
+}
+
+.md-editor .cm-md-image-bar-gap {
+  width: 10px;
+}
+
+.md-editor .cm-md-table-bar {
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  border: 1px solid var(--color-base-300);
+  white-space: nowrap;
+}
+
+.md-editor .cm-md-table-bar button {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 7px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: color-mix(in srgb, var(--color-base-content) 65%, transparent);
+  cursor: pointer;
+}
+
+.md-editor .cm-md-table-bar button:hover {
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+}
+
+.cm-md-wiki { cursor: pointer; }
+.cm-md-block-id {
+  font-size: 0.8em;
+  border-radius: 0.3em;
+  padding: 0.1em 0.3em;
+  background: color-mix(in srgb, var(--color-base-content) 12%, transparent);
+}
+
+.cm-md-block-widget { position: relative; }
+.cm-md-sized-frame { position: relative; display: inline-block; max-width: 100%; vertical-align: middle; }
+.cm-md-sized-image { max-width: 100%; max-height: 340px; vertical-align: middle; }
+.cm-md-sized-image.cm-md-sized-set { max-height: none; }
+.cm-md-sized-resize {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-base-300);
+  border-radius: 4px;
+  background: var(--color-base-200);
+  cursor: ew-resize;
+  opacity: 0;
+}
+.cm-md-sized-frame:hover .cm-md-sized-resize,
+.cm-md-sized-resize:focus-visible { opacity: 1; }
+.cm-md-edit-source {
+  position: absolute;
+  top: 0.25em;
+  right: 0.25em;
+  margin: 0;
+  padding: 0.2em 0.45em;
+  opacity: 0;
+  pointer-events: none;
+  border: 1px solid var(--color-base-300);
+  border-radius: 3px;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font: inherit;
+  font-size: 0.8em;
+  cursor: pointer;
+}
+.cm-md-block-widget:hover .cm-md-edit-source,
+.cm-md-block-widget:focus-within .cm-md-edit-source { opacity: 1; pointer-events: auto; }
+.cm-md-sized-resize:focus-visible,
+.cm-md-edit-source:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (hover: none) {
+  .cm-md-edit-source { opacity: 1; pointer-events: auto; }
+  .cm-md-sized-resize { opacity: 1; }
+}
+
+/* Block widgets and the reading render: tables, columns, callouts, warnings, headings. */
+.notes-table{overflow-x:auto;margin:0}.notes-table table{width:100%;border-collapse:collapse}.notes-table th,.notes-table td{text-align:left;padding:7px 12px;border:1px solid #414146}.notes-table th{background:#28292b}.reading{line-height:1.65}.reading img{max-width:100%}.reading table{border-collapse:collapse}.reading th,.reading td{border:1px solid #494949;padding:4px 10px}.reading blockquote,.reading .warning{border-left:3px solid #8996a8;padding-left:1em}.reading a{color:#a3c9ef}.reading pre{overflow:auto;padding:12px;background:#252629}.hljs-keyword{color:#cf9cea}.hljs-string{color:#a7c599}
+.reading blockquote.notes-columns{display:flex;flex-wrap:wrap;gap:1.5rem;border:0;padding:0;margin:1rem 0}.notes-column{margin:0;padding:.4rem .8rem;border-left:2px solid #475356}.notes-columns img{max-width:100%;height:auto}.notes-column,.md-editor .notes-column-source,.md-editor .notes-column-source .cm-md-blockquote{border-left:0!important}.md-editor .cm-md-image img,.notes-columns img{border:0;border-radius:0}.cm-content,.column-image{max-width:100%}.reading .notes-columns{width:100%;box-sizing:border-box}.notes-columns img,.md-editor .cm-md-image img{max-width:100%!important;height:auto}.column-image{display:inline-block;position:relative;vertical-align:top}.column-image img{display:block}.column-grip{position:absolute;right:0;bottom:0;width:16px;height:16px;padding:0;border:solid #9ed2c4;border-width:0 2px 2px 0;border-radius:0;cursor:ew-resize;opacity:0}.column-image:hover .column-grip,.column-grip:focus{opacity:1}
+
+.notes-table table,.reading table{border:0;border-spacing:0;border-collapse:separate;width:auto;min-width:min(100%,22rem);max-width:100%;font:inherit}
+.notes-table :is(th,td),.reading table :is(th,td){box-sizing:border-box;border:0;background:transparent;text-align:start;vertical-align:top;padding:6px 18px 6px 0;line-height:1.5;height:2em}
+.notes-table th,.reading table th{font-size:.88em;font-weight:600;color:#b8bcbe}
+.notes-table td,.reading table td{color:#e0e1de}
+.notes-table td:hover{background:#222526}
+
+
+.notes-table table,.reading table{width:100%;font-family:system-ui,sans-serif}
+.notes-table :is(th,td),.reading table :is(th,td){padding:8px 16px 8px 0;border:0;border-bottom:1px solid #303233}
+.notes-table th,.reading table th{font-size:1em;color:#e2e2df;font-weight:600;border-bottom-color:#444647}
+.notes-table td:hover{background:transparent}
+
+.cm-content,.reading{font-weight:350}.reading strong,.md-editor .cm-md-bold,.md-editor .cm-strong{font-weight:700}
+.md-editor .cm-md-h1,.reading h1{font-size:2.7rem;font-weight:650}.md-editor .cm-md-h2,.reading h2{font-size:2rem;font-weight:620}.md-editor .cm-md-h3,.reading h3{font-size:1.48rem;font-weight:600}.md-editor .cm-md-h4,.reading h4{font-size:1.18rem;font-weight:600}
+.md-editor .cm-line{padding-inline:0}
+.reading blockquote.notes-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));white-space:normal;gap:12px;margin:.6em 0;padding:0}
+.reading blockquote.notes-columns>.notes-column{box-sizing:border-box;min-width:0;margin:0;padding:12px 16px;background:var(--color-card);border:1px solid var(--color-base-300)!important;border-radius:7px;overflow-wrap:anywhere}
+.notes-column p{margin:0}.notes-column p+p{margin-top:.45em}
+
+.notes-table td,.reading table td{border-color:var(--color-base-300)}
+.notes-table th,.reading table th,.notes-table td,.reading table td{color:var(--color-base-content)}
+body .reading img{max-width:100%}
+html[data-theme=light] .reading a{color:#285c83}
+
+
+.md-editor .cm-line.cm-md-code-block{padding-inline:1rem}
+.md-editor .cm-line.cm-md-code-block-first{padding-block-start:.75rem}
+.md-editor .cm-line.cm-md-code-block-last{padding-block-end:.75rem}
+.reading pre{padding:.75rem 1rem;background:var(--color-base-200);border-radius:.375rem}
+
+
+.md-editor .cm-line.cm-md-blockquote:not(.notes-column-source),.reading blockquote:not(.notes-columns,.notes-column){border-inline-start:2px solid color-mix(in srgb,var(--color-base-content) 26%,transparent);padding-inline-start:16px;color:color-mix(in srgb,var(--color-base-content) 86%,var(--color-paper))}
+.md-editor .cm-line.cm-md-blockquote .cm-md-blockquote{border:0;padding:0;color:inherit}
+.md-editor .cm-line.cm-md-blockquote:has(>br:only-child):not(.cm-activeLine){line-height:.55em}
+.reading blockquote:not(.notes-columns,.notes-column){margin:.75em 0}
+.reading blockquote:not(.notes-columns,.notes-column)>p{margin:0}
+.reading blockquote:not(.notes-columns,.notes-column)>p+p{margin-top:.45em}
+
+.notes-table .cell-marker>button{width:18px;height:20px;vertical-align:middle;background:transparent;border:0;cursor:pointer}.notes-table .cell-marker>button::before{content:"";display:inline-block;width:6px;height:6px;background:#82b99b;border-radius:50%}
+.note-highlight,.reading mark{background:light-dark(#ffe395,#68572c);color:var(--color-base-content);border-radius:2px}.md-editor .cm-line:is(.note-warning-title,.note-warning-body),.reading .warning{background:light-dark(#fff3cf,#302b20);border-left:3px solid #b7954d;padding-inline:12px}.note-warning-title{font-weight:650;text-transform:capitalize}.reading .warning::before{content:"Warning";font-weight:650}.cm-content a[data-note-heading]{color:var(--color-primary);text-decoration:underline;cursor:pointer}
+.md-editor .cm-editor .cm-scroller .cm-content{background:transparent;caret-color:var(--color-base-content)}
+
+.md-editor .cm-editor.cm-focused .cm-selectionBackground,.md-editor .cm-editor .cm-selectionBackground{background:var(--color-selection)!important}
+
+body .md-editor a,body .reading a,html[data-theme] .reading a{color:var(--color-link)}
+
+body .note-highlight,body .reading mark{background:color-mix(in srgb,var(--warning, var(--color-warning)) 36%,var(--color-paper));color:var(--color-base-content)}
+
+body .md-editor .cm-line:is(.note-warning-title,.note-warning-body),body .reading .warning{background:color-mix(in srgb,var(--warning, var(--color-warning)) 10%,var(--color-paper));border-color:var(--warning, var(--color-warning))}
+
+body .notes-table .cell-marker>button::before{background:var(--success, var(--color-success))}
+
+
+body .md-editor .cm-line:is(.note-warning-title,.note-warning-body,.note-warning-end),body .reading .warning{
+ --rail:color-mix(in srgb,var(--warning, var(--color-warning)) 29%,var(--color-paper));--tint:color-mix(in srgb,var(--warning, var(--color-warning)) 9%,var(--color-paper));
+ background:linear-gradient(to right,var(--rail) 38px,var(--tint) 38px);border:0;color:var(--color-base-content);padding-inline:52px 16px;position:relative}
+body .md-editor .cm-line.note-warning-title{border-radius:7px 7px 0 0;padding-top:10px;line-height:1.4}
+body .md-editor .cm-line.note-warning-body{line-height:1.5}
+body .md-editor .cm-line.note-warning-end{border-radius:0 0 7px 7px;height:12px;min-height:0;font-size:0;line-height:0}
+body .reading .warning{border-radius:7px;padding-block:10px 12px}
+body .reading .warning p{margin:.2em 0 0}
+body .reading .warning .warning-label{display:block;font-weight:650}
+body .reading .warning::before,body .md-editor .cm-line.note-warning-title::before{content:"⚠";position:absolute;left:0;top:10px;width:38px;text-align:center;color:var(--warning, var(--color-warning));font:18px/1.4 system-ui}
+
+::highlight(notes-drag){background-color:var(--color-selection);color:var(--color-base-content)}
+
+.note-callout,.obs-callout-title,.obs-callout-body{--tone:var(--color-link)}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=warning],[data-kind=caution],[data-kind=attention]){--tone:var(--warning, var(--color-warning))}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=danger],[data-kind=error],[data-kind=failure]){--tone:var(--danger, var(--color-error))}
+body .reading blockquote.note-callout,body .md-editor .cm-line:is(.obs-callout-title,.obs-callout-body){background:linear-gradient(to right,color-mix(in srgb,var(--tone) 30%,var(--color-paper)) 34px,color-mix(in srgb,var(--tone) 10%,var(--color-paper)) 34px);border:0;padding-inline:46px 14px;position:relative;color:var(--color-base-content)}
+.reading .note-callout{padding-block:10px;border-radius:6px}.note-callout .warning-label{display:block}.obs-callout-title{padding-top:8px;border-radius:6px 6px 0 0}.obs-callout-body:not(:has(+.obs-callout-body)){padding-bottom:10px;border-radius:0 0 6px 6px}
+.obs-callout-title::before,.note-callout::before{content:"ⓘ";position:absolute;left:9px;color:var(--tone)}[data-kind=warning]:is(.obs-callout-title,.note-callout)::before{content:"⚠"}
+
+
+body .md-editor .cm-content .cm-line:is(.obs-callout-title,.obs-callout-body),body article.reading blockquote.note-callout{padding-inline:50px 14px!important;border-inline-start:0!important}
+body .md-editor .cm-line.obs-callout-title::before,.reading .note-callout::before{content:var(--callout-icon,"ⓘ");width:34px;left:0;text-align:center;color:var(--tone);font:600 16px/1.6 system-ui}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=note]){--tone:var(--color-link);--callout-icon:"✎"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=abstract],[data-kind=summary],[data-kind=tldr]){--tone:var(--color-primary);--callout-icon:"≡"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=info]){--tone:var(--color-link);--callout-icon:"ⓘ"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=todo]){--tone:var(--color-link);--callout-icon:"☐"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=tip],[data-kind=hint],[data-kind=important]){--tone:var(--color-primary);--callout-icon:"✧"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=success],[data-kind=check],[data-kind=done]){--tone:var(--success, var(--color-success));--callout-icon:"✓"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=question],[data-kind=help],[data-kind=faq]){--tone:var(--warning, var(--color-warning));--callout-icon:"?"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=warning],[data-kind=caution],[data-kind=attention]){--tone:var(--warning, var(--color-warning));--callout-icon:"⚠"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=failure],[data-kind=fail],[data-kind=missing]){--tone:var(--danger, var(--color-error));--callout-icon:"×"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=danger],[data-kind=error]){--tone:var(--danger, var(--color-error));--callout-icon:"!"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=bug]){--tone:var(--danger, var(--color-error));--callout-icon:"⚙"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=example]){--tone:var(--color-primary);--callout-icon:"☷"}
+:is(.note-callout,.obs-callout-title,.obs-callout-body):is([data-kind=quote],[data-kind=cite]){--tone:var(--color-muted);--callout-icon:"❝"}
+
+
+body .reading .note-callout,body .reading blockquote.note-callout,body .md-editor .cm-content .cm-line:is(.obs-callout-title,.obs-callout-body){background:color-mix(in srgb,var(--tone) 10%,var(--color-paper));border:none!important;padding-inline:18px!important}
+body .reading .note-callout{margin:.7em 0;padding-block:13px;border-radius:9px;white-space:normal}
+body .reading .note-callout::before{content:none}
+body .reading .note-callout>.warning-label,body .reading .note-callout summary,.md-editor .cm-content .obs-callout-title{color:var(--tone);font-weight:650}
+body .reading .note-callout summary{display:flex;align-items:center;gap:.5em;width:fit-content;cursor:pointer;list-style:none}
+.note-callout summary::-webkit-details-marker{display:none}
+.note-callout summary::after{content:"";width:.42em;height:.42em;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.note-callout[open]>summary::after{transform:rotate(45deg)}
+body .reading .note-callout .warning-label::before,body .md-editor .cm-line.obs-callout-title::before{content:var(--callout-icon,"ⓘ");position:static;display:inline-block;width:auto;margin-right:.5em;font:600 1em/1 system-ui;color:var(--tone)}
+body .reading .note-callout>p{margin:.65em 0 0}
+body .md-editor .cm-line.obs-callout-title{padding-top:12px;border-radius:9px 9px 0 0}
+body .md-editor .cm-line.obs-callout-title+.obs-callout-body{padding-top:5px}
+body .md-editor .cm-line.obs-callout-body:not(:has(+.obs-callout-body)){padding-bottom:12px}
+
+
+body .md-editor .cm-content,body article.reading{font-size:1rem;line-height:1.6;font-weight:400}
+.md-editor .cm-md-h1,body article.reading h1{font-size:2.15rem;font-weight:700;line-height:1.18}
+.md-editor .cm-md-h2,body article.reading h2{font-size:1.52rem;font-weight:650;line-height:1.28}
+.md-editor .cm-md-h3,body article.reading h3{font-size:1.22rem;font-weight:600}
+.reading pre,.md-editor .cm-md-codeblock{font-size:.92em}
+
+
+.notes-cell-input::selection,.md-editor .cm-content .cm-line::selection,.md-editor .cm-content .cm-line *::selection{background-color:var(--color-selection)!important;color:var(--color-base-content)}

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ImageHost } from "../../../extensions/notes/image-host.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { indexNotesBatch } from "../../../extensions/notes/store/indexing.ts";
-import { encodeTablePipes } from "../../../packages/notes/src/table-escaping.ts";
+import { encodeTablePipes } from "@corvines/markdown-editor/table";
 
 async function upload(host: ImageHost, name: string, text: string): Promise<string> {
     const manifest = { name, sourcePath: name, textSize: Buffer.byteLength(text), images: [] };

@@ -115,7 +115,7 @@ export function verifyArcRuntime(releaseRoot: string): void {
         requireRegularFile(releaseRoot, path);
     }
     for (const entry of readdirSync(join(releaseRoot, "packages"))) {
-        if (entry !== "arc" && entry !== "notes") fail(releaseRoot, `unexpected package ${entry}`);
+        if (entry !== "arc" && entry !== "notes" && entry !== "markdown-editor") fail(releaseRoot, `unexpected package ${entry}`);
     }
     for (const entry of readdirSync(join(releaseRoot, "packages", "arc"))) {
         if (entry !== "src" && entry !== "package.json") {
