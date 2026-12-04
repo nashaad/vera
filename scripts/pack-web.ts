@@ -14,6 +14,8 @@ const SOURCE_FILES = [
     "main.tsx",
     "App.tsx",
     "ExtensionPage.tsx",
+    "desktop-page-context.ts",
+    "theme-receiver.ts",
     "RunsPage.tsx",
     "SubscriptionLimits.tsx",
     "UsageChart.tsx",
@@ -22,7 +24,7 @@ const SOURCE_FILES = [
     "styles.css",
 ] as const;
 // Files outside clients/annex that the page bundles, relative to the repository root.
-const SHARED_FILES = ["src/annex/built-in-pages.ts"] as const;
+const SHARED_FILES = ["src/annex/built-in-pages.ts", "src/sdk/annex-page-open.ts", "clients/shared/theme-tokens.ts"] as const;
 const OUTPUT_FILES = ["index.html", "main.js", "styles.css"] as const;
 const BUILD_ID_FILE = "build-id";
 
@@ -73,6 +75,14 @@ function outputIsFresh(
     return Math.max(...inputTimes as number[]) <= oldestOutput;
 }
 
+export function packWebInputPaths(sourceRoot: string = WEB_SOURCE_DIR): string[] {
+    return [
+        ...SOURCE_FILES.map((name) => join(sourceRoot, name)),
+        ...SHARED_FILES.map((name) => join(REPO_ROOT, name)),
+        fileURLToPath(import.meta.url),
+    ];
+}
+
 export async function packWebAssets(
     outputDirectory: string,
     options: PackWebOptions = {},
@@ -81,11 +91,7 @@ export async function packWebAssets(
     const cwd = options.cwd ?? REPO_ROOT;
     const target = resolve(outputDirectory);
     const buildId = releaseBuildId(cwd);
-    const inputPaths = [
-        ...SOURCE_FILES.map((name) => join(sourceRoot, name)),
-        ...SHARED_FILES.map((name) => join(REPO_ROOT, name)),
-        fileURLToPath(import.meta.url),
-    ];
+    const inputPaths = packWebInputPaths(sourceRoot);
     if (options.force !== true && outputIsFresh(target, inputPaths, buildId)) {
         return { outputDirectory: target, buildId, packed: false };
     }

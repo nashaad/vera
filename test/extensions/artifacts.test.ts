@@ -121,9 +121,13 @@ test("the artifact list spans sessions, newest first, and reads only the page it
         extensionId: "vera.artifacts",
         pageId: "artifacts",
         storage: { profile, machine: profile },
+        editors: { list: () => ({ pages: [], nextOffset: null }) },
         route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         markdownBlocks,
-        host: { request: async () => "queued" },
+        host: {
+            request: async () => "queued",
+            call: async () => { throw new Error("Unexpected extension call"); },
+        },
     } as VeraAnnexPageApi);
     const url = new URL("http://annex/api/artifacts?limit=3");
     const body = await (await routes.get("artifacts")!(new Request(url.href), url)).json() as Record<string, any>;
@@ -211,19 +215,20 @@ test("send-comment hands the session the comment and where it was left", async (
     } as never);
     const sendComment = handlers.get("send-comment")!;
     const signal = new AbortController().signal;
+    const context = { signal, origin: { kind: "extension-page" as const, extensionId: "vera.artifacts", pageId: "artifacts" } };
     const artifact = { sessionId: "s1", name: "raid" };
     writeArtifact(profile, artifact, "# Raid\n\n- Dig under the crow's nest");
     const comment = addComment(profile, artifact, { quote: "- Dig under the crow's nest", index: 1, body: "Dig at low tide" });
 
-    expect(await sendComment({ session: "s1", artifact: "raid", id: comment.id }, { signal })).toBe("queued");
+    expect(await sendComment({ session: "s1", artifact: "raid", id: comment.id }, context)).toBe("queued");
     expect(sent[0]![0]).toBe("s1");
     expect(sent[0]![1]).toContain("on artifact raid, on: - Dig under the crow's nest");
     expect(sent[0]![1]).toContain("Dig at low tide");
     expect(sent[0]![1]).toContain(comment.id);
 
-    await expect(Promise.resolve(sendComment({ session: "s1", artifact: "raid", id: "c-nope" }, { signal })))
+    await expect(Promise.resolve(sendComment({ session: "s1", artifact: "raid", id: "c-nope" }, context)))
         .rejects.toThrow("No comment c-nope");
-    await expect(Promise.resolve(sendComment({ session: "s1", artifact: "../x", id: comment.id }, { signal })))
+    await expect(Promise.resolve(sendComment({ session: "s1", artifact: "../x", id: comment.id }, context)))
         .rejects.toThrow("needs a session");
 });
 
@@ -236,6 +241,7 @@ test("a comment posted with send is saved first, then marked sent only when queu
         extensionId: "vera.artifacts",
         pageId: "artifacts",
         storage: { profile, machine: profile },
+        editors: { list: () => ({ pages: [], nextOffset: null }) },
         route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
         markdownBlocks,
         host: {
@@ -243,6 +249,7 @@ test("a comment posted with send is saved first, then marked sent only when queu
                 asked.push({ name, payload: payload ?? null });
                 return await answer();
             },
+            call: async () => { throw new Error("Unexpected extension call"); },
         },
     } as VeraAnnexPageApi);
     writeArtifact(profile, { sessionId: "s1", name: "raid" }, "# Raid\n\n- Dig");

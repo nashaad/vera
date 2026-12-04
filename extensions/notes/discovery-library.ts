@@ -1,0 +1,179 @@
+import type { Database } from "bun:sqlite";
+import { memberCondition } from "./discovery-members.ts";
+import { NotesRefusal } from "./store/refusal.ts";
+
+export function installLibrary(db: Database): void {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS discovery_preference(id INTEGER PRIMARY KEY CHECK(id=1),sort TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS note_folders(id TEXT PRIMARY KEY,parent TEXT REFERENCES note_folders(id),title TEXT NOT NULL COLLATE NOCASE,introduction TEXT NOT NULL DEFAULT '');
+        CREATE UNIQUE INDEX IF NOT EXISTS note_folder_siblings ON note_folders(coalesce(parent,''),title);
+        CREATE INDEX IF NOT EXISTS note_folder_parent ON note_folders(parent,title,id);
+        CREATE INDEX IF NOT EXISTS documents_active_title ON documents(title COLLATE NOCASE,id) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS documents_active_bytes ON documents(bytes,id) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS documents_active_created ON documents(created_at,id) WHERE deleted_at IS NULL;
+        CREATE TABLE IF NOT EXISTS note_membership(doc TEXT PRIMARY KEY REFERENCES documents(id),folder TEXT NOT NULL REFERENCES note_folders(id));
+        CREATE INDEX IF NOT EXISTS note_membership_folder ON note_membership(folder,doc);
+        CREATE TABLE IF NOT EXISTS note_tags(doc TEXT REFERENCES documents(id),tag TEXT COLLATE NOCASE,PRIMARY KEY(doc,tag));
+        CREATE INDEX IF NOT EXISTS note_tags_name ON note_tags(tag,doc);
+        CREATE TABLE IF NOT EXISTS note_pins(id TEXT PRIMARY KEY,label TEXT NOT NULL,kind TEXT NOT NULL,value TEXT NOT NULL);
+    `);
+}
+
+const invalid = (message: string) => new NotesRefusal(message, 400);
+const MAX_DEPTH = 64;
+const HAS_CHILDREN = `(EXISTS(SELECT 1 FROM note_folders c WHERE c.parent=f.id)
+    OR EXISTS(SELECT 1 FROM note_membership m JOIN documents d ON d.id=m.doc WHERE m.folder=f.id AND d.deleted_at IS NULL)) AS hasChildren`;
+
+export interface FolderStep {
+    readonly id: string;
+    readonly title: string;
+    readonly parent: string | null;
+}
+
+export function folderPath(db: Database, folder: string): FolderStep[] {
+    return db
+        .query<FolderStep, [string, number]>(
+            `WITH RECURSIVE chain(id,title,parent,depth) AS (
+                SELECT id,title,parent,0 FROM note_folders WHERE id=?
+                UNION ALL SELECT f.id,f.title,f.parent,c.depth+1 FROM note_folders f JOIN chain c ON f.id=c.parent WHERE c.depth<?
+            ) SELECT id,title,parent FROM chain ORDER BY depth DESC`,
+        )
+        .all(folder, MAX_DEPTH);
+}
+
+function sibling<T>(write: () => T): T {
+    try {
+        return write();
+    } catch (error) {
+        if (error instanceof Error && /UNIQUE constraint failed/.test(error.message))
+            throw new NotesRefusal("A folder with that name already exists here", 409);
+        throw error;
+    }
+}
+
+function destination(db: Database, input: Record<string, unknown>, key: string): string | null {
+    const value = input[key] ?? null;
+    if (value !== null && (typeof value !== "string" || !db.query("SELECT 1 FROM note_folders WHERE id=?").get(value)))
+        throw invalid("Folder unavailable");
+    return value;
+}
+function text(input: Record<string, unknown>, key: string, limit = 240): string {
+    const value = input[key];
+    if (typeof value !== "string" || !value.trim() || value.length > limit) throw invalid("Invalid " + key);
+    return value.trim();
+}
+
+function withChildren(row: unknown) {
+    const entry = row as { hasChildren: number };
+    return { ...entry, hasChildren: entry.hasChildren === 1 };
+}
+
+export function libraryRequest(db: Database, input: Record<string, unknown>) {
+    const page = input.offset ?? 0;
+    if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 0) throw invalid("Invalid page");
+    const folder = input.folder || null;
+    if (
+        folder !== null &&
+        (typeof folder !== "string" || !db.query("SELECT 1 FROM note_folders WHERE id=?").get(folder))
+    )
+        throw invalid("Folder unavailable");
+    switch (input.action) {
+        case "folders":
+            return db
+                .query(`SELECT f.id,f.title,${HAS_CHILDREN} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
+                .all(folder, page)
+                .map(withChildren);
+        case "entries": {
+            const folders = db
+                .query(`SELECT f.id,f.title,'folder' AS kind,${HAS_CHILDREN} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
+                .all(folder, page);
+            if (folders.length > 50) return folders.map(withChildren);
+            const skip = folders.length > 0 ? 0 : page - db.query<{ total: number }, [string | null]>("SELECT count(*) AS total FROM note_folders WHERE parent IS ?").get(folder)!.total;
+            const member = folder === null
+                ? "NOT EXISTS(SELECT 1 FROM note_membership m WHERE m.doc=d.id)"
+                : memberCondition(db, folder, false, Math.max(0, skip));
+            const notes = db
+                .query(`SELECT d.id,d.title,'note' AS kind,0 AS hasChildren FROM documents d WHERE d.deleted_at IS NULL AND ${member} ORDER BY d.title COLLATE NOCASE,d.id LIMIT ? OFFSET ?`)
+                .all(...(folder === null ? [] : [folder]), 51 - folders.length, Math.max(0, skip));
+            return [...folders, ...notes].map(withChildren);
+        }
+        case "path":
+            return folder === null ? [] : folderPath(db, folder);
+        case "folder":
+            return db.query("SELECT id,title,parent,introduction FROM note_folders WHERE id=?").get(folder);
+        case "createFolder": {
+            const id = crypto.randomUUID();
+            const title = text(input, "title");
+            sibling(() => db.query("INSERT INTO note_folders(id,parent,title) VALUES(?,?,?)").run(id, folder, title));
+            return { id };
+        }
+        case "renameFolder": {
+            const title = text(input, "title");
+            sibling(() => db.query("UPDATE note_folders SET title=? WHERE id=?").run(title, folder));
+            return {};
+        }
+        case "moveFolder": {
+            if (folder === null) throw invalid("Folder unavailable");
+            const parent = destination(db, input, "parent");
+            const current = db.query<{ parent: string | null }, [string]>("SELECT parent FROM note_folders WHERE id=?").get(folder)!;
+            if (input.from !== undefined && (input.from || null) !== current.parent)
+                throw new NotesRefusal("Folder moved elsewhere. Reopen it to see its current location.", 409);
+            if (parent !== null && folderPath(db, parent).some((step) => step.id === folder))
+                throw invalid("A folder cannot move into itself");
+            sibling(() => db.query("UPDATE note_folders SET parent=? WHERE id=?").run(parent, folder));
+            return {};
+        }
+        case "intro":
+            if (typeof input.value !== "string" || input.value.length > 8192)
+                throw invalid("Introduction exceeds 8192 characters");
+            db.query("UPDATE note_folders SET introduction=? WHERE id=?").run(input.value, folder);
+            return {};
+        case "moveNote": {
+            const id = text(input, "id");
+            if (!db.query("SELECT 1 FROM documents WHERE id=? AND deleted_at IS NULL").get(id))
+                throw invalid("Note unavailable");
+            const current = db.query<{ folder: string }, [string]>("SELECT folder FROM note_membership WHERE doc=?").get(id);
+            if (input.from !== undefined && (input.from || null) !== (current?.folder ?? null))
+                throw new NotesRefusal("Note moved elsewhere. Reopen it to see its current location.", 409);
+            if (folder === null) db.query("DELETE FROM note_membership WHERE doc=?").run(id);
+            else
+                db.query(
+                    "INSERT INTO note_membership VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET folder=excluded.folder",
+                ).run(id, folder);
+            return {};
+        }
+        case "tags":
+            return db
+                .query(
+                    "SELECT tag AS title,count(*) AS total FROM note_tags JOIN documents ON documents.id=doc WHERE deleted_at IS NULL GROUP BY tag ORDER BY tag LIMIT 51 OFFSET ?",
+                )
+                .all(page);
+        case "tag":
+            db.query("INSERT OR IGNORE INTO note_tags VALUES(?,?)").run(
+                text(input, "id"),
+                text(input, "tag", 120),
+            );
+            return {};
+        case "pins":
+            return db
+                .query(
+                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY title,p.id LIMIT 51 OFFSET ?",
+                )
+                .all(page);
+        case "pin": {
+            const id = text(input, "id"),
+                label = text(input, "title"),
+                value = text(input, "value", 8192);
+            if (input.kind !== "note" && input.kind !== "folder" && input.kind !== "search") throw invalid("Invalid pin");
+            db.query(
+                "INSERT INTO note_pins VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,value=excluded.value",
+            ).run(id, label, input.kind, value);
+            return {};
+        }
+        case "unpin":
+            db.query("DELETE FROM note_pins WHERE id=?").run(text(input, "id"));
+            return {};
+        default:
+            throw invalid("Unknown library action");
+    }
+}

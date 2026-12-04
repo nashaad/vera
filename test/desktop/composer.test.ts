@@ -262,6 +262,12 @@ describe("pending prompts", () => {
         expect(takePendingPrompt("agent-command")).toEqual({ text: "/budget 5", images: [], slashCommand: true });
     });
 
+    test("@core preserves context metadata with the first prompt", () => {
+        const prompt = { text: "Attached context:\n\nMap:\nCedar", images: [], hasPaneContexts: true };
+        setPendingPrompt("agent-context", prompt);
+        expect(takePendingPrompt("agent-context")).toEqual(prompt);
+    });
+
     test("an unknown agent has no pending prompt", () => {
         expect(takePendingPrompt("never-set")).toBeUndefined();
     });

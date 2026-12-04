@@ -31,6 +31,7 @@ interface SessionExtensionOptions {
     ) => void;
     readonly remoteExtensions?: WorkerExtensionServices;
     readonly availableExtensionIds?: readonly string[];
+    readonly sessionWorker?: boolean;
 }
 
 export async function startSessionExtensions(options: SessionExtensionOptions) {
@@ -75,6 +76,8 @@ export async function startSessionExtensions(options: SessionExtensionOptions) {
         "extension_registry",
         () => startExtensionRegistry({
             extensions: hostExtensionSet,
+            knownExtensionIds: hostSet.knownExtensionIds,
+            requestCallsAvailable: options.sessionWorker !== true,
             storageRoots: {
                 profile: home,
                 machine: veraMachineDirectoryIn(home),

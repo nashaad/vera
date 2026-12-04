@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { LAYOUT_COMMANDS, registerLayoutCommands } from "../../clients/ui/src/commands/layout-commands.ts";
 import { containerMenu, MOVE_TAB_TO_CENTER, switcherMenu, tabMenu, viewMenu, type MenuEntry } from "../../clients/ui/src/commands/menus.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
+import { focusedTabClose, registerFocusedTabClose } from "../../clients/ui/src/commands/focused-tab-close.ts";
 import { registerThemeCommands, THEME_COMMANDS } from "../../clients/ui/src/commands/theme-commands.ts";
 import { defaultLayout, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
 import type { LayoutAction } from "../../clients/ui/src/layout/reducer.ts";
@@ -256,4 +257,44 @@ test("@core a hidden command leaves the list the palette reads but still runs", 
     expect(ran).toEqual(["hidden"]);
     registry.setHidden(new Set());
     expect(registry.list().map((command) => command.id)).toEqual(["a.shown", "a.hidden"]);
+});
+
+function node(parent?: HTMLElement): HTMLElement {
+    const element = { parent, contains: (other: unknown): boolean => {
+        for (let at = other as { parent?: unknown } | undefined; at !== undefined; at = at.parent as { parent?: unknown } | undefined) if (at === element) return true;
+        return false;
+    } };
+    return element as unknown as HTMLElement;
+}
+
+test("@core Close Tab asks the innermost focused view first and falls back to the right pane", async () => {
+    const outer = node();
+    const inner = node(outer);
+    const leaf = node(inner);
+    const calls: string[] = [];
+    const stopOuter = registerFocusedTabClose(outer, () => { calls.push("outer"); return true; });
+    const stopInner = registerFocusedTabClose(inner, () => { calls.push("inner"); return false; });
+    expect(focusedTabClose(node())).toBeUndefined();
+    expect(focusedTabClose(null)).toBeUndefined();
+    await focusedTabClose(leaf)!();
+    expect(calls).toEqual(["inner"]);
+
+    const { registry, actions } = wired();
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+    try {
+        Object.defineProperty(globalThis, "document", { value: { activeElement: leaf }, configurable: true });
+        registry.execute(LAYOUT_COMMANDS.closeTab);
+        await Promise.resolve();
+        for (let index = 0; index < 4; index++) await Promise.resolve();
+        expect(actions).toEqual([{ type: "closeActiveTab" }]);
+        stopInner();
+        registry.execute(LAYOUT_COMMANDS.closeTab);
+        for (let index = 0; index < 4; index++) await Promise.resolve();
+        expect(actions).toEqual([{ type: "closeActiveTab" }]);
+        expect(calls).toEqual(["inner", "inner", "outer"]);
+    } finally {
+        if (saved === undefined) delete (globalThis as { document?: unknown }).document;
+        else Object.defineProperty(globalThis, "document", saved);
+        stopOuter();
+    }
 });

@@ -17,6 +17,8 @@ import {
 import { useRouter } from "../pages/router.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { PaneSnapshot } from "./pane-context-snapshot.ts";
 import { SESSION_TAG_COLORS, type SessionIcon as SavedSessionIcon, type SessionTag, type SessionTagColor } from "../protocol/session-tags.ts";
 import { canShowMoreSessions, relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { SessionIcon } from "../session/SessionIcon.tsx";
@@ -406,6 +408,24 @@ export function SessionsView({ visible }: ViewProps) {
             : [...listRef.current.querySelectorAll<HTMLElement>("[data-pin]")].find((element) => element.dataset.pin === id);
         target?.focus();
     }, [pins]);
+    usePaneContextProvider(state.phase === "attached" && rows !== undefined && rows.length > 0 ? () => {
+        const snapshot = new PaneSnapshot("Sessions");
+        const tree = buildSidebarTree(rows, pins, grouping);
+        for (const section of tree.sections) {
+            if (section.title !== "" && !section.folderRow) snapshot.add(`${section.title}\n`);
+            const open = section.kind === "pinned" || section.kind === "flat" || section.kind === "folder"
+                || section.folderRow || !closedSections.has(section.key);
+            if (!open) continue;
+            for (const entry of visibleRows(section, expanded)) {
+                snapshot.add(`${"  ".repeat(entry.depth)}${rowLabel(entry.node.row, undefined)}\n`);
+            }
+        }
+        if (state.sessionRowsStale) snapshot.add("Session list is stale.\n");
+        if (canShowMoreSessions(state.sessions, rows.length, state.sessionNextCursor)) {
+            snapshot.add(`Showing the latest ${rows.length} of ${state.sessions}.\n`);
+        }
+        return snapshot.item();
+    } : undefined);
     if (state.phase !== "attached" || rows === undefined) {
         return <p className="view-empty">{state.phase === "attached" ? "Loading sessions." : "Not connected to the host."}</p>;
     }

@@ -1,6 +1,8 @@
 import { isAnnexPath } from "../browser/address.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
+import { pageFramePath } from "../pagepane/resolve-request.ts";
+import { pageTabs } from "../pagepane/store.ts";
 import { defaultLayout, MAX_TABS, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { findContainer, resolveLayout } from "../layout/resolve.ts";
@@ -147,6 +149,19 @@ function rightSessions(layout: LayoutState, registry: RegistrySnapshot, entries:
     return sessions;
 }
 
+// The right pane's tab already showing the page at `path`. With `anyQuery`, a bare path matches the page whatever query it shows.
+export function rightPageTab(layout: LayoutState, registry: RegistrySnapshot, path: string, anyQuery: boolean): string | undefined {
+    const bare = anyQuery && path === pageFramePath(path);
+    for (const tab of resolveLayout(layout, registry).locations.rightPane.tabs) {
+        const kindPath = pagePathOfKind(tab.container.id);
+        if (tab.container.id !== GENERIC_PAGE_KIND && kindPath === undefined) continue;
+        const shown = pageTabs.get(tab.id) ?? kindPath;
+        if (shown === undefined) continue;
+        if (shown === path || (bare && pageFramePath(shown) === path)) return tab.id;
+    }
+    return undefined;
+}
+
 function replaceRoute(state: WorkbenchState, layout: LayoutState, route: Route, focused: string): WorkbenchState {
     return {
         layout,
@@ -211,7 +226,8 @@ export function reduceWorkbench(
         const sessions = rightSessions(state.layout, registry, entries);
         const requested = action.action;
         const route = requested.type === "navigate" || requested.type === "replace" ? requested.route : undefined;
-        const tab = route?.kind === "session" ? sessions.get(route.agentId) : undefined;
+        const tab = route?.kind === "session" ? sessions.get(route.agentId)
+            : route?.kind === "extension" ? rightPageTab(state.layout, registry, route.path, true) : undefined;
         if (tab !== undefined) {
             next = { ...state, layout: withActive(state.layout, tab), focus: { tab } };
         } else {
@@ -237,5 +253,8 @@ export function reduceWorkbench(
     const duplicateSession = next.layout.center?.container === CORE_CONTAINERS.chat
         && centerRoute.kind === "session"
         && rightSessions(next.layout, registry, entries).has(centerRoute.agentId);
-    return uniquePlacements(next.layout) && !duplicateSession ? next : state;
+    const duplicatePage = next.layout.center !== undefined && centerRoute.kind === "extension"
+        && next.layout.center.container !== CORE_CONTAINERS.chat
+        && rightPageTab(next.layout, registry, centerRoute.path, false) !== undefined;
+    return uniquePlacements(next.layout) && !duplicateSession && !duplicatePage ? next : state;
 }

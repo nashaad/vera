@@ -5,7 +5,7 @@ import { join, resolve, sep } from "node:path";
 
 import { releaseBuildId } from "../../src/release/build-id.ts";
 import { packedReleaseRoot, packedAnnexRoot } from "../../src/release/layout.ts";
-import { packWebAssets } from "../../scripts/pack-web.ts";
+import { packWebAssets, packWebInputPaths } from "../../scripts/pack-web.ts";
 import { expectDevTuiPacksBeforeLaunch } from "../support/dev-tui-pack.ts";
 
 const packer = resolve(import.meta.dir, "..", "..", "scripts", "pack-web.ts");
@@ -61,6 +61,12 @@ test("dev scripts pack web assets first", () => {
     expect(pkg.scripts.tui?.startsWith("bun run pack:release &&")).toBe(true);
     expect(pkg.scripts["dev:tui"]).toBe("bun run scripts/dev-tui.ts");
     expectDevTuiPacksBeforeLaunch();
+});
+
+test("pack-web tracks the annex theme receiver and shared tokens", () => {
+    const inputs = packWebInputPaths();
+    expect(inputs).toContain(join(repoRoot, "clients/annex/theme-receiver.ts"));
+    expect(inputs).toContain(join(repoRoot, "clients/shared/theme-tokens.ts"));
 });
 
 test("pack-web skips when the output is newer than its inputs", async () => {

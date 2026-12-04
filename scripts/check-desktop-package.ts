@@ -88,6 +88,7 @@ export function checkDesktopPackage(input: string): void {
             "extension-catalog.cjs": { kind: "list", url: "https://example.invalid/catalog", engine: "vera-gui@^1" },
             "update.cjs": { kind: "mode", home: env.VERA_HOME },
             "git.cjs": { kind: "state", folder: gitFolder },
+            "annex-file-save.cjs": { url: "http://127.0.0.1:9/file", temporaryPath: join(scratch, "saved.part") },
         };
         for (const task of TASKS) {
             if (!(task.file in fixtures)) throw new Error(`No fixture for ${task.file}`);
@@ -98,6 +99,7 @@ export function checkDesktopPackage(input: string): void {
             if (task.file === "extension-catalog.cjs" && (reply.kind !== "list" || !Array.isArray(reply.entries))) throw new Error(`Catalog list failed: ${JSON.stringify(reply)}`);
             if (task.file === "update.cjs" && (reply.kind !== "mode" || typeof reply.mode !== "string" || reply.problem !== undefined)) throw new Error(`Update mode failed: ${JSON.stringify(reply)}`);
             if (task.file === "git.cjs" && (reply.ok !== true || reply.kind !== "state" || !reply.state)) throw new Error(`Git state failed: ${JSON.stringify(reply)}`);
+            if (task.file === "annex-file-save.cjs" && (reply.ok !== false || typeof reply.reason !== "string")) throw new Error(`File save failed: ${JSON.stringify(reply)}`);
             console.log(`Checked ${task.file}`);
         }
         for (const [index, id] of includedIds.entries()) {

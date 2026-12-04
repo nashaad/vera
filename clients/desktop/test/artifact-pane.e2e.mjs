@@ -148,9 +148,10 @@ try {
 
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
-    await page.waitForSelector(".context-chips .chip-label:text-is(\"nest\")");
-    const input = page.locator(".composer-input");
-    const send = page.locator(".send-button");
+    const composer = page.locator(".composer-inner:visible");
+    await composer.locator('.context-chips .chip-label:text-is("nest")').waitFor();
+    const input = composer.locator(".composer-input");
+    const send = composer.locator(".send-button");
 
     // The first artifact adds the tab behind the shown one, marks it, and leaves the keyboard where it was.
     await say(input, send, "Please WRITE raid", "the raid page");

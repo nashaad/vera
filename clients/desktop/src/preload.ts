@@ -39,6 +39,15 @@ import type {
     SessionSearchResult,
     SessionPane,
 } from "../../ui/src/protocol/bridge.ts";
+import type {
+    ArtifactListResult,
+    NotesPinRequest,
+    NotesPinResult,
+    NotesPreviewResult,
+    NotesSearchRequest,
+    NotesSearchResult,
+    ScheduleListResult,
+} from "../../ui/src/protocol/palette-sources.ts";
 import type { UpdateAction, UpdateState } from "../../ui/src/protocol/updates.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
@@ -227,6 +236,16 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.assignmentsAll, provider, model)) as AssignAllResult,
     searchSessions: async (request: SessionSearchRequest) =>
         (await ipcRenderer.invoke(CHANNELS.sessionsSearch, request)) as SessionSearchResult,
+    searchNotes: async (request: NotesSearchRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.notesSearch, request)) as NotesSearchResult,
+    previewNote: async (id: string) =>
+        (await ipcRenderer.invoke(CHANNELS.notesPreview, id)) as NotesPreviewResult,
+    pinNotesSearch: async (request: NotesPinRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.notesPin, request)) as NotesPinResult,
+    listArtifacts: async () =>
+        (await ipcRenderer.invoke(CHANNELS.artifactsList)) as ArtifactListResult,
+    listSchedules: async () =>
+        (await ipcRenderer.invoke(CHANNELS.schedulesList)) as ScheduleListResult,
     readExtensionFailures: async () =>
         (await ipcRenderer.invoke(CHANNELS.extensionFailures)) as ExtensionFailuresResult,
     measureStorage: async (refresh: boolean) =>
@@ -239,7 +258,21 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.newSessionAgents, workspace)) as NewSessionAgentsResult,
     readFolderCustomizations: async (workspace: string | undefined) =>
         (await ipcRenderer.invoke(CHANNELS.folderCustomizations, workspace)) as FolderCustomizationsResult,
+    beginAnnexFileSave: async (frameName, pagePath, name, bounds, focused) =>
+        (await ipcRenderer.invoke(CHANNELS.annexSaveBegin, frameName, pagePath, name, bounds, focused)) as string | undefined,
+    completeAnnexFileSave: async (ticket, url) => { await ipcRenderer.invoke(CHANNELS.annexSaveComplete, ticket, url); },
+    cancelAnnexFileSave: async (ticket) => { await ipcRenderer.invoke(CHANNELS.annexSaveCancel, ticket); },
     readAnnexPages: async () => (await ipcRenderer.invoke(CHANNELS.annexPages)) as AnnexPagesResult,
+    verifyAnnexFrame: async (name: string, pagePath: string) => {
+        if (typeof name !== "string" || typeof pagePath !== "string") return undefined;
+        const value: unknown = await ipcRenderer.invoke(CHANNELS.annexFrameVerify, name, pagePath);
+        if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+        const result = value as Record<string, unknown>;
+        if (typeof result.identity !== "string" || !/^\d+:\d+$/.test(result.identity)
+            || typeof result.generation !== "number" || !Number.isSafeInteger(result.generation) || result.generation < 0
+            || typeof result.documentGeneration !== "number" || !Number.isSafeInteger(result.documentGeneration) || result.documentGeneration < 0) return undefined;
+        return { identity: result.identity, generation: result.generation, documentGeneration: result.documentGeneration };
+    },
     openAnnexPage: async (path: string) => (await ipcRenderer.invoke(CHANNELS.annexOpen, path)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>
         (await ipcRenderer.invoke(CHANNELS.browser, command, value)) as BrowserState,

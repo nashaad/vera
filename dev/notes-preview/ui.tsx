@@ -1,0 +1,291 @@
+import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
+import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,imagePreview,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,renderNote,tableGrid,tableReview} from "@corvines/markdown-editor";
+import {MarkdownEditor} from "@corvines/markdown-editor/react";
+import {Prec} from '@codemirror/state';
+import {applyTheme} from "../../clients/ui/src/theme/apply";
+import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
+import {markers,addGutter} from './markers';
+import {applyIncoming, hunks, inspectDraft, preview, type Edit} from './incoming';
+import {NotesApi} from '../../extensions/notes/browser/api';
+import {TabDocument, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
+import {imageURL as demoImageURL} from './demo-images';
+import {tableReviewMarkers} from './table-review';
+import {Compartment} from '@codemirror/state';
+import React,{useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {EditorView} from '@codemirror/view';
+const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
+const noteId = inDesktopNotesPane() ? new URL(location.href).searchParams.get('note') : null;
+const tab = noteId ? new TabDocument(new NotesApi(new URL('.', location.href).href), noteId) : undefined;
+const imageURL = tab ? (ref: string) => tab.image(ref) : demoImageURL;
+const readState = () => tab ? tab.read() : fetch('state').then(r=>r.json());
+let snapshot=await readState(),base=snapshot.headRev,seen=snapshot.version;
+const initial=snapshot.text;
+let baseText=initial;
+let insertAt: number | null=null;
+let draft=initial,timer,view,items=[],active=0,dismiss='';
+const box=document.querySelector('#popup');
+function replace(text,from,to,pos=from+text.length){view.dispatch({changes:{from,to,insert:text},selection:{anchor:pos}});view.focus();refresh()}
+const REVISION_KINDS:Record<string,string>={create:"Created",save:"Saved",merge:"Merged",patch:"Edited",restore:"Restored"};
+document.addEventListener("insert-block-menu",(event)=>{
+    insertAt=event.detail;
+    active=0;
+    requestAnimationFrame(refresh);
+});
+document.addEventListener("pointerdown", event=>{
+    if(insertAt!==null && !box.contains(event.target) && !event.target.closest(".insert-only")){
+        insertAt=null;refresh();
+    }
+},true);
+function choose(i){
+ if(insertAt!==null){
+    const line=view.state.doc.lineAt(insertAt);
+    const value=items[i][1];
+    const prefix=line.length?"\n":"";
+    insertAt=null;
+    replace(prefix+value,line.to,line.to,line.to+prefix.length+(value.startsWith('```')?4:value.startsWith('| Column A')?value.lastIndexOf('\n')+3:value.length));
+    return;
+ }
+ const line=view.state.doc.lineAt(view.state.selection.main.head);const value=items[i][1];replace(value,line.from,line.to,line.from+(value.startsWith('```')?4:value.startsWith('| Column A')?value.lastIndexOf('\n')+3:value.length))}
+let selectingText=false;
+let dismissedRange;
+let lastPointer;
+function distanceTo(rect, x, y) {
+    return Math.hypot(Math.max(rect.left-x,0,x-rect.right),Math.max(rect.top-y,0,y-rect.bottom));
+}
+function dismissFormatting() {
+    if (!box.classList.contains("format-selection")) return;
+    dismissedRange=view.state.selection.main;
+    box.classList.remove("format-selection");
+    box.replaceChildren();
+}
+document.addEventListener("pointermove", event => {
+    const previous=lastPointer;
+    lastPointer={x:event.clientX,y:event.clientY};
+    if(selectingText || !box.classList.contains("format-selection")) return;
+    const toolbar=box.getBoundingClientRect();
+    const distance=distanceTo(toolbar,event.clientX,event.clientY);
+    if(distance<5 || (previous && distance<distanceTo(toolbar,previous.x,previous.y))) return;
+    const selection=window.getSelection();
+    if(selection?.rangeCount && Array.from(selection.getRangeAt(0).getClientRects()).some(
+        rect=>distanceTo(rect,event.clientX,event.clientY)<6)) return;
+    dismissFormatting();
+});
+document.documentElement.addEventListener("pointerleave",dismissFormatting);
+document.addEventListener("pointerdown",event=>{
+ if(event.button===0 && event.target.closest?.(".cm-content") && !event.target.closest?.("button")){
+    dismissedRange=undefined;selectingText=true;document.documentElement.classList.add("selecting-note-text");box.replaceChildren();
+ }
+},true);
+function finishSelection(){if(selectingText){selectingText=false;document.documentElement.classList.remove("selecting-note-text");requestAnimationFrame(refresh)}}
+document.addEventListener("pointerup",finishSelection,true);
+document.addEventListener("pointercancel",finishSelection,true);
+window.addEventListener("blur",finishSelection);
+function refresh(){
+ if(selectingText)return;
+ if(!view)return;const s=view.state.selection.main,line=view.state.doc.lineAt(insertAt??s.head),p=view.coordsAtPos(insertAt??s.head);box.replaceChildren();box.classList.remove('format-selection');items=[];if(!p||!view.hasFocus)return;
+ box.style.left=Math.max(8,Math.min(innerWidth-180,p.left))+'px';box.style.top=Math.min(innerHeight-260,p.bottom+4)+'px';
+ function button(name,fn){const b=document.createElement('button');b.textContent=name;b.onmousedown=e=>e.preventDefault();b.onclick=fn;box.append(b);return b}
+ if(insertAt===null&&!s.empty){
+    if(!hasFormattingText(view.state.sliceDoc(s.from,s.to)) || dismissedRange?.eq(s))return;
+    dismissedRange=undefined;
+    box.classList.add("format-selection");
+    for(const [name,l,r] of [['Bold','**','**'],['Italic','*','*'],['Link','[','](url)']])button(name,()=>name==="Link"?replace(l+view.state.sliceDoc(s.from,s.to)+r,s.from,s.to):formatSelection(view,l));
+    const first=view.coordsAtPos(s.from), last=view.coordsAtPos(s.to);
+    if(!first||!last)return;
+    const above=first.top-box.offsetHeight-20;
+    box.style.top=Math.max(8,above>=8?above:Math.min(innerHeight-box.offsetHeight-8,last.bottom+20))+'px';
+    box.style.left=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,p.left))+'px';
+    return;
+ }
+ if(insertAt===null&&!line.text)return;
+ if(insertAt===null&&(!/^\/[^/\s]*$/.test(line.text)||s.head!==line.to||dismiss===line.from+line.text))return;
+ items=commands.filter(([name])=>name.toLowerCase().includes((insertAt===null?line.text.slice(1):'').toLowerCase()));active=Math.min(active,items.length-1);if(active<0)active=0;
+ const groups=[['Text',['Heading 1','Heading 2','Heading 3','Quote','Divider']],['List',['Bullet list','Numbered list','Checklist']],['Advanced',['Image','Code block','Table','Columns']]];
+ const nav=document.createElement('nav'),list=document.createElement('div');list.className='command-list';box.append(nav,list);
+ const ordered=[];
+ for(const [title,names] of groups){
+    const matches=names.map(name=>items.find(item=>item[0]===name)).filter(Boolean);
+    if(!matches.length)continue;
+    const heading=document.createElement('h4');heading.textContent=title;list.append(heading);
+    const tab=button(title,()=>{list.scrollTop=heading.offsetTop-list.offsetTop});nav.append(tab);
+    for(const item of matches){
+        const i=ordered.length;ordered.push(item);
+        const row=button(item[0],()=>choose(i));row.className=i===active?'picked':'option';list.append(row);
+    }
+ }
+ items=ordered;
+ box.style.left=Math.max(6,Math.min(innerWidth-230,p.left))+'px';
+ box.style.top=p.bottom+280<innerHeight?p.bottom+4+'px':Math.max(4,p.top-278)+'px';
+ if(active>0)list.querySelector('.picked')?.scrollIntoView({block:'nearest'});
+
+}
+document.addEventListener('keydown',e=>{if(!items.length)return;if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Enter')return choose(active);if(e.key==='Escape'){insertAt=null;const l=view.state.doc.lineAt(view.state.selection.main.head);dismiss=l.from+l.text}else active=(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;refresh()},true);
+const gridMode=new Compartment();
+const inlineMode=new Compartment();
+const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
+document.addEventListener("click",e=>{
+ const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
+ if(!link || !window.getSelection()?.isCollapsed)return;
+ const name=link.getAttribute("data-note-heading")??new URL(link.href).searchParams.get("title")?.slice(1);
+ const entry=headings(draft).find(h=>h.name===name);
+ if(!entry)return;
+ e.preventDefault();
+ if(link.closest("article")){Array.from(document.querySelectorAll("article.reading :is(h1,h2,h3,h4,h5,h6)")).find(el=>el.textContent===name)?.scrollIntoView();return}
+ view.dispatch({selection:{anchor:entry.pos},effects:EditorView.scrollIntoView(entry.pos,{y:"start"})});view.focus();
+},true);
+const desktopPane=inDesktopNotesPane();
+function App(){
+const [theme,setTheme]=useState(localStorage.getItem("notes.theme")||"dark");
+React.useLayoutEffect(()=>{if(desktopPane)return followDesktopTheme();
+const mq=matchMedia("(prefers-color-scheme: dark)");
+const sync=()=>applyTheme(theme==="system"?(mq.matches?"dark":"light"):theme);
+sync();localStorage.setItem("notes.theme",theme);if(theme==="system")mq.addEventListener("change",sync);
+return ()=>mq.removeEventListener("change",sync)},[theme]);
+const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);
+React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})])})},[source]);
+const read = readState;
+React.useEffect(() => {
+    let alive = true;
+    let polling = false;
+    const timer = setInterval(async () => {
+        if (polling) return;
+        polling = true;
+        try {
+            const next = await read();
+            if (alive && next.version > seen) {
+                snapshot = next;
+                seen = next.version;
+                if (!finishReview(next)) setNotice('Note changed');
+                refreshReview(tick => tick + 1);
+            }
+        } catch {
+            // A later poll retries after a disconnect.
+        } finally {
+            polling = false;
+        }
+    }, 400);
+    return () => { alive = false; clearInterval(timer); };
+}, []);
+const saveRequest = React.useRef<Promise<boolean> | undefined>(undefined);
+function save(): Promise<boolean> {
+    if (saveRequest.current) return saveRequest.current;
+    saveRequest.current = saveDraft().finally(() => { saveRequest.current = undefined; });
+    return saveRequest.current;
+}
+async function saveDraft() {
+    lock(true);
+    try {
+        if (tab) await tab.save(base, draft);
+        else await post('save', {baseRev: base, text: draft});
+        const next = await read();
+        snapshot = next;
+        seen = next.version;
+        if (next.conflicts.length) {
+            setNotice('Review change');
+            inspect(true);
+            return false;
+        }
+        base = next.headRev;
+        baseText = draft = next.text;
+        load(next.text);
+        setNotice('Saved');
+        inspect(false);
+        return true;
+    } catch (error) {
+        setNotice(error.message);
+        return false;
+    } finally {
+        lock(false);
+    }
+}
+async function restoreTo(rev){lock(true);try{if(tab)await tab.restore(rev);else await post('restore',{rev});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);setNotice(`Restored revision ${rev}`);list(false)}catch(e){setNotice(e.message)}finally{lock(false)}}
+async function resolve(c,choice){try{if(tab)await tab.resolve(c.id,choice);else await post('resolve',{conflict:c.id,choice});const n=await read();snapshot=n;seen=n.version;base=n.headRev;baseText=n.text;draft=n.text;load(n.text);inspect(!!n.conflicts.length);setNotice(n.conflicts.length?'Review change':'Saved')}catch(e){setNotice(e.message)}}
+React.useEffect(() => {
+    if (tab) (window as TabEditorWindow).noteTab = {
+        flush: async () => saveRequest.current ?? (!pending && (draft === baseText || await save())),
+        context: () => window.getSelection()?.toString() || draft,
+        dispose: () => {
+            delete (window as TabEditorWindow).noteTab;
+            root.unmount();
+        },
+    };
+    function shortcut(event: KeyboardEvent) {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && (details || hist)) {
+            event.preventDefault();
+            inspect(false);
+            list(false);
+            view?.focus();
+        }
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            if (!event.repeat && !pending && !details && !hist) void save();
+        }
+    }
+    window.addEventListener('keydown', shortcut, true);
+    return () => window.removeEventListener('keydown', shortcut, true);
+});
+const [inline,setInline]=useState(localStorage.getItem("notes.inline")==="1");
+const [reviewTick, refreshReview] = useState(0);
+function finishReview(latest) {
+    if (latest.conflicts.length || !hunks(baseText,latest.text).every(group=>
+        group.every(edit=>inspectDraft(baseText,draft,edit).state==="applied"))) return false;
+    base = latest.headRev;
+    baseText = latest.text;
+    inspect(false);
+    setNotice(draft===latest.text ? "Saved" : "Draft up to date");
+    return true;
+}
+const [shining,setShining]=useState<Set<string>>(()=>new Set());
+async function accept(group: Edit[]) {
+    lock(true);
+    try {
+        const latest = await read();
+        snapshot = latest;
+        seen = latest.version;
+        const matches = hunks(baseText,latest.text).some(candidate => JSON.stringify(candidate) === JSON.stringify(group));
+        if (!matches) {setNotice("Saved change updated"); refreshReview(x=>x+1); return}
+        const changes = [];
+        for (const edit of group) {
+            const result = applyIncoming(baseText,latest.text,draft,edit);
+            if (result.state === "applied") continue;
+            if (result.state !== "ready") {setNotice("Review your draft");return}
+            changes.push({from:result.from,to:result.to,insert:edit.insert});
+        }
+        view.dispatch({changes});
+        if(details && changes.length){
+            const id=JSON.stringify([latest.headRev,group]);
+            setShining(previous=>new Set([...previous,id]));
+            setTimeout(()=>{
+                setShining(previous=>{const next=new Set(previous);next.delete(id);return next});
+                if(snapshot.version===latest.version && finishReview(latest))view.focus();
+            },matchMedia("(prefers-reduced-motion: reduce)").matches?150:750);
+            return;
+        }
+        const finished=finishReview(latest);
+        if (!finished) {
+            setNotice("Note changed");
+            refreshReview(tick=>tick+1);
+        }
+        if (finished || !details) requestAnimationFrame(()=>view.focus());
+    } catch(e) {setNotice(e.message)} finally {lock(false)}
+}
+React.useEffect(()=>{
+    if(view) view.dispatch({effects:inlineMode.reconfigure(inline && !snapshot.conflicts.length
+        ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
+},[inline, seen, reviewTick, value, details, pending]);
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(tab ? await tab.history() : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{notice&&<section role="status">{notice} {notice!=='Saved'&&notice!=='Draft up to date'&&!notice.startsWith('Restored')&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor flavour={notesFlavor} value={value} readOnly={pending||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{draft=s}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}<button disabled={pending||details} onClick={save}>Save</button></main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+    const {before,after}=preview(baseText,group);
+    const states=group.map(edit=>inspectDraft(baseText,draft,edit));
+    const overlap=states.some(r=>r.state==="overlap");
+    const applied=states.every(r=>r.state==="applied");
+    return <section className="change-card" key={group[0].from}>
+        {before&&<pre className="previous"><span aria-hidden="true">−</span><code>{before}</code></pre>}
+        {after&&<pre className="incoming"><span aria-hidden="true">+</span><code>{after}</code></pre>}
+        {!snapshot.conflicts.length&&<footer>{overlap?<div>Your draft also changed here{states.map((r,i)=>r.state==="overlap"&&<code key={i}>{r.local.insert||"(deleted)"}</code>)}</div>:applied?<span className={shining.has(JSON.stringify([snapshot.headRev,group]))?"applied-shine":undefined}>Applied to draft</span>:<button disabled={pending} onClick={()=>accept(group)}>Apply to draft</button>}</footer>}
+    </section>
+})}</div>{snapshot.conflicts.map(c=><section key={c.id}><p>Your submitted edit: {c.mine}</p>{c.suggested&&<button onClick={()=>resolve(c,'suggested')}>Use {c.suggested}</button>}<button onClick={()=>resolve(c,'theirs')}>Keep saved</button><button onClick={()=>resolve(c,'mine')}>Use my edit</button></section>)}</dialog>}{hist&&<dialog open><button onClick={()=>list(false)}>Close</button><h2>History</h2><ol className="revision-list">{rows.map(v=><li key={v.rev}><span>Revision {v.rev}</span><span>{REVISION_KINDS[v.kind]??v.kind} · {new Date(v.createdAt).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</span>{v.rev!==base&&<button disabled={pending||draft!==baseText} title={draft!==baseText?"Save or discard your edits first":undefined} onClick={()=>restoreTo(v.rev)}>Restore</button>}</li>)}</ol></dialog>}</>}
+const root = createRoot(document.getElementById('app'));
+root.render(<App/>);

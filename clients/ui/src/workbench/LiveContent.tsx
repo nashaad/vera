@@ -221,7 +221,7 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
                         <PaneTabContext.Provider value={id}>
                             {item.tab.container === CORE_CONTAINERS.chat
                                 ? <SessionContent tab={item.tab} primary={primary.current === id} center={item.placement === "center"} visible={visible} />
-                                : <PageContent tab={item.tab} center={item.placement === "center"} />}
+                                : <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />}
                         </PaneTabContext.Provider>
                     </div>
                 );
@@ -269,7 +269,7 @@ function SessionContent({ tab, primary, center, visible }: { readonly tab: PaneT
     </div>;
 }
 
-function PageContent({ tab, center }: { readonly tab: PaneTab; readonly center: boolean }) {
+function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly center: boolean; readonly visible: boolean }) {
     const { annex } = usePageLinks();
     const route = currentRoute(useRouter().workbench.router);
     const stored = usePageTabPath(tab.id);
@@ -285,5 +285,5 @@ function PageContent({ tab, center }: { readonly tab: PaneTab; readonly center: 
         if (stored === undefined && initial !== undefined) pageTabs.show(tab.id, initial);
     }, [tab.id, stored, initial]);
     if (path === undefined) return null;
-    return <PageFrame path={path} shown={shown} allowUnlisted={generic} />;
+    return <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} />;
 }

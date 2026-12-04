@@ -321,6 +321,47 @@ Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
+## Notes
+
+Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
+Discovery has Folders, Tags and Pinned navigation. A folder has an editable introduction. Include subfolders lists descendant notes. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
+Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
+The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders ordinary browsing by last modification.
+Search notes by title or text; each search term matches the start of a word,
+and every term must match. Letters with accents match without them, `ß` is its
+own letter, and punctuation is ignored. A search can have up to 1,000 characters
+and 16 different words; repeated words count once. If it exceeds either limit,
+the list shows the limit and keeps the search text so you can shorten it.
+Use Next page or First page to browse the results. When a focused paging
+button loads a page, focus stays on an available paging button; if loading
+fails, it stays on the button you pressed.
+Choose New note to create a note. Rename it from its Discovery row menu.
+Click a note to open it in the current tab. Cmd-click opens another tab.
+Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
+
+Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
+to edit the same draft as source, or Live preview to switch back. Reading view
+renders the draft. Resume editing returns to the editor. The tab follows the
+desktop theme. In the right pane, Add to context offers the selected text or
+the whole draft. The host starts the local Notes process on first use and
+stops it on exit.
+
+Press Cmd+S (Ctrl+S on Windows and Linux) or click Save to write the draft.
+Switching away from a note or closing its tab saves pending edits first.
+If saving fails, the editor shows the error and keeps the note open.
+
+When another writer changes the note, choose View change to compare the saved
+text with your draft. Apply to draft accepts a change where it fits. Show gutter
+changes and Hide gutter changes control the markers beside the text. If a save
+creates a conflict, review the submitted edit and choose Keep saved, Use my
+edit, or a suggested resolution when offered.
+
+Choose History from the note menu to see revisions. Save edits before using
+Restore to make an earlier revision current.
+
+The Suggest keeping notes setting is separate from this page and does not direct
+sessions to the Notes store.
+
 ## Find text in the window
 
 Press Cmd+F on macOS or Ctrl+F on Windows and Linux, or choose Edit > Find.
@@ -457,7 +498,9 @@ only filters. Up/Down move through the rows, Enter opens the focused row and Esc
 closes the launcher. A view's own empty state shows inside its tab as before.
 Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab;
 with the right pane hidden or no tab open it does nothing, so it never closes the
-window. Closing the last tab brings the tiles back.
+window. When focus is in a view with its own tabs, it closes that view's active
+tab instead: a file tab in Files, or a note tab in Notes. Notes with only an
+empty tab left passes it on to the right pane. Closing the last tab brings the tiles back.
 
 When a tool in the open session returns a notice with a link to a page that has
 its own pane, as `artifact_write` does, the window makes sure that page has a tab
@@ -848,6 +891,29 @@ with the new choice.
 
 ## Composer
 
+### Add a right pane to context
+
+Choose `Add to context` in the right pane header to add the active tab to the
+main conversation's composer, or to New Chat when no main conversation is open.
+Your draft stays in place and nothing is sent until you send it. The button is
+disabled when the tab has no available context.
+
+An open file is added as a file attachment; save unsaved edits first. Browser
+adds the current URL, not the page contents. An open artifact adds its identity
+and a snapshot of its markdown. Other supported panes add labeled snapshots of
+what they show. A Chat or subagent conversation adds the newest loaded messages
+that fit, without cutting a message; it does not load earlier history.
+
+Text snapshots appear as removable chips and are kept in memory while the
+composer is open, not across a window restart. They share the eight-attachment
+limit with files and images. Each text
+item is limited to 64 KiB, and text items together to 256 KiB. If an item is too
+large, Vera reports it instead of adding it. On New Chat, remove attached text
+context before running an extension slash command, so the context cannot change
+the command's arguments.
+
+### Writing and sending
+
 The composer is a box for your message with a row of chips above it and a bar
 below it. The chips show where the session runs: `This Mac`, the folder by its
 last path segment, and the folder's git branch when it has one. A chat shows
@@ -936,7 +1002,8 @@ Files and images:
   composer or transcript, paste files, or paste a line of absolute paths. While
   files are dragged over the transcript, it shows a drop target. A pasted
   non-image file needs a path on disk.
-- A message can hold up to eight files, each at most 20 MB. A file over a limit
+- A message can hold up to eight files, images and pane context items together;
+  each file is at most 20 MB. A file over a limit
   is refused and the other selected files stay in the composer. Each file has
   a removable chip; removing it does not change the original.
 - When you send, a chat copies each non-image file into its own folder. A name
@@ -1506,7 +1573,8 @@ folders. Picking a file opens it beside the tree in a tab. Files has up to 12
 tabs, including one replaceable preview tab. With Preview tabs on, a single
 click in the tree opens or replaces the preview tab; double-clicking or
 requesting to keep a file opens a kept tab. With Preview tabs off, every open
-creates a tab. Close buttons and middle-click close tabs. When the tab limit is
+creates a tab. Close buttons, middle-click and Cmd+W (Ctrl+W on other
+platforms) while focus is in the Files view close tabs. When the tab limit is
 reached, the least recently used kept tab is evicted. Tab labels use the shortest
 unique path suffix needed to distinguish matching file names. Tabs are marked
 when selected.
@@ -1818,7 +1886,10 @@ closing the sheet; closing restores the last saved theme. Reloading during a
 preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
-already uses it.
+already uses it. Annex pages in the desktop, including Notes, Usage and
+Artifacts, follow the chosen or previewed theme and Appearance settings. An
+annex page opened in a browser, or in an older desktop, uses the system's
+light or dark color scheme instead.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and

@@ -11,6 +11,7 @@ import { BackgroundTasks } from "../../clients/ui/src/session/BackgroundTasks.ts
 import { closeBackgroundTasks, openBackgroundTasks } from "../../clients/ui/src/session/backgroundTasksPanel.ts";
 import { QuitBackgroundCommandsSheet } from "../../clients/ui/src/session/QuitBackgroundCommandsSheet.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
+import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction } from "../../clients/ui/src/workbench/state.ts";
 
 function TestRouter({ commands, children }: { readonly commands: CommandRegistry; readonly children: ReactNode }) {
@@ -122,7 +123,9 @@ async function withSheets(body: (controls: SheetControls) => Promise<void>): Pro
         );
         root.render(<ViewEnvContext.Provider value={environment}>
             <TestRouter commands={commands}>
-                <BackgroundTasks /><Overlays commands={commands} />{prompt}
+                <WorkbenchContext.Provider value={{} as WorkbenchApi}>
+                    <BackgroundTasks /><Overlays commands={commands} />{prompt}
+                </WorkbenchContext.Provider>
             </TestRouter>
         </ViewEnvContext.Provider>);
     };

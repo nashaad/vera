@@ -19,6 +19,7 @@ import { Overlays } from "./overlays/Overlays.tsx";
 import { createArcSource } from "./pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
+import { currentRoute } from "./pages/routes.ts";
 import { RouterProvider } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
 import { ReopenSession } from "./session/ReopenSession.tsx";
@@ -58,7 +59,7 @@ export function App() {
     useWindowEvidence(state, log);
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
-    const { annex, annexFailure, kinds: pageKinds } = useAnnexPanes(state.phase === "attached" ? state.ready : undefined);
+    const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
     const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;
     const panelEmpty = layout.locations.panel.all.length === 0;
@@ -91,10 +92,12 @@ export function App() {
         return () => { live = false; };
     }, [state.phase]);
     const banner = bannerFor(state);
+    const route = currentRoute(workbench.router);
+    const centerPage = workbench.layout.center !== undefined && route.kind === "extension" ? route.path : undefined;
     return (
         <ArcSourcesProvider sources={arcSources}>
-        <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden}>
-            <PageLinksProvider annex={annex} annexFailure={annexFailure}>
+        <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden} centerPage={centerPage}>
+            <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
             <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>

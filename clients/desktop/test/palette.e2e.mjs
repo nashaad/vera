@@ -38,9 +38,9 @@ try {
     await press(app, "K", [MODIFIER]);
     const input = page.getByRole("textbox", { name: "Command palette", exact: true });
     const rows = page.locator('.palette[data-overlay="palette"] [role="option"]');
-    const selected = page.locator('.palette[data-overlay="palette"] [aria-selected="true"]');
+    const selected = page.locator('.palette[data-overlay="palette"] [role="option"][aria-selected="true"]');
     const selectedId = async (id) => {
-        await page.waitForFunction((expected) => document.querySelector('.palette[data-overlay="palette"] [aria-selected="true"]')?.getAttribute("data-command") === expected, id);
+        await page.waitForFunction((expected) => document.querySelector('.palette[data-overlay="palette"] [role="option"][aria-selected="true"]')?.getAttribute("data-command") === expected, id);
     };
     await rows.first().waitFor();
     for (const query of ["", "   "]) {
@@ -108,6 +108,50 @@ try {
     await input.press("Enter");
     await page.waitForSelector('[data-overlay="themes"]', { timeout: 5_000 });
     console.log("hover, arrows and Enter agree: Choose Theme opens the theme sheet");
+
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-overlay="themes"]', { state: "detached", timeout: 5_000 });
+    await press(app, "K", [MODIFIER]);
+    const palette = page.locator('.palette[data-overlay="palette"]');
+    await page.waitForFunction(() => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") === "actions");
+    const tabs = await palette.locator('[role="tab"]').evaluateAll((entries) => entries.map((entry) => entry.getAttribute("data-kind")));
+    assert.deepEqual(tabs.filter((kind) => kind !== "all").slice(0, 2), ["actions", "sessions"]);
+    assert(tabs.includes("scheduled"));
+    await input.press("ArrowRight");
+    await page.waitForFunction(() => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") === "sessions");
+    await input.fill("ab");
+    await input.press("ArrowLeft");
+    assert.equal(await palette.getAttribute("data-kind"), "sessions");
+    await input.press("Home");
+    await input.press("ArrowLeft");
+    await page.waitForFunction(() => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") === "actions");
+    await palette.locator('[role="tab"][data-kind="sessions"]').click();
+    assert.equal(await palette.getAttribute("data-kind"), "sessions");
+    console.log(`Cmd+K opens on Actions among ${tabs.join(", ")}; arrows at the caret edge and clicks change the tab`);
+    if (process.env.PALETTE_SHOTS) await page.screenshot({ path: join(process.env.PALETTE_SHOTS, "sessions.png") });
+    const kindNow = () => palette.getAttribute("data-kind");
+    for (let at = 0; at < 5; at += 1) {
+        await page.keyboard.press("Tab");
+        assert(await page.evaluate(() => document.activeElement?.closest('.palette[data-overlay="palette"]') !== null), "Tab left the palette");
+    }
+    const beforeTab = await kindNow();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction((was) => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") !== was, beforeTab);
+    assert(await page.evaluate(() => document.activeElement?.getAttribute("data-search") === "true"));
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction((was) => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") === was, beforeTab);
+    console.log("Tab stays inside the palette, and an arrow after it returns to the field and changes the tab");
+    await palette.locator('[role="tab"][data-kind="scheduled"]').click();
+    await page.waitForFunction(() => document.querySelector('.palette[data-overlay="palette"]')?.getAttribute("data-kind") === "scheduled");
+    await page.waitForSelector('.palette[data-overlay="palette"] :is([role="option"], .palette-note, .palette-empty)');
+    if (tabs.includes("notes")) {
+        await palette.locator('[role="tab"][data-kind="notes"]').click();
+        await page.waitForSelector(".search-palette-notes-controls");
+        await page.waitForSelector('.palette[data-overlay="palette"] :is([role="option"], .palette-note, .palette-empty)');
+        if (process.env.PALETTE_SHOTS) await page.screenshot({ path: join(process.env.PALETTE_SHOTS, "notes.png") });
+        console.log("the Notes tab shows its controls and a result or a note");
+    }
     console.log("palette e2e passed");
 } finally {
     const electronPid = app?.process().pid;

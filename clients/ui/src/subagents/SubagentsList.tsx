@@ -3,7 +3,9 @@ import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
 import { SessionIconView } from "../session/SessionIcon.tsx";
 import { splitChildren, statusWord, unlistedChildTitles } from "../session/subagents.ts";
+import { subagentsPaneSnapshot } from "../session/pane-snapshot.ts";
 import { useViewEnvironment } from "../views/env.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { subagentsTab } from "./store.ts";
 
 // Running children first, then the ones that have ended. A child the session reports by title before the host
@@ -13,6 +15,11 @@ export function SubagentsList({ session }: { readonly session: ActiveSession }) 
     const rows = connection.sessionRows ?? [];
     const { active, done } = splitChildren(rows, session.agentId);
     const unlisted = unlistedChildTitles(session.watch.background, rows);
+    usePaneContextProvider(active.length + done.length + unlisted.length === 0 ? undefined : () => subagentsPaneSnapshot((function* () {
+        for (const row of active) yield `Active: ${row.name} (${statusWord(row.status)})`;
+        for (const title of unlisted) yield `Active: ${title} (${statusWord("working")})`;
+        for (const row of done) yield `Done: ${row.name} (${statusWord(row.status)})`;
+    })()));
     if (active.length + done.length + unlisted.length === 0) {
         return <p className="view-empty">No subagents in this session.</p>;
     }

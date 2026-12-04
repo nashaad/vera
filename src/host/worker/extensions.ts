@@ -31,6 +31,7 @@ export async function startWorkerExtensions(
         try {
             registry = await startExtensionRegistry({
                 extensions,
+                requestCallsAvailable: false,
                 ...(onHostLossCloseReady === undefined ? {} : { onHostLossCloseReady }),
                 ...(home === undefined
                     ? {}

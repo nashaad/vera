@@ -46,7 +46,6 @@ export function useHostConnection(log: OutputLog): HostConnection {
     const reconnect = (message: string): void => {
         dropClient("Reconnecting.");
         log.append("info", message);
-        dispatch({ type: "reconnecting" });
         window.veraDesktop.reconnect();
     };
 
@@ -68,17 +67,7 @@ export function useHostConnection(log: OutputLog): HostConnection {
                 return;
             }
             dispatch({ type: "identity", identity });
-        }).catch((error: unknown) => {
-            if (!current()) return;
-            dropClient(messageOf(error));
-            const step = restartRef.current.lost();
-            if (step.kind === "reconnect") {
-                followRestart(step);
-                return;
-            }
-            log.append("warning", `Connection lost: ${messageOf(error)}`);
-            dispatch({ type: "lost", reason: messageOf(error) });
-        });
+        }).catch(() => {});
         const options = sessionPageOptions();
         if (restoreTailLength > 0) {
             void pagerRef.current.restoreTail(

@@ -2,6 +2,7 @@ import { isLocationId, type LocationId } from "../layout/model.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import { PANE_KINDS, paneKindCommand, type PaneKind } from "../registry/core.ts";
 import type { CommandRegistry } from "./registry.ts";
+import { focusedTabClose } from "./focused-tab-close.ts";
 
 export const LAYOUT_COMMANDS = {
     toggleSidebar: "layout.toggleSidebar",
@@ -68,7 +69,13 @@ export function registerLayoutCommands(
         registry.register({
             id: LAYOUT_COMMANDS.closeTab,
             title: "Close Tab",
-            run: () => dispatch({ type: "closeActiveTab" }),
+            run: () => {
+                const close = focusedTabClose();
+                if (close === undefined) { dispatch({ type: "closeActiveTab" }); return; }
+                void Promise.resolve().then(close).then((closed) => closed === true, () => false).then((closed) => {
+                    if (!closed) dispatch({ type: "closeActiveTab" });
+                });
+            },
         }),
         registry.register({
             id: LAYOUT_COMMANDS.reset,

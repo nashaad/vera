@@ -13,8 +13,9 @@ export function rewriteSharpSource(source: string, path: string): string | undef
         return undefined;
     }
     const location = `__veraPathToFileURL(__veraJoin(__veraDirname(process.execPath), "node_modules", "sharp", "dist", ${JSON.stringify(name)})).href`;
-    const imports = 'import { pathToFileURL as __veraPathToFileURL } from "node:url"; import { join as __veraJoin, dirname as __veraDirname } from "node:path"; import { readFileSync as __veraReadFile } from "node:fs";\n';
-    const helper = 'function __veraSharpNative(name) { const root = __veraJoin(__veraDirname(process.execPath), "node_modules", name); const pkg = JSON.parse(__veraReadFile(__veraJoin(root, "package.json"), "utf8")); return __veraJoin(root, pkg.exports["./sharp.node"]); }\n';
+    const imports = 'import { pathToFileURL as __veraPathToFileURL } from "node:url"; import { join as __veraJoin, dirname as __veraDirname } from "node:path"; import { readFileSync as __veraReadFile, realpathSync as __veraRealpath } from "node:fs";\n';
+    // An isolated install keeps sharp's native package beside the real sharp directory, not at the top level.
+    const helper = 'function __veraSharpNative(name) { const root = __veraJoin(__veraDirname(__veraRealpath(__veraJoin(__veraDirname(process.execPath), "node_modules", "sharp"))), name); const pkg = JSON.parse(__veraReadFile(__veraJoin(root, "package.json"), "utf8")); return __veraJoin(root, pkg.exports["./sharp.node"]); }\n';
     let nativeMatches = 0;
     const transformed = source.replaceAll(marker, `createRequire(${location})`)
         .replace(/require\(["'](@img\/sharp-[^/"']+)\/sharp\.node["']\)/g, (_match, nativeName: string) => {

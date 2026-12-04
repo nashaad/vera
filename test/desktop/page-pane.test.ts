@@ -13,7 +13,7 @@ import { annexLink, splitAddresses } from "../../clients/ui/src/pagepane/links.t
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
 import { openAnnexAddress } from "../../clients/ui/src/browser/annex-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openAnnexPath, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openAnnexPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import type { AnnexPage, AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
@@ -26,12 +26,15 @@ import { RunLine } from "../../clients/ui/src/session/ToolRuns.tsx";
 import { forSave, parseLayout } from "../../clients/ui/src/layout/saved.ts";
 import { tabDots } from "../../clients/ui/src/workbench/tabDots.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
+import { initialWorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 import { ExtensionPage } from "../../clients/ui/src/pages/ExtensionPage.tsx";
 import { routeTitle, sameRoute, type ExtensionRoute } from "../../clients/ui/src/pages/routes.ts";
 import { renderView } from "../../clients/ui/src/views/registry.tsx";
 import { PageFrame } from "../../clients/ui/src/views/PageFrame.tsx";
 import { canDropInLocation } from "../../clients/ui/src/workbench/drag.tsx";
 import { switcherMenu, tabMenu, viewMenu } from "../../clients/ui/src/commands/menus.ts";
+import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
+import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { LayoutStore } from "../../clients/desktop/src/layout-store.ts";
 
 const NEST: AnnexPage = { label: "Nests", path: "/x/vera.nests/nests", extensionId: "vera.nests", pane: true };
@@ -136,6 +139,72 @@ test("@core opening a page path shows it in a new tab of the page's pane, then r
     expect(openPageTab(host, NEST, `${NEST.path}?id=1`)).toBe("shown");
     expect(tabsOf(host, NEST_KIND)).toHaveLength(2);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first!.id);
+});
+
+test("page requests reuse the same dedicated or generic page across queries, even at capacity", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
+        const [tab] = tabsOf(host, kind);
+        expect(tab).toBeDefined();
+        for (let index = 0; index < MAX_TABS + 2; index++) {
+            expect(openListedPage(host, page, `${page.path}?note=${index}`)).toBe(true);
+            expect(tabsOf(host, kind)).toHaveLength(1);
+            expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=${index}`);
+        }
+        while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+        expect(openListedPage(host, page, `${page.path}?note=full`)).toBe(true);
+        expect(tabsOf(host, kind)).toHaveLength(1);
+        expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=full`);
+        const other = page === NEST ? PLAIN : NEST;
+        expect(openListedPage(host, other, `${other.path}?note=other`)).toBe(false);
+        expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=full`);
+    }
+});
+
+test("@core a page the center shows is not opened again in the right pane", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = Object.assign(harness(), { centerPage: `${page.path}?note=one` });
+        const before = host.layout.tabTotal;
+        expect(openPageTab(host, page, `${page.path}?note=one`)).toBe("shown");
+        expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
+        openAnnexPath(host, page, page.path);
+        expect(host.layout.tabTotal).toBe(before);
+        expect(openListedPage(host, page, `${page.path}?note=two`)).toBe(true);
+        expect(host.layout.tabTotal).toBe(before + 1);
+    }
+});
+
+test("a page request never navigates its caller's tab", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        const firstPath = `${page.path}?note=first`;
+        openAnnexPath(host, page, firstPath);
+        const caller = tabsOf(host, kind)[0]!;
+        expect(openListedPage(host, page, firstPath, caller.id)).toBe(true);
+        expect(openListedPage(host, page, `${page.path}?note=second`, caller.id)).toBe(true);
+        const target = tabsOf(host, kind).find((tab) => tab.id !== caller.id)!;
+        expect(target).toBeDefined();
+        while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+        expect(openListedPage(host, page, `${page.path}?note=third`, caller.id)).toBe(true);
+        expect(pageTabs.get(caller.id)).toBe(firstPath);
+        expect(pageTabs.get(target.id)).toBe(`${page.path}?note=third`);
+    }
+});
+
+test("a full pane refuses a request whose only matching page tab is its caller", () => {
+    const host = harness();
+    const firstPath = `${PLAIN.path}?note=first`;
+    openAnnexPath(host, PLAIN, firstPath);
+    const caller = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
+    while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    expect(openListedPage(host, PLAIN, `${PLAIN.path}?note=second`, caller.id)).toBe(false);
+    expect(pageTabs.get(caller.id)).toBe(firstPath);
 });
 
 test("at its tab limit a page opens on the pane's last tab instead of adding one", () => {
@@ -317,7 +386,18 @@ const workbench: WorkbenchApi = {
 
 function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>): string {
     return renderToStaticMarkup(
-        createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
+        createElement(RouterProvider, {
+            commands: new CommandRegistry(),
+            layoutDispatch: () => {},
+            loaded: true,
+            workbench: initialWorkbenchState(),
+            restoredSessionId: undefined,
+            dispatchWorkbench: () => {},
+            getWorkbench: () => initialWorkbenchState(),
+            proposeWorkbench: () => initialWorkbenchState(),
+            children:
+            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
+        }),
     );
 }
 

@@ -450,7 +450,7 @@ export interface ModelRequest {
     // Absent means "short". "none" also withholds the key.
     readonly cacheRetention?: import("./prompt-cache.ts").CacheRetention;
     /** Namespaced provider-body fields contributed outside the engine. */
-    readonly bodyExtensions?: Readonly<Record<string, import("../sdk/hooks.ts").JsonValue>>;
+    readonly bodyExtensions?: Readonly<Record<string, import("../sdk/json.ts").JsonValue>>;
     readonly signal?: AbortSignal;
 }
 

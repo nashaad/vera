@@ -234,10 +234,61 @@ remains available for retry on host restart.
 | `vera.sessions.send(sessionId, text)` | `sessions.send` | Puts a message in an open session's inbox. |
 | `vera.sessions.show(sessionId, target)` | `sessions.show` | Asks the windows and terminals attached to a session to open one of Vera's own screens. |
 | `vera.agents.investigate(request)` | `agents.investigate` | Runs the explorer agent read-only under an open session and returns its answer. |
+| `vera.requests.call(extensionId, name, payload?, signal?)` | `requests.call` | Calls a registered host handler in an extension. |
 
-These calls work once the host has started its sessions. Called earlier, or
-after the host has shut extensions down, they reject. Worker processes load
-extensions for tools only, so these calls reject there too.
+Host services that use sessions work once the host has started its sessions.
+Called earlier, or after the host has shut extensions down, they reject.
+
+### Call another extension
+
+A host extension declares `requests.call` to call a handler with
+`vera.requests.call(extensionId, name, payload?, signal?)`. An annex page
+server uses `page.host.call(extensionId, name, payload?, signal?)` and its
+extension declares the same capability. The callee declares `requests.handle`
+and registers the handler with `vera.requests.handle(name, handler)`.
+
+To make a handler available to other extensions, the callee lists its name in
+its manifest's optional `open_requests` array:
+
+```json
+"open_requests": ["read-map"]
+```
+
+Names use the existing lower-kebab validation. A caller can reach its own
+registered handlers without listing them in `open_requests`; calls from another
+extension can reach only listed names. For example:
+
+```ts
+const map = await vera.requests.call("acme.hoard", "read-map", { id: "treasure" });
+const pageMap = await page.host.call("acme.hoard", "read-map", { id: "treasure" });
+```
+
+Calls use the existing request's 30-second timeout and result limits. A routing
+failure has a `code`: `extension_not_found`, `extension_not_running`,
+`request_not_open`, `request_not_registered`, or `credential_invalid`. In a
+worker, including an in-process session worker, `vera.requests.call` rejects
+with `host_process_only`: the call is available only to the host extension
+instance in the host process. Host calls during extension activation reject as
+not ready. Handler failures and cancellations reject separately. A missing
+`requests.call` capability fails like other extension APIs. The host binds the
+identity of a host-side caller. For an annex call, the host issues one credential
+to the annex through its environment, never its arguments; the annex loader stamps
+the calling extension ID, which the host trusts only on a credentialed annex
+request. Caller identity claims in the payload are ignored. A handler receives
+that verified extension ID as `context.caller`; it is absent for direct
+`page.host.request` and other `extension_request` calls. A same-extension
+`call` also carries its own extension ID.
+
+Every handler receives `context.origin`. Its `kind` is `host-extension` for a
+host extension call, `annex-page-server` for a page server's `page.host.call`,
+`extension-page` for a page's `page.host.request`, or `host` for a direct host
+request. The `extension-page` origin also contains the owning `extensionId` and
+`pageId`. The host sets the origin from the request path, not from the payload.
+A page's own request uses the annex credential and requires a host with this
+request path. Restart the host and reload the page after upgrading.
+
+`open_requests` governs calls between extensions, not access by other processes
+run by the same user, which can already access the local socket and stores.
 
 ### Ask a model for one answer
 
@@ -560,6 +611,29 @@ temporary and are not restored from the saved layout. Open in your browser opens
 it in the system browser. If the right pane cannot take another page, Vera shows
 a notice instead.
 
+Pages can use the shell's `--vera-*` CSS variables to follow the desktop's
+chosen or previewed theme and Appearance settings without a page API. Outside
+that desktop, the shell uses light or dark values from the system color scheme.
+The variables include:
+
+- Surfaces: `--vera-surface` and its `-sidebar`, `-panel`, `-raised`, `-menu`,
+  `-input`, `-hover`, `-selected` and `-code` variants; `--vera-titlebar`,
+  `--vera-tab-active` and `--vera-tab-inactive`.
+- Colors: `--vera-border`, `--vera-border-input`, `--vera-focus`, `--vera-text`
+  and its `-muted`, `-dim` and `-disabled` variants, `--vera-link`,
+  `--vera-accent`, `--vera-accent-text`, `--vera-badge`, `--vera-badge-text`,
+  `--vera-danger`, `--vera-warning`, `--vera-success`, `--vera-diff-added`,
+  `--vera-diff-removed`, `--vera-selection`, `--vera-scrollbar`,
+  `--vera-menu-check` and the `--vera-slider-*` colors.
+- Syntax: `--vera-syntax-comment`, `--vera-syntax-keyword`,
+  `--vera-syntax-string`, `--vera-syntax-number`, `--vera-syntax-function`,
+  `--vera-syntax-type`, `--vera-syntax-property` and `--vera-syntax-tag`.
+- Values: `--vera-shadow`, `--vera-shadow-knob`, `--vera-font-ui`,
+  `--vera-font-code`, `--vera-font-size` and its `-code`, `-label`, `-body`
+  and `-chat` variants, `--vera-radius` and its `-sm`, `-lg` and `-xl`
+  variants, `--vera-space`, `--vera-row-height`, `--vera-motion` and its
+  `-slow`, `-long` and `-loop` variants.
+
 The `server` module runs in the annex and exports `activatePage(page)`:
 
 ```ts
@@ -581,6 +655,21 @@ export function activatePage(page) {
 - `page.host.request(name, payload)` calls a handler your host code
   registered with `vera.requests.handle`. Use it for anything only the host
   can do, such as `vera.sessions.send`.
+- `page.host.call(extensionId, name, payload?, signal?)` calls a registered
+  handler in your own or another extension. See [Call another extension](#call-another-extension).
+- `page.editors.list({ offset, limit })` lists enabled pages that declare
+  themselves editors for your extension. It returns `{ pages, nextOffset }`;
+  each page has `extensionId`, `pageId`, and `title`. The offset starts at zero,
+  the limit defaults to 50 and cannot exceed 100, and `nextOffset` is `null`
+  after the last batch. Pages that failed to load are not listed.
+
+To offer an editor to another extension, add `editor_for` to a contributed
+page. Its value is the other extension's ID, whether or not that extension is
+currently installed:
+
+```json
+{ "id": "editor", "label": "Crow editor", "server": "server.ts", "browser": "page.ts", "editor_for": "acme.hoard" }
+```
 
 The `browser` module runs in the page and exports `mount(root, context)`. It
 cannot import other files. `context.api` is the prefix for your routes:
@@ -594,11 +683,252 @@ export function mount(root, context) {
 }
 ```
 
+A page can offer context and draft text to the desktop composer through
+`context.desktop` in `mount`:
+
+```ts
+export function mount(root, context) {
+    context.desktop.setContextProvider(() => ({
+        label: "Crow's hoard",
+        text: "Three shiny buttons are buried on Skull Rock.",
+    }));
+    const button = document.createElement("button");
+    button.textContent = "Check the hoard";
+    const stop = context.desktop.subscribeDraftAvailability((available) => {
+        button.hidden = !available;
+    });
+    button.addEventListener("click", () => {
+        context.desktop.offerDraft("Check the hoard for more buttons.");
+    });
+    root.append(button);
+    return () => {
+        stop();
+        context.desktop.setContextProvider(undefined);
+        button.remove();
+    };
+}
+```
+
+The provider can return `{label, text}`, `undefined`, or a promise of either.
+It runs when the user chooses `Add to context` for the active, visible right
+pane. The label and text together must fit 64 KiB. Returning `undefined` adds
+nothing. A failed, invalid, oversized or late result is not attached; the
+window can report the reason. Pass `undefined` to unregister the provider.
+`offerDraft(text)` appends text to the main conversation's draft, or New Chat
+when no main conversation is open. It does not send a message. Offers from
+pages outside the active visible right pane are ignored. These APIs do not
+send to a composer when the page is open outside the desktop right pane.
+
+To save a file, call `context.desktop.saveFile(suggestedName, prepare)` directly
+from a user click. The desktop opens a native save dialog first. If the user
+cancels, it returns `"cancelled"` and does not call `prepare`. Otherwise,
+`prepare` returns a URL under this page's `context.api`, and the desktop
+streams that response to the chosen file, up to 128 MiB. The result is `"saved"`;
+preparation and save errors reject the promise. The page never receives the
+chosen path. Saving is unavailable outside the desktop.
+
+```ts
+button.addEventListener("click", () => {
+    void context.desktop.saveFile("hoard.zip", async () => {
+        const response = await fetch(`${context.api}prepare-export`, { method: "POST" });
+        if (!response.ok) throw new Error("Could not prepare the hoard.");
+        const { url } = await response.json();
+        return url;
+    });
+});
+```
+
+`subscribeDraftAvailability(listener)` immediately reports whether the page is
+in the active right pane and a conversation or New Chat composer is already
+open. It reports changes as the page or composer becomes available or
+unavailable, and returns an unsubscribe function. This read-only signal lets a
+page hide draft controls when a draft cannot be added without opening New Chat.
+It does not change `offerDraft` behavior; availability can change before an
+offer is handled.
+
+`await context.desktop.openPage({ extensionId, pageId, query })` opens a
+listed extension page in a right-pane tab, leaving this page open. The optional
+query is a string-to-string object with up to 32 entries, keys up to 128 UTF-8
+bytes, values up to 4096 UTF-8 bytes, and 8192 encoded bytes in total. It
+returns `false` when the page is unavailable, the query is invalid, the tab
+limit would close an existing tab, or the desktop does not answer. It waits for
+the desktop connection if necessary, then returns `true` when the page opens or
+an existing tab for that page is reused with the new query. It does not navigate
+the requesting tab. An older desktop without this API does not answer; update
+and restart the desktop to use it.
+The discovery and Notes request handlers also require a host that has them.
+
+`context.desktop.setCloseTabHandler(handler)` lets a page that keeps its own
+tabs answer Close Tab (Cmd+W, or Ctrl+W on other platforms) while the page has
+focus. The handler returns `true`, or a promise of it, when it closed one of the
+page's tabs; `false` or a throw lets the desktop close its own tab as usual, and
+no answer within 10 seconds closes nothing. Pass `undefined` to unregister.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 
 The included Artifacts extension in `extensions/artifacts` is a full page:
 markdown artifacts an agent writes, with comments you leave in the margin.
+
+### Build a Notes editor
+
+An editor contributes an annex page with `"editor_for": "vera.notes"` and
+makes its extension request-capable with `"requests.call"`. Notes passes the
+note ID in the page URL's `note` query parameter. The editor must validate it
+before using it: `note_` followed by a 26-character uppercase Crockford ULID,
+whose first character is `0` through `7`. The page server calls the Notes host with
+`page.host.call`; a browser module reaches its page server through routes it
+registers:
+
+```ts
+export function activatePage(page) {
+    for (const name of ["read", "head", "changes", "save"]) {
+        page.route(name, async (request) => {
+            if (request.method !== "POST") return new Response("Use POST", { status: 405 });
+            const payload = await request.json();
+            return Response.json(await page.host.call("vera.notes", name, payload));
+        });
+    }
+}
+```
+
+`read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text
+rather than export frontmatter. `head` takes
+`{ id }` and returns `{ rev, title, image_version, conflict_version }`, without
+note text. The image version changes when active image path-to-item mappings
+change, including when the text revision stays the same. The opaque conflict
+version changes when the set of open conflicts changes, including without a text
+revision. `changes` takes `{ id, from }`, where `from` is the revision
+the editor holds. It returns the current `rev`, `revisions` with author and
+revision, and `marks` with changed ranges, authors and revisions. It also
+returns either `patch`, an array of UTF-16 text changes relative to `from`,
+or `text` with the full current note when a patch is not available. `head`
+and `changes` fail if the note does not exist.
+
+`save` takes `{ id, base_rev, text, conflict_updates? }`, with the revision from
+the last read or save and the complete editor text. It returns
+`{ rev, merged, patch, conflicts, ids, rejected_conflict_updates, broken_links, broken_links_total }`. The store
+merges an older base with the current text. `patch` is `null` when no change to
+the submitted text is needed; otherwise its ordered `{ from, to, insert }`
+changes use UTF-16 offsets in that submitted text. Apply the patch and keep the
+returned revision as the next base. If the person edited while the save was
+running, map the patch over those edits before applying it.
+
+`conflicts` lists the kept, base and submitted text for overlapping changes,
+with an optional suggested resolution. Each conflict includes its author,
+`keptAuthor` for the head revision's author when known, `at` for its anchor in
+the conflict revision, and `blockId` when the paragraph has an ID. The stored
+side is kept for the conflicting part. `ids` lists aliases, deleted IDs,
+stripped pasted IDs and existing duplicates.
+
+An editor that maintains an open conflict draft submits the kept text in
+`text` and can send its changed draft in `conflict_updates`, an array of
+`{ id, mine, fold_ids?, defer_mine? }`. `fold_ids` joins other open conflicts
+into that primary conflict. A save accepts at most 50 distinct primary and
+folded IDs and 1 MiB of draft text in total. For a join that needs several
+saves, set `defer_mine: true` on intermediate batches with `fold_ids`. The
+store combines the previously saved drafts for those members. Send the joined
+draft as `mine` on the final batch without `defer_mine`. If the combined
+intermediate draft exceeds 1 MiB, the update is rejected.
+
+If a conflict is no longer open or its anchor has changed, the store skips
+that update without refusing the text save and returns its primary ID in
+`rejected_conflict_updates`. Discard rejected drafts and refresh the note. The
+array is empty when no updates are rejected.
+
+A save that changes no stored text keeps the current revision. `broken_links`
+lists up to 50 links broken by IDs deleted in this
+save, and `broken_links_total` is the total number of those links. Each entry is
+`{ fromDoc, fromId, toDoc, toId }`: source note ID, source block ID or `null`,
+target note ID, and target block ID. The built-in Notes page can use
+`broken-links` to page through links to deleted blocks.
+
+The host attributes a save from the Notes page to `person`. A host extension or
+annex page server call is attributed to `editor:<extension id>`, using the
+host-verified caller, not a payload field. Other origins and calls without a
+valid identified caller are rejected. Conflicts carry the same attribution.
+The store refuses note text over 1 MiB; calls also have the extension request
+and transport limits.
+
+An editor must preserve bytes the person did not edit, including whitespace
+and Markdown syntax. It must keep existing `^id` markers, though it can hide
+them, and it must not generate IDs itself. When a paragraph is copied while
+the original remains in the note, strip the ID from the pasted copy. A cut
+and move keeps the ID.
+
+### Notes page link requests
+
+The built-in Notes page uses these handlers through its own page server. They
+are not in `vera.notes`'s `open_requests` and cannot be called by other
+extensions. Paragraph numbers are zero-based source line numbers.
+
+- `resolve-link` takes `{ target }`, the wiki-link target text. A resolved result
+  is `{ status: "resolved", id, title, rev, block_id, paragraph, text }`.
+  For a note link, `block_id` and `paragraph` are `null`, and `text` is the
+  first 200 UTF-16 code units of the note. For a block link, `block_id` is the
+  resolved ID, `paragraph` is its starting line, and `text` is the block text.
+  A deleted block returns `{ status: "deleted", id, title, block_id, rev }`,
+  where `rev` is the deletion revision, or `null` for an imported deleted ID
+  with no restorable revision. An unresolved target returns
+  `{ status: "missing" }` or `{ status: "ambiguous" }`.
+- `backlinks` takes `{ id, cursor?, limit? }` and returns
+  `{ backlinks, next_cursor }`. Each backlink is
+  `{ id, title, paragraph, block_id, rev, text, updated_at }` for the source
+  note. `block_id` can be `null`; `text` is the source line, without its line
+  ending, truncated to 200 UTF-16 code units. `rev` is the source revision.
+  Pass `next_cursor`, shaped `{ updated_at, id, paragraph }`, as `cursor` for
+  the next page; it is `null` at the end. The limit defaults to 50 and is
+  capped at 50.
+- `broken-links` takes `{ id, after?, limit? }` for a target note and returns
+  `{ broken_links, next_cursor }`. Entries have the same shape as on `save`.
+  Pass `next_cursor`, shaped `{ fromDoc, fromLine, ordinal }`, as `after` for
+  the next page; it is `null` at the end. The positive integer limit defaults
+  to 50 and is capped at 50.
+- `block-id` takes `{ id, base_rev, paragraph }` and returns
+  `{ block_id, rev, patch }`. It reuses an existing ID or adds one. The patch
+  is `null` or an array of `{ from, to, insert }` changes with UTF-16 offsets
+  relative to `base_rev`. If the block changed, the result is
+  `{ error: "paragraph_changed", current_text }` instead.
+- `restore-block` takes `{ id, block_id, base_rev? }` and returns
+  `{ rev, patch }`. The patch has the same shape and is relative to `base_rev`,
+  or to the current text before restoration when `base_rev` is omitted. It
+  rejects if the block already exists, the deleted block cannot be found, or
+  its imported deletion record has no restorable revision.
+
+The link index builds in the background after an existing store is upgraded.
+Backlinks and broken-link results can be incomplete until indexing finishes.
+Revision-writing handlers use the host-verified origin for attribution.
+
+To run the editor conformance suite against another editor, call
+`runEditorConformanceSuite(name, open)` from
+`test/extensions/notes/editor-conformance-suite.ts` with a factory implementing
+`EditorConformanceAdapter`. The factory opens the supplied source text. Its
+`edit` and `paste` methods use UTF-16 offsets in the current source, `text`
+returns what a save would submit, and `cleanup` closes the editor. The built-in
+adapter runs with `bun test test/extensions/notes/editor-conformance.test.ts`.
+The store request
+suite runs with `bun test test/extensions/notes/editor-contract.test.ts`.
+Example Q exceeds the note save limit and runs against core in
+`test/extensions/notes/conformance.test.ts`.
+
+### Use Notes core
+
+The `@nashaad/vera/notes-core` package subpath exposes the Notes merge and ID
+helpers. It can run in a page's browser bundle or server module:
+
+```ts
+import { merge3, normalizePastedIds } from "@nashaad/vera/notes-core";
+
+const result = merge3(baseText, myText, headText);
+const normalized = normalizePastedIds(headText, pastedText);
+```
+
+The runtime exports are `merge3`, `liftIds`, `restoreIds`,
+`normalizePastedIds`, `escapeStrayCarets`, and `MissingIdProvenanceError`.
+Their merge, ID, and reparse types are also exported. Build a self-contained
+browser module before contributing it as a page: the annex transpiles the
+page module but does not resolve browser imports. ID allocation belongs to the
+Notes host, not the editor.
 
 ### Link a tool run to a page
 

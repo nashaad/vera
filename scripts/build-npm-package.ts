@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { buildNotesPage } from "../src/release/notes-page.ts";
 import {
     chmodSync,
     cpSync,
@@ -20,10 +21,14 @@ import { buildSidecarGuard } from "./build-sidecar-guard.ts";
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
 const STABLE_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const BUNDLED_PACKAGE_ENTRIES = ["src", "LICENSE"] as const;
 const RUNTIME_ENTRIES = [
     "clients",
     "config",
     "extensions",
+    "packages/notes/src",
+    "packages/notes/package.json",
+    "packages/notes/LICENSE",
     "src",
     "packages/arc/src",
     "packages/arc/package.json",
@@ -45,7 +50,7 @@ function lockedDependencies(
     dependencies: Readonly<Record<string, string>>,
     lockfile: string,
 ): Record<string, string> {
-    return Object.fromEntries(Object.keys(dependencies).sort().map((name) => {
+    return Object.fromEntries(Object.keys(dependencies).filter((name) => !isWorkspace(dependencies[name])).sort().map((name) => {
         const escaped = escapeRegularExpression(name);
         const match = lockfile.match(
             new RegExp(`^\\s*"${escaped}": \\["${escaped}@([^"\\s]+)"`, "m"),
@@ -57,6 +62,59 @@ function lockedDependencies(
         }
         return [name, resolved];
     }));
+}
+
+function isWorkspace(specifier: string | undefined): boolean {
+    return specifier?.startsWith("workspace:") ?? false;
+}
+
+interface Manifest {
+    readonly name?: string;
+    readonly version?: string;
+    readonly type?: string;
+    readonly license?: string;
+    readonly exports?: unknown;
+    readonly dependencies?: Record<string, string>;
+}
+
+// Workspace packages ship inside the tarball; npm cannot resolve workspace: specifiers.
+// Their dependencies move to the root manifest, or npm marks them bundled and expects them in the tarball.
+function bundleWorkspacePackages(
+    sourceRoot: string,
+    stage: string,
+    dependencies: Readonly<Record<string, string>>,
+): { versions: Record<string, string>; dependencies: Record<string, string> } {
+    const versions: Record<string, string> = {};
+    const nested: Record<string, string> = {};
+    const packages = join(sourceRoot, "packages");
+    for (const name of Object.keys(dependencies).filter((name) => isWorkspace(dependencies[name])).sort()) {
+        const directory = readdirSync(packages)
+            .map((entry) => join(packages, entry))
+            .find((entry) => existsSync(join(entry, "package.json"))
+                && (JSON.parse(readFileSync(join(entry, "package.json"), "utf8")) as Manifest).name === name);
+        if (directory === undefined) fail(`no workspace package named ${name}`);
+        const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as Manifest;
+        for (const [dependency, specifier] of Object.entries(manifest.dependencies ?? {})) {
+            if (isWorkspace(specifier)) fail(`${name} depends on workspace package ${dependency}`);
+            nested[dependency] = specifier;
+        }
+        for (const entry of BUNDLED_PACKAGE_ENTRIES) {
+            const source = join(directory, entry);
+            if (!existsSync(source)) fail(`workspace package ${name} is missing ${entry}`);
+            rejectSymlinks(source);
+            const destination = join(stage, "node_modules", name, entry);
+            mkdirSync(dirname(destination), { recursive: true });
+            cpSync(source, destination, { recursive: true, errorOnExist: true });
+        }
+        const { version, type, license, exports } = manifest;
+        writeFileSync(
+            join(stage, "node_modules", name, "package.json"),
+            JSON.stringify({ name, version, type, license, exports }, null, 2) + "\n",
+        );
+        if (version === undefined || !STABLE_VERSION.test(version)) fail(`workspace package ${name} has no stable version`);
+        versions[name] = version;
+    }
+    return { versions, dependencies: nested };
 }
 
 function rejectSymlinks(path: string): void {
@@ -114,6 +172,7 @@ try {
         cpSync(source, destination, { recursive: true, errorOnExist: true });
     }
 
+    buildNotesPage(sourceRoot, join(stage, "extensions", "notes", "editor.html"));
     for (const platform of ["darwin", "linux"]) {
         for (const arch of ["arm64", "x64"]) {
             buildSidecarGuard(sourceRoot, stage, platform, arch);
@@ -134,23 +193,33 @@ try {
     if (sourcePackage.dependencies === undefined) {
         fail("source package.json has no runtime dependencies");
     }
-    const dependencies = lockedDependencies(
-        sourcePackage.dependencies,
-        readFileSync(join(sourceRoot, "bun.lock"), "utf8"),
-    );
+    const bundled = bundleWorkspacePackages(sourceRoot, stage, sourcePackage.dependencies);
+    const resolved: Record<string, string> = {
+        ...lockedDependencies(
+            { ...bundled.dependencies, ...sourcePackage.dependencies },
+            readFileSync(join(sourceRoot, "bun.lock"), "utf8"),
+        ),
+        ...bundled.versions,
+    };
+    const dependencies = Object.fromEntries(Object.keys(resolved).sort().map((name) => [name, resolved[name]!]));
+    const bundleDependencies = Object.keys(bundled.versions);
     const publishedPackage = {
         name: PACKAGE_NAME,
         version,
         description: "Vera agent runtime and terminal client",
         type: "module",
         module: "./index.ts",
-        exports: "./index.ts",
+        exports: {
+            ".": "./index.ts",
+            "./notes-core": "./src/sdk/notes-core.ts",
+        },
         bin: { vera: "./bin/vera" },
         repository: { type: "git", url: REPOSITORY_URL },
         engines: { bun: ">=1.4.4" },
         os: ["darwin", "linux"],
         cpu: ["arm64", "x64"],
         dependencies,
+        ...(bundleDependencies.length > 0 ? { bundleDependencies } : {}),
         publishConfig: {
             access: "public",
             registry: "https://registry.npmjs.org",
@@ -214,10 +283,10 @@ try {
             "--ignore-scripts",
             "--pack-destination",
             output,
-            stage,
         ],
         {
-            cwd: root,
+            // Packing by path from another folder drops bundled dependency files.
+            cwd: stage,
             env: {
                 ...process.env,
                 npm_config_cache: join(temporary, "npm-cache"),

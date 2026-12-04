@@ -24,6 +24,8 @@ export interface PaletteItem {
     readonly fields: readonly string[];
     readonly searchOnly?: true;
     readonly labelSearchText?: string;
+    // A line of session text that matched the query.
+    readonly snippet?: string;
 }
 
 export interface RankedItem {

@@ -102,6 +102,7 @@ test("@core plugin host extensions use the plugin switch, configured values and 
             extensions: [{ path: part.directory, enabled: true, config: { weather: "rain" } }],
         }, disabled);
         expect(off.extensions.some((item) => item.path === part.directory)).toBe(false);
+        expect(off.knownExtensionIds).toContain("crow_bridge");
         expect(workerExtensionConfigs({
             extensions: [{ path: part.directory, enabled: true, config: {} }],
         }, disabled).some((item) => item.path === part.directory)).toBe(false);
@@ -157,6 +158,7 @@ test("@core an included extension wins a duplicate plugin id that reaches the re
             extensions: [],
         }, snapshot);
         expect(includedOff.extensions.some((entry) => entry.path === pluginPath)).toBe(false);
+        expect(includedOff.knownExtensionIds).toContain("vera.help");
         expect(includedOff.failures).toEqual([
             { path: pluginPath, extensionId: "vera.help", message: "Duplicate extension ID: vera.help" },
         ]);

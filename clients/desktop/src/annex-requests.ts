@@ -1,5 +1,6 @@
 import { ANNEX_BUILT_IN_PAGES } from "../../../src/annex/built-in-pages.ts";
 import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { EXTENSION_PAGE_ID_PATTERN, isExtensionId } from "../../../src/extensions/extension-id.ts";
 import type { AnnexPage, AnnexPagesResult } from "../../ui/src/protocol/bridge.ts";
 
 const HOST_TIMEOUT_MS = 5_000;
@@ -10,7 +11,6 @@ const MAX_LABEL_CHARS = 200;
 const MAX_PATH_CHARS = 2_000;
 // The annex only answers requests that name a loopback host, so only those are framed.
 const ANNEX_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
-const EXTENSION_PAGE_PATH = /^\/x\/[^/?#]+\/[^/?#]+$/;
 
 type Fields = Record<string, unknown>;
 
@@ -67,12 +67,14 @@ export function parseExtensionPages(value: unknown): readonly AnnexPage[] | unde
     if (!Array.isArray(value) || value.length > MAX_PAGES) return undefined;
     const pages: AnnexPage[] = [];
     for (const entry of value) {
-        if (!isFields(entry) || typeof entry.label !== "string" || typeof entry.href !== "string" || typeof entry.extensionId !== "string") return undefined;
-        if (!EXTENSION_PAGE_PATH.test(entry.href)) return undefined;
+        if (!isFields(entry) || typeof entry.label !== "string" || typeof entry.href !== "string" || typeof entry.extensionId !== "string" || typeof entry.pageId !== "string" || entry.pageId.length === 0 || entry.pageId.length > MAX_LABEL_CHARS || entry.extensionId.length === 0 || entry.extensionId.length > MAX_LABEL_CHARS) return undefined;
+        if (!isExtensionId(entry.extensionId) || !EXTENSION_PAGE_ID_PATTERN.test(entry.pageId)) return undefined;
+        if (entry.href !== `/x/${encodeURIComponent(entry.extensionId)}/${encodeURIComponent(entry.pageId)}`) return undefined;
         pages.push({
             label: entry.label.slice(0, MAX_LABEL_CHARS),
             path: entry.href,
-            extensionId: entry.extensionId.slice(0, MAX_LABEL_CHARS),
+            extensionId: entry.extensionId,
+            pageId: entry.pageId,
             ...(entry.pane === true ? { pane: true as const } : {}),
         });
     }

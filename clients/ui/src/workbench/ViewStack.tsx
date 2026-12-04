@@ -8,18 +8,20 @@ import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { renderView, renderViewHeaderAction } from "../views/registry.tsx";
 import { useWorkbench } from "./context.tsx";
 import { canDropInLocation, useDrag, useDropTarget } from "./drag.tsx";
+import { PaneContextScopeContext } from "./pane-context.tsx";
 import { ViewMenuContext, type ViewMenuOpener } from "./view-menu.tsx";
 
 interface ViewPaneProps {
     readonly container: ResolvedContainer;
     readonly view: ResolvedView;
     readonly active: boolean;
+    readonly tab?: string;
     // The only view of its container: the switcher already names it, so the header keeps
     // only its actions, and a saved collapse is ignored because nothing could expand it.
     readonly merged: boolean;
 }
 
-function ViewPane({ container, view, active, merged }: ViewPaneProps) {
+function ViewPane({ container, view, active, merged, tab }: ViewPaneProps) {
     const { layout, dispatch, run, openMenu } = useWorkbench();
     const { start } = useDrag();
     const [edge, setEdge] = useState<"before" | "after" | undefined>(undefined);
@@ -124,7 +126,9 @@ function ViewPane({ container, view, active, merged }: ViewPaneProps) {
                 }}
             >
                 <ViewMenuContext.Provider value={viewMenuApi}>
-                    {renderView(view.id, { visible: active && !collapsed })}
+                    <PaneContextScopeContext.Provider value={tab === undefined ? undefined : { tab, view: view.id }}>
+                        {renderView(view.id, { visible: active && !collapsed })}
+                    </PaneContextScopeContext.Provider>
                 </ViewMenuContext.Provider>
             </div>
         </section>
@@ -149,6 +153,7 @@ export function ViewStack({ container, active, tab }: ViewStackProps) {
                     container={container}
                     view={view}
                     active={active}
+                    tab={tab}
                     merged={shown.length === 1}
                 />
             ))}

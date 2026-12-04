@@ -9,23 +9,22 @@ import type { BrowserPane } from "../../clients/desktop/src/browser/pane.ts";
 import type { BrowserRequest } from "../../extensions/builtin-browser/arguments.ts";
 import { EVAL_NOT_JSON, EVAL_TIMEOUT_DEFAULT_MS } from "../../extensions/builtin-browser/eval.ts";
 import { activate } from "../../extensions/builtin-browser/extension.ts";
-import type { VeraExtensionApi, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
-import type { JsonValue } from "../../src/sdk/hooks.ts";
+import type { VeraExtensionApi, VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
 
 describe("built-in browser without a web page", () => {
     test("returns the CDP error through the tool call", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-browser-cdp-"));
         const controller = new AbortController();
         try {
-            const handlers = new Map<string, (payload: JsonValue, context: { signal: AbortSignal }) => JsonValue | Promise<JsonValue>>();
+            const handlers = new Map<string, VeraExtensionRequestHandler>();
             let tool: VeraExtensionToolSpec | undefined;
             const api = {
                 storage: { profile: root },
-                requests: { handle: (name: string, handler: typeof handlers extends Map<string, infer H> ? H : never) => { handlers.set(name, handler); return () => {}; } },
+                requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => { handlers.set(name, handler); return () => {}; } },
                 tools: { register: (spec: VeraExtensionToolSpec) => { if (spec.name === "builtin_browser") tool = spec; } },
             } as unknown as VeraExtensionApi;
             activate(api);
-            const context = { signal: controller.signal };
+            const context: Parameters<VeraExtensionRequestHandler>[1] = { signal: controller.signal, origin: { kind: "host" } };
             await handlers.get("settings")!({ enabled: true }, context);
             const polling = handlers.get("poll")!({}, context);
             const running = tool!.run({ input: { action: "read" }, workspace: root, signal: controller.signal });

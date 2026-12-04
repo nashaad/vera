@@ -117,6 +117,58 @@ test("@core a reply with no line break past the frame cap is reported as a loss"
     expect(events.some((event) => event.type === "frame")).toBe(false);
 });
 
+test("@core identity failures disconnect before any frame reaches the renderer", async () => {
+    for (const reply of ["{bad}\n", "{\"type\":\"other\"}\n", "{\"type\":\"host_identity\",\"pid\":1}", "{\"type\":\"host_identity\",\"pid\":1,\"protocol_version\":1,\"capabilities\":[2]}\n"]) {
+        const path = serve((socket) => socket.end(reply));
+        const { events, pipe } = collect();
+        pipe.connect(path);
+        pipe.send('{"type":"host_identity"}\n');
+        await until(() => events.some((event) => event.type === "disconnected"));
+        expect(events.map((event) => event.type)).toEqual(["disconnected"]);
+    }
+});
+
+test("@core identity deadline disconnects when the host never answers", async () => {
+    const path = serve(() => {});
+    const events: DesktopEvent[] = [];
+    const pipe = new HostPipe((event) => events.push(event), undefined, 30);
+    cleanups.push(() => pipe.close());
+    pipe.connect(path);
+    pipe.send('{"type":"host_identity"}\n');
+    await until(() => events.length > 0);
+    expect(events.map((event) => event.type)).toEqual(["disconnected"]);
+});
+
+test("a non-identity deadline does not disconnect the host", async () => {
+    const path = serve(() => {});
+    const events: DesktopEvent[] = [];
+    const pipe = new HostPipe((event) => events.push(event), undefined, 20);
+    cleanups.push(() => pipe.close());
+    pipe.connect(path);
+    pipe.send('{"type":"other"}\n');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(events).toEqual([]);
+});
+
+test("@core an active non-identity exchange keeps its idle timeout", async () => {
+    const path = serve((socket) => {
+        let count = 0;
+        const timer = setInterval(() => {
+            count += 1;
+            socket.write(`${JSON.stringify({ type: "progress", count })}\n`);
+            if (count === 5) { clearInterval(timer); socket.end(); }
+        }, 80);
+        socket.once("close", () => clearInterval(timer));
+    });
+    const events: DesktopEvent[] = [];
+    const pipe = new HostPipe((event) => events.push(event), undefined, 300);
+    cleanups.push(() => pipe.close());
+    pipe.connect(path);
+    pipe.send('{"type":"other"}\n');
+    await until(() => events.filter((event) => event.type === "frame").length === 5);
+    expect(events.map((event) => event.type)).toEqual(["frame", "frame", "frame", "frame", "frame"]);
+});
+
 test("@core a missing socket is reported as a loss", async () => {
     const { events, pipe } = collect();
     pipe.connect(join(tmpdir(), "vera-pipe-missing", "s"));

@@ -11,6 +11,7 @@ import { canDropInLocation, draggedContainer, useDrag, useDropTarget, type DropT
 import { SidebarFoot } from "./SidebarFoot.tsx";
 import { SidebarNav } from "./SidebarNav.tsx";
 import { PaneLauncher } from "./PaneLauncher.tsx";
+import { PaneContextAction } from "./PaneContextAction.tsx";
 import { PaneTiles } from "./PaneTiles.tsx";
 import { SidebarTop } from "./SidebarTop.tsx";
 import { Switcher } from "./Switcher.tsx";
@@ -112,6 +113,7 @@ export function LocationPane({ location, bodyRef, paneRef, contentDrop }: Locati
                     <Switcher location="rightPane" variant="pills" />
                     <PaneLauncher />
                     <span className="spacer" />
+                    <PaneContextAction />
                     {filled ? null : <HeaderToggle location="rightPane" />}
                 </div>
             ) : null}

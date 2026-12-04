@@ -1,6 +1,6 @@
-/* Mirrors the resolved palette and sizes of clients/ui/src/theme/themes/dark.json and light.json; the annex is served without the desktop theme runtime. */
 :root {
     --vera-surface: #131313;
+    --vera-surface-sidebar: #0f0f0f;
     --vera-surface-panel: #1b1b1b;
     --vera-surface-raised: #242424;
     --vera-surface-menu: #1f1f1f;
@@ -8,38 +8,70 @@
     --vera-surface-hover: #1e1e1e;
     --vera-surface-selected: #272727;
     --vera-surface-code: #0b0c10;
+    --vera-titlebar: #0f0f0f;
+    --vera-tab-active: #131313;
+    --vera-tab-inactive: #0f0f0f;
     --vera-border: #262626;
     --vera-border-input: #343434;
     --vera-focus: #7f9ff0;
     --vera-text: #e6e6e6;
     --vera-text-muted: #b4b4b4;
     --vera-text-dim: #8a8a8a;
+    --vera-text-disabled: #5e5e5e;
+    --vera-link: #7f9ff0;
     --vera-accent: #e8582a;
     --vera-accent-text: #000000;
+    --vera-badge: #242424;
+    --vera-badge-text: #e6e6e6;
     --vera-danger: #d16b5e;
+    --vera-warning: #d9a441;
+    --vera-success: #6da678;
+    --vera-diff-added: #6da678;
+    --vera-diff-removed: #d16b5e;
+    --vera-selection: #2f4a7a;
+    --vera-scrollbar: #303030;
+    --vera-menu-check: #7f9ff0;
+    --vera-slider-value: #7f9ff0;
+    --vera-slider-rail: #3a3a3a;
+    --vera-slider-fill: #4f7fe0;
+    --vera-slider-stop: #ffffff59;
+    --vera-slider-knob: #ffffff;
+    --vera-syntax-comment: #7f8794;
+    --vera-syntax-keyword: #c792ea;
+    --vera-syntax-string: #98c379;
+    --vera-syntax-number: #d9a05b;
+    --vera-syntax-function: #6fa8f5;
+    --vera-syntax-type: #4fc1b0;
+    --vera-syntax-property: #56b6c2;
+    --vera-syntax-tag: #e5767d;
     --series-blue: #4f7fe0;
     --series-green: #4aad65;
     --series-magenta: #b161ab;
     --vera-shadow: 0 12px 34px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --vera-shadow-knob: 0 1px 3px rgba(0, 0, 0, 0.5);
     --vera-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
     --vera-font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
     --vera-font-size: 13px;
+    --vera-font-size-code: 12px;
     --vera-font-size-label: 12px;
     --vera-font-size-body: 14.5px;
-    --vera-font-size-title: 19.5px;
-    --vera-font-size-metric: 21.5px;
+    --vera-font-size-chat: 15px;
     --vera-radius: 7px;
     --vera-radius-sm: 5px;
     --vera-radius-lg: 10px;
+    --vera-radius-xl: 16px;
     --vera-space: 4px;
     --vera-row-height: 31px;
     --vera-motion: 120ms ease;
-    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238a8a8a' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --vera-motion-slow: 520ms ease-out;
+    --vera-motion-long: 900ms ease-out;
+    --vera-motion-loop: 1600ms linear;
     color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
     :root {
         --vera-surface: #f3f1ea;
+        --vera-surface-sidebar: #ebe8df;
         --vera-surface-panel: #ffffff;
         --vera-surface-raised: #ffffff;
         --vera-surface-menu: #ffffff;
@@ -47,24 +79,70 @@
         --vera-surface-hover: #e7e4db;
         --vera-surface-selected: #ddd9ce;
         --vera-surface-code: #f7f5ef;
+        --vera-titlebar: #ebe8df;
+        --vera-tab-active: #f3f1ea;
+        --vera-tab-inactive: #ebe8df;
         --vera-border: #d8d4c8;
         --vera-border-input: #c4bfb1;
         --vera-focus: #3b64b8;
         --vera-text: #1a1916;
         --vera-text-muted: #5c5b55;
         --vera-text-dim: #66655e;
+        --vera-text-disabled: #9a988f;
+        --vera-link: #3b64b8;
         --vera-accent: #e8582a;
         --vera-accent-text: #ffffff;
+        --vera-badge: #ddd9ce;
+        --vera-badge-text: #1a1916;
         --vera-danger: #b13228;
+        --vera-warning: #8a5c0f;
+        --vera-success: #3f7a4c;
+        --vera-diff-added: #3f7a4c;
+        --vera-diff-removed: #b13228;
+        --vera-selection: #cdd9f2;
+        --vera-scrollbar: #c8c4b8;
+        --vera-menu-check: #3b64b8;
+        --vera-slider-value: #3b64b8;
+        --vera-slider-rail: #d8d4c8;
+        --vera-slider-fill: #4a73cc;
+        --vera-slider-stop: #1a191640;
+        --vera-slider-knob: #ffffff;
+        --vera-syntax-comment: #646b77;
+        --vera-syntax-keyword: #8a3fb0;
+        --vera-syntax-string: #3d7a2c;
+        --vera-syntax-number: #9a5200;
+        --vera-syntax-function: #2f5fb8;
+        --vera-syntax-type: #0f766e;
+        --vera-syntax-property: #0e7490;
+        --vera-syntax-tag: #b13228;
         --series-blue: #3b64b8;
         --series-green: #359a54;
         --series-magenta: #a86aa2;
         --vera-shadow: 0 12px 34px rgba(60, 50, 35, 0.18), 0 0 0 1px rgba(60, 50, 35, 0.08);
-        --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2366655e' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        --vera-shadow-knob: 0 1px 3px rgba(60, 50, 35, 0.35), 0 0 0 1px rgba(60, 50, 35, 0.12);
+        --vera-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+        --vera-font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+        --vera-font-size: 13px;
+        --vera-font-size-code: 12px;
+        --vera-font-size-label: 12px;
+        --vera-font-size-body: 14.5px;
+        --vera-font-size-chat: 15px;
+        --vera-radius: 7px;
+        --vera-radius-sm: 5px;
+        --vera-radius-lg: 10px;
+        --vera-radius-xl: 16px;
+        --vera-space: 4px;
+        --vera-row-height: 31px;
+        --vera-motion: 120ms ease;
+        --vera-motion-slow: 520ms ease-out;
+        --vera-motion-long: 900ms ease-out;
+        --vera-motion-loop: 1600ms linear;
         color-scheme: light;
     }
 }
 :root {
+    --vera-font-size-title: calc(var(--vera-font-size) * 1.5);
+    --vera-font-size-metric: calc(var(--vera-font-size) * 1.653846);
     --bg: var(--vera-surface);
     --card: var(--vera-surface-panel);
     --line: var(--vera-border);
@@ -89,6 +167,10 @@
     --mono: var(--vera-font-code);
 }
 * { box-sizing: border-box; }
+::selection { background: var(--vera-selection); }
+::-webkit-scrollbar { width: calc(var(--vera-space) * 2.5); height: calc(var(--vera-space) * 2.5); }
+::-webkit-scrollbar-thumb { background: var(--vera-scrollbar); border-radius: var(--vera-radius); }
+::-webkit-scrollbar-track { background: transparent; }
 @supports (color: color-mix(in srgb, black, white)) {
     :root { --series-rest: color-mix(in srgb, var(--m2) 75%, var(--bg)); }
 }
@@ -101,7 +183,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .nav-toggle {
     min-width: 36px; min-height: 36px; padding: 2px 8px;
-    color: var(--fg); font-size: 30px; line-height: 1; font-weight: 600;
+    color: var(--fg); font-size: calc(var(--vera-font-size) * 2.3077); line-height: 1; font-weight: 600;
     border-radius: var(--vera-radius);
 }
 .nav-scrim {
@@ -164,8 +246,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     padding: 0 calc(var(--vera-space) * 2.5); text-transform: none; letter-spacing: 0;
 }
 .toolbar.filters select {
-    appearance: none; background-image: var(--select-chevron); background-repeat: no-repeat;
-    background-position: right calc(var(--vera-space) * 2.25) center; background-size: calc(var(--vera-space) * 3);
+    appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--vera-text-dim) 50%), linear-gradient(135deg, var(--vera-text-dim) 50%, transparent 50%);
+    background-repeat: no-repeat; background-position: right 14px center, right 9px center; background-size: 5px 5px;
     padding-right: calc(var(--vera-space) * 7);
 }
 .toolbar.filters input {
@@ -249,7 +331,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     list-style: none; margin: 0; padding: 4px 10px 18px 0;
     display: flex; flex-direction: column; gap: 14px;
     max-height: 200px; overflow-y: auto; min-width: 0;
-    scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+    scrollbar-width: thin; scrollbar-color: var(--vera-scrollbar) transparent;
 }
 .chart-models.fade {
     -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);

@@ -39,6 +39,9 @@ switch (role) {
     case "import":
         await import("../src/host/session-import-child.ts");
         break;
+    case "notes":
+        await (await import("../extensions/notes/process-server.ts")).runNotesServer();
+        break;
     default:
         process.stderr.write(`Unknown Vera role: ${role}\n`);
         process.exitCode = 2;

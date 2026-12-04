@@ -25,6 +25,8 @@ import { getDiffComments, removeDiffComments } from "./diff-comments.ts";
 import { pathsOfFiles } from "./files.ts";
 import { ImageChips } from "./ImageChips.tsx";
 import { PageCaptureChip } from "./PageCaptureChip.tsx";
+import { PaneContextChips } from "./PaneContextChips.tsx";
+import { appendPaneContexts, usePaneOffers, type PaneTextContext } from "./usePaneOffers.ts";
 import { IMAGE_LIMIT, imageLabel, imageState, readyAttachments } from "./images.ts";
 import { appendPageCaptureText, subscribePageCaptures, type PageCapture } from "./page-captures.ts";
 import { freshRequestId, sendPrompt, type SentPrompt } from "./requests.ts";
@@ -70,6 +72,7 @@ interface AgentGate {
 
 export function SessionComposer({ bridge, agentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
     const [text, setText] = useState("");
+    const [contextItems, setContextItems] = useState<readonly PaneTextContext[]>([]);
     const [recall, setRecall] = useState<PromptRecall | undefined>(undefined);
     const recallCaret = useRef(false);
     const history = usePromptHistory(watch);
@@ -80,7 +83,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     const [autoSend, setAutoSend] = useState(false);
     const [preparing, setPreparing] = useState(false);
     const messageAll = useMessageAll({ bridge, listAgents, rows: connection.sessionRows, active: connection.phase === "attached", origin: { type: "session", session_id: agentId }, text, setText, setNotice, setBusy: setPreparing });
-    const lastSent = useRef<(SentPrompt & { readonly hasDiffComments?: boolean }) | undefined>(undefined);
+    const lastSent = useRef<(SentPrompt & { readonly hasDiffComments?: boolean; readonly hasPaneContexts?: boolean }) | undefined>(undefined);
     const captureHandoff = useRef<DraftCaptureRecipient | undefined>(undefined);
     const pendingFirst = useRef<PendingPrompt | undefined>(undefined);
     const [captureReady, setCaptureReady] = useState(() => !hasPendingPrompt(agentId));
@@ -114,6 +117,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     const held = watch.queue.some((prompt) => prompt.state === "held");
     const comments = useDiffComments(agentId);
     const promptText = appendDiffComments(appendPageCaptureText(text.trim(), pageCaptures.map(({ capture }) => capture)), comments);
+
     const branch = useBranch(bridge, chat ? undefined : folder);
     const missing = useFolderMissing(bridge, folder, chat);
     const move = useMoveToFolder(bridge, agentId, onMoved, onMoveRefused);
@@ -123,11 +127,22 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
         finishCaptureHandoff();
     }, [finishCaptureHandoff]);
     const { images, add, restore, remove, clear } = useSessionImages(send, watch.images, onRefused);
-    const empty = promptText.trim().length === 0 && images.length === 0;
+    const empty = promptText.trim().length === 0 && images.length === 0 && contextItems.length === 0;
     const previousImages = useRef(images);
-    const selected = useFiles(bridge, folder, chat, images.length, add, setNotice);
+    const selected = useFiles(bridge, folder, chat, images.length + contextItems.length, add, setNotice);
+    usePaneOffers({
+        target: pane === "main" ? `session:${agentId}` : undefined,
+        active: captureReady && attached && hold === undefined && !autoSend && !preparing,
+        items: contextItems,
+        setItems: setContextItems,
+        otherCount: images.length + selected.files.length,
+        fileBusy: selected.busy,
+        addFilesAtomic: selected.addAtomic,
+        onDraft: (draft) => setText((current) => current.length === 0 ? draft : `${current}\n${draft}`),
+        onNotice: setNotice,
+    });
     const attachmentCount = useRef(0);
-    attachmentCount.current = images.length + selected.files.length;
+    attachmentCount.current = images.length + selected.files.length + contextItems.length;
     useEffect(() => {
         if (previousImages.current === images) return;
         previousImages.current = images;
@@ -137,14 +152,15 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     useEffect(() => {
         if (!primary || !captureReady) return undefined;
         return subscribePageCaptures(agentId, (capture) => {
-            if (attachmentCount.current >= IMAGE_LIMIT) return;
+            if (selected.isBusy()) { setNotice("Wait for files to finish attaching."); return; }
+            if (attachmentCount.current >= IMAGE_LIMIT) { setNotice(`A message can have up to ${IMAGE_LIMIT} attachments.`); return; }
             const [image] = add([capture.path]);
             if (image !== undefined) {
                 attachmentCount.current += 1;
                 setPageCaptures((current) => [...current, { key: image.requestId, number: image.number, capture }]);
             }
         });
-    }, [agentId, add, primary, captureReady]);
+    }, [agentId, add, primary, captureReady, selected.isBusy]);
     const ready = readyAttachments(images, watch.images);
     const models = useSessionModels(bridge, watch, send, folder);
     const slash = useSlashMenu({
@@ -183,7 +199,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
         if (last === undefined || refused === undefined || refused.requestId !== last.requestId) return;
         lastSent.current = undefined;
         setNotice(refused.reason);
-        setText((current) => (current.length === 0 ? last.text : last.hasDiffComments ? `${last.text}\n\n${current}` : current));
+        setText((current) => (current.length === 0 ? last.text : last.hasDiffComments || last.hasPaneContexts ? `${last.text}\n\n${current}` : current));
     }, [watch.refused]);
 
     // A prompt a rewind or fork gave back, or a quoted reply, lands in the box to edit.
@@ -252,8 +268,13 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
 
     const startPending = useCallback((pending: PendingPrompt): void => {
         if (pending.slashCommand !== true && pending.images.length === 0 && (pending.files?.length ?? 0) === 0) {
-            lastSent.current = sendPrompt(send, pending.text);
-            history.remember(lastSent.current);
+            try {
+                lastSent.current = { ...sendPrompt(send, pending.text), hasPaneContexts: pending.hasPaneContexts === true };
+                history.remember(lastSent.current);
+            } catch {
+                setText((current) => current.length === 0 ? pending.text : `${pending.text}\n\n${current}`);
+                setNotice("Could not send this message.");
+            }
             pendingFirst.current = undefined;
             finishCaptureHandoff();
             return;
@@ -267,13 +288,13 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     // A prompt that was held and not sent goes back into the box with what was attached to it.
     const restorePending = useCallback((pending: PendingPrompt, reason: string): void => {
         setNotice(reason);
-        setText(pending.text);
+        setText((current) => current.length === 0 ? pending.text : `${pending.text}\n\n${current}`);
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
-        attachmentCount.current = pending.images.length + (pending.files?.length ?? 0);
+        attachmentCount.current = pending.images.length + (pending.files?.length ?? 0) + contextItems.length;
         pendingFirst.current = undefined;
         finishCaptureHandoff();
-    }, [add, selected.replace, finishCaptureHandoff]);
+    }, [add, selected.replace, finishCaptureHandoff, contextItems.length]);
     const restoreLatest = useRef(restorePending);
     restoreLatest.current = restorePending;
 
@@ -356,7 +377,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
         const content = text.trim();
         const captureText = appendPageCaptureText(content, pageCaptures.map(({ capture }) => capture));
         const sentComments = getDiffComments(agentId);
-        let sentContent = appendDiffComments(captureText, sentComments);
+        let sentContent = appendPaneContexts(appendDiffComments(captureText, sentComments), contextItems);
         if (sentContent.trim().length === 0 && images.length === 0) return;
         if (content.length > 0 && slash.runLine(content)) return;
         if (ready.kind === "waiting") {
@@ -380,18 +401,31 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
             fileText = fileReferences(result.paths);
         }
         if (fileText.length > 0) sentContent = `${sentContent}\n\n${fileText}`;
+        let sent: SentPrompt;
+        try {
+            sent = sendPrompt(send, sentContent, ready.attachmentIds);
+        } catch {
+            setNotice("Could not send this message.");
+            return;
+        }
         setNotice(undefined);
         messageAll.clearReport();
         setText("");
         setRecall(undefined);
-        lastSent.current = { ...sendPrompt(send, sentContent, ready.attachmentIds), hasDiffComments: sentComments.length > 0 };
+        lastSent.current = {
+            ...sent,
+            hasDiffComments: sentComments.length > 0,
+            hasPaneContexts: contextItems.length > 0 || pendingFirst.current?.hasPaneContexts === true,
+        };
         history.remember(lastSent.current);
+        const sentContextIds = new Set(contextItems.map((item) => item.id));
+        setContextItems((current) => current.filter((item) => !sentContextIds.has(item.id)));
         removeDiffComments(agentId, sentComments.map((comment) => comment.id));
         pendingFirst.current = undefined;
         clear();
         setPageCaptures([]);
         selected.clear();
-        attachmentCount.current = 0;
+        attachmentCount.current = Math.max(0, attachmentCount.current - images.length - selected.files.length - contextItems.length);
         finishCaptureHandoff();
     };
 
@@ -510,6 +544,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
                 move={{ onMove: move.run, disabled: move.moving }}
             />
             <ImageChips chips={chips} onRemove={(key) => { remove(key); selected.remove(key); }} />
+            <PaneContextChips items={contextItems} onRemove={(id) => setContextItems((current) => current.filter((item) => item.id !== id))} />
             <DiffCommentChips sessionId={agentId} comments={comments} />
             {pageCaptures.length === 0 ? null : (
                 <div className="context-chips attached">

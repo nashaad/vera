@@ -59,7 +59,7 @@ export function RouterProvider({ commands, layoutDispatch, loaded, workbench, re
         initialized.current = true;
         restored.current = restoredSessionId;
     }
-    const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot, chatTabs.snapshot);
     const rightAllowed = useRef(rightPaneAllowed(workbench));
     rightAllowed.current = rightPaneAllowed(workbench);
     const [pending, setPending] = useState<WorkbenchAction | undefined>();

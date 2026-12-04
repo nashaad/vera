@@ -11,7 +11,7 @@ import { PluginsPage } from "./PluginsPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
-import type { Route } from "./routes.ts";
+import type { HomeRoute, Route } from "./routes.ts";
 import { SearchPage } from "./SearchPage.tsx";
 import { SessionPage } from "./SessionPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
@@ -30,9 +30,11 @@ export function MainPage({ route, platform, renderContent = true }: MainPageProp
     useTrackFinished();
     const owner = useSyncExternalStore(subscribeDraftCaptureOwner, draftCaptureOwner);
     const ownerVisible = route.kind === "home" && (owner === undefined || route.folder === owner.folder);
-    const draftRoute = owner?.draftRoute ?? (route.kind === "home" && ownerVisible ? route : undefined);
-    const showHome = route.kind === "home" || owner !== undefined;
-    const folder = owner === undefined ? (route.kind === "home" ? route.folder : undefined) : owner.folder;
+    const previousHome = useRef<HomeRoute | undefined>(undefined);
+    if (route.kind === "home" && ownerVisible) previousHome.current = route;
+    const draftRoute = owner?.draftRoute ?? previousHome.current;
+    const showHome = previousHome.current !== undefined || owner !== undefined;
+    const folder = owner === undefined ? draftRoute?.folder : owner.folder;
     return <>
         {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
         {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} />}

@@ -25,12 +25,28 @@ const ALLOWED_ROOTS = new Set([
     "extensions",
     "go",
     "index.ts",
+    "node_modules",
     "npm-shrinkwrap.json",
     "package.json",
     "packages",
     "src",
     "tsconfig.json",
 ]);
+
+const BUNDLED_PACKAGES = ["@corvines/markdown-editor"];
+const BUNDLED_FILES = ["src", "package.json", "LICENSE"];
+
+function bundledEntryAllowed(relative: string): boolean {
+    for (const name of BUNDLED_PACKAGES) {
+        const prefix = `node_modules/${name}`;
+        if (`${prefix}/`.startsWith(relative)) return true;
+        if (!relative.startsWith(`${prefix}/`)) continue;
+        const rest = relative.slice(prefix.length + 1).split("/").filter(Boolean);
+        if (rest[0] === "src") return true;
+        return rest.length === 1 && BUNDLED_FILES.includes(rest[0]!);
+    }
+    return false;
+}
 
 const GUARD_PATHS = ["darwin", "linux"].flatMap((platform) =>
     ["arm64", "x64"].map((arch) => sidecarGuardRelativePath(platform, arch)));
@@ -79,13 +95,26 @@ for (const entry of entries) {
     if (root === "go" && !GUARD_ENTRIES.has(relative.replace(/\/$/, ""))) {
         fail(`unexpected package entry: ${relative}`);
     }
+    if (root === "node_modules" && !bundledEntryAllowed(relative)) {
+        fail(`unexpected bundled entry: ${relative}`);
+    }
     if (root === "packages") {
         const parts = relative.split("/").filter(Boolean);
-        if (parts.length > 1 && parts[1] !== "arc") fail(`unexpected package entry: ${relative}`);
-        if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json") {
-            fail(`unexpected Arc package entry: ${relative}`);
+        if (parts.length > 1 && parts[1] !== "arc" && parts[1] !== "notes") fail(`unexpected package entry: ${relative}`);
+        if (parts[1] === "arc") {
+            if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json") {
+                fail(`unexpected Arc package entry: ${relative}`);
+            }
+            if (parts[2] === "package.json" && parts.length > 3) fail(`unexpected Arc package entry: ${relative}`);
         }
-        if (parts[2] === "package.json" && parts.length > 3) fail(`unexpected Arc package entry: ${relative}`);
+        if (parts[1] === "notes") {
+            if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json" && parts[2] !== "LICENSE") {
+                fail(`unexpected Notes package entry: ${relative}`);
+            }
+            if ((parts[2] === "package.json" || parts[2] === "LICENSE") && parts.length > 3) {
+                fail(`unexpected Notes package entry: ${relative}`);
+            }
+        }
     }
 }
 
@@ -108,6 +137,11 @@ try {
         "packages/arc/src/operation-names.ts",
         "packages/arc/src/operations.ts",
         "packages/arc/src/value-validation.ts",
+        ...BUNDLED_PACKAGES.flatMap((name) => [
+            `node_modules/${name}/package.json`,
+            `node_modules/${name}/src/index.ts`,
+            `node_modules/${name}/LICENSE`,
+        ]),
     ]) {
         let stat: ReturnType<typeof statSync>;
         try {
@@ -127,6 +161,7 @@ try {
         bin?: Record<string, string>;
         repository?: { type?: string; url?: string };
         dependencies?: Record<string, string>;
+        bundleDependencies?: string[];
         engines?: Record<string, string>;
         os?: string[];
         cpu?: string[];
@@ -149,6 +184,20 @@ try {
     if (metadata.dependencies === undefined || Object.keys(metadata.dependencies).length === 0) {
         fail("runtime dependencies are missing");
     }
+    if (JSON.stringify(metadata.bundleDependencies) !== JSON.stringify(BUNDLED_PACKAGES)) {
+        fail("bundled dependencies do not match the bundled packages");
+    }
+    for (const name of BUNDLED_PACKAGES) {
+        const bundledManifest = JSON.parse(readFileSync(join(root, "node_modules", name, "package.json"), "utf8")) as {
+            version?: string;
+            dependencies?: unknown;
+            peerDependencies?: unknown;
+        };
+        if (bundledManifest.version !== metadata.dependencies[name]) fail(`bundled package version does not match: ${name}`);
+        if (bundledManifest.dependencies !== undefined || bundledManifest.peerDependencies !== undefined) {
+            fail(`bundled package declares its own dependencies: ${name}`);
+        }
+    }
     for (const [name, version] of Object.entries(metadata.dependencies)) {
         if (!STABLE_VERSION.test(version)) fail(`dependency is not exact registry semver: ${name}@${version}`);
     }
@@ -164,6 +213,7 @@ try {
             version?: string;
             resolved?: string;
             integrity?: string;
+            inBundle?: boolean;
             dependencies?: Record<string, string>;
         }>;
     };
@@ -188,6 +238,14 @@ try {
     for (const [path, locked] of Object.entries(shrinkwrap.packages)) {
         if (path === "") continue;
         if (!path.startsWith("node_modules/")) fail(`unexpected shrinkwrap package path: ${path}`);
+        const bundledPackage = BUNDLED_PACKAGES.includes(path.slice("node_modules/".length));
+        if ((locked.inBundle === true) !== bundledPackage) fail(`unexpected bundle state at ${path}`);
+        if (bundledPackage) {
+            if (locked.version !== metadata.dependencies[path.slice("node_modules/".length)]) {
+                fail(`bundled shrinkwrap version does not match at ${path}`);
+            }
+            continue;
+        }
         if (locked.version !== undefined && !STABLE_VERSION.test(locked.version)) {
             fail(`non-registry shrinkwrap version at ${path}: ${locked.version}`);
         }

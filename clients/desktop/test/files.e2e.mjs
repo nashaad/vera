@@ -164,7 +164,7 @@ try {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
     }, many);
     await page.getByRole("button", { name: "Attach files" }).click();
-    await page.waitForSelector('text=A message can have up to 8 files.');
+    await page.waitForSelector('text=A message can have up to 8 attachments.');
     if (await page.locator(".chip-file").count() !== 8) throw new Error("The file limit did not keep eight chips.");
     while (await page.locator(".chip-file").count() > 0) await page.locator(".chip-file .chip-x").first().click();
     await app.evaluate(({ dialog }, file) => {

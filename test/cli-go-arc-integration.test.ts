@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -81,7 +82,9 @@ test.skipIf(process.platform === "win32")("@core Go Arc matches the TypeScript c
             if (!identity) await Bun.sleep(25);
         } while (!identity && Date.now() < deadline);
         if (!identity?.build_id) throw new Error("Host did not publish its identity");
-        const lock = JSON.parse(await readFile(join(home, "runtime", "host.json"), "utf8"));
+        const lockPath = join(home, "runtime", "host.json");
+        while (!existsSync(lockPath) && Date.now() < deadline) await Bun.sleep(25);
+        const lock = JSON.parse(await readFile(lockPath, "utf8"));
         expect(lock.build_id).toBe(identity.build_id);
         const manifest = { layout_version: 1, product_version: "test", source_revision: "test", build_id: identity.build_id, protocol_version: 37, platform: process.platform, arch: process.arch, asset_digest: "sha256:test", built_at: "2026-12-02T00:00:00Z", artifacts: ["cli", "tui", "host", "worker", "annex", "annex_assets", "builtins"] };
         await writeFile(join(release, "manifest.json"), JSON.stringify(manifest));

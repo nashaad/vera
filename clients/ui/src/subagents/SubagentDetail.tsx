@@ -3,6 +3,7 @@ import { useRouter } from "../pages/router.tsx";
 import { sessionPlace } from "../pages/routes.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
 import { QueueStrip } from "../session/QueueStrip.tsx";
+import { conversationPaneSnapshot, hasConversationPaneMessages } from "../session/pane-snapshot.ts";
 import { SessionIconView } from "../session/SessionIcon.tsx";
 import { RequestCards } from "../session/RequestCards.tsx";
 import { SubagentTranscript } from "../session/SubagentTranscript.tsx";
@@ -11,6 +12,7 @@ import { useSessionWatch } from "../session/useSessionWatch.ts";
 import { useStopSubagent } from "../session/useStopSubagent.ts";
 import { releaseQueuedCommand } from "../session/wire.ts";
 import { useViewEnvironment } from "../views/env.tsx";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { subagentsTab } from "./store.ts";
 import { SubagentMessageBox } from "./SubagentMessageBox.tsx";
 
@@ -36,6 +38,9 @@ function DetailBody({ session, childId }: { readonly session: ActiveSession; rea
     const status = row?.status ?? watch.status;
     const running = row === undefined ? watch.status !== "idle" : isRunningRow(row);
     const failure = failures[childId];
+    usePaneContextProvider(hasConversationPaneMessages(watch.history, watch.live)
+        ? () => conversationPaneSnapshot(title, watch.history, watch.live)
+        : undefined);
 
     const goTo = (): void => {
         router.navigate({ kind: "session", agentId: childId, title, ...(row === undefined ? {} : sessionPlace(row.workspace, row.chat)) });

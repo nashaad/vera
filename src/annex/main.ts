@@ -101,6 +101,8 @@ export async function runAnnexEntrypoint(): Promise<void> {
         Bun.argv.slice(2),
     );
     process.env.VERA_HOME = home;
+    const extensionCallCredential = process.env.VERA_ANNEX_EXTENSION_CREDENTIAL;
+    delete process.env.VERA_ANNEX_EXTENSION_CREDENTIAL;
     const paths = annexPathsFromHome(home);
     try {
         const server = await startAnnexServer({
@@ -113,6 +115,7 @@ export async function runAnnexEntrypoint(): Promise<void> {
             anyPortIfBusy,
             extensionDirectories: extensions,
             ...(hostSocket === undefined ? {} : { hostSocketPath: hostSocket }),
+            ...(extensionCallCredential === undefined ? {} : { extensionCallCredential }),
             ...(assets === undefined ? {} : { webRoot: assets }),
         });
         process.stdout.write(`${server.url}\n`);

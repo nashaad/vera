@@ -360,6 +360,8 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(main.files, "extension-install")).toEqual(["extension-install/task-protocol.ts"]);
     expect(inDesktop(main.files, "plugin-install")).toEqual(["plugin-install/task-protocol.ts"]);
     expect(inDesktop(main.files, "extension-catalog")).toEqual(["extension-catalog/task-protocol.ts"]);
+    expect(inDesktop(main.files, "annex-file-save")).toEqual(["annex-file-save/task-protocol.ts"]);
+    expect(main.files).not.toContain(join(DESKTOP_SOURCE, "annex-file-transfer.ts"));
     expect(inDesktop(main.files, "update")).toEqual(["update/task-protocol.ts"]);
     expect(inDesktop(main.files, "git")).toEqual(["git/task-protocol.ts"]);
     expect(main.files).not.toContain(join(REPOSITORY, "clients", "shared", "updates.ts"));
@@ -402,6 +404,14 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inImporter(catalog.files)).toEqual([]);
     expect(catalog.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
     expect(catalog.packages.has("electron")).toBe(false);
+    const annexSave = reachable(join(DESKTOP_SOURCE, "annex-file-save", "worker.ts"));
+    for (const file of ["annex-file-save/task-protocol.ts", "annex-file-save/run-task.ts", "annex-file-save/worker.ts"]) {
+        expect(inDesktop(annexSave.files, "annex-file-save")).toContain(file);
+    }
+    expect(annexSave.files).toContain(join(DESKTOP_SOURCE, "annex-file-transfer.ts"));
+    expect(annexSave.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
+    expect(annexSave.packages.has("electron")).toBe(false);
+
     const git = reachable(join(DESKTOP_SOURCE, "git", "worker.ts"));
     for (const file of ["git/run-task.ts", "git/worker.ts"]) expect(inDesktop(git.files, "git")).toContain(file);
     expect(git.files).toContain(join(REPOSITORY, "clients", "shared", "git-changes.ts"));
@@ -417,7 +427,7 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(update.files, "model-assignments")).toEqual([]);
     expect(inImporter(update.files)).toEqual([]);
     expect(update.packages.has("electron")).toBe(false);
-    for (const worker of [themes, assignments, install, plugins, catalog, update, git]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
+    for (const worker of [themes, assignments, install, plugins, catalog, annexSave, update, git]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
 });
 
 function sourcesUnder(directory: string): string[] {

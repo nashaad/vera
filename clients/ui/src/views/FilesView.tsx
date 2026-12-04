@@ -14,6 +14,8 @@ import type { FileTreeDirectoryHandle, FileTreeSearchMode } from "@pierre/trees"
 import { Sash } from "../workbench/Sash.tsx";
 import { ViewWindowFillButton } from "../workbench/WindowFillButton.tsx";
 import { CORE_VIEWS } from "../registry/core.ts";
+import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { filePaneContext } from "./pane-context-snapshot.ts";
 import { useViewMenu } from "../workbench/view-menu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
@@ -22,6 +24,7 @@ import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
 import { pathUnder } from "./files.ts";
 import { filesSource, type FolderFilesSource } from "./files-source.ts";
 import { FileTabsBar } from "./FileTabsBar.tsx";
+import { registerFocusedTabClose } from "../commands/focused-tab-close.ts";
 import { CompareWithDiskSheet, CloseDirtyFilesSheet } from "./FileDraftSheets.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { runTreeAction, treeActionEntries } from "../session/tree-actions.ts";
@@ -110,6 +113,8 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
     const [findRequest, setFindRequest] = useState(0);
     const [reloadVersion, setReloadVersion] = useState(0);
     const split = useRef<HTMLDivElement>(null);
+    const root = useRef<HTMLDivElement>(null);
+    const closeActive = useRef<() => boolean>(() => false);
     const requests = useRef(0);
     const saveActive = useRef<() => void>(() => {});
     const savingShortcut = useRef<string | undefined>(undefined);
@@ -153,6 +158,13 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
     const opened = fileTabs.activePath ?? undefined;
     const openedTab = fileTabs.tabs.find((tab) => tab.path === opened);
     const openedDraft = opened === undefined ? undefined : draftText(draftSession, opened);
+    usePaneContextProvider(opened === undefined ? undefined : () => {
+        const tabs = fileTabsSnapshot(draftSession);
+        const path = tabs.activePath;
+        if (path === null) return undefined;
+        const tab = tabs.tabs.find((entry) => entry.path === path);
+        return filePaneContext(path, tab !== undefined && fileTabDirty(tab));
+    });
     const onCleanDisk = useCallback((read: Extract<FileEditRead, { readonly ok: true }>) => {
         if (opened !== undefined) advanceCleanDraft(draftSession, opened, read);
     }, [draftSession, opened]);
@@ -221,6 +233,21 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
         finishClose([path]);
     };
 
+    // While a prompt is open the key does nothing; closing the focused editor would drop focus, so the root keeps it.
+    closeActive.current = () => {
+        if (closing !== undefined || compare !== undefined) return true;
+        const path = tabsRef.current.activePath;
+        if (path === null || path === undefined) return false;
+        closeTab(path);
+        root.current?.focus({ preventScroll: true });
+        return true;
+    };
+
+    useEffect(() => {
+        const element = root.current;
+        return element === null ? undefined : registerFocusedTabClose(element, () => closeActive.current());
+    }, []);
+
     const closeAll = (): void => {
         closeAllDraftTabs(draftSession);
         setTarget(undefined);
@@ -274,7 +301,7 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
         setCollapseVersion((version) => version + 1);
     };
     return (
-        <div className="files-view" data-preview={opened !== undefined}>
+        <div className="files-view" data-preview={opened !== undefined} ref={root} tabIndex={-1}>
             <FileTabsBar
                 tabs={fileTabs.tabs}
                 activePath={fileTabs.activePath}

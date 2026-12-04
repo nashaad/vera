@@ -1,7 +1,9 @@
+import { buildNotesPage } from "./notes-page.ts";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
+import { pruneWorkspaceDevelopmentDependencies } from "./dependencies.ts";
 import { packedAnnexRoot } from "./layout.ts";
 import { verifyArcRuntime } from "./verify.ts";
 import { writeSelfContainedWrappers } from "./wrappers.ts";
@@ -15,6 +17,12 @@ const RUNTIME_ENTRIES = [
     "config",
     "docs",
     "extensions",
+    "packages/notes/src",
+    "packages/notes/package.json",
+    "packages/notes/LICENSE",
+    "packages/markdown-editor/src",
+    "packages/markdown-editor/package.json",
+    "packages/markdown-editor/LICENSE",
     "src",
     "index.ts",
     "package.json",
@@ -40,6 +48,7 @@ export async function assembleRunnableRelease(
         );
     }
     copyRuntimeEntries(releaseRoot, sourceRoot, platform);
+    buildNotesPage(sourceRoot, join(releaseRoot, "extensions", "notes", "editor.html"));
     // docs/site is the website build project, not reading material.
     rmSync(join(releaseRoot, "docs", "site"), { recursive: true, force: true });
     for (const entry of ARC_RUNTIME_ENTRIES) {
@@ -64,6 +73,14 @@ export async function assembleRunnableRelease(
     if (platform === "win32") copyWindowsModules(modules, join(releaseRoot, "node_modules"));
     else
     copyInto(modules, join(releaseRoot, "node_modules"));
+    // An isolated install links the editor's dependencies only from its own node_modules.
+    const editorModules = join(sourceRoot, "packages", "markdown-editor", "node_modules");
+    if (existsSync(editorModules)) {
+        const to = join(releaseRoot, "packages", "markdown-editor", "node_modules");
+        if (platform === "win32") copyWindowsInto(editorModules, to);
+        else copyInto(editorModules, to);
+    }
+    pruneWorkspaceDevelopmentDependencies(sourceRoot, releaseRoot);
     const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
     const parserSource = readFileSync(parserWorker, "utf8");
     if (!parserSource.includes('"web-tree-sitter/tree-sitter.wasm"')) {
@@ -170,5 +187,5 @@ function copyInto(from: string, to: string): void {
         stderr: "pipe",
     });
     if (copied.exitCode === 0) return;
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }

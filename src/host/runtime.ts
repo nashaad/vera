@@ -1,6 +1,7 @@
 import { selectOnboardingModel } from "../providers/select-onboarding-model.ts";
 import { createProviderSignInService } from "../providers/provider-sign-in.ts";
 import { accessSync, constants, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join, resolve, basename } from "node:path";
 import { configuredModelAssignments as modelOperationAssignments } from "../config.ts";
 import { derivedModelName } from "../config/model-catalog.ts";
@@ -1356,6 +1357,7 @@ async function startHostRuntime(
         catalogRefreshes = fetched.then(() => undefined, () => undefined);
     };
 
+    const annexCredential = randomBytes(32).toString("base64url");
     let server!: HostServer;
     let annex: AnnexProcess | undefined;
     let annexUnavailable: string | undefined;
@@ -1533,6 +1535,13 @@ async function startHostRuntime(
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                annexExtensionCalls: {
+                    credential: annexCredential,
+                    handle: (callerId, extensionId, name, payload, signal) =>
+                        extensions.callAnnexRequest(callerId, extensionId, name, payload, signal),
+                    handlePageRequest: (extensionId, pageId, name, payload, signal) =>
+                        extensions.handlePageRequest(extensionId, pageId, name, payload, signal),
+                },
                 readWorkerHealth: () => inProcessWorker?.workerHealth?.() ?? [],
                 messageSessions: async (request) => {
                     const { MESSAGE_ALL_SOURCE, messageSessions } = await import("./message-sessions.ts");
@@ -1825,6 +1834,7 @@ async function startHostRuntime(
             annex = await startAnnexProcess({
                 home,
                 hostSocketPath: server.socketPath,
+                extensionCallCredential: annexCredential,
                 extensionDirectories: [
                     ...new Set(
                         extensions.contributions().pages().map(

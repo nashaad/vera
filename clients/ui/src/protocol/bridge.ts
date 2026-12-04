@@ -1,5 +1,14 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
+import type {
+    ArtifactListResult,
+    NotesPinRequest,
+    NotesPinResult,
+    NotesPreviewResult,
+    NotesSearchRequest,
+    NotesSearchResult,
+    ScheduleListResult,
+} from "./palette-sources.ts";
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
@@ -299,6 +308,7 @@ export interface AnnexPage {
     readonly path: string;
     // The extension that adds the page; Vera's own pages have none.
     readonly extensionId?: string;
+    readonly pageId?: string;
     readonly about?: string;
     // True when the extension gave the page its own pane.
     readonly pane?: true;
@@ -423,6 +433,12 @@ export interface DesktopBridge {
     assignToAll(provider: string, model: string): Promise<AssignAllResult>;
     // Searches what was said in the home's sessions; titles are not searched.
     searchSessions(request: SessionSearchRequest): Promise<SessionSearchResult>;
+    // The palette's other tabs. Notes and Artifacts go through the annex, Scheduled through the host.
+    searchNotes(request: NotesSearchRequest): Promise<NotesSearchResult>;
+    previewNote(id: string): Promise<NotesPreviewResult>;
+    pinNotesSearch(request: NotesPinRequest): Promise<NotesPinResult>;
+    listArtifacts(): Promise<ArtifactListResult>;
+    listSchedules(): Promise<ScheduleListResult>;
     // Extensions the host tried to load at start and could not.
     readExtensionFailures(): Promise<ExtensionFailuresResult>;
     // The agents a session created in a folder would offer, or in a chat when there is no folder.
@@ -439,6 +455,10 @@ export interface DesktopBridge {
     runStorageCleanup(area: StorageCleanupArea, maxAgeDays: number): Promise<StorageCleaned>;
     // The host's annex address and the pages it serves.
     readAnnexPages(): Promise<AnnexPagesResult>;
+    verifyAnnexFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
+    beginAnnexFileSave(frameName: string, pagePath: string, name: string, bounds: { x: number; y: number; width: number; height: number }, focused: boolean): Promise<string | undefined>;
+    completeAnnexFileSave(ticket: string, url: string): Promise<void>;
+    cancelAnnexFileSave(ticket: string): Promise<void>;
     // Opens an annex path in the system browser; false when there is no annex to open it on.
     openAnnexPage(path: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;

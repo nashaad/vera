@@ -7,7 +7,7 @@ import { NO_WEB_PAGE_ERROR, type BrowserCdp } from "../../clients/desktop/src/br
 import type { BrowserPane } from "../../clients/desktop/src/browser/pane.ts";
 import { HANDOFF_BUSY, HANDOFF_CANCELLED, HANDOFF_DONE, HANDOFF_SKIPPED } from "../../extensions/builtin-browser/handoff.ts";
 import type { requestExtensionThroughHost } from "../../src/host/extension-request-client.ts";
-import type { JsonValue } from "../../src/sdk/hooks.ts";
+import type { JsonValue } from "../../src/sdk/json.ts";
 
 function pageTrial() {
     const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false });

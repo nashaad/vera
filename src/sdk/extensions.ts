@@ -115,15 +115,33 @@ export interface VeraExtensionSearch {
     providers(): readonly VeraSearchProvider[];
 }
 
+export interface VeraExtensionHostRequestOrigin {
+    readonly kind: "host" | "host-extension" | "annex-page-server";
+}
+
+export interface VeraExtensionPageRequestOrigin {
+    readonly kind: "extension-page";
+    readonly extensionId: string;
+    readonly pageId: string;
+}
+
+export type VeraExtensionRequestOrigin = VeraExtensionHostRequestOrigin | VeraExtensionPageRequestOrigin;
+
+export interface VeraExtensionRequestContext {
+    readonly signal: AbortSignal;
+    readonly origin: VeraExtensionRequestOrigin;
+    readonly caller?: string;
+}
+
 export type VeraExtensionRequestHandler = (
     payload: JsonValue,
-    context: { readonly signal: AbortSignal },
+    context: VeraExtensionRequestContext,
 ) => JsonValue | Promise<JsonValue>;
 
-/** Answers `vera.host.request` calls from this extension's own client code. */
 export interface VeraExtensionRequests {
     /** Needs `requests.handle`. Register during activation. */
     handle(name: string, handler: VeraExtensionRequestHandler): VeraExtensionDisposer;
+    call(extensionId: string, name: string, payload?: JsonValue, signal?: AbortSignal): Promise<JsonValue>;
 }
 
 /**

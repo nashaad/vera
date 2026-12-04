@@ -68,6 +68,7 @@ async function startWithCrow(hostSocketPath?: string): Promise<string> {
         sessionDirectory: tempDir("vera-annex-sessions-"),
         webRoot,
         extensionDirectories: [crowExtension()],
+        extensionCallCredential: "proof",
         ...(hostSocketPath === undefined ? {} : { hostSocketPath }),
     });
     servers.push(server);
@@ -129,8 +130,10 @@ test("a page server reaches its own extension's host handlers, and fails plainly
         const answer = await (await fetch(`${linked}x/acme.crow/loot/api/relay`)).json();
         expect(answer).toEqual({ value: { counted: 3 } });
         expect(requests).toEqual([{
-            type: "extension_request",
+            type: "extension_page_request",
+            credential: "proof",
             extensionId: "acme.crow",
+            pageId: "loot",
             name: "count",
             payload: { gold: 3 },
         }]);

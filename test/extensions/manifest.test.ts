@@ -34,9 +34,17 @@ test("an extension manifest declares one runtime entrypoint", () => {
             "commands.register",
             "models.complete",
         ],
+        openRequests: [],
         contributes: { watches: [], sidecars: [], skills: [], pages: [] },
         unreviewedTools: [],
     });
+});
+
+test("a manifest validates open request names", () => {
+    expect(parseExtensionManifest(validManifest({ open_requests: ["read-note", "a"] }))?.openRequests).toEqual(["read-note", "a"]);
+    for (const value of ["read-note", ["read_note"], ["Read"], ["a", "a"], ["a".repeat(65)], [7]]) {
+        expect(parseExtensionManifest(validManifest({ open_requests: value }))).toBeUndefined();
+    }
 });
 
 test("a manifest lists the tools that may skip review", () => {

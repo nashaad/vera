@@ -17,7 +17,7 @@ export async function smokeReleaseImage(releaseRoot: string): Promise<string> {
             symlinkSync(join(release, name), join(scratch, name), "junction");
         }
         const dispatcher = readFileSync(join(sourceRoot, "scripts", "release-role-entry.ts"), "utf8")
-            .replace(/(["'])\.\.\/(src|clients)\/([^"']+)\1/g, (_match, _quote, directory: string, path: string) =>
+            .replace(/(["'])\.\.\/(src|clients|extensions)\/([^"']+)\1/g, (_match, _quote, directory: string, path: string) =>
                 JSON.stringify(join(sourceRoot, directory, ...path.split("/")))
             );
         const marker = "    default:";

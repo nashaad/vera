@@ -11,16 +11,16 @@ interface PageViewProps extends ViewProps {
 }
 
 // One tab of an extension page's own pane: the Browser's frame, held to that one page.
-export function PageView({ path }: PageViewProps) {
+export function PageView({ path, visible }: PageViewProps) {
     const shown = usePageTabPath(usePaneTab());
-    return <PageFrame path={path} {...(shown === undefined ? {} : { shown })} />;
+    return <PageFrame path={path} visible={visible} {...(shown === undefined ? {} : { shown })} />;
 }
 
-export function GenericPageView() {
+export function GenericPageView({ visible }: ViewProps) {
     const shown = usePageTabPath(usePaneTab());
-    const { annex } = usePageLinks();
-    const page = shown === undefined ? undefined : pageAt(shown, annex?.pages ?? []);
+    const { annex, retainedAnnex } = usePageLinks();
+    const page = shown === undefined ? undefined : pageAt(shown, (annex ?? retainedAnnex)?.pages ?? []);
     usePublishTabTitle(shown === undefined ? undefined : page?.label ?? shown);
     if (shown === undefined) return null;
-    return <PageFrame path={page?.path ?? shown.replace(/[?#].*$/, "")} shown={shown} allowUnlisted />;
+    return <PageFrame path={page?.path ?? shown.replace(/[?#].*$/, "")} shown={shown} visible={visible} allowUnlisted />;
 }
