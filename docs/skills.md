@@ -28,6 +28,12 @@ unless the skill [requires an explicit command](#require-an-explicit-command).
 If a name conflicts with an existing slash command, the existing command wins
 and Vera reports the collision. Rename the skill to expose its command.
 
+## Work with Arc
+
+The bundled `/arc` skill helps Vera find, file and work Arc tasks. Ask Vera to
+work with Arc or invoke `/arc` directly. The skill keeps the task and its
+comments current as work changes. See [Arc](arc.md).
+
 ## Create a skill with Vera
 
 Use `/create-skill` to describe a recurring job. Vera drafts the skill and any

@@ -10,14 +10,23 @@ test("release runtime copies bundled agents beside bundled skills", async () => 
     try {
         const source = join(root, "source");
         const release = join(root, "release with spaces");
-        for (const directory of ["clients", "config", "docs", "extensions", "src/agents/bundled", "src/skills/bundled"]) {
+        for (const directory of [
+            "clients", "config", "docs", "extensions", "packages/notes/src",
+            "packages/markdown-editor/src", "src/agents/bundled", "src/skills/bundled",
+        ]) {
             await mkdir(join(source, directory), { recursive: true });
         }
-        for (const file of ["index.ts", "package.json", "tsconfig.json", "bunfig.toml"]) {
+        for (const file of [
+            "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
+            "packages/notes/package.json", "packages/notes/LICENSE",
+            "packages/markdown-editor/package.json", "packages/markdown-editor/LICENSE",
+        ]) {
             await writeFile(join(source, file), "");
         }
         await writeFile(join(source, "src/agents/bundled/explorer.md"), "agent definition");
         await writeFile(join(source, "src/skills/bundled/skill.md"), "skill definition");
+        const arc = join(import.meta.dir, "../../src/skills/bundled/arc");
+        await cp(arc, join(source, "src/skills/bundled/arc"), { recursive: true });
 
         copyRuntimeEntries(release, source);
 
@@ -25,6 +34,8 @@ test("release runtime copies bundled agents beside bundled skills", async () => 
             .toBe("agent definition");
         expect(await readFile(join(release, "src/skills/bundled/skill.md"), "utf8"))
             .toBe("skill definition");
+        expect(await readFile(join(release, "src/skills/bundled/arc/SKILL.md"), "utf8"))
+            .toBe(await readFile(join(arc, "SKILL.md"), "utf8"));
     } finally {
         await rm(root, { recursive: true, force: true });
     }
