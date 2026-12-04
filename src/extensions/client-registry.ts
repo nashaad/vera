@@ -1,8 +1,10 @@
+import { formatBuildFailure } from "../release/build-diagnostics.ts";
 import { isCompiledRelease, runtimePath } from "../release/runtime-path.ts";
+import { resolveOpenTuiExport } from "../release/opentui-path.ts";
 import { extensionStorage } from "./storage.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 import { inferReasoningSelection } from "../model/reasoning-effort.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
@@ -2314,13 +2316,14 @@ async function importFreshClientExtension(
     entrypointPath: string,
 ): Promise<unknown> {
     const tuiModule = isCompiledRelease()
-        ? pathToFileURL(join(dirname(process.execPath), "node_modules", "@opentui", "core", "index.js")).href
+        ? pathToFileURL(resolveOpenTuiExport(dirname(process.execPath), ".")).href
         : import.meta.resolve("@opentui/core");
     const build = await Bun.build({
         entrypoints: [entrypointPath],
         target: "bun",
         format: "esm",
         sourcemap: "inline",
+        throw: false,
         external: [tuiModule],
         plugins: [{
             name: "vera-client-sdk",
@@ -2348,9 +2351,7 @@ async function importFreshClientExtension(
         }],
     });
     if (!build.success) {
-        throw new Error(
-            `Client extension build failed: ${build.logs.map(String).join("; ")}`,
-        );
+        throw new Error(formatBuildFailure("Client extension build failed", build.logs));
     }
     const output = build.outputs[0];
     if (output === undefined) {

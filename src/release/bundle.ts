@@ -1,7 +1,9 @@
 import { accessSync, constants, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { buildWithDiagnostics } from "./build-diagnostics.ts";
+import { resolveOpenTuiExport, type OpenTuiExport } from "./opentui-path.ts";
 
 export const RELEASE_EXECUTABLE_NAME = "vera-bin";
 
@@ -33,7 +35,7 @@ export function rewriteTrashSource(source: string, path: string): string {
 }
 
 export function requireReleaseLoads(loaded: ReadonlySet<string>): void {
-    for (const name of ["opentui:index.bun.js", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"]) {
+    for (const name of ["opentui:@opentui/core", "sharp:sharp.mjs", "sharp:utility.mjs", "trash:macos.js", "trash:windows.js"]) {
         if (!loaded.has(name)) throw new Error(`Release bundle did not load ${name}`);
     }
 }
@@ -56,13 +58,19 @@ export async function bundleRelease(releaseRoot: string, sourceRoot: string, ent
     const fullRelease = entrypoint === join(sourceRoot, "scripts", "release-role-entry.ts");
     if (fullRelease) requireSeccompHelper(releaseRoot, process.platform, process.arch);
     const loaded = new Set<string>();
-    const tuiPackage = join(sourceRoot, "node_modules", "@opentui", "core");
     const transpiler = new Bun.Transpiler({ loader: "js" });
-    const tuiExports = {
-        "index.bun.js": transpiler.scan(readFileSync(join(tuiPackage, "index.bun.js"), "utf8")).exports,
-        "testing.bun.js": transpiler.scan(readFileSync(join(tuiPackage, "testing.bun.js"), "utf8")).exports,
-    };
-    for (const [name, exports] of Object.entries(tuiExports)) requireOpenTuiExports(exports, join(tuiPackage, name));
+    const tuiSubpaths = new Map<string, OpenTuiExport>([
+        ["@opentui/core", "."],
+        ["@opentui/core/testing", "./testing"],
+    ]);
+    const tuiExports = new Map<string, readonly string[]>();
+    for (const [specifier, subpath] of tuiSubpaths) {
+        const path = resolveOpenTuiExport(sourceRoot, subpath);
+        const exports = transpiler.scan(readFileSync(path, "utf8")).exports;
+        requireOpenTuiExports(exports, path);
+        tuiExports.set(specifier, exports);
+    }
+    const tuiResolverPath = fileURLToPath(import.meta.resolve("./opentui-path.ts"));
     await buildWithDiagnostics({
         entrypoints: [entrypoint],
         root: sourceRoot,
@@ -75,14 +83,18 @@ export async function bundleRelease(releaseRoot: string, sourceRoot: string, ent
             name: "opentui-release-path",
             setup(builder) {
                 builder.onResolve({ filter: /^@opentui\/core(?:\/testing)?$/ }, (args) => ({
-                    path: args.path.endsWith("/testing") ? "testing.bun.js" : "index.bun.js",
+                    path: args.path,
                     namespace: "release-opentui",
                 }));
                 builder.onLoad({ filter: /.*/, namespace: "release-opentui" }, (args) => {
+                    const exports = tuiExports.get(args.path);
+                    const subpath = tuiSubpaths.get(args.path);
+                    if (exports === undefined || subpath === undefined) throw new Error(`Unexpected OpenTUI import: ${args.path}`);
                     loaded.add(`opentui:${args.path}`);
                     return {
-                        contents: `const core = await import(require("node:url").pathToFileURL(require("node:path").join(require("node:path").dirname(process.execPath), "node_modules", "@opentui", "core", ${JSON.stringify(args.path)})).href);\n`
-                            + tuiExports[args.path as keyof typeof tuiExports].map((name) => `export const ${name} = core.${name};`).join("\n"),
+                        contents: `import { resolveOpenTuiExport } from ${JSON.stringify(tuiResolverPath)};\n`
+                            + `const core = await import(require("node:url").pathToFileURL(resolveOpenTuiExport(require("node:path").dirname(process.execPath), ${JSON.stringify(subpath)})).href);\n`
+                            + exports.map((name) => `export const ${name} = core.${name};`).join("\n"),
                         loader: "js",
                     };
                 });

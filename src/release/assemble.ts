@@ -1,10 +1,11 @@
 import { buildNotesPage } from "./notes-page.ts";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
 import { pruneWorkspaceDevelopmentDependencies } from "./dependencies.ts";
 import { packedAnnexRoot } from "./layout.ts";
+import { resolveOpenTuiExport } from "./opentui-path.ts";
 import { verifyArcRuntime } from "./verify.ts";
 import { writeSelfContainedWrappers } from "./wrappers.ts";
 
@@ -81,13 +82,16 @@ export async function assembleRunnableRelease(
         else copyInto(editorModules, to);
     }
     pruneWorkspaceDevelopmentDependencies(sourceRoot, releaseRoot);
-    const parserWorker = join(releaseRoot, "node_modules", "@opentui", "core", "parser.worker.js");
+    const parserWorker = resolveOpenTuiExport(releaseRoot, "./parser.worker");
     const parserSource = readFileSync(parserWorker, "utf8");
     if (!parserSource.includes('"web-tree-sitter/tree-sitter.wasm"')) {
         throw new Error(`Unexpected OpenTUI parser worker at ${parserWorker}`);
     }
+    const wasmPath = relative(dirname(parserWorker), join(releaseRoot, "node_modules", "web-tree-sitter", "tree-sitter.wasm"))
+        .split(sep).join("/");
+    const wasmImport = wasmPath.startsWith(".") ? wasmPath : `./${wasmPath}`;
     writeFileSync(parserWorker, parserSource
-        .replaceAll('"web-tree-sitter/tree-sitter.wasm"', '"../../web-tree-sitter/tree-sitter.wasm"'));
+        .replaceAll('"web-tree-sitter/tree-sitter.wasm"', JSON.stringify(wasmImport)));
     const sdkPackage = join(releaseRoot, "node_modules", "vera");
     mkdirSync(sdkPackage, { recursive: true });
     if (platform === "win32") copyWindowsInto(join(releaseRoot, "src"), sdkPackage);

@@ -60,7 +60,7 @@ describe("Windows release packing", () => {
             writeFileSync(join(source, "src", "sdk", "index.ts"), "sdk");
             mkdirSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin"), { recursive: true });
             writeFileSync(join(source, "node_modules", "@vscode", "ripgrep-win32-x64", "bin", "rg.exe"), "rg");
-            writeFileSync(join(source, "node_modules", "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
+            writeOpenTuiWorker(join(source, "node_modules"));
             const bun = join(root, "bun.exe");
             writeFileSync(bun, "runtime");
             await assembleRunnableRelease(release, source, "win32", bun, "x64");
@@ -69,6 +69,8 @@ describe("Windows release packing", () => {
             expect(readFileSync(join(release, "packages", "arc", "package.json"), "utf8")).toBe("{}");
             expect(existsSync(join(release, "packages", "arc", "test"))).toBe(false);
             expect(existsSync(join(release, "packages", "other"))).toBe(false);
+            expect(readFileSync(join(release, "node_modules", "@opentui", "core", "workers", "worker-fixture.js"), "utf8"))
+                .toContain('"../../../web-tree-sitter/tree-sitter.wasm"');
             expect(existsSync(join(release, "node_modules", "@opentui", "core-win32-x64"))).toBe(true);
             expect(existsSync(join(release, "node_modules", "@opentui", "core-darwin-arm64"))).toBe(false);
             expect(existsSync(join(release, "node_modules", "@img", "sharp-win32-x64"))).toBe(true);
@@ -123,11 +125,21 @@ function windowsFixture(root: string, arch: "x64" | "arm64"): { source: string; 
     writeFileSync(join(source, "packages", "notes", "package.json"), "{}");
     writeFileSync(join(source, "packages", "markdown-editor", "package.json"), "{}");
     mkdirSync(join(modules, "@opentui", "core"), { recursive: true });
-    writeFileSync(join(modules, "@opentui", "core", "parser.worker.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
+    writeOpenTuiWorker(modules);
     mkdirSync(join(modules, "@opentui", `core-win32-${arch}`), { recursive: true });
     mkdirSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin"), { recursive: true });
     writeFileSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin", "rg.exe"), "rg");
     const bun = join(root, "bun.exe");
     writeFileSync(bun, "runtime");
     return { source, release, bun };
+}
+
+function writeOpenTuiWorker(modules: string): void {
+    const tui = join(modules, "@opentui", "core");
+    mkdirSync(join(tui, "workers"), { recursive: true });
+    writeFileSync(join(tui, "package.json"), JSON.stringify({
+        name: "@opentui/core",
+        exports: { "./parser.worker": { bun: "./workers/worker-fixture.js" } },
+    }));
+    writeFileSync(join(tui, "workers", "worker-fixture.js"), '"web-tree-sitter" "web-tree-sitter/tree-sitter.wasm"');
 }
