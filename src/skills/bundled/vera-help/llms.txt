@@ -312,7 +312,10 @@ Command hooks, BTW, Diff, and Context ship as included extensions. Their behavio
 `/btw close` closes the side conversation (`docs/included-extensions.md`).
 In the terminal, `/pair` opens a peer conversation with ask permissions (`docs/included-extensions.md`).
 In the terminal, use the right pane for side conversations and local files (`docs/included-extensions.md`).
-In the terminal, select a local text file link in the transcript to open it read-only in the right pane (`docs/included-extensions.md`).
+In the terminal, choose New BTW in the sidebar picker to start an independent read-only side conversation (`docs/included-extensions.md`).
+In the terminal, Back or the hide chevron returns focus to the main conversation without closing sidebar tabs (`docs/included-extensions.md`).
+In the terminal, ending a durable BTW tab requires confirmation and keeps its transcript (`docs/included-extensions.md`).
+In the terminal, select a local text file link or source path in an assistant reply to open it read-only in the right pane (`docs/included-extensions.md`).
 In the terminal, select an image link in the transcript to open a read-only preview tab in the right pane (`docs/included-extensions.md`).
 Side chats and file tabs reopen in their saved order, a tab that cannot reopen stays available to retry, and each side chat has its own composer (`docs/included-extensions.md`).
 In the terminal, ask to open a local file in the sidebar or use Ctrl+X then F for the sidebar picker for chats and files (`docs/keybindings.md`).

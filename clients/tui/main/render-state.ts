@@ -71,7 +71,8 @@ export function renderState(rt: TuiRuntime): void {
         || rt.reconnectBootQuestion !== undefined)
         && uiRequest?.request.type === "user_question";
     rt.statusBand.visible = !(rt.approvalView.box.visible
-        || rt.questionView.box.visible);
+        || rt.questionView.box.visible
+        || (rt.sidebar.isShown() && rt.sidebar.layout() === "sidebar"));
     rt.timelinePickerView.box.visible = uiRequest === undefined
         && rt.timelinePicker !== undefined;
     rt.requestOptionsEditorView.surface.visible = uiRequest === undefined

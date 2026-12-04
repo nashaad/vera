@@ -44,7 +44,7 @@ export function createTuiMarkdownEntry(
         marginTop,
         renderBefore() {
             if (openLink === undefined) return;
-            installTuiMarkdownLinkHandlers(this, openLink, openLocalLink);
+            installTuiMarkdownLinkHandlers(this, openLink, openLocalLink, entry.kind === "assistant");
         },
     });
 }

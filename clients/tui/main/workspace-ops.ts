@@ -232,8 +232,6 @@ export function applyWorkspaceRail(rt: TuiRuntime): void {
     rt.overlayScrim.left = 0;
     rt.overlayScrim.width = rt.renderer.width;
     rt.statusBand.left = occupied;
-    rt.homeView.surface.left = occupied;
-    rt.homeView.surface.width = Math.max(1, rt.renderer.width - occupied);
     if (
         rt.resumeOverlay.setColumns(Math.max(1, rt.renderer.width - occupied))
     ) {

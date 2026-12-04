@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { veraMachineDirectoryIn, veraProfileDirectory } from "../../src/profile-paths.ts";
 import { readRegularFileTextSync } from "../../src/store/regular-file.ts";
 import { MAX_RIGHT_PANE_TABS, type TuiRightPaneState } from "./right-pane-state.ts";
+import { INCLUDED_SIDEBAR_CHAT, isIncludedSidebarChat } from "../../src/extensions/included-sidebar-chat.ts";
 
 interface TuiPersistedRightPaneChat {
     readonly kind: "chat";
@@ -107,12 +108,13 @@ export function restoreTuiRightPaneState(state: TuiRightPaneState, layout: TuiPe
     validateLayout(layout);
     for (const tab of layout.tabs) {
         if (tab.kind === "chat") {
-            state.openChat(tab.agentId, tab.statusLabel ?? tab.mention ?? tab.agentId, {
+            const metadata = {
                 owner: tab.owner,
-                attachmentLifetime: tab.attachmentLifetime ?? "durable",
+                attachmentLifetime: tab.attachmentLifetime ?? "durable" as const,
                 mention: tab.mention,
                 statusLabel: tab.statusLabel,
-            });
+            };
+            state.openChat(tab.agentId, isIncludedSidebarChat(metadata) ? INCLUDED_SIDEBAR_CHAT.emptyTitle : tab.statusLabel ?? tab.mention ?? tab.agentId, metadata);
         } else if (tab.kind === "document") {
             state.openDocument(tab.path);
         } else {

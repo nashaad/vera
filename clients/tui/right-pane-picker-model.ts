@@ -14,6 +14,7 @@ export interface RightPanePickerInput {
     readonly subagents: readonly RightPanePickerSession[];
     readonly workspace?: string;
     readonly files: readonly string[];
+    readonly newChatAvailable?: boolean;
 }
 
 export type RightPanePickerTarget =
@@ -28,12 +29,12 @@ export interface RightPanePickerModel {
 }
 
 export function buildRightPanePicker(input: RightPanePickerInput): RightPanePickerModel {
-    const rows: VeraClientPickerRow[] = [{
-        id: "new-chat",
-        label: "+ New side chat",
-        description: "Start from this conversation",
-    }];
-    const targets = new Map<string, RightPanePickerTarget>([["new-chat", { kind: "new-chat" }]]);
+    const rows: VeraClientPickerRow[] = [];
+    const targets = new Map<string, RightPanePickerTarget>();
+    if (input.newChatAvailable !== false) {
+        rows.push({ id: "new-chat", label: "+ New BTW", description: "Read-only chat with this conversation as context" });
+        targets.set("new-chat", { kind: "new-chat" });
+    }
     const addSessions = (sessions: readonly RightPanePickerSession[], kind: "side-chat" | "subagent", heading: string): void => {
         let count = 0;
         for (const session of sessions) {

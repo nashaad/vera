@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SyntaxStyle, TextRenderable } from "@opentui/core";
+import { SyntaxStyle, TextAttributes, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 
 import { createTuiMarkdownEntry } from "../../clients/tui/markdown-entry.ts";
@@ -44,6 +44,221 @@ test("transcript links dispatch local files without changing external links", as
         expect(external).toEqual(["https://example.com"]);
     } finally {
         node?.destroy();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("assistant source mentions are underlined and open without changing other links", async () => {
+    const setup = await createTestRenderer({ width: 180, height: 12 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const external: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer,
+        "source-mentions",
+        { kind: "assistant", text: "See clients/ui/src/crow.tsx, `src/deck.ts:17`, [src/label.ts](src/target.ts), and https://example.com/src/reef.ts." },
+        style,
+        "#ffffff",
+        0,
+        false,
+        (url) => { external.push(url); },
+        (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => {
+            const spans = setup.captureSpans().lines.flatMap((line) => line.spans);
+            return ["clients/ui/src/crow.tsx", "src/deck.ts:17"].every((path) =>
+                spans.some((span) => span.text.includes(path) && (span.attributes & TextAttributes.UNDERLINE) !== 0));
+        });
+        const spans = setup.captureSpans().lines.flatMap((line) => line.spans);
+        for (const path of ["clients/ui/src/crow.tsx", "src/deck.ts:17"]) {
+            const rendered = spans.filter((span) => span.text.includes(path));
+            expect(rendered.length).toBeGreaterThan(0);
+            expect(rendered.every((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)).toBe(true);
+        }
+        const lines = setup.captureCharFrame().split("\n");
+        for (const label of ["clients/ui/src/crow.tsx", "src/deck.ts:17", "src/label.ts", "https://example.com/src/reef.ts"]) {
+            const row = lines.findIndex((line) => line.includes(label));
+            expect(row).toBeGreaterThanOrEqual(0);
+            await setup.mockMouse.click(lines[row]!.indexOf(label), row);
+        }
+        expect(local).toEqual(["clients/ui/src/crow.tsx", "src/deck.ts", "src/target.ts"]);
+        expect(external).toEqual(["https://example.com/src/reef.ts"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("backticked paths with spaces open as complete filenames", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer,
+        "source-path-with-spaces",
+        { kind: "assistant", text: "Open `src/file name.ts` and not src/other wrong.ts." },
+        style,
+        "#ffffff",
+        0,
+        false,
+        () => {},
+        (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureSpans().lines.some((line) =>
+            line.spans.some((span) => span.text.includes("src/file name.ts") && (span.attributes & TextAttributes.UNDERLINE) !== 0)));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes("src/file name.ts"));
+        await setup.mockMouse.click(lines[row]!.indexOf("src/file"), row);
+        await setup.mockMouse.click(lines[row]!.indexOf("name.ts"), row);
+        await setup.mockMouse.click(lines[row]!.indexOf("wrong.ts"), row);
+        expect(local).toEqual(["src/file name.ts", "src/file name.ts"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("a wrapped source mention remains clickable on its continuation", async () => {
+    const setup = await createTestRenderer({ width: 24, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer,
+        "wrapped-source-path",
+        { kind: "assistant", text: "See clients/ui/src/workbench/crow.tsx now." },
+        style,
+        "#ffffff",
+        0,
+        false,
+        () => {},
+        (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureCharFrame().includes("crow.tsx"));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes("crow.tsx"));
+        expect(row).toBeGreaterThan(0);
+        await setup.mockMouse.click(lines[row]!.indexOf("crow.tsx"), row);
+        expect(local).toEqual(["clients/ui/src/workbench/crow.tsx"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("an unquoted ambiguous phrase stays plain before the same quoted path", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer,
+        "ambiguous-source-path",
+        { kind: "assistant", text: "src/file name.ts then `src/file name.ts`" },
+        style,
+        "#ffffff",
+        0,
+        false,
+        () => {},
+        (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureCharFrame().includes(" then "));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes(" then "));
+        await setup.mockMouse.click(lines[row]!.indexOf("name.ts"), row);
+        await setup.mockMouse.click(lines[row]!.lastIndexOf("name.ts"), row);
+        expect(local).toEqual(["src/file name.ts"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("adjacent paths and repeated spaced code spans each open", async () => {
+    const setup = await createTestRenderer({ width: 120, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer,
+        "adjacent-source-paths",
+        { kind: "assistant", text: "src/a.ts src/b.ts `src/file name.ts` `src/file name.ts`" },
+        style,
+        "#ffffff",
+        0,
+        false,
+        () => {},
+        (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureSpans().lines.some((line) =>
+            line.spans.some((span) => span.text.includes("src/file name.ts") && (span.attributes & TextAttributes.UNDERLINE) !== 0)));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes("src/a.ts"));
+        const line = lines[row]!;
+        for (const column of [line.indexOf("src/a.ts"), line.indexOf("src/b.ts"), line.indexOf("src/file name.ts"), line.lastIndexOf("src/file name.ts")]) {
+            await setup.mockMouse.click(column, row);
+        }
+        expect(local).toEqual(["src/a.ts", "src/b.ts", "src/file name.ts", "src/file name.ts"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("Unicode source mentions use display columns", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer, "unicode-source-path", { kind: "assistant", text: "界 `src/鸦 file.ts`" },
+        style, "#ffffff", 0, false, () => {}, (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureSpans().lines.some((line) => line.spans.some((span) =>
+            span.text.includes("src/鸦 file.ts") && (span.attributes & TextAttributes.UNDERLINE) !== 0)));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes("src/鸦 file.ts"));
+        const column = Bun.stringWidth(lines[row]!.slice(0, lines[row]!.indexOf("鸦")));
+        await setup.mockMouse.click(column, row);
+        expect(local).toEqual(["src/鸦 file.ts"]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+    }
+});
+
+test("source-looking text inside fenced code stays code", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const node = createTuiMarkdownEntry(
+        setup.renderer, "fenced-source-path", { kind: "assistant", text: "```ts\nsrc/crow.ts\n```" },
+        style, "#ffffff", 0, false, () => {}, (path) => { local.push(path); },
+    );
+    setup.renderer.root.add(node!);
+    try {
+        await waitForRender(setup, () => setup.captureCharFrame().includes("src/crow.ts"));
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes("src/crow.ts"));
+        await setup.mockMouse.click(lines[row]!.indexOf("src/crow.ts"), row);
+        expect(local).toEqual([]);
+    } finally {
+        node?.destroyRecursively();
         style.destroy();
         setup.renderer.destroy();
     }

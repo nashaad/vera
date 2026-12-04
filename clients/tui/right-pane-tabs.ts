@@ -19,6 +19,8 @@ export interface TuiRightPaneTabsOptions {
     readonly onSelect: (id: string) => void;
     readonly onClose: (id: string) => void;
     readonly onAdd: () => void;
+    readonly onBack?: () => void;
+    readonly onHide?: () => void;
 }
 
 export interface TuiRightPaneTabs {
@@ -50,17 +52,25 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
     let start = 0;
     let pressed: string | undefined;
 
-    function button(label: string, cells: number, key: string, action: () => void, selected?: boolean): TextRenderable {
+    function button(
+        label: string,
+        cells: number,
+        key: string,
+        action: () => void,
+        selected?: boolean,
+        style?: { fg?: string; bg?: string; bold?: boolean },
+    ): TextRenderable {
         const text = new TextRenderable(renderer, {
+            id: `sidebar-tab-${key}`,
             content: label,
             width: cells,
             height: 1,
             flexShrink: 0,
             selectable: false,
             wrapMode: "none",
-            fg: selected ? "#101218" : selected === false ? theme.text : theme.muted,
-            bg: selected ? "#68a8f7" : selected === false ? TUI_ELEMENT : undefined,
-            attributes: selected ? TextAttributes.BOLD : undefined,
+            fg: style?.fg ?? (selected ? "#101218" : selected === false ? theme.text : theme.muted),
+            bg: style?.bg ?? (selected ? "#68a8f7" : selected === false ? TUI_ELEMENT : undefined),
+            attributes: style?.bold || selected ? TextAttributes.BOLD : undefined,
         });
         text.onMouseDown = (event: MouseEvent) => {
             if (event.button !== 0) return;
@@ -84,10 +94,26 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
         for (const child of box.getChildren()) child.destroyRecursively();
         box.width = width;
         if (width === 0) return;
-        const opener = "+";
-        const available = width - opener.length;
-        const overflow = tabs.length * 10 > available;
-        const controls = overflow && available >= 5 ? 2 : 0;
+        const rightWidth = Math.min(5, width);
+        const minimumTabRoom = tabs.length > 1 ? 6 : tabs.length === 1 ? 4 : 0;
+        const firstTab = tabs[Math.min(start, tabs.length - 1)];
+        const titleWidth = firstTab ? Bun.stringWidth((firstTab.attention ? "! " : "") + firstTab.title) : 0;
+        const desiredTabRoom = firstTab ? Math.min(13, Math.max(4, titleWidth + 3)) + (tabs.length > 1 ? 2 : 0) : 0;
+        let backWidth = Math.min(7, width - rightWidth);
+        let backLabel = "← Back ";
+        if (backWidth === 7 && width - rightWidth - backWidth < desiredTabRoom && width - rightWidth - 5 >= minimumTabRoom) {
+            backWidth = 5;
+            backLabel = "Back ";
+        }
+        if (rightWidth === 5 && minimumTabRoom > 0 && width - rightWidth - backWidth < minimumTabRoom && width - rightWidth > minimumTabRoom) {
+            backWidth = 1;
+            backLabel = "←";
+        }
+        if (backWidth > 0) box.add(button(backLabel.slice(0, backWidth), backWidth, "back", () => options.onBack?.()));
+        const inset = Math.min(3, Math.max(0, width - 7 - rightWidth - desiredTabRoom));
+        const available = Math.max(0, width - backWidth - rightWidth - inset);
+        const overflow = tabs.length > 1 && tabs.length * 10 > available;
+        const controls = overflow && available >= 6 ? 2 : 0;
         const room = available - controls;
         const count = Math.min(tabs.length, room < 4 ? 0 : Math.max(1, Math.floor(room / 10)));
         start = Math.max(0, Math.min(start, Math.max(0, tabs.length - count)));
@@ -110,7 +136,14 @@ export function createTuiRightPaneTabs(options: TuiRightPaneTabsOptions): TuiRig
         if (controls) box.add(button("›", 1, "next", () => { start = Math.min(tabs.length - count, start + 1); render(); }));
         const gap = available - used;
         if (gap > 0) box.add(new BoxRenderable(renderer, { width: gap, height: 1, flexShrink: 0 }));
-        box.add(button(opener, opener.length, "add", options.onAdd));
+        const addWidth = rightWidth >= 2 ? Math.min(3, rightWidth - (rightWidth >= 3 ? 2 : 1)) : 0;
+        if (addWidth > 0) {
+            const label = addWidth === 3 ? " + " : addWidth === 2 ? "+ " : "+";
+            box.add(button(label, addWidth, "add", options.onAdd, undefined, { fg: "#00002e", bg: "#63a8f8", bold: true }));
+        }
+        if (rightWidth >= 3) box.add(new BoxRenderable(renderer, { width: 1, height: 1, flexShrink: 0 }));
+        if (rightWidth >= 1) box.add(button("›", 1, "hide", () => options.onHide?.(), undefined, { fg: "#3283b0" }));
+        if (inset > 0) box.add(new BoxRenderable(renderer, { width: inset, height: 1, flexShrink: 0 }));
     }
 
     return {

@@ -10,6 +10,7 @@ import { renderedExtensionNotice, type TuiNoticeRenderer } from "./extension-not
 export interface TuiAgentPaneClient {
     readonly agentId: string;
     onSessionShow?(listener: (target: string, confirm?: (opened: boolean) => void) => void): () => void;
+    onSessionTitle?(listener: (title: string | undefined) => void): () => void;
     send(command: ClientCommand): Promise<void>;
     receive(signal?: AbortSignal): Promise<AgentUpdate>;
     detach(): Promise<void>;
@@ -34,6 +35,7 @@ export interface TuiAgentPaneOptions<Client extends TuiAgentPaneClient> {
     ) => void;
     readonly onFailure?: (error: Error, pane: TuiAgentPane<Client>) => void;
     readonly onShow?: (client: Client, target: string, confirm?: (opened: boolean) => void) => void;
+    readonly onTitle?: (client: Client, title: string | undefined) => void;
     readonly renderNotice?: TuiNoticeRenderer;
 }
 
@@ -45,6 +47,7 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
     private readonly onFailure: TuiAgentPaneOptions<Client>["onFailure"];
     private readonly renderNotice: TuiNoticeRenderer | undefined;
     private readonly stopWatchingShow?: () => void;
+    private readonly stopWatchingTitle?: () => void;
     private readonly controller = new AbortController();
     private readonly pendingImages = new Map<string, PendingImageAttachment>();
     private pump: Promise<void> | undefined;
@@ -52,6 +55,7 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
     constructor(options: TuiAgentPaneOptions<Client>) {
         this.client = options.client;
         if (options.onShow) this.stopWatchingShow = this.client.onSessionShow?.((target, confirm) => options.onShow!(this.client, target, confirm));
+        if (options.onTitle) this.stopWatchingTitle = this.client.onSessionTitle?.((title) => options.onTitle!(this.client, title));
         this.state.state = { ...this.state.state, sessionId: options.client.agentId };
         this.onUpdate = options.onUpdate;
         this.onFailure = options.onFailure;
@@ -110,6 +114,7 @@ export class TuiAgentPane<Client extends TuiAgentPaneClient>
 
     private stopReceiving(message: string): void {
         this.stopWatchingShow?.();
+        this.stopWatchingTitle?.();
         this.controller.abort();
         resetHistoryPagingState(this.state.historyPaging, false);
         this.rejectPendingImages(message);
