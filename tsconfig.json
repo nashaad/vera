@@ -71,6 +71,7 @@
     "test/extensions/notes/menu.test.ts",
     "test/extensions/notes/menu-bounds.test.ts",
     "test/extensions/notes/page-ux.test.ts",
+    "test/extensions/notes/page-return.test.ts",
     "test/extensions/notes/page-search-limits.test.ts",
     "test/extensions/notes/page-navigation-backlinks.test.ts",
     "test/extensions/notes/pager-focus.test.ts",

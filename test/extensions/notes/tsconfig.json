@@ -33,6 +33,7 @@
         "menu.test.ts",
         "menu-bounds.test.ts",
         "page-ux.test.ts",
+        "page-return.test.ts",
         "page-search-limits.test.ts",
         "page-navigation-backlinks.test.ts",
         "pager-focus.test.ts",

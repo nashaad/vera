@@ -1,10 +1,12 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
+import { NOTES_PAGE_PATH, NOTES_PLACEMENT_CHANNEL, type NotesPlacementMessage } from "../../../../extensions/notes/desktop-placement.ts";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { recordRecent, RECENT_TITLE_LIMIT } from "../browser/recents.ts";
 import { useAnnexPaneContext } from "./useAnnexPaneContext.ts";
 import { useAnnexFileSave } from "./useAnnexFileSave.ts";
 import { useAnnexTheme } from "./useAnnexTheme.ts";
+import { listenForNotesSelection } from "./notes-return.ts";
 
 interface AnnexFrameProps {
     readonly annex: AnnexPagesAnswer;
@@ -17,13 +19,25 @@ interface AnnexFrameProps {
     readonly visible: boolean;
     readonly eligible: boolean;
     readonly suspended?: boolean;
+    readonly center?: boolean;
 }
 
-export function AnnexFrame({ annex, entry, title, round, path, visible, eligible, suspended = false }: AnnexFrameProps) {
+export function AnnexFrame({ annex, entry, title, round, path, visible, eligible, suspended = false, center = false }: AnnexFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
-    const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex);
+    const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex, center);
     const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);
     const theme = useAnnexTheme(ref, annex.url, entry, visible, round);
+    const placement = useRef(center);
+    placement.current = center;
+    useLayoutEffect(() => {
+        if (path !== NOTES_PAGE_PATH || ref.current === null || window.veraDesktop === undefined) return;
+        return listenForNotesSelection(window, ref.current, context.name, new URL(annex.url).origin, () => placement.current);
+    }, [annex.url, path, entry, round, context.name]);
+    useLayoutEffect(() => {
+        if (path !== NOTES_PAGE_PATH) return;
+        const message: NotesPlacementMessage = { channel: NOTES_PLACEMENT_CHANNEL, frame: context.name, center };
+        ref.current?.contentWindow?.postMessage(message, new URL(annex.url).origin);
+    }, [annex.url, path, context.name, center]);
     return (
         <iframe
             key={`${annex.url}${entry}:${round}`}

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -12,14 +13,21 @@ const provider = createServer((request, response) => {
 const trial = startTrial();
 const word = `crow${randomUUID().replaceAll("-", "")}`;
 
-async function openNotes(app) {
+async function notesWindow(app, open) {
     const page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
     const entry = page.locator('[data-extension-page="/x/vera.notes/notes"]');
     await entry.waitFor({ timeout: 45_000 });
-    await entry.click();
-    return page.frameLocator('main[data-page="extension"] iframe.browser-frame');
+    if (open) await entry.click();
+    const notes = page.frameLocator('iframe.browser-frame[title="Notes"]:visible').first();
+    const editor = notes.frameLocator("iframe.notes-tab-editor").locator('.cm-content[contenteditable="true"]');
+    return { page, entry, notes, editor };
+}
+
+async function selectedNote(notes) {
+    const src = await notes.locator("iframe.notes-tab-editor").getAttribute("src");
+    return new URL(src, "http://localhost").searchParams.get("note");
 }
 
 try {
@@ -29,20 +37,39 @@ try {
     });
     configureFauxHome(trial.home, provider.address().port);
 
-    const app = await trial.launch();
-    const notes = await openNotes(app);
-    await notes.getByRole("button", { name: "New", exact: true }).click();
-    await notes.getByRole("menuitem", { name: "New note" }).click();
-    const editor = notes.locator('.cm-content[contenteditable="true"]');
-    await editor.waitFor({ timeout: 30_000 });
-    await editor.click();
-    await editor.pressSequentially(word);
+    let app = await trial.launch();
+    let view = await notesWindow(app, true);
+    await view.notes.getByRole("button", { name: "New", exact: true }).click();
+    await view.notes.getByRole("menuitem", { name: "New note" }).click();
+    await view.editor.waitFor({ timeout: 30_000 });
+    await view.editor.click();
+    await view.editor.pressSequentially(word);
+    const id = await selectedNote(view.notes);
     await closeApp(app);
 
-    const reopened = await trial.launch();
-    const restored = await openNotes(reopened);
-    await restored.getByRole("button", { name: "Untitled note" }).click({ timeout: 30_000 });
-    await restored.locator('.cm-content[contenteditable="true"]').getByText(word).waitFor({ timeout: 30_000 });
+    app = await trial.launch();
+    view = await notesWindow(app, false);
+    await view.editor.getByText(word).waitFor({ timeout: 30_000 });
+    assert.equal(await selectedNote(view.notes), id);
+    await view.page.locator('[data-extension-page="/x/vera.artifacts/artifacts"]').click();
+    await view.page.locator('iframe.browser-frame[title="Artifacts"]:visible').first().waitFor();
+    await closeApp(app);
+
+    app = await trial.launch();
+    view = await notesWindow(app, false);
+    assert.equal(await view.entry.getAttribute("aria-current"), null);
+    await view.entry.click();
+    await view.editor.getByText(word).waitFor({ timeout: 30_000 });
+    assert.equal(await selectedNote(view.notes), id);
+    const title = await view.notes.locator('[role="tab"][aria-selected="true"] .notes-tab-title').innerText();
+    await view.notes.getByRole("button", { name: `Close ${title}`, exact: true }).click({ force: true });
+    await view.notes.getByText("Select a note or create one.", { exact: true }).waitFor();
+    await closeApp(app);
+
+    app = await trial.launch();
+    view = await notesWindow(app, false);
+    await view.notes.getByText("Select a note or create one.", { exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(await view.notes.locator("iframe.notes-tab-editor").count(), 0);
     console.log("notes quit e2e passed");
 } finally {
     try {

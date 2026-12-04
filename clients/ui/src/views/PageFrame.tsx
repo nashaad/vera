@@ -13,10 +13,11 @@ interface PageFrameProps {
     readonly shown?: string;
     readonly allowUnlisted?: boolean;
     readonly visible?: boolean;
+    readonly center?: boolean;
 }
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
-export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false }: PageFrameProps) {
+export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false, center = false }: PageFrameProps) {
     const { annex: liveAnnex, retainedAnnex, annexFailure, suspended, generation } = usePageLinks();
     const annex = liveAnnex ?? retainedAnnex;
     const [round, setRound] = useState(0);
@@ -63,7 +64,7 @@ export function PageFrame({ path, shown = path, allowUnlisted = false, visible =
             ) : null}
             {annex !== undefined && (suspended ? keeping : available) ? (
                 <AnnexFrame key={`${generation}:${page?.extensionId ?? ""}:${page?.pageId ?? ""}`} annex={annex} entry={shown} title={page?.label ?? shown} round={round}
-                    path={path} visible={visible && !suspended} suspended={suspended}
+                    path={path} visible={visible && !suspended} suspended={suspended} center={center}
                     eligible={page?.path === path || path === "/usage" || path === "/runs"} />
             ) : null}
         </div>
