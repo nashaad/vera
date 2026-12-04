@@ -1,5 +1,7 @@
 import { JSDOM } from "jsdom";
 
+export { JSDOM } from "jsdom";
+
 const globals = [
     "window", "Window", "document", "navigator", "MutationObserver", "Node", "Element",
     "HTMLElement", "Document", "DocumentFragment", "Range", "DOMRect", "Event",

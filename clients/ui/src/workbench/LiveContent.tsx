@@ -285,5 +285,5 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
         if (stored === undefined && initial !== undefined) pageTabs.show(tab.id, initial);
     }, [tab.id, stored, initial]);
     if (path === undefined) return null;
-    return <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} />;
+    return <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} />;
 }

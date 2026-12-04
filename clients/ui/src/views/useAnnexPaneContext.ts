@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
+import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { openListedPage } from "../pagepane/open.ts";
 import { pageFramePath, resolvePageRequest } from "../pagepane/resolve-request.ts";
@@ -53,6 +54,7 @@ export function useAnnexPaneContext(
     eligible: boolean,
     round: number,
     annex: AnnexPagesAnswer,
+    center = false,
 ): AnnexPaneContext {
     const scope = usePaneContextScope();
     const workbench = useWorkbench();
@@ -60,7 +62,10 @@ export function useAnnexPaneContext(
     latest.current = { workbench, annex };
     const route = useRouter().route;
     const draftAvailable = route.kind === "session" || route.kind === "home";
-    const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
+    const [name] = useState(() => {
+        const base = `pane-context-${crypto.randomUUID()}`;
+        return path === NOTES_PAGE_PATH ? `${base}-notes-${center ? "center" : "pane"}` : base;
+    });
     const [ready, setReady] = useState(false);
     const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
     const loaded = useRef<() => void>(() => {});
