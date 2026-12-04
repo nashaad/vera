@@ -8,6 +8,10 @@ description: "Manage tasks, todos, projects and epics with Vera."
 Arc keeps tasks, todos, projects and epics in the current Vera home's store. Arc tasks
 are user tasks, separate from a session's scratch checklist.
 
+The bundled `/arc` skill helps Vera find, file and work tasks, keeping task
+bodies and comments current as work changes. Ask Vera to work with Arc or invoke
+`/arc` directly. See [Use and write skills](skills.md).
+
 Projects group tasks. An epic is a body of work expected to finish within one
 project. A task belongs to a project and can also belong to one epic. A sub-task
 is a task under another task, one level deep; it inherits its parent's project

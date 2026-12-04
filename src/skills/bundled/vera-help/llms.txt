@@ -96,6 +96,7 @@ Manual: `docs/installation.md`.
 
 ## Arc
 Use `vera arc` to manage tasks, todos, projects and epics in the current Vera home.
+Ask Vera to work with Arc or invoke `/arc` to use the bundled task-work skill.
 A resident-host session can use Arc tools to read and change user tasks and record its work; the tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
 Arc reads run without asking in ask, auto and readonly, while writes skip classifier review in auto, ask separately in ask and are refused in readonly by default.
 An asynchronous subagent's Arc work is recorded under its own session, and a synchronous subagent's work under its host-known resident parent; a call without an active assigned session is refused.
@@ -285,6 +286,7 @@ Manual: `docs/agents.md`, `docs/permission-rules.md`, `docs/how-vera-works.md`.
 ## Skills, rules, and standing instructions
 Skills are directories containing `SKILL.md`. Allowed skills appear as slash commands and may be invoked explicitly or, unless disabled, by the model.
 Write a skill as `SKILL.md` in `~/.vera/skills/<name>/` or in the project's `.vera/skills/<name>/`.
+The bundled `/arc` skill helps Vera find, file and work Arc tasks.
 The bundled `/create-agent` skill runs only when you invoke its slash command. Describe a recurring job; it drafts a reusable definition, shows its scope and assignment, then saves, validates, and tries it after approval.
 The bundled `/create-skill` skill drafts a skill for a recurring job, shows its files for approval, and checks the saved skill before offering a trial.
 On the desktop Plugins page, Skills > Add opens the skills folders or starts a new chat with `/create-skill` in the composer.
