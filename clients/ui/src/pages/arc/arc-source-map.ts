@@ -12,11 +12,14 @@ function optionalDate(value: string | null | undefined): number | undefined {
     return value == null ? undefined : date(value);
 }
 
-export function mapArcTaskRow(task: ArcTaskSummary): ArcTaskRow {
+export function mapArcTaskRow(task: ArcTaskSummary & { sessionCount?: number }): ArcTaskRow {
     const dueAt = optionalDate(task.dueAt);
     return {
         id: task.id,
         shortId: task.shortId,
+        ...(task.sessionCount !== undefined && { sessionCount: task.sessionCount }),
+        ...(task.project == null ? {} : { projectKey: task.project }),
+        ...(task.epic == null ? {} : { epicKey: task.epic }),
         title: task.title,
         status: task.status,
         place: task.place,

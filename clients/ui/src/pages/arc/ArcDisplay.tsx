@@ -1,3 +1,4 @@
+import { CheckIcon, ColumnsIcon, ListIcon, SlidersIcon } from "../../components/Icons.tsx";
 import { useEffect, useRef, useState } from "react";
 
 import { usePopoverPlacement } from "../../components/usePopoverPlacement.ts";
@@ -8,8 +9,8 @@ import type { ArcDisplaySettings, ArcGroupBy, ArcOrder, ArcPageName, ArcProperty
 
 const PROPERTIES: Record<ArcPageName, readonly [ArcProperty, string][]> = {
     tasks: [
-        ["id", "ID"], ["priority", "Priority"], ["project", "Project"], ["topic", "Topic"],
-        ["assignee", "Assignee"], ["sessions", "Sessions"], ["place", "Stored on"], ["age", "Age"],
+        ["id", "ID"], ["priority", "Priority"], ["project", "Project"], ["epic", "Epic"], ["topic", "Topic"],
+        ["assignee", "Agent"], ["sessions", "Sessions"], ["place", "Stored on"], ["age", "Age"],
     ],
     projects: [["summary", "Summary"], ["progress", "Progress"], ["target", "Target"], ["place", "Stored on"]],
     todos: [["priority", "Priority"], ["place", "Stored on"], ["age", "Age"]],
@@ -28,21 +29,24 @@ export interface ArcDisplayProps {
 export function ArcDisplay({ page, value, onChange, queryUnavailableReason, groupUnavailableReason, availableGroups, boardUnavailableReason }: ArcDisplayProps) {
     const [open, setOpen] = useState(false);
     const desktop = useArcDesktop();
+    const taskMenu = desktop && page === "tasks";
     const groupReason = groupUnavailableReason === undefined ? queryUnavailableReason : groupUnavailableReason ?? undefined;
     const root = useRef<HTMLDivElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
-    const placement = usePopoverPlacement(desktop && open, root);
+    const placement = usePopoverPlacement(desktop && open && !taskMenu, root);
     const SelectRow = desktop ? "div" : "label";
     const groupChoices: ArcPickerChoice[] = [
         { value: "status", label: "Status" },
+        ...(page === "tasks" ? [{ value: "priority", label: "Priority" }] : []),
         { value: "project", label: "Project" },
-        ...(page === "tasks" ? [{ value: "epic", label: "Epic" }] : []),
+        ...(page === "tasks" ? [{ value: "epic", label: "Epic" }, { value: "assignee", label: "Agent" }, { value: "none", label: "None" }] : []),
         { value: "place", label: "Stored on" },
     ].filter((choice) => availableGroups === undefined || availableGroups.includes(choice.value as ArcGroupBy));
     const orderChoices: ArcPickerChoice[] = [
         { value: "priority", label: "Priority" },
-        { value: "due", label: "Soonest due" },
         { value: "newest", label: "Newest" },
+        { value: "due", label: taskMenu ? "Due date" : "Soonest due" },
+        ...(page === "tasks" ? [{ value: "title", label: "Title" }] : []),
         { value: "oldest", label: "Oldest" },
         { value: "updated", label: "Recently updated" },
         ...(page === "projects" ? [{ value: "target", label: "Target date" }] : []),
@@ -75,11 +79,11 @@ export function ArcDisplay({ page, value, onChange, queryUnavailableReason, grou
                 aria-haspopup="dialog"
                 onClick={() => setOpen(!open)}
             >
-                Display
+                {desktop && page === "tasks" && <SlidersIcon />}Display
             </button>
-            {open ? <div className={desktop ? "folder-menu arc-display-popover" : "arc-display-menu"} role="dialog" aria-label="Display settings" data-popover={desktop ? "below-end" : undefined} style={desktop ? placement : undefined}>
-                <div className="arc-display-row">
-                    <span>Layout</span>
+            {open ? <div className={desktop ? "folder-menu arc-display-popover" : "arc-display-menu"} role="dialog" aria-label="Display settings" data-popover={desktop ? "below-end" : undefined} style={desktop && !taskMenu ? placement : undefined}>
+                <div className="arc-display-row arc-layout-choice">
+                    {taskMenu ? <h3>Display</h3> : <span>Layout</span>}
                     <div className="arc-pills">
                         {(["list", "board"] as const).map((layout) => <button
                             key={layout}
@@ -90,7 +94,7 @@ export function ArcDisplay({ page, value, onChange, queryUnavailableReason, grou
                             title={layout === "board" ? boardUnavailableReason : undefined}
                             onClick={() => onChange({ ...value, layout })}
                         >
-                            {layout === "list" ? "List" : "Board"}
+                            {taskMenu && (layout === "list" ? <ListIcon /> : <ColumnsIcon />)}{layout === "list" ? "List" : "Board"}
                         </button>)}
                     </div>
                 </div>
@@ -100,25 +104,25 @@ export function ArcDisplay({ page, value, onChange, queryUnavailableReason, grou
                         label="Group by"
                         value={groupReason === undefined ? value.groupBy : ""}
                         display={groupReason === undefined ? groupChoices.find((choice) => choice.value === value.groupBy)?.label ?? value.groupBy : "Not available"}
-                        choices={[{ value: "", label: "Not available", disabled: true }, ...groupChoices]}
+                        choices={groupReason === undefined ? groupChoices : [{ value: "", label: "Not available", disabled: true }, ...groupChoices]}
                         disabled={groupReason !== undefined}
                         title={groupReason}
                         onChange={(groupBy) => onChange({ ...value, groupBy: groupBy as ArcGroupBy })}
                     />
                 </SelectRow>
                 <SelectRow className="arc-display-row">
-                    <span>Order</span>
+                    <span>{taskMenu ? "Order by" : "Order"}</span>
                     <ArcChoice
                         label="Order"
                         value={queryUnavailableReason === undefined ? value.order : ""}
                         display={queryUnavailableReason === undefined ? orderChoices.find((choice) => choice.value === value.order)?.label ?? value.order : "Not available"}
-                        choices={[{ value: "", label: "Not available", disabled: true }, ...orderChoices]}
+                        choices={queryUnavailableReason === undefined ? orderChoices : [{ value: "", label: "Not available", disabled: true }, ...orderChoices]}
                         disabled={queryUnavailableReason !== undefined}
                         title={queryUnavailableReason}
                         onChange={(order) => onChange({ ...value, order: order as ArcOrder })}
                     />
                 </SelectRow>
-                <div>Properties</div>
+                <div className="arc-props-title">Properties</div>
                 <div className="arc-pills">
                     {PROPERTIES[page].map(([key, label]) => <button
                         key={key}
@@ -132,7 +136,7 @@ export function ArcDisplay({ page, value, onChange, queryUnavailableReason, grou
                                 : [...value.properties, key],
                         })}
                     >
-                        {label}
+                        {taskMenu && value.properties.includes(key) && <CheckIcon />}{label}
                     </button>)}
                 </div>
             </div> : null}

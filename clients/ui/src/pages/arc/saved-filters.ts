@@ -3,7 +3,7 @@ import type { CursorPageOptions, Page, SavedFilter, SavedFilterInput } from "../
 export interface ArcSavedFilterSource {
     listSavedFilters(options: CursorPageOptions): Promise<Page<SavedFilter>>;
     getSavedFilter(id: number): Promise<SavedFilter | null>;
-    createSavedFilter(input: SavedFilterInput): Promise<SavedFilter>;
+    createSavedFilter(input: SavedFilterInput, uniqueName?: boolean): Promise<SavedFilter>;
     deleteSavedFilter(id: number): Promise<void>;
 }
 

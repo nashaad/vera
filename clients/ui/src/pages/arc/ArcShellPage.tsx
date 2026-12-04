@@ -1,8 +1,10 @@
+import { CatalogNavigation, CatalogPage } from "./CatalogPage.tsx";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ViewEnvContext } from "../../views/env.tsx";
 
-import type { Route } from "../routes.ts";
+import type { Route, TaskScope } from "../routes.ts";
+import { TaskViewNavigation, TaskViewNavigationContext } from "./TaskViewNavigation.tsx";
 import { ArcDesktopProvider } from "./ArcDesktop.tsx";
 import { LiveProjects } from "./LiveProjects.tsx";
 import { LiveTasks } from "./LiveTasks.tsx";
@@ -23,16 +25,21 @@ interface TasksViewProps {
     readonly onOpenTask: (id: string) => void;
     readonly source?: ArcSavedFilterSource;
     readonly arc?: ArcSource;
+    readonly scope?: TaskScope;
+    readonly criteria?: ArcTaskListOptions;
     readonly saved?: OpenedSavedTaskView;
 }
 
-function TasksView({ onOpenTask, source, arc, saved }: TasksViewProps) {
-    const [display, setDisplay] = useArcDisplay("tasks", saved?.display);
+function TasksView({ onOpenTask, source, arc, saved, scope, criteria }: TasksViewProps) {
+    const [display, setDisplay] = useArcDisplay("tasks", saved?.display, scope !== undefined);
+    const navigation = useContext(TaskViewNavigationContext);
+    const initialFilter = saved?.filter ?? criteria ?? (scope ? { project: scope.project, ...(scope.epic === undefined ? {} : { epic: scope.epic }) } : undefined);
     const saveFilter = source === undefined ? undefined : async (name: string, filter: ArcTaskListOptions, view: ArcDisplaySettings): Promise<void> => {
         const input = savedTaskInput(name, filter, view);
-        const savedFilter = await source.createSavedFilter(input);
+        const savedFilter = await source.createSavedFilter(input, true);
         document.dispatchEvent(new CustomEvent("arc-saved-filter-created", { detail: { source, savedFilter } }));
         notifySavedFilters(source);
+        navigation?.open(savedFilter.id, undefined, true);
     };
     return <>
         {arc ? <LiveTasks
@@ -41,14 +48,14 @@ function TasksView({ onOpenTask, source, arc, saved }: TasksViewProps) {
             onDisplayChange={setDisplay}
             onOpenTask={onOpenTask}
             onSaveFilter={saveFilter}
-            initialFilter={saved?.filter}
+            initialFilter={initialFilter}
         /> : <ArcTasksPage
             rows={{ state: "unknown" }}
             display={display}
             onDisplayChange={setDisplay}
             onOpenTask={onOpenTask}
             onSaveFilter={saveFilter}
-            initialFilter={saved?.filter}
+            initialFilter={initialFilter}
         />}
     </>;
 }
@@ -61,7 +68,8 @@ interface SavedTasksProps {
 }
 
 function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
-    const [state, setState] = useState<{ value?: OpenedSavedTaskView; error?: string }>({});
+    const navigation = useContext(TaskViewNavigationContext);
+    const [state, setState] = useState<{ value?: OpenedSavedTaskView; name?: string; error?: string }>({});
     useEffect(() => {
         let current = true;
         if (source === undefined) {
@@ -77,10 +85,7 @@ function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
                 }
                 try {
                     const value = openSavedTaskView(saved);
-                    if (arc !== undefined && value.filter.staleAfterMs !== undefined) {
-                        throw new Error("This saved filter contains criteria or display settings that this page cannot use.");
-                    }
-                    setState({ value });
+                    setState({ value, name: saved.name });
                 } catch (cause) {
                     setState({ error: cause instanceof Error ? cause.message : "Could not open the saved filter." });
                 }
@@ -93,11 +98,12 @@ function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
         };
     }, [id, source, arc]);
     if (state.value !== undefined) {
-        return <TasksView onOpenTask={onOpenTask} source={source} arc={arc} saved={state.value} />;
+        return <TaskViewNavigationContext.Provider value={navigation && { ...navigation, savedName: state.name }}><TasksView onOpenTask={onOpenTask} source={source} arc={arc} saved={state.value} /></TaskViewNavigationContext.Provider>;
     }
     return <div className="arc-page-scroll">
         <main className="arc-page">
             <h1>Tasks</h1>
+            <TaskViewNavigation />
             <div className="arc-empty" role={state.error === undefined ? "status" : "alert"}>
                 {state.error ?? "Loading saved filter..."}
             </div>
@@ -122,12 +128,14 @@ function Todos({ source }: { readonly source?: ArcTodosPageSource }) {
 }
 
 function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; readonly sources: ArcSources; readonly onOpenTask: (id: string) => void }) {
+    const catalog = useContext(CatalogNavigation);
     if (route.kind === "arcTasks") {
         if (route.savedFilterId !== undefined) {
             return <SavedTasks key={route.savedFilterId} id={route.savedFilterId} source={sources.savedFilters} arc={sources.arc} onOpenTask={onOpenTask} />;
         }
-        return <TasksView onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc} />;
+        return <TasksView key={`${route.recent ?? "default"}/${route.scope?.project ?? ""}/${route.scope?.epic ?? ""}`} scope={route.scope} criteria={route.criteria} onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc} />;
     }
+    if (route.kind === "arcProjects" && catalog && sources.arc) return <CatalogPage key={`${route.project ?? ""}/${route.epic ?? ""}`} route={route} source={sources.arc} openTask={onOpenTask} />;
     if (route.kind === "arcProjects") return <Projects source={sources.arc} />;
     if (route.kind === "arcTodos") return <Todos source={sources.todos} />;
     if (route.kind === "arcTask") {
@@ -142,7 +150,7 @@ function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; read
     return null;
 }
 
-export function ArcShellPage({ route, onOpenTask }: { readonly route: Route; readonly onOpenTask: (id: string) => void }) {
+export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly route: Route; readonly onOpenTask: (id: string) => void; readonly onOpenTasks?: (id?: number, criteria?: ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => void }) {
     const sources = useArcSources();
     const availability = sources.availability;
     const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
@@ -190,7 +198,10 @@ export function ArcShellPage({ route, onOpenTask }: { readonly route: Route; rea
         </main></div> : null}
         {retainRoute ? <div hidden={waiting} style={waiting ? undefined : { display: "contents" }}>
             <div ref={destination} style={{ display: "contents" }}>
-                <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />
+                <TaskViewNavigationContext.Provider value={route.kind === "arcTasks" && onOpenTasks
+                    ? { recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved), savedId: route.savedFilterId, showSaved: !route.recent && (route.criteria !== undefined || route.showSaved), scope: route.scope, open: onOpenTasks } : undefined}>
+                    <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />
+                </TaskViewNavigationContext.Provider>
             </div>
         </div> : null}
     </div></ArcCreatedTaskContext.Provider></ArcDesktopProvider>;

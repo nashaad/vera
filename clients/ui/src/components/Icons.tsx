@@ -659,3 +659,11 @@ export function RestoreIcon({ className }: IconProps) {
         </Icon>
     );
 }
+
+export function BookmarkIcon({ className }: IconProps) {
+    return <Icon className={className}><path d="M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4Z" /></Icon>;
+}
+
+export function SlidersIcon({ className }: IconProps) {
+    return <Icon className={className}><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 3v6m6 0v6M7 15v6" /></Icon>;
+}

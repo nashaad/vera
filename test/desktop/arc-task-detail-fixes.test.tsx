@@ -450,7 +450,7 @@ test("activity field and history keep accessible controls and even separator spa
     try {
         await act(async () => { root.render(<ArcDesktopProvider><TaskActivity taskId={task.id} source={source} /><TaskHistory taskId={task.id} source={source} /></ArcDesktopProvider>); });
         const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Comment kind"]')!;
-        const field = trigger.closest(".arc-create-field")!;
+        const field = trigger.closest(".arc-comment-kind")!;
         expect(field.tagName).toBe("DIV");
         expect(trigger.closest("label")).toBeNull();
         expect(field.querySelector("span")?.textContent).toBe("Comment kind");

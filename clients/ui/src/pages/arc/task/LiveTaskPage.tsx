@@ -1,5 +1,11 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArcRecordContext, ArcRecordHeader } from "../ArcRecordSheet.tsx";
+import { ArcDocument } from "../ArcDocument.tsx";
+import { TaskRecordEditor } from "./TaskRecordEditor.tsx";
+import { MoreIcon } from "../../../components/Icons.tsx";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ScopedTaskLink } from "../ScopedTaskLink.tsx";
 import { ArcCommandMenu } from "../ArcCommandMenu.tsx";
 import { useArcDesktop } from "../ArcDesktop.tsx";
 import { useArcSources } from "../sources.tsx";
@@ -16,7 +22,6 @@ import { TaskActivity } from "./TaskActivity.tsx";
 import { TaskFields } from "./TaskFields.tsx";
 import { TaskHistory } from "./TaskHistory.tsx";
 import { TaskRelations } from "./TaskRelations.tsx";
-import { TaskSessionButton } from "./TaskSessionButton.tsx";
 import { TaskActions, taskErrorMessage } from "./task-actions.ts";
 import type { TaskActionsSnapshot } from "./task-actions.ts";
 
@@ -44,6 +49,18 @@ interface ActionsView {
 
 export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChange, onDraftChange, onTitleChange, readOnlyBody, onOpenTask, onOpenSession, sessionIdsAsText, placeLabel }: LiveTaskPageProps) {
     const desktop = useArcDesktop();
+    const record = useContext(ArcRecordContext);
+    const headerTarget = useContext(ArcRecordHeader);
+    const [editingRecord, setEditingRecord] = useState<"task" | "description" | null>(null);
+    const page = useRef<HTMLElement>(null);
+    const editTrigger = useRef<HTMLButtonElement>(null);
+    const focusAfterEdit = useRef<"heading" | "edit" | null>(null);
+    useLayoutEffect(() => {
+        if (editingRecord || !focusAfterEdit.current) return;
+        const node = focusAfterEdit.current === "edit" ? editTrigger.current : page.current?.querySelector<HTMLElement>("h1");
+        if (node) { if (focusAfterEdit.current === "heading") node.tabIndex = -1; node.focus(); }
+        focusAfterEdit.current = null;
+    }, [editingRecord]);
     const availability = useArcSources().availability?.state;
     const previousAvailability = useRef(availability);
     const reloadAfterReconnect = useRef(false);
@@ -104,13 +121,13 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
         }
     }
 
-    return (
-        <div className="arc-page-scroll">
-            <main className="arc-page">
-                <header className="arc-heading">
-                    <div className="arc-breadcrumb">Tasks / {task?.shortId ?? shortId}</div>
+    const header = editingRecord ? <span className="arc-edit-identity"><strong>Edit task</strong> <span>{task?.shortId ?? shortId}</span></span> : <header className="arc-heading">
+                    <div className="arc-breadcrumb">{!record && "Tasks / "}{task?.project != null && task.projectName ? <>
+                        <ScopedTaskLink scope={{ project: task.project, projectName: task.projectName }}>{task.projectName}</ScopedTaskLink> / {" "}
+                        {task.epic != null && task.epicName ? <><ScopedTaskLink scope={{ project: task.project, projectName: task.projectName, epic: task.epic, epicName: task.epicName }}>{task.epicName}</ScopedTaskLink> / {" "}</> : null}
+                    </> : null}{record ? <code>{task?.shortId ?? shortId}</code> : task?.shortId ?? shortId}</div>
                     <div className="arc-task-header-actions">
-                        <TaskSessionButton task={currentTask} />
+                        {record && !editingRecord && currentTask && !currentTask.archivedAt && <button ref={editTrigger} type="button" className="ghost-btn" onClick={() => setEditingRecord("task")}>Edit task</button>}
                         {desktop ? <div className="arc-task-menu">
                             <ArcCommandMenu
                                 label="Task menu"
@@ -126,7 +143,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                                         else void current?.actions.archive();
                                     }
                                 }}
-                            >⋯</ArcCommandMenu>
+                            ><MoreIcon /></ArcCommandMenu>
                         </div> : <details className="arc-task-menu" onKeyDown={(event) => {
                             if (event.key !== "Escape" || !event.currentTarget.open) return;
                             event.preventDefault();
@@ -150,18 +167,8 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                             </div>
                         </details>}
                     </div>
-                </header>
-                {confirmArchive ? <ArcDraftWarning
-                    title="Unsaved changes"
-                    onCancel={() => setConfirmArchive(false)}
-                    onDiscard={() => {
-                        if (!discardArcDraft()) return;
-                        setConfirmArchive(false);
-                        void current?.actions.archive();
-                    }}
-                /> : null}
-                {copyError ? <p role="alert">{copyError}</p> : null}
-                <div className={desktop ? "models-tabs" : "arc-tabs"} role="tablist" aria-label="Task views">
+                </header>;
+    const tabs = <div hidden={editingRecord !== null} className={desktop ? "models-tabs" : "arc-tabs"} role="tablist" aria-label="Task views">
                     <button type="button" role="tab" className={desktop ? "models-tab" : undefined} data-on={desktop ? tab === "task" : undefined} aria-selected={tab === "task"} onClick={() => setTab("task")}>
                         Task
                     </button>
@@ -178,15 +185,32 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                     >
                         Activity
                     </button>
-                </div>
+                </div>;
+    return (
+        <div className="arc-page-scroll">
+            <main className="arc-page" ref={page}>
+                {headerTarget ? createPortal(header, headerTarget) : header}
+                {confirmArchive ? <ArcDraftWarning
+                    title="Unsaved changes"
+                    onCancel={() => setConfirmArchive(false)}
+                    onDiscard={() => {
+                        if (!discardArcDraft()) return;
+                        setConfirmArchive(false);
+                        void current?.actions.archive();
+                    }}
+                /> : null}
+                {copyError ? <p role="alert">{copyError}</p> : null}
+                {!record && tabs}
                 {!current || (current.state.loading && !currentTask) ? <p role="status">Loading task.</p> : null}
                 {current?.state.error ? <p role="alert">{current.state.error}</p> : null}
                 {current?.state.notice ? <p role="alert">{current.state.notice}</p> : null}
                 {current && !current.state.loading && !currentTask ? (
                     <button type="button" className={desktop ? "ghost-btn" : undefined} onClick={() => void current.actions.load()}>Retry task</button>
                 ) : null}
-                {rendered && task ? (
-                    <div className="arc-detail" hidden={!currentTask}>
+                {editingRecord && current && currentTask && <TaskRecordEditor key={currentTask.id} task={currentTask} actions={current.actions}
+                    description={editingRecord === "description"} finish={(saved) => { focusAfterEdit.current = saved ? "heading" : "edit"; setEditingRecord(null); }} />}
+                {!editingRecord && rendered && task ? (
+                    <div className="arc-detail arc-reader-layout" data-activity={record && tab === "activity" || undefined} hidden={!currentTask}>
                         <TaskFields
                             key={task.id}
                             task={task}
@@ -197,7 +221,8 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                         />
                         {task.archivedAt ? <p role="status">This task is archived.</p> : null}
                         <section role="tabpanel" aria-label="Task" hidden={tab !== "task"}>
-                            <TaskBodyEditor
+                            {record ? <ArcDocument label="Description" inputLabel="Task body" editing={false} value={task.body}
+                                onEdit={task.archivedAt ? undefined : () => setEditingRecord("description")} onChange={() => {}} /> : <TaskBodyEditor
                                 taskId={task.id}
                                 body={task.body}
                                 bodyVersion={task.bodyVersion}
@@ -205,8 +230,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                                 onDirtyChange={onDirtyChange}
                                 onDraftChange={onDraftChange}
                                 readOnlyView={readOnlyBody}
-                            />
-                            <TaskHistory key={`history:${task.id}`} taskId={task.id} source={rendered.source} />
+                            />}
                             <TaskRelations
                                 key={`relations:${task.id}`}
                                 taskId={task.id}
@@ -215,6 +239,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                                 onOpenSession={onOpenSession}
                                 sessionIdsAsText={sessionIdsAsText}
                             />
+                            <TaskHistory key={`history:${task.id}`} taskId={task.id} source={rendered.source} />
                         </section>
                         <section role="tabpanel" aria-label="Activity" hidden={tab !== "activity"}>
                             {activityVisited ? (
@@ -223,6 +248,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                         </section>
                     </div>
                 ) : null}
+                {record && !editingRecord && tabs}
             </main>
         </div>
     );

@@ -23,11 +23,11 @@ export function ArcCreateActions({ kind, state, onRefresh, onCancel }: ArcCreate
             </button> : null}
         </div> : null}
         <div className="arc-create-actions">
-            <button type="submit" className="solid-btn" disabled={blocked}>
-                {busy ? "Creating..." : `Create ${kind}`}
-            </button>
             <button type="button" className="ghost-btn" disabled={state.phase === "sending"} onClick={onCancel}>
                 {state.phase === "uncertain" ? "Close" : "Cancel"}
+            </button>
+            <button type="submit" className="solid-btn" disabled={blocked}>
+                {busy ? "Creating..." : `Create ${kind}`}
             </button>
         </div>
     </>;

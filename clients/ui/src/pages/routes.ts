@@ -3,7 +3,7 @@ import { folderName } from "../protocol/sessionGroups.ts";
 export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage" | "arcTasks" | "arcTodos" | "arcProjects";
 
 export interface PageRoute {
-    readonly kind: Exclude<PageKind, "home" | "arcTasks">;
+    readonly kind: Exclude<PageKind, "home" | "arcTasks" | "arcProjects">;
 }
 
 export interface HomeRoute {
@@ -43,9 +43,26 @@ export interface ExtensionRoute {
     readonly title: string;
 }
 
+export interface TaskScope {
+    readonly project: number;
+    readonly projectName: string;
+    readonly epic?: number;
+    readonly epicName?: string;
+}
+
 export interface ArcTasksRoute {
+    readonly scope?: TaskScope;
     readonly kind: "arcTasks";
+    readonly recent?: boolean;
     readonly savedFilterId?: number;
+    readonly showSaved?: boolean;
+    readonly criteria?: import("../../../../packages/arc/src/types.ts").TaskListOptions;
+}
+
+export interface ArcProjectsRoute {
+    readonly kind: "arcProjects";
+    readonly project?: number;
+    readonly epic?: number;
 }
 
 export interface ArcTaskRoute {
@@ -53,7 +70,7 @@ export interface ArcTaskRoute {
     readonly taskId: string;
 }
 
-export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcTasksRoute;
+export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcTasksRoute | ArcProjectsRoute;
 
 export interface RouterState {
     readonly history: readonly Route[];
@@ -113,7 +130,9 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
 };
 
 export function sameRoute(left: Route, right: Route): boolean {
-    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.savedFilterId === right.savedFilterId;
+    if (left.kind === "arcProjects") return right.kind === "arcProjects" && left.project === right.project && left.epic === right.epic;
+    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.recent === right.recent && left.savedFilterId === right.savedFilterId
+        && JSON.stringify(left.criteria) === JSON.stringify(right.criteria) && left.scope?.project === right.scope?.project && left.scope?.epic === right.scope?.epic;
     if (left.kind === "arcTask") return right.kind === "arcTask" && left.taskId === right.taskId;
     if (left.kind === "session") return right.kind === "session" && left.agentId === right.agentId;
     if (left.kind === "workspace") return right.kind === "workspace" && left.folder === right.folder;

@@ -126,7 +126,7 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
         onChange={(value) => setCommentKind(value as CommentKind)} disabled={saving} />;
 
     return (
-        <div>
+        <div className={desktop ? "arc-task-activity" : undefined}>
             <section aria-label="Comments">
                 <h2>Comments</h2>
                 {comments.state.items.length ? (
@@ -145,10 +145,11 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                 ) : null}
                 <ListStatus label="Comments" empty="No comments." {...comments} />
                 <form onSubmit={(event) => void submit(event)}>
-                    {desktop ? <div className="arc-create-field"><span>Comment kind</span>{kindPicker}</div> : <label>Comment kind{kindPicker}</label>}
+                    {!desktop && <label>Comment kind{kindPicker}</label>}
                     <label>
                         Comment
                         <textarea
+                            rows={4}
                             ref={commentInput}
                             value={body}
                             onChange={(event) => setBody(event.target.value)}
@@ -156,9 +157,11 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                             required
                         />
                     </label>
+                    <div className="arc-comment-actions">
+                    {desktop && <div className="arc-comment-kind"><span>Comment kind</span>{kindPicker}</div>}
                     <button className="solid-btn" type="submit" disabled={saving || (desktop && uncertain) || !body.trim()}>
                         {saving ? "Adding..." : "Add comment"}
-                    </button>
+                    </button></div>
                     {error ? <p role="alert">{error}</p> : null}
                     {uncertain ? <button type="button" disabled={refreshing} onClick={() => void refreshComments()}>{refreshing ? "Refreshing..." : "Refresh comments"}</button> : null}
                     {refreshMessage ? <p role="status">{refreshMessage}</p> : null}
@@ -171,12 +174,12 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                         {events.state.items.map((entry) => (
                             <li key={entry.seq}>
                                 <div className="arc-meta">
-                                    <span>{entry.kind}{" · "}
+                                    <span>{desktop ? entry.kind.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : entry.kind}{" · "}
                                         <time dateTime={entry.createdAt} title={desktop ? new Date(entry.createdAt).toLocaleString() : undefined}>{desktop ? relativeTime(Date.parse(entry.createdAt), Date.now()) : entry.createdAt}</time></span>
                                 </div>
-                                <div>{entry.payload.title}</div>
+                                <div className="arc-event-title">{entry.payload.title}</div>
                                 {entry.payload.excerpt ? (
-                                    <div style={{ whiteSpace: "pre-wrap" }}>{entry.payload.excerpt}</div>
+                                    <div className="arc-event-detail" style={{ whiteSpace: "pre-wrap" }}>{desktop && entry.kind === "status" ? entry.payload.excerpt.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : entry.payload.excerpt}</div>
                                 ) : null}
                             </li>
                         ))}

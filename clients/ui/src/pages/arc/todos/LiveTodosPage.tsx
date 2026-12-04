@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ArcTaskSummary, TodoStatus } from "../../../../../../packages/arc/src/types.ts";
-import { ChevronRightIcon } from "../../../components/Icons.tsx";
 import { useArcDesktop } from "../ArcDesktop.tsx";
 import { ArcDisplay } from "../ArcDisplay.tsx";
 import { ArcPlaceFilter, arcAge } from "../ArcList.tsx";
@@ -9,6 +8,8 @@ import { useArcSources } from "../sources.tsx";
 import { ListStatus } from "../task/ListStatus.tsx";
 import type { ArcDisplaySettings, ArcTodosPageSource } from "../types.ts";
 import { TodoPageController, type TodoPageSnapshot } from "./controller.ts";
+import { TodoWhen } from "./TodoWhen.tsx";
+import { TodoTitle } from "./TodoTitle.tsx";
 import { visibleTodoRows } from "./rows.ts";
 
 interface LiveTodosPageProps {
@@ -135,26 +136,29 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
                     void controller.toggle(row, event.target.checked);
                 }}
             />
-            <span className="arc-task-title">{row.title}</span>
+            {desktop ? <TodoTitle title={row.title} done={row.status === "done"} busy={state.busy.has(row.id)}
+                save={(title) => controller.update(row, { title })} /> : <span className="arc-task-title">{row.title}</span>}
             {display.properties.includes("priority") && row.priority > 0 ? <span className="badge">P{row.priority}</span> : null}
             {display.properties.includes("place") ? <span className="arc-meta">{row.place}</span> : null}
             {display.properties.includes("age") ? <span className="arc-meta">{arcAge(Date.parse(row.createdAt), now)}</span> : null}
+            {desktop && row.status !== "done" && <TodoWhen title={row.title} dueAt={row.dueAt} busy={state.busy.has(row.id)}
+                save={(dueAt) => controller.update(row, { dueAt })} />}
         </div>)}
     </div>;
     return <div className="arc-page-scroll">
-        <main className="arc-page">
+        <main className={desktop ? "arc-page arc-todos-workspace" : "arc-page"}>
             <header className="arc-heading">
                 <h1>Todos</h1>
-                <ArcDisplay
+                {desktop ? <ArcPlaceFilter places={places} value={place} onChange={setPlace} /> : <ArcDisplay
                     page="todos"
                     value={display}
                     onChange={onDisplayChange}
                     queryUnavailableReason="Grouping and ordering are not available."
-                />
+                />}
             </header>
-            <div className="arc-toolbar">
+            {!desktop && <div className="arc-toolbar">
                 <ArcPlaceFilter places={places} value={place} onChange={setPlace} />
-            </div>
+            </div>}
             <form className={desktop ? "search-field arc-quick-add" : "arc-quick-add"} onSubmit={(event) => {
                 event.preventDefault();
                 addInput.current?.focus();
@@ -164,6 +168,7 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
                 <input
                     ref={addInput}
                     aria-label="Add a todo"
+                    maxLength={500}
                     placeholder="Add a todo"
                     value={title}
                     onChange={(event) => {
@@ -181,7 +186,7 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
                 {state.refreshing ? "Refreshing..." : "Refresh todos"}
             </button> : null}
             {state.feedback ? <p className="arc-meta" role="status">{state.feedback}</p> : null}
-            <div className="arc-groups" data-layout={display.layout}>
+            <div className="arc-groups" data-layout={desktop ? "list" : display.layout}>
                 <section className="arc-group" aria-label="Open todos">
                     {renderRows(visible("ready"))}
                     <ListStatus
@@ -196,7 +201,7 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
                     open={state.doneOpen}
                     onToggle={(event) => controller.setDoneOpen(event.currentTarget.open)}
                 >
-                    <summary className={desktop ? "arc-group-summary" : undefined}>{desktop ? <ChevronRightIcon className="arc-group-chevron" /> : null}Done</summary>
+                    <summary className={desktop ? "arc-group-summary" : undefined}>Done</summary>
                     {state.doneOpen ? <>
                         {renderRows(visible("done"))}
                         <ListStatus

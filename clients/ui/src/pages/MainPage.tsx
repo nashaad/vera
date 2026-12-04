@@ -1,5 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { CatalogNavigation } from "./arc/CatalogPage.tsx";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { draftCaptureOwner, subscribeDraftCaptureOwner } from "../composer/draft-capture-owner.ts";
+import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
+import { ArcRecordSheet } from "./arc/ArcRecordSheet.tsx";
+import { TaskScopeContext } from "./arc/ScopedTaskLink.tsx";
 import { ArcShellPage } from "./arc/ArcShellPage.tsx";
 import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
@@ -42,7 +46,7 @@ function OtherPage({ route, renderContent }: { readonly route: Exclude<Route, { 
         case "arcTask":
         case "arcTodos":
         case "arcProjects":
-            return <ArcShellPage route={route} onOpenTask={(taskId: string) => navigate({ kind: "arcTask", taskId })} />;
+            return <DesktopArc route={route} />;
         case "work":
             return <WorkPage />;
         case "session":
@@ -64,4 +68,42 @@ function OtherPage({ route, renderContent }: { readonly route: Exclude<Route, { 
         case "extension":
             return renderContent ? <ExtensionPage key={route.path} route={route} /> : null;
     }
+}
+
+function DesktopArc({ route }: { route: Route }) {
+    const { navigate, commands, canBack } = useRouter();
+    const previous = useRef<Route>({ kind: "arcTasks" });
+    if (route.kind !== "arcTask") previous.current = route;
+    const trigger = useRef<HTMLElement | null>(null);
+    const openedId = useRef("");
+    const open = (taskId: string) => {
+        if (route.kind !== "arcTask") trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        openedId.current = taskId;
+        navigate({ kind: "arcTask", taskId });
+    };
+    const [revision, setRevision] = useState(0);
+    const list = (savedFilterId?: number, criteria?: import("./arc/TaskFilters.tsx").ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => {
+        setRevision((value) => value + 1);
+        navigate({ kind: "arcTasks", savedFilterId, criteria, showSaved, recent });
+    };
+    const viewing = route.kind === "arcTask";
+    const wasViewing = useRef(viewing);
+    useEffect(() => {
+        if (wasViewing.current && !viewing) {
+            document.dispatchEvent(new Event("arc-record-closed"));
+            const original = trigger.current;
+            const target = original?.isConnected && original !== document.body ? original
+                : Array.from(document.querySelectorAll<HTMLElement>("[data-arc-task]")).find((node) => node.dataset.arcTask === openedId.current);
+            target?.focus();
+        }
+        wasViewing.current = viewing;
+    }, [viewing]);
+    return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
+        <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
+            <ArcShellPage key={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} />
+        </div>
+        {viewing && <ArcRecordSheet title="Task" close={() => canBack ? commands.execute(NAVIGATION_COMMANDS.back) : list()}>
+            <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} />
+        </ArcRecordSheet>}
+    </TaskScopeContext.Provider></CatalogNavigation.Provider>;
 }

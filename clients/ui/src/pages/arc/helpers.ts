@@ -6,17 +6,17 @@ export const EMPTY_ARC_FILTER: ArcFilterState = {
     stale: false, hasFiles: false, createdByMe: false,
 };
 
-const properties: readonly ArcProperty[] = ["id", "priority", "project", "topic", "assignee", "sessions", "place", "age", "summary", "progress", "target"];
-const orders: readonly ArcOrder[] = ["priority", "due", "newest", "oldest", "updated", "target"];
-const groups: readonly ArcGroupBy[] = ["status", "project", "epic", "place"];
+const properties: readonly ArcProperty[] = ["id", "priority", "project", "epic", "topic", "assignee", "sessions", "place", "age", "summary", "progress", "target"];
+const orders: readonly ArcOrder[] = ["priority", "title", "due", "newest", "oldest", "updated", "target"];
+const groups: readonly ArcGroupBy[] = ["status", "project", "epic", "place", "priority", "assignee", "none"];
 
-export function defaultArcDisplay(page: ArcPageName): ArcDisplaySettings {
+export function defaultArcDisplay(page: ArcPageName, desktop = false): ArcDisplaySettings {
     return {
         layout: page === "projects" ? "board" : "list",
         groupBy: "status",
         order: page === "projects" ? "target" : "priority",
         properties: page === "tasks"
-            ? ["id", "priority", "project", "topic", "assignee", "sessions", "place", "age"]
+            ? desktop ? ["id", "priority", "project", "assignee", "age"] : ["id", "priority", "project", "topic", "assignee", "sessions", "place", "age"]
             : page === "projects" ? ["summary", "progress", "target", "place"] : ["place"],
     };
 }
@@ -51,6 +51,7 @@ export function filterArcTasks(rows: readonly ArcTaskRow[], filter: ArcFilterSta
 }
 
 export function orderArcItems<T extends ArcItem>(rows: readonly T[], order: ArcOrder): T[] {
+    if (order === "title") return [...rows].sort((left, right) => left.title.localeCompare(right.title));
     const value = (row: T): number | undefined => {
         switch (order) {
             case "priority": return row.priority;
@@ -77,7 +78,9 @@ export function groupArcItems<T extends ArcItem>(rows: readonly T[], by: ArcGrou
     const grouped = new Map<string, T[]>();
     for (const row of rows) {
         const name = by === "project" ? row.project || "No project"
-            : by === "epic" ? row.epic || "No epic" : row[by];
+            : by === "epic" ? row.epic || "No epic"
+            : by === "none" ? "Tasks" : by === "priority" ? row.priority ? "P" + row.priority : "No priority"
+            : by === "assignee" ? ("assignee" in row && row.assignee ? String(row.assignee) : "Unassigned") : row[by];
         const items = grouped.get(name);
         if (items) items.push(row);
         else grouped.set(name, [row]);
@@ -97,8 +100,8 @@ function storageKey(page: ArcPageName): string {
     return `vera.arc.display.${page}`;
 }
 
-export function readArcDisplay(storage: Pick<Storage, "getItem"> | undefined, page: ArcPageName): ArcDisplaySettings {
-    const fallback = defaultArcDisplay(page);
+export function readArcDisplay(storage: Pick<Storage, "getItem"> | undefined, page: ArcPageName, desktop = false): ArcDisplaySettings {
+    const fallback = defaultArcDisplay(page, desktop);
     try {
         const raw = storage?.getItem(storageKey(page));
         if (!raw || raw.length > 4096) return fallback;
@@ -109,7 +112,7 @@ export function readArcDisplay(storage: Pick<Storage, "getItem"> | undefined, pa
             layout: data.layout === "list" || data.layout === "board" ? data.layout : fallback.layout,
             groupBy: groups.includes(data.groupBy as ArcGroupBy) ? data.groupBy as ArcGroupBy : fallback.groupBy,
             order: orders.includes(data.order as ArcOrder) ? data.order as ArcOrder : fallback.order,
-            properties: Array.isArray(data.properties) && data.properties.length <= properties.length && data.properties.every((item) => properties.includes(item))
+            properties: Array.isArray(data.properties) && data.properties.length <= properties.length && new Set(data.properties).size === data.properties.length && data.properties.every((item) => properties.includes(item))
                 ? [...new Set(data.properties as ArcProperty[])] : fallback.properties,
         };
     } catch {

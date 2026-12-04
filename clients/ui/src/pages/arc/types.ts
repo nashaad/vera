@@ -26,10 +26,10 @@ import type {
 } from "../../../../../packages/arc/src/types.ts";
 
 export type ArcLayout = "list" | "board";
-export type ArcGroupBy = "status" | "project" | "epic" | "place";
-export type ArcOrder = "priority" | "due" | "newest" | "oldest" | "updated" | "target";
+export type ArcGroupBy = "status" | "project" | "epic" | "place" | "priority" | "assignee" | "none";
+export type ArcOrder = "priority" | "title" | "due" | "newest" | "oldest" | "updated" | "target";
 export type ArcPageName = "tasks" | "projects" | "todos";
-export type ArcProperty = "id" | "priority" | "project" | "topic" | "assignee" | "sessions" | "place" | "age" | "summary" | "progress" | "target";
+export type ArcProperty = "id" | "priority" | "project" | "epic" | "topic" | "assignee" | "sessions" | "place" | "age" | "summary" | "progress" | "target";
 
 export interface ArcUnknown {
     readonly state: "unknown";
@@ -91,6 +91,9 @@ export interface ArcSession {
 }
 
 export interface ArcTaskRow extends ArcItem {
+    readonly sessionCount?: number;
+    readonly projectKey?: number;
+    readonly epicKey?: number;
     readonly shortId: string;
     readonly topic?: string;
     readonly assignee?: string;

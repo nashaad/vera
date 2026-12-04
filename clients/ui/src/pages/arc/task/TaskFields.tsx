@@ -1,7 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ScopedTaskLink } from "../ScopedTaskLink.tsx";
+import { StatusMark } from "../DesktopTaskTable.tsx";
+import { ArcRecordContext } from "../ArcRecordSheet.tsx";
+import { formatTaskDay, taskStatuses } from "../NewTaskForm.tsx";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Task, TaskTransition } from "../../../../../../packages/arc/src/types.ts";
 import { EpicPicker } from "../EpicPicker.tsx";
+import { AgentPicker } from "../AgentPicker.tsx";
 import { ArcChoice } from "../ArcChoice.tsx";
 import { useArcDesktop } from "../ArcDesktop.tsx";
 import type { ArcTaskPageSource } from "../types.ts";
@@ -38,6 +43,9 @@ interface TaskFieldsProps {
 
 export function TaskFields({ task, source, actions, busy, place }: TaskFieldsProps) {
     const desktop = useArcDesktop();
+    const record = useContext(ArcRecordContext);
+    const Properties = record ? "aside" : "div";
+    const [topicDraft, setTopicDraft] = useState<string | null>(null);
     const [editing, setEditing] = useState(false);
     const [title, setTitle] = useState(task.title);
     const titleButton = useRef<HTMLButtonElement>(null);
@@ -110,6 +118,10 @@ export function TaskFields({ task, source, actions, busy, place }: TaskFieldsPro
         }
     }
 
+    function property(name: string, value: ReactNode) {
+        return record ? <div className="arc-read-property"><span>{name}</span><div>{value}</div></div> : value;
+    }
+    const projectName = projects.state.items.find((project) => project.key === task.project)?.name ?? task.projectName;
     return (
         <>
             {editing ? (
@@ -159,7 +171,7 @@ export function TaskFields({ task, source, actions, busy, place }: TaskFieldsPro
                     </button>
                 </h1>
             )}
-            <div className="arc-chips" onClickCapture={(event) => {
+            <Properties className="arc-chips" aria-label={record ? "Task properties" : undefined} onClickCapture={(event) => {
                 const target = event.target as HTMLElement;
                 const menu = target.closest('[role="menu"]');
                 if (target.closest('[role="menuitemradio"]') && menu) {
@@ -181,27 +193,53 @@ export function TaskFields({ task, source, actions, busy, place }: TaskFieldsPro
                     stopTrackingChoice.current = () => document.removeEventListener("focusin", trackFocus);
                 }
             }}>
-                <ArcChoice label="Status" value="" display={statusLabel(task.status)} selected
-                    choices={[{ value: "", label: statusLabel(task.status) }, ...allowedTaskTransitions(task.status).map((transition) => ({ value: transition, label: transitionLabels[transition] }))]}
-                    disabled={disabled || allowedTaskTransitions(task.status).length === 0}
-                    onChange={(value) => { if (value) void actions.transition(value as TaskTransition); }} />
-                <ArcChoice label="Priority" value={String(task.priority)} display={task.priority ? `P${task.priority}` : "No priority"}
+                {record && <span className="arc-read-label">Status</span>}
+                <span className="arc-state-control" data-status={task.status}>{record && <StatusMark status={task.status} />}<ArcChoice label="Status" value={record ? task.status : ""} display={statusLabel(task.status)} selected
+                    choices={record ? taskStatuses.map((value) => ({ value, label: statusLabel(value) })) : [{ value: "", label: statusLabel(task.status) }, ...allowedTaskTransitions(task.status).map((transition) => ({ value: transition, label: transitionLabels[transition] }))]}
+                    disabled={disabled || (!record && allowedTaskTransitions(task.status).length === 0)}
+                    onChange={(value) => { if (record) void actions.update({ status: value as Task["status"] }).catch(() => {});
+                        else if (value) void actions.transition(value as TaskTransition); }} /></span>
+                {record && <h2>Properties</h2>}
+                {property("Priority", <ArcChoice label="Priority" value={String(task.priority)} display={task.priority ? `P${task.priority}` : "No priority"}
                     choices={[{ value: "0", label: "No priority" }, ...[1, 2, 3, 4, 5].map((priority) => ({ value: String(priority), label: `P${priority}` }))]}
-                    disabled={disabled} onChange={(value) => void actions.update({ priority: Number(value) }).catch(() => {})} />
-                <ArcChoice label="Project" value={selectedProject} selected
+                    disabled={disabled} onChange={(value) => void actions.update({ priority: Number(value) }).catch(() => {})} />)}
+                {desktop ? property("Agent", <AgentPicker showAvatar={record} value={task.assignee} disabled={disabled} onChange={(assignee) => {
+                    if (assignee !== undefined && assignee !== task.assignee) void actions.update({ assignee }).catch(() => {});
+                }} />) : null}
+                {property("Project", record && task.project != null && projectName
+                    ? <ScopedTaskLink scope={{ project: task.project, projectName }}>{projectName}</ScopedTaskLink>
+                    : <ArcChoice label="Project" value={selectedProject} selected
                     display={task.project === null ? "No project" : projects.state.items.find((project) => project.key === task.project)?.name ?? task.projectName ?? `Project ${task.project}`}
                     choices={[{ value: "", label: "No project" }, ...(task.project !== null && !projectPresent ? [{ value: String(task.project), label: task.projectName ?? `Project ${task.project}` }] : []), ...projects.state.items.map((project) => ({ value: String(project.key), label: project.name }))]}
                     disabled={disabled || task.parent !== null || projects.state.status !== "ready"}
-                    onChange={(value) => void actions.update({ project: value ? Number(value) : null }).catch(() => {})} />
-                {epicSource && task.parent === null ? <EpicPicker
+                    onChange={(value) => void actions.update({ project: value ? Number(value) : null }).catch(() => {})} />)}
+                {property("Epic", record && task.epic != null && task.project != null && projectName && task.epicName
+                    ? <ScopedTaskLink scope={{ project: task.project, projectName, epic: task.epic, epicName: task.epicName }}>{task.epicName}</ScopedTaskLink>
+                    : epicSource && task.parent === null ? <EpicPicker
                     source={epicSource}
                     value={task.epic}
                     selectedLabel={task.epicName}
                     disabled={disabled}
                     onChange={(epic) => { if (epic !== undefined) void actions.update({ epic }).catch(() => {}); }}
-                /> : task.epicName ? <span className="badge">{task.epicName}</span> : null}
-                <span className={desktop ? "arc-meta" : "badge"}>Stored on: {place}</span>
-            </div>
+                /> : task.epicName ? <span className="badge">{task.epicName}</span> : null)}
+                {desktop && property("Topic", topicDraft === null ? <button className="ghost-btn" type="button" aria-label="Edit topic"
+                    disabled={disabled} onClick={() => setTopicDraft(task.topic)}>{record ? "" : "Topic · "}{task.topic || "Add topic"}</button> :
+                    <form className="arc-topic-editor" onSubmit={async (event) => {
+                        event.preventDefault();
+                        if (disabled) return;
+                        try {
+                            await actions.update({ topic: topicDraft.trim() });
+                            setTopicDraft(null);
+                        } catch { /* The page displays the update error. */ }
+                    }}>
+                        <label>Topic<input autoFocus aria-label="Task topic" value={topicDraft} disabled={disabled}
+                            onChange={(event) => setTopicDraft(event.target.value)} /></label>
+                        <button className="ghost-btn" type="submit" disabled={disabled}>Save topic</button>
+                        <button className="ghost-btn" type="button" disabled={disabled} onClick={() => setTopicDraft(null)}>Cancel</button>
+                    </form>)}
+                {desktop && property("Due date", <span className="arc-meta">{record ? "" : "Due date · "}{formatTaskDay(task.dueAt)}</span>)}
+                {property("Stored on", <span className={desktop ? "arc-meta" : "badge"}>{record ? "" : "Stored on: "}{place}</span>)}
+            </Properties>
             {projects.state.status !== "ready" || projects.state.nextCursor || projects.state.error || projects.state.capped ? (
                 <ListStatus label="Projects" empty="No projects." {...projects} />
             ) : null}

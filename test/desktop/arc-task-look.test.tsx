@@ -17,10 +17,11 @@ test("desktop activity uses a picker while web keeps its select", () => {
     expect(web).toContain('<select aria-label="Comment kind"');
 });
 
-test("body save uses the desktop button without changing web", () => {
+test("desktop opens the body in read mode and web retains its editor", () => {
     const editor = <TaskBodyEditor taskId="crow/ship/12" body="Map" bodyVersion={1} />;
     const desktop = renderToStaticMarkup(<ArcDesktopProvider>{editor}</ArcDesktopProvider>);
     const web = renderToStaticMarkup(editor);
-    expect(desktop).toContain('class="solid-btn" disabled="">Save</button>');
+    expect(desktop).toContain("<p>Map</p>");
+    expect(desktop).not.toContain("<textarea");
     expect(web).toContain('<button type="button" disabled="">Save</button>');
 });

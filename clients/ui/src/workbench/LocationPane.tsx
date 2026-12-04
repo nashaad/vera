@@ -3,7 +3,6 @@ import type { Ref } from "react";
 import { HeaderToggle } from "../components/HeaderToggle.tsx";
 import { LOCATION_SIZES, LOCATION_TITLES, type LocationId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
-import { useArcSources } from "../pages/arc/sources.tsx";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { contentElementId } from "./content-id.ts";
 import { useWorkbench } from "./context.tsx";
@@ -31,7 +30,6 @@ export interface LocationPaneProps {
 export function LocationPane({ location, bodyRef, paneRef, contentDrop }: LocationPaneProps) {
     const { layout, dispatch } = useWorkbench();
     const filled = useWindowFill();
-    const { savedFilters } = useArcSources();
     const resolved = layout.locations[location];
     const active = resolved.active;
     const { payload } = useDrag();
@@ -102,7 +100,7 @@ export function LocationPane({ location, bodyRef, paneRef, contentDrop }: Locati
             {location === "sidebar" ? (
                 <>
                     <SidebarTop />
-                    <SidebarNav savedFilterSource={savedFilters} />
+                    <SidebarNav />
                     {sidebarSwitcher ? <Switcher location="sidebar" variant="nav" /> : null}
                 </>
             ) : null}

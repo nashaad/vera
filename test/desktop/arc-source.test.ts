@@ -303,3 +303,41 @@ test("@core Arc source cancels before and during a page request", async () => {
     await Promise.resolve();
     expect(calls).toHaveLength(1);
 });
+
+test("@core desktop paging preserves global title order and grouped counts on a host without those queries", async () => {
+    const items = ["Zulu", "Delta", "Echo", "Alpha", "Charlie", "Bravo"].map((title, index) => ({
+        ...summary, title, number: index + 1, priority: index === 2 ? 3 : 1,
+        assignee: index % 2 === 0 ? "north" : "south",
+    }));
+    const { bridge } = fakeBridge((name, params) => {
+        const { options } = params as { options: { cursor?: string; order?: string } };
+        if (name === "count_tasks" || options.order !== "oldest") {
+            return { ok: false, code: "invalid_request", message: "Invalid request" };
+        }
+        const start = Number(options.cursor ?? 0);
+        return ok({ items: items.slice(start, start + 3), nextCursor: start === 0 ? "3" : null });
+    });
+    const source = createArcSource(bridge);
+    const query = { priority: 1, order: "title" as const };
+    const first = await source.loadTasks(request(query));
+    const second = await source.loadTasks(request(query, first.nextCursor));
+    const last = await source.loadTasks(request(query, second.nextCursor));
+    expect([...first.items, ...second.items, ...last.items].map(row => row.title)).toEqual(["Alpha", "Bravo", "Charlie", "Delta", "Zulu"]);
+    expect(last.nextCursor).toBeNull();
+    const grouped = { groupBy: "assignee" as const, options: query };
+    const north = await source.countTasks(request(grouped, null, 1));
+    const south = await source.countTasks(request(grouped, north.nextCursor, 1));
+    expect([...north.groups, ...south.groups]).toEqual([{ key: "north", count: 2 }, { key: "south", count: 3 }]);
+    expect(south.nextCursor).toBeNull();
+});
+
+test("@core saved search compatibility checks all name pages before issuing a plain create", async () => {
+    const { bridge, calls } = fakeBridge((name, params) => {
+        if (name === "create_saved_filter") return { ok: false, code: "invalid_request", message: "Invalid request" };
+        const { options } = params as { options: { cursor: string | null } };
+        return ok(options.cursor ? { items: [{ ...savedInput, name: savedInput.name.toUpperCase() }], nextCursor: null } :
+            { items: [], nextCursor: "next" });
+    });
+    await expect(createArcSource(bridge).createSavedFilter(savedInput, true)).rejects.toMatchObject({ code: "conflict" });
+    expect(calls.map(call => call.name)).toEqual(["create_saved_filter", "list_saved_filters", "list_saved_filters"]);
+});

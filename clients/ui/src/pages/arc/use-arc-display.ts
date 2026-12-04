@@ -14,8 +14,12 @@ function storage(): Storage | undefined {
 export function useArcDisplay(
     page: ArcPageName,
     savedView?: ArcDisplaySettings,
+    startInList = false,
 ): [ArcDisplaySettings, (value: ArcDisplaySettings) => void] {
-    const [value, setValue] = useState(() => savedView ?? readArcDisplay(storage(), page));
+    const [value, setValue] = useState(() => {
+        const initial = savedView ?? readArcDisplay(storage(), page, true);
+        return startInList ? { ...initial, layout: "list" as const } : initial;
+    });
     const change = (next: ArcDisplaySettings): void => {
         setValue(next);
         if (savedView === undefined) writeArcDisplay(storage(), page, next);

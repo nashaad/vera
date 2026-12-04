@@ -12,6 +12,7 @@ export interface ArcEpicPickerSource {
 interface EpicPickerProps {
     source: ArcEpicPickerSource;
     value: EpicRef | null | undefined;
+    project?: number;
     selectedLabel?: string | null;
     onChange: (value: EpicRef | null | undefined) => void;
     filter?: boolean;
@@ -25,36 +26,38 @@ export function EpicPicker(props: EpicPickerProps) {
     return <VisibleEpicPicker {...props} visibility={visibility} />;
 }
 
-function VisibleEpicPicker({ source, value, selectedLabel, onChange, filter, disabled, title, visibility }: EpicPickerProps & { visibility: ArcPageVisibility }) {
+function VisibleEpicPicker({ source, project, value, selectedLabel, onChange, filter, disabled, title, visibility }: EpicPickerProps & { visibility: ArcPageVisibility }) {
     const [open, setOpen] = useState(false);
     const controller = useMemo(() => new ArcPageController<ArcEpicSummary, null>({
         query: null,
-        fetch: ({ cursor, limit, signal }) => source.listEpics({ cursor, limit }, signal),
+        fetch: ({ cursor, limit, signal }) => source.listEpics({ cursor, limit, ...(project == null ? {} : { project }) }, signal),
         samePage: sameArcPage,
         sameError: sameArcError,
         visibility,
-    }), [source, visibility]);
+    }), [source, project, visibility]);
     const state = useArcList(controller, open);
-    const [lastSelected, setLastSelected] = useState<{ key: number; label: string }>();
+    const [lastSelected, setLastSelected] = useState<ArcEpicSummary>();
     const items = state.page?.items ?? [];
     const current = items.find((item) => item.key === value);
-    const label = value === undefined ? "Epic" : value === null ? "No epic"
-        : selectedLabel ?? (lastSelected?.key === value ? lastSelected.label : current ? `${current.name} (${current.projectName})` : String(value));
+    const chosen = current ?? (lastSelected?.key === value ? lastSelected : undefined);
+    const fullName = chosen && `${chosen.name} (${chosen.projectName})`;
+    const label = value === undefined ? (filter ? "Any" : "Epic") : value === null ? "No epic"
+        : selectedLabel ?? (filter ? chosen?.name : fullName) ?? String(value);
     const selected = value === undefined ? "all" : value === null ? "none" : `epic:${value}`;
     const choices: ArcPickerChoice[] = [];
     if (filter) choices.push({ value: "all", label: "All epics" });
     choices.push({ value: "none", label: "No epic" });
-    if (value != null && !current) choices.push({ value: selected, label });
+    if (value != null && !current) choices.push({ value: selected, label: fullName ?? label });
     for (const epic of items) choices.push({ value: `epic:${epic.key}`, label: `${epic.name} (${epic.projectName})` });
 
-    return <ArcPicker label="Epic" value={selected} selected={value !== undefined} display={label} choices={choices} disabled={disabled} title={title}
+    return <ArcPicker label="Epic" value={selected} selected={value !== undefined} display={label} choices={choices} disabled={disabled} title={title ?? fullName ?? label}
         placementKey={`${state.cursor}:${items.length}:${state.loading}:${Boolean(state.error)}`} onOpenChange={setOpen}
         onChange={(next) => {
             if (next === "all") onChange(undefined);
             else if (next === "none") onChange(null);
             else {
                 const epic = items.find((item) => `epic:${item.key}` === next);
-                if (epic) setLastSelected({ key: epic.key, label: `${epic.name} (${epic.projectName})` });
+                if (epic) setLastSelected(epic);
                 onChange(epic?.key ?? value);
             }
         }} footer={<>

@@ -1,4 +1,4 @@
-import type { ArcTaskSummary, TodoStatus } from "../../../../../../packages/arc/src/types.ts";
+import type { ArcTaskSummary, TodoInput, TodoStatus } from "../../../../../../packages/arc/src/types.ts";
 import { ARC_TASK_LIST_MAX_ITEMS, ARC_TASK_LIST_PAGE_SIZE } from "../../../state/frameBudget.ts";
 import { TaskPageList, type TaskPageListSnapshot } from "../task/paged-list.ts";
 import type { ArcTodosPageSource } from "../types.ts";
@@ -75,15 +75,21 @@ export class TodoPageController {
     }
 
     async toggle(row: ArcTaskSummary, checked: boolean): Promise<void> {
-        if (this.disposed || this.busy.has(row.id)) return;
+        await this.update(row, { status: checked ? "done" : "ready" });
+    }
+
+    async update(row: ArcTaskSummary, patch: Partial<TodoInput>): Promise<boolean> {
+        if (this.disposed || this.busy.has(row.id)) return false;
         this.busy.add(row.id);
         if (!this.uncertain) this.error = null;
         this.publish();
         try {
-            const updated = await this.source.updateTodo(row.id, { status: checked ? "done" : "ready" });
+            const updated = await this.source.updateTodo(row.id, patch);
             if (!this.disposed) this.apply(updated);
+            return !this.disposed;
         } catch (error) {
             if (!this.disposed && !this.uncertain) this.error = `Could not update todo: ${errorMessage(error)}`;
+            return false;
         } finally {
             if (!this.disposed) {
                 this.busy.delete(row.id);

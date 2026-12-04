@@ -3,12 +3,12 @@ import { defaultArcDisplay } from "./helpers.ts";
 import { DEFAULT_ARC_TASK_FILTER, type ArcTaskListOptions } from "./TaskFilters.tsx";
 import type { ArcDisplaySettings, ArcGroupBy, ArcOrder, ArcProperty } from "./types.ts";
 
-const GROUPS: readonly ArcGroupBy[] = ["status", "project", "epic", "place"];
-const ORDERS: readonly ArcOrder[] = ["priority", "due", "newest", "oldest", "updated"];
-const PROPERTIES: readonly ArcProperty[] = ["id", "priority", "project", "topic", "assignee", "sessions", "place", "age"];
+const GROUPS: readonly ArcGroupBy[] = ["status", "project", "epic", "place", "priority", "assignee", "none"];
+const ORDERS: readonly ArcOrder[] = ["priority", "title", "due", "newest", "oldest", "updated"];
+const PROPERTIES: readonly ArcProperty[] = ["id", "priority", "project", "epic", "topic", "assignee", "sessions", "place", "age"];
 const STATUSES = ["draft", "needs_breakdown", "ready", "in_progress", "blocked", "review", "done", "failed"];
 const COMMENT_KINDS = ["", "decided", "accepted", "sent_back", "finding", "status"];
-const FILTER_KEYS = ["q", "project", "epic", "status", "maxPriority", "assignee", "commentKind", "session", "topic", "openOnly", "overdue", "staleAfterMs", "createdByMe"];
+const FILTER_KEYS = ["place", "q", "project", "epic", "status", "priority", "maxPriority", "assignee", "commentKind", "session", "topic", "openOnly", "overdue", "staleAfterMs", "createdByMe"];
 
 export interface OpenedSavedTaskView {
     readonly filter: ArcTaskListOptions;
@@ -62,6 +62,11 @@ function taskFilter(value: JsonObject): ArcTaskListOptions {
             result[key] = ref;
         }
     }
+    if (value.priority !== undefined) {
+        const exact = value.priority;
+        if (typeof exact !== "number" || !Number.isInteger(exact) || exact < 0 || exact > 5) return unsupported();
+        result.priority = exact;
+    }
     const priority = value.maxPriority;
     if (priority !== undefined) {
         if (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > 5) return unsupported();
@@ -85,7 +90,7 @@ function taskFilter(value: JsonObject): ArcTaskListOptions {
     if (value.assignee !== undefined) {
         result.assignee = value.assignee === null ? null : stringValue(value.assignee);
     }
-    for (const key of ["q", "session", "topic"] as const) {
+    for (const key of ["q", "session", "topic", "place"] as const) {
         const item = stringValue(value[key]);
         if (item !== undefined) result[key] = item;
     }

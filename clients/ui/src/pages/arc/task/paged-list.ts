@@ -90,7 +90,10 @@ export class TaskPageList<T> {
         if (this.disposed) return;
         const key = this.keyOf(item);
         this.recordPendingChange(key);
-        const items = [item, ...this.state.items.filter((current) => this.keyOf(current) !== key)];
+        const items = [...this.state.items];
+        const index = items.findIndex((current) => this.keyOf(current) === key);
+        if (index < 0) items.unshift(item);
+        else items[index] = item;
         const truncated = items.length > this.maxItems;
         this.update({
             ...this.state,

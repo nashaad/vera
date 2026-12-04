@@ -1000,7 +1000,7 @@ test("archived epic toggle resets paging and ignores a stale page", async () => 
         expect(container.textContent).toContain("Archived");
         expect(container.textContent).toContain("2/4 (50%)");
         expect(button("Unarchive")).toBeDefined();
-        expect([...container.querySelectorAll('[data-arc-epic] button')].map((item) => item.textContent)).toEqual(["Unarchive"]);
+        expect([...container.querySelectorAll('[data-arc-epic-action]')].map((item) => item.textContent)).toEqual(["Unarchive"]);
         await act(async () => { release({ items: [{ ...epic, name: "Stale page" }], nextCursor: null }); });
         expect(container.textContent).not.toContain("Stale page");
         await act(async () => { button("Show archived").click(); });

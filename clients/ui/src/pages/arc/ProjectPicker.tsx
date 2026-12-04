@@ -12,6 +12,10 @@ export interface ArcProjectPickerProps {
     source: Pick<ArcTaskCreateSource, "listProjects">;
     value: ArcProjectPickerChoice | null;
     onChange: (value: ArcProjectPickerChoice | null) => void;
+    defaultProject?: boolean;
+    filter?: boolean;
+    onAll?: () => void;
+    all?: boolean;
     budget?: ArcRequestBudget;
     disabled?: boolean;
 }
@@ -25,20 +29,25 @@ interface ProjectPickerViewProps {
     onRetry: () => void;
     disabled?: boolean;
     desktop?: boolean;
+    defaultProject?: boolean;
+    filter?: boolean;
+    onAll?: () => void;
+    all?: boolean;
 }
 
-export function ProjectPickerView({ state, value, onChange, onBack, onNext, onRetry, disabled, desktop }: ProjectPickerViewProps) {
+export function ProjectPickerView({ state, value, onChange, onBack, onNext, onRetry, disabled, desktop, defaultProject, filter, onAll, all }: ProjectPickerViewProps) {
     const selectedOutsidePage = value !== null && !state.projects.some((project) => project.key === value.key);
     if (desktop) {
-        const choices = [{ value: "", label: "None" }];
+        const choices = [...(filter ? [{ value: "all", label: "All projects" }] : []), { value: "", label: filter ? "No project" : defaultProject ? "Default project (Personal)" : "None" }];
         if (selectedOutsidePage && value !== null) choices.push({ value: String(value.key), label: value.name });
         choices.push(...state.projects.map((project) => ({ value: String(project.key), label: project.name })));
         return <div className="arc-create-field">
-            <span>Project</span>
-            <ArcChoice label="Project" value={value === null ? "" : String(value.key)} display={value?.name ?? "None"}
+            {!filter && <span>Project</span>}
+            <ArcChoice label="Project" value={all ? "all" : value === null ? "" : String(value.key)} display={all ? "Any" : value?.name ?? (filter ? "No project" : defaultProject ? "Personal" : "None")}
                 choices={choices} disabled={disabled} placementKey={`${state.cursor}:${state.projects.length}:${state.loading}:${Boolean(state.error)}`}
                 onChange={(key) => {
-                    if (key === "") onChange(null);
+                    if (key === "all") onAll?.();
+                    else if (key === "") onChange(null);
                     else {
                         const project = state.projects.find((item) => String(item.key) === key);
                         if (project) onChange(project);
@@ -108,7 +117,7 @@ export function ProjectPickerView({ state, value, onChange, onBack, onNext, onRe
     </div>;
 }
 
-export function ArcProjectPicker({ source, value, onChange, budget, disabled }: ArcProjectPickerProps) {
+export function ArcProjectPicker({ source, value, onChange, budget, disabled, defaultProject, filter, all, onAll }: ArcProjectPickerProps) {
     const desktop = useArcDesktop();
     const controller = useMemo(() => new ProjectPickerController({ source, budget }), [source, budget]);
     const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -118,7 +127,7 @@ export function ArcProjectPicker({ source, value, onChange, budget, disabled }: 
     }, [controller]);
     return <ProjectPickerView
         state={state}
-        desktop={desktop}
+        desktop={desktop} defaultProject={defaultProject} filter={filter} all={all} onAll={onAll}
         value={value}
         onChange={onChange}
         onBack={() => controller.previous()}

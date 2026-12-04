@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ArcDocument } from "./ArcDocument.tsx";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ChevronRightIcon } from "../../components/Icons.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
@@ -27,6 +28,11 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
     const [draft, setDraft] = useState(() => createTaskBodyDraft({ taskId, body, bodyVersion }));
     const current = useRef(draft);
     const input = useRef<TaskBodySnapshot>({ taskId, body, bodyVersion });
+    const [editing, setEditing] = useState(false);
+    const focusEditor = useRef(false);
+    useLayoutEffect(() => {
+        if (editing && focusEditor.current) { textarea.current?.focus(); focusEditor.current = false; }
+    }, [editing]);
     const [preview, setPreview] = useState(false);
     const callback = useRef(onDirtyChange);
     const draftCallback = useRef(onDraftChange);
@@ -90,7 +96,11 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
         try {
             const result = await onSave(request.body, request.baseVersion);
             if (!validTaskBodyVersion(result.bodyVersion) || typeof result.body !== "string") throw new Error("The save returned an invalid body or version.");
-            if (mounted.current) update(finishTaskBodySave(current.current, result));
+            if (mounted.current) {
+                const settled = finishTaskBodySave(current.current, result);
+                update(settled);
+                if (desktop && !isTaskBodyDirty(settled)) setEditing(false);
+            }
         } catch (error) {
             const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
             if (mounted.current) update(failTaskBodySave(current.current, `Save failed: ${detail || "Try again."}`));
@@ -103,6 +113,25 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
     const versionAvailable = validTaskBodyVersion(bodyVersion) && validTaskBodyVersion(draft.baseVersion);
     const editable = versionAvailable && onSave !== undefined && !draft.switchedTo;
     const dirty = isTaskBodyDirty(draft);
+    if (desktop && !readOnlyView) return <ArcDocument label="Description" inputLabel="Task body" inputRef={textarea}
+        editing={editing} value={draft.body} disabled={!editable || Boolean(draft.saving)}
+        onEdit={editable ? () => { focusEditor.current = true; setEditing(true); } : undefined}
+        onChange={(value) => update(editTaskBody(current.current, value))}>
+        {editing ? <>
+            <div className="arc-create-actions">
+                <button type="button" className="solid-btn" disabled={!editable || !dirty || Boolean(draft.saving)} onClick={() => void save()}>Save</button>
+                <button type="button" className="ghost-btn" disabled={Boolean(draft.saving)} onClick={() => {
+                    update(createTaskBodyDraft(input.current));
+                    setEditing(false);
+                }}>Cancel</button>
+                <span role="status">{draft.saving ? "Saving" : dirty ? "Unsaved changes" : "Saved"}</span>
+            </div>
+            {hasTaskBodyConflict(draft) ? <div role="alert">The server body changed since this draft began. Your draft and original version are preserved.
+                <details><summary>Current server body</summary><pre>{draft.server.body}</pre></details>
+            </div> : draft.error ? <p role="alert">{draft.error}</p> : null}
+            {draft.switchedTo ? <p role="alert">Return to task {draft.taskId} to save this draft.</p> : null}
+        </> : null}
+    </ArcDocument>;
     return <div>
         <div className="arc-body-heading"><h2>Body</h2><button type="button" className="ghost-btn" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? "Edit" : "Preview"}</button></div>
         {!versionAvailable ? <p role="status">Read-only: a body version is required for a safe save.</p> : !onSave ? <p role="status">Read-only: saving is not available.</p> : null}

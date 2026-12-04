@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { DesktopTaskTable } from "../../clients/ui/src/pages/arc/DesktopTaskTable.tsx";
 import { ArcDesktopProvider } from "../../clients/ui/src/pages/arc/ArcDesktop.tsx";
 import type { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
 import type { ArcPageController } from "../../clients/ui/src/pages/arc/page-controller.ts";
@@ -23,6 +24,16 @@ const task: ArcTaskRow = {
     stale: { state: "unknown" }, hasFiles: { state: "unknown" }, createdByMe: { state: "unknown" },
 };
 
+test("@core task list keeps equally named epics in separate groups", () => {
+    const document = new Window().document;
+    const rows = [{ ...task, epicKey: 1 }, { ...task, id: "crow/ship/2", epicKey: 2 }];
+    document.body.innerHTML = renderToStaticMarkup(<DesktopTaskTable rows={rows} display={{ ...defaultArcDisplay("tasks"), groupBy: "epic" }}
+        now={0} selected="" inspecting={false} closeInspector={() => {}} showSessions openTask={() => {}} />);
+    const groups = Array.from(document.querySelectorAll("tbody"));
+    expect(groups.map((group) => group.querySelector(".arc-section-toggle")?.textContent)).toEqual(["Coast1", "Coast1"]);
+    expect(groups.map((group) => group.querySelector("[data-arc-task]")?.getAttribute("data-arc-task"))).toEqual(rows.map((row) => row.id));
+});
+
 function page(layout: "board" | "list", groupBy: ArcGroupBy, desktop: boolean) {
     const display = { ...defaultArcDisplay("tasks"), layout, groupBy, properties: ["id", "priority", "project", "topic", "assignee", "place", "age"] as const };
     const column = { getState: () => ({ query: "", cursor: null, page: { items: [task], nextCursor: null }, pageCursor: null, backCount: 0, loading: false, stale: false, error: null }), subscribe: () => () => {} } as unknown as ArcPageController<ArcTaskRow, string>;
@@ -34,22 +45,20 @@ function page(layout: "board" | "list", groupBy: ArcGroupBy, desktop: boolean) {
     return document;
 }
 
-test("desktop board cards keep the full title before a wrapped metadata group", () => {
+test("desktop board cards place status and ID above the full title and visible fields below", () => {
     for (const groupBy of ["status", "project", "epic"] as const) {
         const document = page("board", groupBy, true);
         const card = document.querySelector<HTMLButtonElement>(".arc-task-row")!;
-        expect(card.firstElementChild?.className).toBe("arc-task-title");
-        expect(card.firstElementChild?.textContent).toBe(title);
-        const metadata = card.querySelector(".arc-task-card-meta")!;
-        expect(metadata.textContent).toContain("ship-1");
-        expect(metadata.textContent).toContain("P1");
-        expect(metadata.textContent).toContain("Maps");
-        expect(metadata.textContent).toContain("Coast");
-        expect(metadata.textContent).toContain("north");
-        expect(metadata.textContent).toContain("Crow");
-        expect(metadata.textContent).toContain("ship");
-        expect(metadata.textContent?.includes("In progress")).toBe(groupBy !== "status");
-        expect(metadata.querySelector(".arc-status")?.getAttribute("aria-label")).toBe(groupBy === "status" ? "In progress" : null);
+        const [header, titleNode, metadata] = Array.from(card.children);
+        expect(header?.querySelector(".arc-status")?.getAttribute("aria-label")).toBe("In progress");
+        expect(header?.textContent).toBe("ship-1");
+        expect(titleNode?.textContent).toBe(title);
+        expect(metadata?.textContent).toContain("P1");
+        expect(metadata?.textContent).toContain("Maps");
+        expect(metadata?.textContent).not.toContain("Coast");
+        expect(metadata?.textContent).toContain("north");
+        expect(metadata?.querySelector('[aria-label="Crow"]')?.textContent).toBe("C");
+        expect(metadata?.textContent).toContain("ship");
         expect(document.querySelector('input.arc-topic-filter[aria-label="Topic"]')).not.toBeNull();
     }
 });

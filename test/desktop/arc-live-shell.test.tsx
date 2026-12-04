@@ -6,12 +6,15 @@ import { Window } from "happy-dom";
 import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 
+import { TaskScopeContext } from "../../clients/ui/src/pages/arc/ScopedTaskLink.tsx";
 import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
 import { createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
 import { useArcPageVisibility } from "../../clients/ui/src/pages/arc/live-controls.tsx";
 import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
 import type { Route } from "../../clients/ui/src/pages/routes.ts";
+import { OutputLog } from "../../clients/ui/src/state/outputLog.ts";
+import { sessionRows } from "../../clients/ui/src/protocol/sessions.ts";
 import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
 import type { DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import { openArcStore, runArcOperation } from "../../packages/arc/src/index.ts";
@@ -160,6 +163,129 @@ test("Arc visibility consumers share events until the last unmount", async () =>
     expect(ctx.listeners.size).toBe(0);
 });
 
+test("project and epic task links open scoped lists and All tasks clears the scope", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
+    const harbor = ctx.store.createTask({ title: "Sound the harbor", epic: survey.key });
+    const coast = ctx.store.createTask({ title: "Chart the coast", project: port.key });
+    const crew = ctx.store.createTask({ title: "Count the crew" });
+    function Workspace() {
+        const [route, setRoute] = useState<Route>({ kind: "arcProjects" });
+        return <TaskScopeContext.Provider value={(scope) => setRoute({ kind: "arcTasks", scope })}>
+            <ArcSourcesProvider sources={{ arc: ctx.source }}>
+                <button onClick={() => setRoute({ kind: "arcProjects" })}>Projects</button>
+                <ArcShellPage route={route} onOpenTask={() => {}} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />
+            </ArcSourcesProvider>
+        </TaskScopeContext.Provider>;
+    }
+    await ctx.renderNodes(<Workspace />);
+    await ctx.settle();
+    const click = async (name: string, selector = "button") => {
+        const button = Array.from(ctx.container.querySelectorAll(selector)).find((item) => item.textContent === name)!;
+        await act(async () => (button as HTMLButtonElement).click());
+        await ctx.settle();
+    };
+    const visible = () => Array.from(ctx.container.querySelectorAll("[data-arc-task]")).map((row) => row.getAttribute("data-arc-task")).sort();
+    await click("Port");
+    expect(visible()).toEqual([harbor.id, coast.id].sort());
+    await click("Projects");
+    await click("Epics", `[data-arc-project="${port.key}"] button`);
+    await click("Survey");
+    expect(visible()).toEqual([harbor.id]);
+    await click("All tasks");
+    expect(visible()).toEqual([harbor.id, coast.id, crew.id].sort());
+});
+
+test("@core desktop tasks assign, filter and clear full session IDs", async () => {
+    const ctx = await setup();
+    const ids = ["abc12345-1000-4000-a000-000000000000", "abc12345-2000-4000-a000-000000000000"];
+    const agents = ids.map((id) => ({ id, name: "Lookout" }));
+    ctx.store.createTask({ title: "Keep watch", assignee: ids[1] });
+    function Tasks() {
+        const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
+        return <ViewEnvContext.Provider value={{
+            connection: { phase: "attached", sessionRows: sessionRows({ agents }) }, log: new OutputLog(),
+            listAgents: async () => ({ agents }), refreshSessions() {}, showMoreSessions() {}, getWorkRows: async () => ({ sessions: {} }),
+        }}>
+            <ArcSourcesProvider sources={{ arc: ctx.source }}>
+                <button onClick={() => setRoute({ kind: "arcTasks" })}>Task list</button>
+                <ArcShellPage route={route} onOpenTask={(taskId) => setRoute({ kind: "arcTask", taskId })} />
+            </ArcSourcesProvider>
+        </ViewEnvContext.Provider>;
+    }
+    await ctx.renderNodes(<Tasks />);
+    await ctx.settle();
+    const click = async (selector: string) => {
+        const item = ctx.container.querySelector(selector);
+        if (!item) throw new Error("Missing " + selector);
+        await act(async () => (item as HTMLButtonElement).click());
+        await ctx.settle();
+    };
+    const select = async (trigger: string, id: string) => {
+        await click(trigger);
+        await click('[role="menuitemradio"][title="' + id + '"]');
+    };
+    const agent = 'button[aria-label="Agent"]';
+    const newTask = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "New task")!;
+    await act(async () => newTask.click());
+    await select("form " + agent, ids[0]!);
+    const input = ctx.container.querySelector('input[aria-label="Task title"]')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Chart the coast");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+    });
+    await act(async () => input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true })));
+    await ctx.settle();
+    const assigned = ctx.store.listTasks({ assignee: ids[0] }).items[0]!;
+    expect(assigned.title).toBe("Chart the coast");
+    expect(ctx.container.querySelector(agent)?.textContent).toContain("Lookout · abc12345-1");
+    await select(agent, ids[1]!);
+    expect(ctx.store.getTask(assigned.id)?.assignee).toBe(ids[1]!);
+    await click(agent);
+    const clear = Array.from(ctx.container.querySelectorAll('[role="menuitemradio"]')).find((item) => item.textContent === "Unassigned")!;
+    await act(async () => (clear as HTMLButtonElement).click());
+    await ctx.settle();
+    expect(ctx.store.getTask(assigned.id)?.assignee).toBeNull();
+    const back = Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent === "Task list")!;
+    await act(async () => back.click());
+    await ctx.settle();
+    await select(agent, ids[1]!);
+    expect(ctx.container.textContent).toContain("Keep watch");
+    expect(ctx.container.textContent).not.toContain("Chart the coast");
+});
+
+test("@core desktop task views open saved searches and return to all tasks", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", status: "ready" });
+    ctx.store.createTask({ title: "Mend the sails", status: "draft" });
+    ctx.store.createSavedFilter({ name: "Ready to sail", filter: { status: "ready" },
+        view: { layout: "list", groupBy: "status", order: "priority", properties: [] } });
+
+    function Tasks() {
+        const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
+        return <ArcSourcesProvider sources={{ arc: ctx.source, savedFilters: ctx.source }}>
+            <ArcShellPage route={route} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
+        </ArcSourcesProvider>;
+    }
+
+    await ctx.renderNodes(<Tasks />);
+    await ctx.settle();
+    const button = (name: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
+    expect(button("All tasks").parentElement).toBe(button("Saved searches").parentElement?.parentElement);
+    await act(async () => button("Saved searches").click());
+    await act(async () => button("Ready to sail").click());
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("Chart the shoals");
+    expect(ctx.container.textContent).not.toContain("Mend the sails");
+    await act(async () => button("Open only").click());
+    expect(button("Open only").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => button("All tasks").click());
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("Mend the sails");
+    expect(button("Open only").getAttribute("aria-pressed")).toBe("false");
+});
+
 test("live shell renders real task, filter, project, todo and detail data", async () => {
     const ctx = await setup();
     const project = ctx.store.createProject({ name: "Raven voyage" });
@@ -199,7 +325,7 @@ test("@core live task and todo rows omit unset priority badges", async () => {
             } else {
                 expect(row?.querySelector(".arc-task-status")?.textContent).toBe("Ready");
             }
-            const priorityBadges = Array.from(row?.querySelectorAll(".badge") ?? [])
+            const priorityBadges = Array.from(row?.querySelectorAll(".badge, .arc-table-priority") ?? [])
                 .map((badge) => badge.textContent)
                 .filter((text) => /^P\d+$/.test(text ?? ""));
             expect(priorityBadges).toEqual(priority === 0 ? [] : [`P${priority}`]);
@@ -211,11 +337,11 @@ test("@core live task and todo rows omit unset priority badges", async () => {
     expectTaskBadges();
     const filter = ctx.container.querySelector('button[aria-label="Priority"]') as HTMLButtonElement;
     await act(async () => { filter.click(); });
-    const priorityChoice = Array.from(ctx.container.querySelectorAll('[role="menuitemradio"]')).find((item) => item.textContent === "P2 or higher") as HTMLButtonElement;
+    const priorityChoice = Array.from(ctx.container.querySelectorAll('[role="menuitemradio"]')).find((item) => item.textContent === "P2") as HTMLButtonElement;
     await act(async () => { priorityChoice.click(); });
     await ctx.settle();
     expect(ctx.container.querySelector(`[data-arc-task="${taskRows[0]!.id}"]`)).toBeNull();
-    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[1]!.id}"]`)).not.toBeNull();
+    expect(ctx.container.querySelector(`[data-arc-task="${taskRows[1]!.id}"]`)).toBeNull();
     expect(ctx.container.querySelector(`[data-arc-task="${taskRows[2]!.id}"]`)).not.toBeNull();
     expect(ctx.container.querySelector(`[data-arc-task="${taskRows[3]!.id}"]`)).toBeNull();
     expect(ctx.container.querySelector(`[data-arc-task="${taskRows[4]!.id}"]`)).toBeNull();
@@ -265,9 +391,9 @@ test("@core live metadata filters use the store and unavailable sessions stay si
         expect(ctx.container.textContent).not.toContain(message);
     }
     const session = ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement | null;
-    expect(session?.disabled).toBe(true);
+    expect(session?.disabled).toBe(false);
     const stale = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Stale");
-    expect(stale?.disabled).toBe(true);
+    expect(stale?.disabled).toBe(false);
     const row = ctx.container.querySelector(`[data-arc-task="${mine.id}"]`);
     expect(row?.querySelector(".arc-sessions")).toBeNull();
     expect(row?.textContent).not.toContain("Sessions");
@@ -301,8 +427,8 @@ test("@core live metadata filters use the store and unavailable sessions stay si
         view: { layout: "list", groupBy: "status", order: "priority", properties: [] },
     });
     await ctx.render({ kind: "arcTasks", savedFilterId: savedStale.id });
-    expect(ctx.container.querySelector('[role="alert"]')?.textContent)
-        .toBe("This saved filter contains criteria or display settings that this page cannot use.");
+    expect(ctx.container.querySelector('[role="alert"]')).toBeNull();
+    expect(ctx.calls.some((call) => call.name === "list_tasks" && (call.params as { options: { staleAfterMs?: number } }).options.staleAfterMs === 600_000)).toBe(true);
     const saved = ctx.store.createSavedFilter({
         name: "Recorded session", filter: { session: "recorded-session" },
         view: { layout: "list", groupBy: "status", order: "priority", properties: ["sessions"] },
@@ -311,7 +437,7 @@ test("@core live metadata filters use the store and unavailable sessions stay si
     expect(ctx.container.textContent).toContain("My finding");
     expect(ctx.container.textContent).not.toContain("Session-created task");
     const savedSession = ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement;
-    expect(savedSession.disabled).toBe(true);
+    expect(savedSession.disabled).toBe(false);
     expect(savedSession.textContent).toBe("recorded-session");
     expect(ctx.calls.some((call) => call.name === "list_tasks" && (call.params as { options: { session?: string } }).options.session === "recorded-session")).toBe(true);
     ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
@@ -323,7 +449,7 @@ test("@core live metadata filters use the store and unavailable sessions stay si
     expect(boardRow).not.toBeNull();
     expect(boardRow?.textContent).not.toContain("Sessions");
     expect(boardRow?.querySelector(".arc-sessions")).toBeNull();
-    expect((ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((ctx.container.querySelector('button[aria-label="Session"]') as HTMLButtonElement).disabled).toBe(false);
     expect(ctx.calls.some((call) => call.name === "list_task_sessions")).toBe(false);
 });
 
@@ -361,7 +487,7 @@ test("project-grouped task board labels groups with project names", async () => 
     await ctx.render({ kind: "arcTasks" });
     const board = ctx.container.querySelector('[aria-label="Board"]');
     expect(board?.textContent).toContain("Chart the shoals");
-    expect(board?.querySelector(`[data-arc-task="${task.id}"] .arc-task-status`)?.textContent).toBe("Ready");
+    expect(board?.querySelector(`[data-arc-task="${task.id}"] .arc-status`)?.getAttribute("aria-label")).toBe("Ready");
     const headings = Array.from(board?.querySelectorAll(".arc-board-heading") ?? []).map((item) => item.textContent);
     expect(headings.some((item) => item?.includes("Raven voyage"))).toBe(true);
     expect(headings.some((item) => item?.includes("Personal"))).toBe(true);
@@ -408,7 +534,7 @@ test("epic task filter, field and board use real store membership", async () => 
     expect(ctx.container.querySelector(`[data-arc-task="${task.id}"]`)).toBeNull();
 
     ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({
-        layout: "board", groupBy: "epic", order: "priority", properties: ["project"],
+        layout: "board", groupBy: "epic", order: "priority", properties: ["project", "epic"],
     }));
     await ctx.render({ kind: "arcProjects" });
     await ctx.render({ kind: "arcTasks" });
@@ -459,17 +585,20 @@ test("epic filter pages through choices without losing its selection", async () 
     expect(ctx.container.textContent).toContain("Chart 54 (Long voyage)");
     expect(ctx.container.textContent).not.toContain("Chart 00 (Long voyage)");
     await choose("Chart 54 (Long voyage)");
-    expect(trigger.textContent).toBe("Chart 54 (Long voyage)");
+    expect(trigger.textContent).toBe("Chart 54");
+    expect(trigger.title).toBe("Chart 54 (Long voyage)");
     await open();
     await act(async () => { (ctx.container.querySelector('button[aria-label="Next epic choices"]') as HTMLButtonElement).click(); });
     await ctx.settle();
-    expect(trigger.textContent).toBe("Chart 54 (Long voyage)");
+    expect(trigger.textContent).toBe("Chart 54");
+    expect(trigger.title).toBe("Chart 54 (Long voyage)");
     expect(ctx.container.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toBe("Chart 54 (Long voyage)");
     expect(ctx.container.textContent).toContain("Chart 00 (Long voyage)");
     expect((ctx.container.querySelector('button[aria-label="Previous epic choices"]') as HTMLButtonElement).disabled).toBe(false);
     expect((ctx.container.querySelector('button[aria-label="Next epic choices"]') as HTMLButtonElement).disabled).toBe(true);
     await choose("Chart 00 (Long voyage)");
-    expect(trigger.textContent).toBe("Chart 00 (Long voyage)");
+    expect(trigger.textContent).toBe("Chart 00");
+    expect(trigger.title).toBe("Chart 00 (Long voyage)");
     await open();
     await act(async () => { (ctx.container.querySelector('button[aria-label="Previous epic choices"]') as HTMLButtonElement).click(); });
     await ctx.settle();
@@ -689,6 +818,9 @@ test("an unsaved task draft survives a host disconnect and reconnect", async () 
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
+    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
+    await act(async () => editBody.click());
     const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement | null;
     if (!input) throw new Error("Task body not found");
     await act(async () => {
@@ -779,6 +911,9 @@ test("body conflict shows one warning and archive protects the draft", async () 
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
+    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
+    await act(async () => editBody.click());
     const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
     await act(async () => {
         Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
@@ -822,6 +957,9 @@ test("a failed body conflict reload shows one error and keeps the draft visible"
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
+    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
+    await act(async () => editBody.click());
     const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
     await act(async () => {
         Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
@@ -921,4 +1059,47 @@ test("the shell recovers when the host attaches after its first status request",
     await ctx.settle();
     expect(ctx.container.textContent).toContain("Chart the shoals");
     expect(ctx.container.textContent).not.toContain("The host is not running.");
+});
+
+test("@core task properties save and clear a stored topic", async () => {
+    const ctx = await setup();
+    const task = ctx.store.createTask({ title: "Chart the harbor", topic: "Survey" });
+    await ctx.render({ kind: "arcTask", taskId: task.id });
+    for (const next of ["Soundings", ""]) {
+        await act(async () => ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Edit topic"]')!.click());
+        const input = ctx.container.querySelector<HTMLInputElement>('input[aria-label="Task topic"]')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, next);
+            input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+        });
+        await act(async () => { input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true })); });
+        await ctx.settle();
+        expect(ctx.store.getTask(task.id)?.topic).toBe(next);
+    }
+});
+
+test("Recent reads ten matching tasks in update order and opens a row", async () => {
+    const ctx = await setup();
+    const tasks = Array.from({ length: 13 }, (_, index) => ctx.store.createTask({ title: `Review ${index}`, status: "ready" }));
+    ctx.store.createTask({ title: "Draft outside filter", status: "draft" });
+    const expected = () => ctx.store.listTasks({ status: "ready", order: "recently_updated", limit: 10 }).items.map((task) => task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks", recent: true, criteria: { status: "ready" } }}
+            onOpenTask={(id) => ctx.opened.push(id)} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const rows = () => Array.from(ctx.container.querySelectorAll<HTMLButtonElement>(".arc-recent-row"));
+    const ids = () => rows().map((row) => row.dataset.arcTask);
+    expect(ids()).toEqual(expected());
+    expect(ids()).toHaveLength(10);
+    expect(ctx.container.querySelector('.arc-task-foot')?.textContent).toContain('10 of 14 tasks');
+    const older = tasks.find((task) => !ids().includes(task.id))!;
+    ctx.store.updateTask(older.id, { title: "Updated review" });
+    await act(async () => { ctx.window.document.dispatchEvent(new ctx.window.Event("arc-record-closed")); });
+    await ctx.settle();
+    expect(ids()).toEqual(expected());
+    expect(ids()[0]).toBe(older.id);
+    await act(async () => { rows()[0]!.click(); });
+    expect(ctx.opened).toEqual([older.id]);
+    expect(ctx.container.querySelector('[aria-label="Tasks pages"]')).toBeNull();
 });

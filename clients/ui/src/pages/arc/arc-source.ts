@@ -1,3 +1,4 @@
+import { taskGroups, taskPage, type TaskCollectionOptions } from "./task-query-fallback.ts";
 import type {
     ArcEpicSummary,
     ArcProjectSummary,
@@ -18,7 +19,6 @@ import type {
     SavedFilter,
     SavedFilterInput,
     Task,
-    TaskGroupBy,
     TaskGroupPage,
     TaskInput,
     TaskListOptions,
@@ -35,13 +35,13 @@ import { mapArcProjectCard, mapArcSession, mapArcTaskRow, mapArcTodoRow } from "
 import { ArcSourceError, createArcSourceRequest } from "./arc-source-operations.ts";
 import type { ArcProjectCreateSource, ArcTaskCreateSource } from "./create-source.ts";
 import type { ArcPage, ArcPageRequest } from "./page-controller.ts";
-import type { ArcProjectCard, ArcTaskPageSource, ArcTaskRow, ArcTodoRow } from "./types.ts";
+import type { ArcGroupBy, ArcProjectCard, ArcTaskPageSource, ArcTaskRow, ArcTodoRow } from "./types.ts";
 
 export { ArcSourceError } from "./arc-source-operations.ts";
 
 export interface ArcTaskCountQuery {
-    options: TaskListOptions;
-    groupBy: TaskGroupBy;
+    options: TaskCollectionOptions;
+    groupBy: ArcGroupBy;
 }
 
 export interface ArcTodoCountQuery {
@@ -53,7 +53,7 @@ export interface ArcSource extends ArcTaskPageSource {
     readonly taskCreate: ArcTaskCreateSource;
     readonly projectCreate: ArcProjectCreateSource;
     status(): Promise<ArcOperationStatus>;
-    loadTasks(request: ArcPageRequest<TaskListOptions>): Promise<ArcPage<ArcTaskRow>>;
+    loadTasks(request: ArcPageRequest<TaskCollectionOptions>): Promise<ArcPage<ArcTaskRow>>;
     loadTodos(request: ArcPageRequest<TaskListOptions>): Promise<ArcPage<ArcTodoRow>>;
     loadReady(request: ArcPageRequest<CursorPageOptions>): Promise<ArcPage<ArcTaskRow>>;
     loadProjects(request: ArcPageRequest<ProjectListOptions>): Promise<ArcPage<ArcProjectCard>>;
@@ -80,7 +80,7 @@ export interface ArcSource extends ArcTaskPageSource {
     archiveEpic(ref: EpicRef): Promise<Epic>;
     unarchiveEpic(ref: EpicRef): Promise<Epic>;
     epicProgress(refs: EpicRef[], signal?: AbortSignal): Promise<EpicProgress[]>;
-    createSavedFilter(input: SavedFilterInput): Promise<SavedFilter>;
+    createSavedFilter(input: SavedFilterInput, uniqueName?: boolean): Promise<SavedFilter>;
     getSavedFilter(id: number): Promise<SavedFilter | null>;
     updateSavedFilter(id: number, input: SavedFilterInput): Promise<SavedFilter>;
     listSavedFilters(options?: CursorPageOptions): Promise<Page<SavedFilter>>;
@@ -112,7 +112,7 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
         projectCreate: { createProject: (input) => bridge.arc("create_project", { input }) },
         status: () => request("status", {}),
         loadTasks: async ({ query, cursor, limit, signal }) => {
-            const page = await request("list_tasks", { options: { ...query, cursor, limit } }, { signal });
+            const page = await taskPage(options => request("list_tasks", { options }, { signal }), { ...query, cursor, limit }, signal);
             return mapPage(page, mapArcTaskRow);
         },
         loadTodos: async ({ query, cursor, limit, signal }) => {
@@ -136,9 +136,11 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
                     : { totalTasks: item.total, doneTasks: item.done });
             });
         },
-        countTasks: ({ query, cursor, limit, signal }) => request("count_tasks", {
-            options: { ...query.options, cursor, limit }, groupBy: query.groupBy,
-        }, { signal }),
+        countTasks: ({ query, cursor, limit, signal }) => {
+            const options = { ...query.options, cursor, limit };
+            return taskGroups((page, groupBy) => request("count_tasks", { options: page, groupBy }, { signal }),
+                page => request("list_tasks", { options: page }, { signal }), options, query.groupBy, signal);
+        },
         countTodos: ({ query, cursor, limit, signal }) => request("count_todos", {
             options: { ...query.options, cursor, limit }, groupBy: query.groupBy,
         }, { signal }),
@@ -198,7 +200,23 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
         archiveEpic: (ref) => request("archive_epic", { ref }, { write: true }),
         unarchiveEpic: (ref) => request("unarchive_epic", { ref }, { write: true }),
         epicProgress: (refs, signal) => request("epic_progress", { refs }, { signal }),
-        createSavedFilter: (input) => request("create_saved_filter", { input }, { write: true }),
+        createSavedFilter: async (input, uniqueName) => {
+            try {
+                return await request("create_saved_filter", { input, ...(uniqueName ? { uniqueName } : {}) }, { write: true });
+            } catch (error) {
+                if (!uniqueName || !(error instanceof ArcSourceError) || error.code !== "invalid_request" || error.message !== "Invalid request") throw error;
+            }
+            const name = input.name.trim().toLowerCase();
+            let cursor: string | null = null;
+            do {
+                const page: Page<SavedFilter> = await request("list_saved_filters", { options: { cursor, limit: 100 } });
+                if (page.items.some(item => item.name.toLowerCase() === name)) {
+                    throw new ArcSourceError("conflict", "A saved search already uses that name.");
+                }
+                cursor = page.nextCursor;
+            } while (cursor);
+            return request("create_saved_filter", { input }, { write: true });
+        },
         getSavedFilter: (id) => request("get_saved_filter", { id }),
         updateSavedFilter: (id, input) => request("update_saved_filter", { id, input }, { write: true }),
         listSavedFilters: (options = {}) => request("list_saved_filters", { options }),

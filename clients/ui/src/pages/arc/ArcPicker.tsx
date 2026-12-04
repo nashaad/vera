@@ -5,6 +5,7 @@ import { usePopoverPlacement } from "../../components/usePopoverPlacement.ts";
 import { useArcDesktop } from "./ArcDesktop.tsx";
 
 export interface ArcPickerChoice {
+    status?: string;
     value: string;
     label: string;
     disabled?: boolean;
@@ -21,13 +22,17 @@ export interface ArcPickerProps {
     title?: string;
     selected?: boolean;
     footer?: ReactNode;
+    heading?: string;
+    icon?: ReactNode;
+    choiceAction?: (choice: ArcPickerChoice) => ReactNode;
+    initiallyOpen?: boolean;
     placementKey?: string | number;
     onOpenChange?: (open: boolean) => void;
 }
 
-export function ArcPicker({ value, display, label, choices, onChange, disabled, title, selected = value !== "", footer, placementKey, onOpenChange }: ArcPickerProps) {
+export function ArcPicker({ value, display, label, choices, onChange, disabled, title, selected = value !== "", footer, heading, icon, choiceAction, initiallyOpen, placementKey, onOpenChange }: ArcPickerProps) {
     const desktop = useArcDesktop();
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(initiallyOpen ?? false);
     const valueId = useId();
     const root = useRef<HTMLDivElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
@@ -43,7 +48,7 @@ export function ArcPicker({ value, display, label, choices, onChange, disabled, 
         if (!open) return;
         const enabled = menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled):not([hidden])');
         const checked = Array.from(enabled ?? []).find((item) => item.getAttribute("aria-checked") === "true");
-        (checked ?? enabled?.[0])?.focus();
+        (checked ?? enabled?.[0] ?? menu.current)?.focus();
     }, [open]);
 
     useEffect(() => {
@@ -84,15 +89,18 @@ export function ArcPicker({ value, display, label, choices, onChange, disabled, 
         if (open && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) changeOpen(false);
     }}>
         <button ref={trigger} type="button" className={desktop ? "ghost-btn arc-picker-trigger" : "filter-pill"} data-selected={selected} aria-label={label} aria-describedby={display === label ? undefined : valueId} aria-haspopup="menu" aria-expanded={open}
-            disabled={disabled} title={title} onClick={() => changeOpen(!open)}><span id={valueId}>{display}</span>{desktop ? <ChevronDownIcon /> : null}</button>
-        {open ? <div ref={menu} className="folder-menu folder-menu-narrow arc-epic-menu" role="menu" aria-label={`${label} choices`}
+            disabled={disabled} title={title} onClick={() => changeOpen(!open)}>{icon}<span id={valueId}>{display}</span>{desktop ? <ChevronDownIcon /> : null}</button>
+        {open ? <div ref={menu} tabIndex={-1} className="folder-menu folder-menu-narrow arc-epic-menu" role="menu" aria-label={`${label} choices`}
             data-popover="below-start" style={placed} onKeyDown={onKeyDown}>
-            {choices.map((choice) => <button key={choice.value} type="button" role="menuitemradio" className="folder-item" tabIndex={-1}
-                aria-checked={choice.value === value} disabled={choice.disabled} title={choice.title} onClick={() => {
+            {heading && <h3>{heading}</h3>}
+            {choices.map((choice) => { const option = <button key={choice.value} type="button" role="menuitemradio" className="folder-item" tabIndex={-1}
+                aria-checked={choice.value === value} data-status={choice.status} disabled={choice.disabled} title={choice.title} onClick={() => {
                     changeOpen(false);
                     onChange(choice.value);
                     trigger.current?.focus();
-                }}>{choice.label}</button>)}
+                }}>{choice.status && <span className="arc-status" aria-hidden="true" />}{choice.label}</button>;
+                return choiceAction ? <div className="arc-saved-choice" key={choice.value}>{option}{choiceAction(choice)}</div> : option;
+            })}
             {footer}
         </div> : null}
     </div>;

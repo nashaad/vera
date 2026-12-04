@@ -21,6 +21,7 @@ function enabledIndexes(entries: readonly MenuEntry[]): number[] {
 }
 
 export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps) {
+    const [container] = useState(() => document.activeElement?.closest(".sheet-scrim") ?? document.body);
     const ref = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState({ x, y });
     const [focused, setFocused] = useState<number | undefined>(() => enabledIndexes(entries)[0]);
@@ -124,6 +125,6 @@ export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps)
                 );
             })}
         </div>,
-        document.body,
+        container,
     );
 }

@@ -6,6 +6,7 @@ import { ArcDisplay } from "./ArcDisplay.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
 import { ArcList, ArcPlaceFilter, arcDate, arcPlaces } from "./ArcList.tsx";
 import { ArcNewProjectForm } from "./NewProjectForm.tsx";
+import { ScopedTaskLink } from "./ScopedTaskLink.tsx";
 import { ProjectEpics, type ProjectEpicsSource } from "./ProjectEpics.tsx";
 import type { ArcProjectCreateSource } from "./create-source.ts";
 import type { ArcSource } from "./arc-source.ts";
@@ -93,7 +94,8 @@ function ProjectCard({ row, display, alwaysShowPlace, epicSource }: ProjectCardP
         </div>;
     }
     return <article className="arc-project-card" data-arc-project={row.id}>
-        <h3>{row.title}</h3>
+        <h3><ScopedTaskLink scope={{ project: Number(row.id), projectName: row.title }}>{row.title}</ScopedTaskLink></h3>
+        <span className="arc-state-label" data-status={row.status}>{PROJECT_STATUS_LABELS[row.status] ?? row.status}</span>
         {show("summary") ? <p>{row.summary}</p> : null}
         {show("progress") ? progressContent : null}
         <div className="arc-meta">

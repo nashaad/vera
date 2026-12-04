@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArcRecordContext } from "../ArcRecordSheet.tsx";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ArcTaskSummary } from "../../../../../../packages/arc/src/types.ts";
 import type { ArcTaskPageSource } from "../types.ts";
@@ -36,6 +37,7 @@ function TaskLink({ task, onOpenTask }: { task: ArcTaskSummary; onOpenTask?: (id
 
 export function TaskRelations({ taskId, source, onOpenTask, onOpenSession, sessionIdsAsText }: TaskRelationsProps) {
     const desktop = useArcDesktop();
+    const record = useContext(ArcRecordContext);
     const requests = useMemo(() => createTaskPageRequests(source, taskId), [source, taskId]);
     const dependencies = useTaskPageList(requests.dependencies, true, identifiedRowKey);
     const subtasks = useTaskPageList(requests.subtasks, true, identifiedRowKey);
@@ -110,7 +112,7 @@ export function TaskRelations({ taskId, source, onOpenTask, onOpenSession, sessi
         }
     }
 
-    return (
+    const related = (
         <>
             <section aria-labelledby="arc-dependencies-heading">
                 <h2 id="arc-dependencies-heading">Depends on</h2>
@@ -159,8 +161,11 @@ export function TaskRelations({ taskId, source, onOpenTask, onOpenSession, sessi
                 </ul>
                 <ListStatus label="Sub-tasks" empty="No sub-tasks." {...subtasks} />
             </section>
+        </>
+    );
+    const linked = (
             <section aria-labelledby="arc-sessions-heading">
-                <h2 id="arc-sessions-heading">Sessions</h2>
+                <h2 id="arc-sessions-heading">{record ? "Linked sessions" : "Sessions"}</h2>
                 <ul className="arc-detail-list">
                     {sessions.state.items.map((session) => (
                         <li key={session.id}>
@@ -178,6 +183,6 @@ export function TaskRelations({ taskId, source, onOpenTask, onOpenSession, sessi
                 </ul>
                 <ListStatus label="Sessions" empty="No sessions." {...sessions} />
             </section>
-        </>
     );
+    return record ? <>{linked}<details><summary>Related tasks</summary>{related}</details></> : <>{related}{linked}</>;
 }

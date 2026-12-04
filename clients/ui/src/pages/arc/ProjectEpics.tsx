@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import type { ArcEpicSummary, Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef, Page, ProjectInput } from "../../../../../packages/arc/src/types.ts";
 
+import { ScopedTaskLink } from "./ScopedTaskLink.tsx";
+import { EpicDescription } from "./EpicDescription.tsx";
+import { ArcDocument } from "./ArcDocument.tsx";
 import { ChevronRightIcon } from "../../components/Icons.tsx";
 import { ARC_PAGE_REQUEST_TIMEOUT_MS } from "../../state/frameBudget.ts";
 import { useArcDesktop } from "./ArcDesktop.tsx";
@@ -44,6 +47,7 @@ export function ProjectEpics(props: ProjectEpicsProps) {
 function VisibleProjectEpics({ project, projectName, source, visibility }: ProjectEpicsProps & { visibility: NonNullable<ReturnType<typeof useArcPageVisibility>> }) {
     const desktop = useArcDesktop();
     const [open, setOpen] = useState(false);
+    const [summaryKey, setSummaryKey] = useState<number | null>(null);
     const [includeArchived, setIncludeArchived] = useState(false);
     const controller = useMemo(() => new ArcPageController<EpicRow, boolean>({
         query: false,
@@ -76,6 +80,7 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
     const [creating, setCreating] = useState(false);
     const [editing, setEditing] = useState<number | null>(null);
     const [name, setName] = useState("");
+    const [brief, setBrief] = useState("");
     const [originalName, setOriginalName] = useState("");
     const [confirmation, setConfirmation] = useState<EpicConfirmation | null>(null);
     const formOpener = useRef<HTMLButtonElement | null>(null);
@@ -279,7 +284,7 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
                 return;
             }
             void mutate(() => source.updateEpic(editing, { name: value }), null);
-        } else void mutate(() => source.createEpic({ project: Number(project), name: value }), null);
+        } else void mutate(() => source.createEpic({ project: Number(project), name: value, ...(brief ? { brief } : {}) }), null);
     }
 
     function cancelForm() {
@@ -302,6 +307,7 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
     function form() {
         return <form className={desktop ? "arc-create-form arc-epic-form" : "arc-create-form"} onSubmit={submit}>
             <label>Epic name<input ref={inputRef} aria-label="Epic name" value={name} maxLength={500} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
+            {desktop && creating ? <ArcDocument label="Summary" inputLabel="Epic summary" value={brief} editing disabled={busy} onChange={setBrief} /> : null}
             <div className="arc-create-actions">
                 <button type="submit" className="solid-btn" disabled={busy || unknown || !name.trim()}>{editing === null ? "Create epic" : "Save name"}</button>
                 <button type="button" className="ghost-btn" disabled={busy || unknown} onClick={cancelForm}>Cancel</button>
@@ -322,6 +328,7 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
                 formOpener.current = event.currentTarget;
                 setEditing(null);
                 setName("");
+                setBrief("");
                 setCreating(true);
             }}>New epic</button> : null}
         </div>
@@ -338,7 +345,7 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
                     && progress.done >= 0 && progress.open >= 0 && progress.blocked >= 0 && progress.blocked <= progress.open
                     && progress.done + progress.open <= progress.total && progress.percentDone >= 0 && progress.percentDone <= 100;
                 return <div key={epic.key} data-arc-epic={epic.key}>
-                    <div className="arc-create-actions"><span>{epic.name}</span><span className="arc-meta">{epic.status === "completed" ? "Completed" : epic.status === "in_progress" ? "In progress" : "Planned"}{epic.archivedAt ? " · Archived" : ""}</span></div>
+                    <div className="arc-create-actions"><ScopedTaskLink scope={{ project: Number(project), projectName, epic: epic.key, epicName: epic.name }}>{epic.name}</ScopedTaskLink><span className="arc-state-label" data-status={epic.archivedAt ? "archived" : epic.status}>{epic.status === "completed" ? "Completed" : epic.status === "in_progress" ? "In progress" : "Planned"}{epic.archivedAt ? " · Archived" : ""}</span></div>
                     {valid ? <div className="arc-progress"><progress className="arc-progress-track" aria-label={`${epic.name} progress`} value={progress.done} max={progress.total || 1} /><span>{progress.done}/{progress.total} ({progress.percentDone}%) · {progress.open} open · {progress.blocked} blocked</span></div> : <p role="alert">Progress not available.</p>}
                     <div className="arc-create-actions">
                         {!epic.archivedAt ? <><button type="button" className="ghost-btn" data-arc-epic-action="rename" disabled={busy || unknown} onClick={(event) => {
@@ -363,6 +370,9 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
                             setConfirmation({ epic, action: "unarchive" });
                         }}>Unarchive</button>}
                     </div>
+                    {desktop ? <button type="button" className="ghost-btn" aria-expanded={summaryKey === epic.key}
+                        onClick={() => setSummaryKey(summaryKey === epic.key ? null : epic.key)}>Summary</button> : null}
+                    {desktop && summaryKey === epic.key ? <EpicDescription epic={epic} source={source} refresh={() => controller.refreshNow()} /> : null}
                     {editing === epic.key ? form() : null}
                     {confirmation?.epic.key === epic.key ? <div className={desktop ? "arc-epic-confirmation" : undefined} role="alertdialog" aria-label={`${confirmation.action[0]!.toUpperCase() + confirmation.action.slice(1)} ${confirmation.epic.name}`}>
                         <p>{confirmation.action[0]!.toUpperCase() + confirmation.action.slice(1)} {confirmation.epic.name}?</p>
