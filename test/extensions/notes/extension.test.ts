@@ -39,7 +39,6 @@ test("@core the notes extension is included with its page and no tools", () => {
     expect(manifest.openRequests).toEqual(["read", "save", "head", "changes"]);
     expect(manifest.contributes.pages).toEqual([
         { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true },
-        { id: "editor-preview", label: "Notes editor", server: "preview-server.ts", browser: "preview-page.ts", pane: true },
     ]);
 });
 

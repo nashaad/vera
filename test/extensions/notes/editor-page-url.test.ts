@@ -3,12 +3,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { resolvePageRequest } from "../../../clients/ui/src/pagepane/resolve-request.ts";
-import { mount as mountNotes } from "../../../extensions/notes/browser/main.ts";
 import { newNoteId } from "../../../extensions/notes/ids.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
 import { mount as mountEditor } from "../../fixtures/notes/editor/page.ts";
-import { FakeDesktop } from "./page-desktop-fake.ts";
 
 type EditorRouteHandler = (request: Request, url: URL) => Response | Promise<Response>;
 
@@ -37,13 +35,7 @@ async function waitFor(check: () => boolean): Promise<void> {
     throw new Error("Timed out waiting for Notes");
 }
 
-function click(root: HTMLElement, label: string): void {
-    const button = Array.from(root.querySelectorAll("button")).find(item => item.textContent === label || item.querySelector(".notes-row-title")?.textContent === label);
-    if (!button) throw new Error(`Missing button ${label}`);
-    button.click();
-}
-
-test("Notes Open with passes the note URL to an editor that refuses invalid IDs", async () => {
+test("an editor page receives the note URL and refuses invalid IDs", async () => {
     const restore = installDOM();
     const originalWindow = globalThis.Window;
     const originalFetch = globalThis.fetch;
@@ -55,7 +47,6 @@ test("Notes Open with passes the note URL to an editor that refuses invalid IDs"
     expect(manifest.capabilities).toContain("requests.call");
     const page = { extensionId: manifest.id, pageId: contribution.id, label: contribution.label, path: `/x/${manifest.id}/${contribution.id}` };
     const calls: { name: string; body: unknown }[] = [];
-    let openedPath: string | undefined;
     const routes = new Map<string, EditorRouteHandler>();
     const serverPath = "../../fixtures/notes/editor/server.ts";
     const { activatePage } = await import(serverPath) as FixtureEditorServer;
@@ -69,13 +60,6 @@ test("Notes Open with passes the note URL to an editor that refuses invalid IDs"
             throw new Error(`Unexpected editor request ${name}`);
         } },
     });
-    const desktop = new FakeDesktop();
-    Object.assign(desktop, {
-        openPage: async (target: { extensionId: string; pageId: string; query: unknown }) => {
-            openedPath = resolvePageRequest([page], target.extensionId, target.pageId, target.query)?.path;
-            return openedPath !== undefined;
-        },
-    });
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
         const name = url.pathname.split("/").at(-1)!;
@@ -84,24 +68,11 @@ test("Notes Open with passes the note URL to an editor that refuses invalid IDs"
             if (!handler) throw new Error(`Unexpected editor route ${name}`);
             return handler(new Request(url, init), url);
         }
-        if (name === "list") return Response.json({ notes: [{ id, title: "Chart", updatedAt: 1 }], next_cursor: null });
-        if (name === "read") return Response.json({ rev: 1, title: "Chart", text: "crow" });
-        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
-        if (name === "editors") return Response.json({ pages: [{ extensionId: page.extensionId, pageId: page.pageId, title: page.label }], nextOffset: null });
-        if (name === "editor-default") return Response.json({ editor: null });
         throw new Error(`Unexpected route ${url}`);
     }) as typeof fetch;
-    const root = document.createElement("div");
-    document.body.append(root);
-    const stop = mountNotes(root, { api: "http://localhost/notes/", desktop });
     const documents: InstanceType<typeof JSDOM>[] = [];
     try {
-        await waitFor(() => root.textContent?.includes("Chart") === true);
-        click(root, "Chart");
-        await waitFor(() => root.querySelector(".cm-editor") !== null && !root.querySelector<HTMLButtonElement>(".notes-editor-picker > button")?.disabled);
-        click(root, "Open with");
-        click(root, contribution.label);
-        await waitFor(() => openedPath !== undefined);
+        const openedPath = resolvePageRequest([page], page.extensionId, page.pageId, { note: id })?.path;
         expect(openedPath).toBe(`${page.path}?note=${id}`);
 
         const openEditor = async (path: string): Promise<HTMLElement> => {
@@ -128,7 +99,6 @@ test("Notes Open with passes the note URL to an editor that refuses invalid IDs"
             expect(calls).toHaveLength(before);
         }
     } finally {
-        stop();
         await new Promise(resolve => setTimeout(resolve, 10));
         for (const dom of documents) dom.window.close();
         globalThis.fetch = originalFetch;

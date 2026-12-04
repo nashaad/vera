@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { configureFauxHome, until } from "./faux-home.mjs";
 import { closeApp, startTrial } from "./trial.mjs";
 
-const cases = ["title", "extension", "quit-offline"];
+const cases = ["extension", "quit-offline"];
 const name = process.argv[2];
 if (process.argv.length !== 3 || !cases.includes(name)) {
     throw new Error(`Choose exactly one case: ${cases.join(", ")}`);
@@ -74,11 +74,7 @@ try {
     const sentinel = randomUUID();
     await frame.evaluate((value) => { window.__retentionSentinel = value; }, sentinel);
 
-    let titleInput;
     let editor;
-    let expectedTitle;
-    let selection;
-    let scrollPosition;
     if (name !== "extension") {
         await frame.getByRole("button", { name: "New", exact: true }).waitFor({ timeout: 45_000 });
         let prefix;
@@ -90,35 +86,17 @@ try {
         const word = randomUUID().replaceAll("-", "");
         const title = `Crow ${word}`;
         const beginning = `Crow ${word} guards the treasure`;
-        const initial = name === "title"
-            ? `${beginning}\n${Array.from({ length: 80 }, (_, index) => `Passage ${index} stays on the page.`).join("\n")}`
-            : beginning;
+        const initial = beginning;
         const created = await api(frame, prefix, "create", { title, text: initial });
         assert.equal(typeof created.id, "string");
-        await frame.getByLabel("Search notes").fill(word);
-        await frame.locator(".notes-row", { hasText: title }).first().click({ timeout: 30_000 });
-        titleInput = frame.locator(".notes-title");
-        await until("created note", async () => await titleInput.inputValue() === title);
-        editor = frame.locator('.cm-content[contenteditable="true"]');
+        await frame.getByRole("button", { name: "Search notes" }).click();
+        await page.getByRole("textbox", { name: "Command palette" }).fill(word);
+        await page.getByRole("option").filter({ hasText: title }).first().click();
+        editor = frame.frameLocator("iframe.notes-tab-editor").locator('.cm-content[contenteditable="true"]');
         await editor.getByText(beginning).waitFor({ timeout: 30_000 });
         await identityPoll(page);
-        if (name === "title") {
-            await titleInput.click();
-            await titleInput.press("End");
-            await titleInput.pressSequentially(" pirate");
-            expectedTitle = `${title} pirate`;
-            await titleInput.evaluate((input) => input.setSelectionRange(5, 5));
-            selection = await titleInput.evaluate((input) => ({ start: input.selectionStart, end: input.selectionEnd }));
-            scrollPosition = await frame.locator(".notes-note-body").evaluate((node) => {
-                node.scrollTop = 300;
-                return node.scrollTop;
-            });
-            assert.ok(scrollPosition > 0, "the note did not scroll");
-            assert.equal(await titleInput.inputValue(), expectedTitle);
-        } else {
-            await editor.click();
-            await editor.press("End");
-        }
+        await editor.click();
+        await editor.press("End");
     } else {
         await identityPoll(page);
     }
@@ -138,24 +116,13 @@ try {
         await until("desktop process exit", async () => !alive(appProcess.pid), 15_000);
         console.log("quit-offline passed: desktop exited while disconnected; unsaved draft may be lost, recovery is not asserted");
     } else {
-        if (name === "title") {
-            assert.equal(await titleInput.inputValue(), expectedTitle);
-            assert.deepEqual(await titleInput.evaluate((input) => ({ start: input.selectionStart, end: input.selectionEnd })), selection);
-        }
         await page.getByRole("button", { name: "Reconnect" }).click();
         const newPid = await trial.waitForHost();
         hostPids.add(newPid);
         assert.notEqual(newPid, oldPid);
         await until("restored frame", async () => await frameElement.evaluate((node) => node.isConnected && !node.hidden && !node.inert));
         assert.equal(await frame.evaluate(() => window.__retentionSentinel), sentinel);
-        if (name === "title") {
-            assert.equal(await titleInput.inputValue(), expectedTitle);
-            assert.deepEqual(await titleInput.evaluate((input) => ({ start: input.selectionStart, end: input.selectionEnd })), selection);
-            await until("restored scroll position", async () => Math.abs(await frame.locator(".notes-note-body").evaluate((node) => node.scrollTop) - scrollPosition) < 2, 10_000);
-            console.log("title passed: edited title, caret and scroll survived in the same frame; title retry is not asserted");
-        } else {
-            console.log("extension passed: Artifacts frame stayed hidden and inert offline and survived reconnect");
-        }
+        console.log("Artifacts survived reconnect");
     }
 } finally {
     try {

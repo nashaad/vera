@@ -15,7 +15,7 @@ test("source and packed Notes browser and server bundles build", async () => {
         for (const entry of [
             "extensions/notes/editor.html",
             "extensions/notes/blocks.ts",
-            "extensions/notes/browser/image-view.ts",
+            "extensions/notes/browser/tab-document.ts",
             "extensions/notes/browser/links.ts",
             "extensions/notes/image-host.ts",
             "extensions/notes/page-images.ts",

@@ -1,3 +1,5 @@
+import { UntrackedConflictError } from "../../../extensions/notes/browser/conflict-buffer.ts";
+import { prepareConflictSave } from "../../../extensions/notes/browser/conflict-save.ts";
 import { expect, test } from "bun:test";
 import { insertNewline } from "@codemirror/commands";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
@@ -228,3 +230,27 @@ for (const separator of ["\n", "\r\n"] as const) {
         }
     });
 }
+
+test("@core save rebasing keeps insertions outside new CRLF and surrogate pairs", () => {
+    for (const { base, saved, from, expected } of [
+        { base: "one\ntwo", saved: "one\r\ntwo", from: 3, expected: "one!\r\ntwo" },
+        { base: "one\ntwo", saved: "one\r\ntwo", from: 4, expected: "one\r\n!two" },
+        { base: "a🦉b", saved: "a🦜b", from: 1, expected: "a!🦜b" },
+        { base: "a🦉b", saved: "a🦜b", from: 3, expected: "a🦜!b" },
+    ]) {
+        const current = base.slice(0, from) + "!" + base.slice(from);
+        const result = prepareConflictSave(base, saved, current, { text: base, conflicts: [] }, [], { from, to: from, insert: "!" });
+        expect(result).toEqual({ text: expected, conflicts: [] });
+    }
+});
+
+test("@core save rebasing rejects ambiguous insertions inside text pairs", () => {
+    for (const { base, saved, from } of [
+        { base: "a🦉b", saved: "a🦜b", from: 2 },
+        { base: "one\r\ntwo", saved: "one\ntwo", from: 4 },
+    ]) {
+        const current = base.slice(0, from) + "!" + base.slice(from);
+        expect(() => prepareConflictSave(base, saved, current, { text: base, conflicts: [] }, [], { from, to: from, insert: "!" }))
+            .toThrow(UntrackedConflictError);
+    }
+});

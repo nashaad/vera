@@ -84,10 +84,10 @@ try {
     const title = `Crow ${word}`;
     const initial = `Crow ${word} keeps the treasure`;
     const created = await api(oldFrame, prefix, "create", { title, text: initial });
-    await oldFrame.getByLabel("Search notes").fill(word);
-    await oldFrame.locator(".notes-row", { hasText: title }).first().click({ timeout: 30_000 });
-    await until("created note", async () => await oldFrame.locator(".notes-title").inputValue() === title);
-    const editor = oldFrame.locator('.cm-content[contenteditable="true"]');
+    await oldFrame.getByRole("button", { name: "Search notes" }).click();
+    await page.getByRole("textbox", { name: "Command palette" }).fill(word);
+    await page.getByRole("option").filter({ hasText: title }).first().click();
+    const editor = oldFrame.frameLocator("iframe.notes-tab-editor").locator('.cm-content[contenteditable="true"]');
     await editor.getByText(initial).waitFor({ timeout: 30_000 });
     const sentinel = randomUUID();
     await oldFrame.evaluate((value) => {

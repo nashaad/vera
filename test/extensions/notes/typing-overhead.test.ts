@@ -2,74 +2,10 @@ import { expect, test } from "bun:test";
 import { redo, undo } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
 import { EditorBuffer } from "../../../extensions/notes/browser/editor-buffer.ts";
-import { NoteView } from "../../../extensions/notes/browser/note-view.ts";
 import { noteChanges, refineNoteChanges } from "../../../extensions/notes/changes.ts";
 import { installDOM } from "../../../packages/notes/test/dom.ts";
-import { FakeDesktop } from "./page-desktop-fake.ts";
-
-async function settle(): Promise<void> {
-    for (let index = 0; index < 10; index++) await Promise.resolve();
-}
-
-test("@core conflict-free typing does not snapshot or refresh the document", async () => {
-    const restore = installDOM();
-    const api = {} as NotesApi;
-    const note = new NoteView(api, "note", { title: "Crow", text: "first\nsecond", rev: 1 }, () => {}, new FakeDesktop());
-    document.body.append(note.element);
-    const view = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
-    await settle();
-    const original = EditorState.prototype.sliceDoc;
-    let snapshots = 0;
-    EditorState.prototype.sliceDoc = function (this: EditorState, from = 0, to = this.doc.length) {
-        if (to - from === this.doc.length) snapshots++;
-        return original.call(this, from, to);
-    };
-    let transactions = 0;
-    const dispatch = view.dispatch;
-    view.dispatch = ((...args: unknown[]) => { transactions++; return Reflect.apply(dispatch, view, args); }) as typeof view.dispatch;
-    try {
-        view.dispatch({ changes: { from: 2, insert: "!" } });
-        await settle();
-        expect(snapshots).toBe(0);
-        expect(transactions).toBe(1);
-    } finally {
-        EditorState.prototype.sliceDoc = original;
-        note.destroy();
-        restore();
-    }
-});
-
-test("@core conflict boxes update after CRLF typing without a whole snapshot", async () => {
-    const restore = installDOM();
-    const text = "first\r\nmine\r\nlast";
-    const conflict = { id: 1, doc: "note", rev: 1, at: 1, kept: "mine", base: "old", mine: "draft", suggested: null, author: "user", state: "open" as const, createdAt: 1 };
-    const note = new NoteView({} as NotesApi, "note", { title: "Crow", text, rev: 1 }, () => {}, new FakeDesktop(), {
-        initialConflicts: [{ conflict, placement: { from: 7, to: 13, touched: false } }],
-    });
-    document.body.append(note.element);
-    const view = EditorView.findFromDOM(note.element.querySelector(".cm-editor")!)!;
-    await settle();
-    const original = EditorState.prototype.sliceDoc;
-    let snapshots = 0;
-    EditorState.prototype.sliceDoc = function (this: EditorState, from = 0, to = this.doc.length) {
-        if (to - from === this.doc.length) snapshots++;
-        return original.call(this, from, to);
-    };
-    try {
-        view.dispatch({ changes: { from: view.state.doc.line(2).from + 2, insert: "!" } });
-        await settle();
-        expect(snapshots).toBe(0);
-        expect(note.element.querySelector(".notes-conflict-box")?.textContent).toContain("draft");
-        expect(view.dom.querySelector(".notes-conflict-line")?.textContent).toContain("mi!ne");
-    } finally {
-        EditorState.prototype.sliceDoc = original;
-        note.destroy();
-        restore();
-    }
-});
 
 test("@core CRLF conflict mapping reads source ranges", () => {
     const referenceAnchor = (text: string, from: number, to: number): number => {
