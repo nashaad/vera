@@ -8,7 +8,7 @@ import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import { readSessionSeed } from "../../src/host/agent-registry/helpers.ts";
 import { WorkerSessionStore } from "../../src/host/worker/session.ts";
 import { resumeOrFind, withSessionReservation, type RestoringSessions } from "../../src/host/session-host/storage.ts";
-import { appendRestartRecord, listRestartRecords } from "../../src/store/restart-records.ts";
+import { appendRestartRecord, clearRestartRecordsForSession, listRestartRecords } from "../../src/store/restart-records.ts";
 import { CRASHED_TOOL_RESULT, CRASH_CUT_MESSAGE, SessionStore, readSessionTurnState } from "../../src/store/session-store.ts";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
@@ -150,6 +150,25 @@ test("an existing ledger entry does not prevent an interrupted repair", async ()
     expect(result.recorded).toEqual([]);
     expect((await readSessionTurnState(path)).turnOpen).toBe(false);
     expect(listRestartRecords(s.recordPath)).toHaveLength(1);
+});
+
+test("@core a cleared crash stays hidden while recovery repairs the turn", async () => {
+    const s = await scenario();
+    try {
+        const path = await sessionWith(s.sessions, "crow-open", [user, toolUse()]);
+        await writeStaleLock(s.lockPath, s.startedAt);
+        appendRestartRecord({ session_id: "crow-open", cause: "crash", at: new Date().toISOString() }, s.recordPath);
+        clearRestartRecordsForSession("crow-open", s.recordPath);
+        const result = await recoverCrashedTurns({
+            lockPath: s.lockPath, sessionDirectory: s.sessions, recordPath: s.recordPath,
+            isProcessAlive: () => false,
+        });
+        expect(result.recorded).toEqual([]);
+        expect(listRestartRecords(s.recordPath)).toEqual([]);
+        expect((await readSessionTurnState(path)).turnOpen).toBe(false);
+    } finally {
+        await rm(s.root, { recursive: true, force: true });
+    }
 });
 
 test("a resume waits for the same session's scan while another session opens", async () => {

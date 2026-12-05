@@ -2,6 +2,7 @@ import {
     appendRestartRecordAsync,
     clearRestartRecordsForSessionAsync,
     listRestartRecordsAsync,
+    recordedCrashIdsAsync,
     type RestartRecord,
 } from "../../store/restart-records.ts";
 
@@ -14,11 +15,15 @@ export class RestartLedger {
         return this.enqueue(() => appendRestartRecordAsync(record, this.path));
     }
 
-    list(): Promise<readonly RestartRecord[]> {
-        return this.enqueue(() => listRestartRecordsAsync(this.path));
+    list(since = -Infinity): Promise<readonly RestartRecord[]> {
+        return this.enqueue(() => listRestartRecordsAsync(this.path, since));
     }
 
-    clear(id: string): Promise<number> {
+    recordedCrashIds(since: number): Promise<Set<string>> {
+        return this.enqueue(() => recordedCrashIdsAsync(this.path, since));
+    }
+
+    clear(id: string | null): Promise<number> {
         return this.enqueue(() => clearRestartRecordsForSessionAsync(id, this.path));
     }
 

@@ -59,21 +59,39 @@ attachments survive restart, and the conversation is available in `/resume`.
 
 ### Work with the right pane
 
-Side conversations and read-only Markdown files share the right pane. Ask Vera to open a local file in the sidebar, press Ctrl+X then F, or click
-`Open +` in the tab bar. A request made in chat opens the file in the terminal
-that sent it. Desktop and headless turns omit the terminal sidebar tool.
-The sidebar lists related chats and files mentioned in the conversation. Choose
-a file or enter a local path. Markdown opens rendered and read-only. Selecting a local text or image
-link in the transcript also opens a read-only tab. An image tab uses terminal
-graphics when available, or colored Unicode blocks when supported. Otherwise it
-shows the path and a message. An animated GIF keeps its first frame, and an
-animated WebP cannot be decoded here.
+Side conversations and read-only files share the right pane. Ask Vera to open a
+local file in the sidebar, press Ctrl+X then F, or click `+` in the pane header.
+A request made in chat opens the file in the terminal that sent it. Desktop and
+headless turns omit the terminal sidebar tool. The sidebar lists related chats
+and files mentioned in the conversation. Choose a file or enter a local path.
+
+Choose `New BTW` in the picker to start another independent read-only BTW chat.
+Each has its own draft and can refer to the main conversation without displaying
+its inherited transcript. A new tab starts as `BTW`, then shows its own session
+title. Use `/btw` to reopen and focus the selected or existing BTW chat. The
+picker offers new BTW chats after the main conversation has started.
+
+Select a local text or image link in the transcript to open it in a read-only
+tab. You can also click a source path in an assistant reply. Paths with spaces
+must appear in inline code or a link. Relative paths use the conversation's
+working folder. Markdown opens rendered. Other text files open with line
+numbers. Supported languages also use the theme's syntax colors.
+An image tab uses terminal graphics when
+available, or colored Unicode blocks when supported. Otherwise it shows the path
+and a message. An animated GIF keeps its first frame, and an animated WebP cannot
+be decoded here.
 
 Ctrl+X then O changes focus between the main conversation and the right pane.
 Ctrl+X then N or P selects the next or previous tab, W closes the selected tab,
 and R retries an unavailable tab. You can also select or close a tab with the
-mouse. Ctrl+\ cycles split and single-pane layouts when a side conversation is
-open.
+mouse. Back and `›` hide the pane and return focus to the main composer without
+closing tabs or losing their drafts and positions. Reopen the pane with `/btw`,
+the picker, or a file link. Ctrl+\ cycles split and single-pane layouts when a
+side conversation is open.
+
+Closing a durable BTW tab asks whether to end that particular chat. Cancel
+leaves it open; confirming ends its server session and keeps its transcript.
+File tabs close without this confirmation.
 
 Side conversations and file tabs reopen in their saved order with the main
 conversation. A tab that cannot reopen stays available to retry, including a

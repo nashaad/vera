@@ -10,6 +10,7 @@ Explain how something works: read the one section that names it and answer in tw
 Find where to do something: name the exact slash command and what it opens, in one line. The user is about to look at it.
 Set something up: name the surface that validates. Never edit a configuration file, never give a file path as the way to change a setting, and never repeat a key back in an answer.
 Install or download a model: provider connection expects a running endpoint. Outrider guided setup can install and download when `experimental.outrider_onboarding` is enabled in Home config.
+Find a session cut short by a stop, update or crash: open Work on desktop or Home in the terminal, or run `vera cut-short --json`.
 Find a command or a flag: `vera --help` prints the whole reference, and `vera <command> --help` shows one command and its manual page. `/palette` browses them in the TUI.
 Something is not working: run one bounded check, report what it actually said, then offer at most one recovery. Do not loop.
 Report a problem or request a feature: use Feedback in the window, `/feedback` in the terminal, or ask Vera in chat. Reports stay on this computer. `/failure-report` writes a separate report of recorded model failures.
@@ -44,6 +45,7 @@ When the desktop window reloads, built-in pages, individual Arc task tabs, eligi
 Browser and generic app pages do not return after a restart.
 Annex pages, including Notes, Usage and Artifacts, follow the desktop theme and Appearance settings. Manual: `docs/desktop.md`.
 Open Notes from the sidebar or a content pane to browse, search, rename and open notes in tabs. Manual: `docs/desktop.md`.
+Returning to Notes in the center reopens its active note, including after restarting the desktop; a note closed before quitting stays closed. Manual: `docs/desktop.md`.
 The host starts the local Notes process on first use and stops it when the host exits. Manual: `docs/desktop.md`.
 Discovery supports folders, tags, pins, keyword and semantic search, filters and saved sort settings. Manual: `docs/desktop.md`.
 In the right pane, Add to context attaches the selected passage or the open note. Manual: `docs/desktop.md`.
@@ -95,8 +97,10 @@ Manual: `docs/installation.md`.
 
 ## Arc
 Use `vera arc` to manage tasks, todos, projects and epics in the current Vera home.
+Ask Vera to work with Arc or invoke `/arc` to use the bundled task-work skill.
 A resident-host session can use Arc tools to read and change user tasks and record its work; the tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
 Arc reads run without asking in ask, auto and readonly, while writes skip classifier review in auto, ask separately in ask and are refused in readonly by default.
+Export the Arc store to one JSON Lines file with `vera arc export <file>`, and import that file with `vera arc import <file>`.
 An asynchronous subagent's Arc work is recorded under its own session, and a synchronous subagent's work under its host-known resident parent; a call without an active assigned session is refused.
 Sessions can filter tasks by epic, assign or clear an epic on a task, and mark a task as needing breakdown or make it ready again.
 Use `vera arc epic` to manage epics within projects and inspect their progress; `vera arc epic unarchive REF` restores an archived epic and `vera arc epic edit REF --status in_progress` reopens a completed epic.
@@ -284,6 +288,7 @@ Manual: `docs/agents.md`, `docs/permission-rules.md`, `docs/how-vera-works.md`.
 ## Skills, rules, and standing instructions
 Skills are directories containing `SKILL.md`. Allowed skills appear as slash commands and may be invoked explicitly or, unless disabled, by the model.
 Write a skill as `SKILL.md` in `~/.vera/skills/<name>/` or in the project's `.vera/skills/<name>/`.
+The bundled `/arc` skill helps Vera find, file and work Arc tasks.
 The bundled `/create-agent` skill runs only when you invoke its slash command. Describe a recurring job; it drafts a reusable definition, shows its scope and assignment, then saves, validates, and tries it after approval.
 The bundled `/create-skill` skill drafts a skill for a recurring job, shows its files for approval, and checks the saved skill before offering a trial.
 On the desktop Plugins page, Skills > Add opens the skills folders or starts a new chat with `/create-skill` in the composer.
@@ -309,7 +314,10 @@ Command hooks, BTW, Diff, and Context ship as included extensions. Their behavio
 `/btw close` closes the side conversation (`docs/included-extensions.md`).
 In the terminal, `/pair` opens a peer conversation with ask permissions (`docs/included-extensions.md`).
 In the terminal, use the right pane for side conversations and local files (`docs/included-extensions.md`).
-In the terminal, select a local text file link in the transcript to open it read-only in the right pane (`docs/included-extensions.md`).
+In the terminal, choose New BTW in the sidebar picker to start an independent read-only side conversation (`docs/included-extensions.md`).
+In the terminal, Back or the hide chevron returns focus to the main conversation without closing sidebar tabs (`docs/included-extensions.md`).
+In the terminal, ending a durable BTW tab requires confirmation and keeps its transcript (`docs/included-extensions.md`).
+In the terminal, select a local text file link or source path in an assistant reply to open it read-only in the right pane (`docs/included-extensions.md`).
 In the terminal, select an image link in the transcript to open a read-only preview tab in the right pane (`docs/included-extensions.md`).
 Side chats and file tabs reopen in their saved order, a tab that cannot reopen stays available to retry, and each side chat has its own composer (`docs/included-extensions.md`).
 In the terminal, ask to open a local file in the sidebar or use Ctrl+X then F for the sidebar picker for chats and files (`docs/keybindings.md`).

@@ -225,6 +225,14 @@ function scaffoldReleaseModules(source: string): void {
     writeFileSync(join(treeSitter, "tree-sitter.wasm"), "\n");
     const tui = join(source, "node_modules", "@opentui", "core");
     mkdirSync(tui, { recursive: true });
+    writeFileSync(join(tui, "package.json"), JSON.stringify({
+        name: "@opentui/core",
+        exports: {
+            ".": { bun: "./index.js" },
+            "./testing": { bun: "./testing.js" },
+            "./parser.worker": { bun: "./parser.worker.js" },
+        },
+    }));
     writeFileSync(join(tui, "index.js"), "export const fixture = true;\n");
     writeFileSync(join(tui, "testing.js"), "export const fixture = true;\n");
     writeFileSync(

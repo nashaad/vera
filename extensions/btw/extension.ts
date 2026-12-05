@@ -62,13 +62,13 @@ export function activateClient(vera: any): void {
         signal: AbortSignal,
         fresh: boolean = false,
     ): Promise<string> {
-        let agentId = fresh ? undefined : (agents[mention]
-            ?? vera.agents.attached().find((agent: { mention?: string }) =>
-                agent.mention === mention
-            )?.agentId
-            ?? vera.agents.visible().find((agent: { mention?: string }) =>
-                agent.mention === mention
-            )?.agentId);
+        const selected = vera.agents.visible().find((agent: { pane: string; mention?: string }) =>
+            agent.pane === "sidebar" && agent.mention === mention
+        )?.agentId;
+        const attached = vera.agents.attached().filter((agent: { mention?: string }) => agent.mention === mention);
+        let agentId = fresh ? undefined : (selected
+            ?? attached.find((agent: { agentId: string }) => agent.agentId === agents[mention])?.agentId
+            ?? attached[0]?.agentId);
         if (agentId === undefined) {
             const primaryAgentId = inheritPrimary
                 ? vera.agents.visible().find(
@@ -107,6 +107,7 @@ export function activateClient(vera: any): void {
                 attachmentLifetime,
             }, signal);
         }
+        agents[mention] = agentId;
         activeMention = mention;
         setAddressing(mention);
         offerVisibleMentions();
@@ -195,22 +196,29 @@ export function activateClient(vera: any): void {
             message: { text: string; workspace: string },
             signal: AbortSignal,
         ) => {
-            const target = agents[SIDEKICK];
+            const selected = vera.agents.visible().find((agent: { pane: string; mention?: string }) =>
+                agent.pane === "sidebar" && agent.mention === SIDEKICK
+            )?.agentId;
+            const target = selected ?? vera.agents.attached().find((agent: { agentId: string; mention?: string }) =>
+                agent.mention === SIDEKICK && agent.agentId === agents[SIDEKICK]
+            )?.agentId;
             if (
                 target !== undefined
                 && await syncPrimaryContext(target, signal, true) === "stale"
             ) {
                 agents[SIDEKICK] = undefined;
-                await openAgent(
-                    "btw",
-                    SIDEKICK,
-                    SIDEKICK_APPROVAL_MODE,
-                    SIDEKICK_LIFETIME,
-                    true,
-                    message.workspace,
-                    signal,
-                    true,
-                );
+                if (selected === target) {
+                    await openAgent(
+                        "btw",
+                        SIDEKICK,
+                        SIDEKICK_APPROVAL_MODE,
+                        SIDEKICK_LIFETIME,
+                        true,
+                        message.workspace,
+                        signal,
+                        true,
+                    );
+                }
             }
             return { kind: "pass" };
         },

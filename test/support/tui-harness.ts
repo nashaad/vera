@@ -411,6 +411,9 @@ function pressTmuxKey(input: MockInput, key: string): void {
         case "PPage":
             input.pressKey("\u001b[5~");
             return;
+        case "C-\\":
+            input.pressKey("\\", { ctrl: true });
+            return;
         default:
             break;
     }

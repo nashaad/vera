@@ -3,7 +3,7 @@ export const arcOperationNames = [
     "list_todos", "get_todo", "create_todo", "update_todo", "archive_todo",
     "list_projects", "get_project", "create_project", "update_project", "archive_project",
     "list_epics", "get_epic", "create_epic", "update_epic", "archive_epic", "unarchive_epic", "epic_progress",
-    "list_ready", "resolve_task_ref", "record_session", "list_task_sessions", "get_recent_task_session", "import", "status", "set_place",
+    "list_ready", "resolve_task_ref", "record_session", "list_task_sessions", "get_recent_task_session", "import", "export", "status", "set_place",
     "transition_task", "add_dependency", "remove_dependency", "list_dependencies", "list_dependents",
     "add_comment", "list_comments", "list_body_versions", "get_body_version", "list_events", "get_event_tail",
     "create_saved_filter", "get_saved_filter", "update_saved_filter", "list_saved_filters", "delete_saved_filter",

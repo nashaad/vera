@@ -9,7 +9,7 @@ describe("right pane picker model", () => {
             files: ["/ship/maps/chart.md", "/ship/maps/chart.md"],
         });
         expect(model.request.rows).toEqual([
-            { id: "new-chat", label: "+ New side chat", description: "Start from this conversation" },
+            { id: "new-chat", label: "+ New BTW", description: "Read-only chat with this conversation as context" },
             { id: "side-chat:same", label: "Crow's question", description: "Where is the map?", heading: "Side chats" },
             { id: "subagent:same", label: "raven", description: "Completed", heading: "Subagents" },
             { id: "file:/ship/maps/chart.md", label: "chart.md", description: "/ship/maps", heading: "Files" },
@@ -27,5 +27,6 @@ describe("right pane picker model", () => {
         expect(model.request.rows[1]?.label).toBe("0");
         expect(model.targets.has(`file:/ship/${RIGHT_PANE_PICKER_LIMIT}`)).toBe(false);
         expect(buildRightPanePicker({ sideChats: [], subagents: [], files: [] }).request.rows).toHaveLength(1);
+        expect(buildRightPanePicker({ sideChats: [], subagents: [], files: [], newChatAvailable: false }).request.rows).toHaveLength(0);
     });
 });

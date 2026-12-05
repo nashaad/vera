@@ -69,9 +69,7 @@ export async function recoverPoolCrashedTurns(options: PoolCrashScanOptions & {
         crashScanCandidates(options.lockPath, options.sessionDirectory), deadline,
     );
     if (candidates === undefined) return { recorded: [], failures: [] };
-    const alreadyRecorded = new Set((await beforeDeadline(options.ledger.list(), deadline))
-        .filter((record) => record.cause === "crash" && Date.parse(record.at) >= candidates.since)
-        .map((record) => record.session_id));
+    const alreadyRecorded = await beforeDeadline(options.ledger.recordedCrashIds(candidates.since), deadline);
     const recorded: string[] = [];
     const pending = new Map<string, Promise<void>>();
     const failures: string[] = [];

@@ -369,7 +369,16 @@ export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
 
+export interface CutShortRecord {
+    readonly session_id: string;
+    readonly cause: "stop" | "update" | "crash";
+    readonly at: string;
+}
+
 export interface DesktopBridge {
+    listCutShort(): Promise<readonly CutShortRecord[]>;
+    dismissAllCutShort(): Promise<boolean>;
+    reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;

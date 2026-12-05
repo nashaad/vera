@@ -112,6 +112,15 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
             print(output, result, parsed.json);
             return 0;
         }
+        if (noun === "export") {
+            const parsed = parseFlags(args.slice(1), []);
+            checkExtraPositionals(parsed, 1);
+            if (parsed.positional.length !== 1 || !parsed.positional[0]) throw new Error("invalid command");
+            const client = await factory();
+            const result = await client.exportArc(resolve(process.cwd(), parsed.positional[0]));
+            print(output, result, parsed.json);
+            return 0;
+        }
         if ((noun !== "task" && noun !== "todo" && noun !== "project" && noun !== "epic") || !action || (!["list", "show", "new", "edit", "done", "archive"].includes(action) && !(noun === "epic" && action === "unarchive"))) throw new Error("invalid command");
         const listFields = ["limit", "cursor", "order", "includeArchived", "status", ...(noun === "project" ? [] : noun === "epic" ? ["project"] : ["project", "epic", "parent", "kind", "q", "topic", "assignee", "commentKind", "maxPriority", "staleAfterMs"])];
         const inputFields = noun === "epic" && action === "edit" ? fields.epic.filter((field) => field !== "project") : fields[noun];

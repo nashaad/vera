@@ -3,8 +3,10 @@ import { MAX_HOSTED_SIDEBAR_ATTACHMENTS } from "../hosted-sidebar-agent.ts";
 import { MAX_RIGHT_PANE_TABS } from "../right-pane-state.ts";
 import type { TuiAgentPane } from "../agent-pane.ts";
 import type { TuiRuntime } from "./runtime.ts";
+import { HOST_CAPABILITY_AGENT_BRANCH_COMPACTION_BARRIERS, HOST_CAPABILITY_AGENT_BRANCH_INITIAL_MESSAGES, HOST_CAPABILITY_AGENT_BRANCH_OPTIONS, HOST_CAPABILITY_AGENT_CONTEXT_SYNC } from "../../../src/host/capabilities.ts";
+import { INCLUDED_SIDEBAR_CHAT, includedSidebarBranchOptions } from "../../../src/extensions/included-sidebar-chat.ts";
 
-const OWNER = "vera.tui.agent-attachments";
+const OWNER = INCLUDED_SIDEBAR_CHAT.owner;
 const pending = new WeakMap<TuiRuntime, number>();
 
 export type NewSideChatResult =
@@ -29,7 +31,11 @@ export async function newRightPaneChat(rt: TuiRuntime, hooks: NewSideChatHooks):
         return { outcome: "failed", message: "Open a conversation before creating a side chat." };
     }
     if (rt.dependencies.branchAgent === undefined) {
-        return { outcome: "failed", message: "This connection cannot create a side chat. Reconnect and try again." };
+        return { outcome: "failed", message: "This connection cannot create a BTW chat. Reconnect and try again." };
+    }
+    const capabilities = [HOST_CAPABILITY_AGENT_BRANCH_OPTIONS, HOST_CAPABILITY_AGENT_BRANCH_INITIAL_MESSAGES, HOST_CAPABILITY_AGENT_BRANCH_COMPACTION_BARRIERS, HOST_CAPABILITY_AGENT_CONTEXT_SYNC];
+    if (capabilities.some((capability) => !source.supportsHostCapability?.(capability))) {
+        return { outcome: "failed", message: "This host cannot create a synchronized BTW chat. Reconnect to an up-to-date host." };
     }
     if (rt.rightPane.tabs.length + count >= MAX_RIGHT_PANE_TABS
         || rt.hostedSidebar.attachments.length + count >= MAX_HOSTED_SIDEBAR_ATTACHMENTS) {
@@ -40,7 +46,8 @@ export async function newRightPaneChat(rt: TuiRuntime, hooks: NewSideChatHooks):
     let adopted = false;
     let agentId: string | undefined;
     try {
-        next = await rt.dependencies.branchAgent(source.agentId, undefined, "durable");
+        const options = includedSidebarBranchOptions();
+        next = await rt.dependencies.branchAgent(source.agentId, options.approvalMode, options.lifetime, options.initialMessages, options.hideInheritedMessages);
         agentId = next.agentId;
         if (!current()) {
             await detach(next);
@@ -59,7 +66,10 @@ export async function newRightPaneChat(rt: TuiRuntime, hooks: NewSideChatHooks):
             extensionId: OWNER,
             client,
             replaceOwner: true,
-            attachmentLifetime: "durable",
+            attachmentLifetime: options.lifetime,
+            initialApprovalMode: options.approvalMode,
+            mention: INCLUDED_SIDEBAR_CHAT.mention,
+            statusLabel: INCLUDED_SIDEBAR_CHAT.modeLabel,
             select: false,
             activate(pane) {
                 if (!current()) throw new Error("The conversation changed");

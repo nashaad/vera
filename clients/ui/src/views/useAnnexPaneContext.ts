@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
+import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { isVeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { openListedPage } from "../pagepane/open.ts";
@@ -58,6 +59,7 @@ export function useAnnexPaneContext(
     eligible: boolean,
     round: number,
     annex: AnnexPagesAnswer,
+    center = false,
 ): AnnexPaneContext {
     const scope = usePaneContextScope();
     const drag = useOptionalDrag();
@@ -72,7 +74,10 @@ export function useAnnexPaneContext(
     const rightChat = useSyncExternalStore(chatTabs.subscribe, () => rightChatId === undefined ? undefined : chatTabs.get(rightChatId), () => undefined);
     const area = scope?.tab !== undefined && workbench.layout?.panes.center.activeTab?.id === scope.tab ? "center" : "rightPane";
     const draftAvailable = paneDraftAvailable(area, route.kind, workbench.layout?.locations.rightPane.visible === true, rightChat !== undefined);
-    const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
+    const [name] = useState(() => {
+        const base = `pane-context-${crypto.randomUUID()}`;
+        return path === NOTES_PAGE_PATH ? `${base}-notes-${center ? "center" : "pane"}` : base;
+    });
     const [ready, setReady] = useState(false);
     const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
     const loaded = useRef<() => void>(() => {});

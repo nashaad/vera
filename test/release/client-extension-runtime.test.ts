@@ -12,6 +12,14 @@ test("installed client extensions share the renderer runtime across workspaces a
     const scratch = mkdtempSync(join(tmpdir(), "vera-extension-runtime-"));
     try {
         const installed = await installRelease({ prefix: join(scratch, "install"), cwd: sourceRoot, sourceRoot });
+        const extension = join(installed.releaseRoot, "extensions", "diff", "extension.ts");
+        writeFileSync(extension, readFileSync(extension, "utf8") + [
+            "",
+            'if (BoxRenderable !== Reflect.get(globalThis, Symbol.for("vera.test.opentui-box"))) {',
+            '    throw new Error("OpenTUI constructor identity mismatch");',
+            "}",
+            "",
+        ].join("\n"));
         const workspace = join(scratch, "workspace");
         mkdirSync(workspace);
         execFileSync("git", ["init", "-q", workspace]);
@@ -56,18 +64,20 @@ test("installed client extensions share the renderer runtime across workspaces a
             `    case "probe":\n        await import(${JSON.stringify(probe)});\n        break;\n    default:`,
         ));
         await bundleRelease(installed.releaseRoot, installed.releaseRoot, dispatcher);
-        const compiled = Bun.spawn([join(installed.releaseRoot, "vera-bin"), "--vera-role=probe", workspace], {
-            cwd: sourceRoot,
-            env: { ...process.env, VERA_HOME: join(scratch, "home"), NODE_PATH: join(installed.releaseRoot, "node_modules") },
-            stdout: "pipe", stderr: "pipe",
-        });
-        const timeout = setTimeout(() => compiled.kill(), 15_000);
-        try {
-            const [stdout, stderr, exit] = await Promise.all([
-                new Response(compiled.stdout).text(), new Response(compiled.stderr).text(), compiled.exited,
-            ]);
-            expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
-            expect(stdout).toContain("diff mounted and reloaded");
-        } finally { clearTimeout(timeout); compiled.kill(); await compiled.exited; }
+        for (const cwd of [sourceRoot, workspace]) {
+            const compiled = Bun.spawn([join(installed.releaseRoot, "vera-bin"), "--vera-role=probe", workspace], {
+                cwd,
+                env: { ...process.env, VERA_HOME: join(scratch, "home"), NODE_PATH: "" },
+                stdout: "pipe", stderr: "pipe",
+            });
+            const timeout = setTimeout(() => compiled.kill(), 15_000);
+            try {
+                const [stdout, stderr, exit] = await Promise.all([
+                    new Response(compiled.stdout).text(), new Response(compiled.stderr).text(), compiled.exited,
+                ]);
+                expect({ cwd, exit, stderr }).toEqual({ cwd, exit: 0, stderr: "" });
+                expect(stdout).toContain("diff mounted and reloaded");
+            } finally { clearTimeout(timeout); compiled.kill(); await compiled.exited; }
+        }
     } finally { rmSync(scratch, { recursive: true, force: true }); }
 }, 60_000);

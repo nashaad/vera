@@ -340,6 +340,14 @@ fails, it stays on the button you pressed.
 Choose New note to create a note. Rename it from its Discovery row menu.
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
+Returning to Notes in the main area reopens its active note, including after
+quitting and reopening the desktop. When the desktop restores Notes as the
+main page, it reopens that note. If another page was open, the desktop keeps
+its usual startup page and restores the note when you open Notes. Closing the note or
+leaving an empty tab active keeps it closed after a restart. The desktop keeps
+only the active note's identity for each home, not its other note tabs. A
+right-pane Notes tab keeps its own selection while open; a new right-pane tab
+starts empty.
 
 Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
 to edit the same draft as source, or Live preview to switch back. Reading view
@@ -753,7 +761,7 @@ doctor on the host banner works whether or not the health check is shown.
 Auto shows a part once it has something to show:
 
 - Search, once the host lists a session.
-- Work, once the host lists two sessions.
+- Work, once the host lists two sessions or while the cut-short list is not empty.
 - Plugins, once the window has connected to the host.
 - Review, once the open session has changed files.
 - Changes, in a session that has a folder.

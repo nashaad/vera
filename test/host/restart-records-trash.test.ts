@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { attachAgent } from "../../src/host/attached-client.ts";
 import { listAgentsThroughHost } from "../../src/host/agent-list-client.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
 import { trashSessionArtifacts } from "../../src/host/session-trash.ts";
@@ -16,6 +17,33 @@ import { FauxAdapter } from "../support/faux-adapter.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
 const at = "2026-11-07T10:00:00.000Z";
+
+socketTest("@core opening a real session clears its persisted cut but not another session's", async () => {
+    const home = await mkdtemp(join(tmpdir(), "vera-cut-open-"));
+    const socketPath = join(home, "host.sock");
+    const path = defaultRestartRecordPath(home);
+    const host = await startResidentHost({
+        home, socketPath, lockPath: join(home, "host.json"), sessionDirectory: join(home, "sessions"),
+        config: { schema_version: 1, provider: "openrouter", model: "faux/test", approval_mode: "auto" },
+        createAdapter: () => new FauxAdapter([]),
+    });
+    try {
+        await host.registry.create({ id: "saved", workspace: home });
+        const now = new Date().toISOString();
+        for (const id of ["saved", "other"]) appendRestartRecord({ session_id: id, cause: "stop", at: now }, path);
+        expect(listRestartRecords(path).map((row) => row.session_id)).toEqual(["saved", "other"]);
+        const client = await attachAgent({ socketPath, agentId: "saved", interactive: true, clientId: "test-viewer" });
+        try {
+            expect((await client.receive()).type).toBe("history");
+            expect(listRestartRecords(path).map((row) => row.session_id)).toEqual(["other"]);
+        } finally {
+            client.close();
+        }
+    } finally {
+        await host.close();
+        await rm(home, { recursive: true, force: true });
+    }
+});
 
 socketTest(
     "trashing a session clears its restart records and keeps the others",

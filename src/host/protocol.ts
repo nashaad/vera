@@ -397,7 +397,7 @@ export interface RestartRecordsRequest {
 
 export interface RestartRecordDismissRequest {
     readonly type: "restart_record_dismiss";
-    readonly session_id: string;
+    readonly session_id: string | null;
 }
 
 export interface StopHostRequest {
@@ -1121,14 +1121,14 @@ export interface RestartRecordsListResponse {
 
 export interface RestartRecordDismissedResponse {
     readonly type: "restart_record_dismissed";
-    readonly session_id: string;
+    readonly session_id: string | null;
     readonly removed: number;
 }
 
 // The records file could not be rewritten, so nothing was removed.
 export interface RestartRecordDismissFailedResponse {
     readonly type: "restart_record_dismiss_failed";
-    readonly session_id: string;
+    readonly session_id: string | null;
 }
 
 export interface ProtocolErrorResponse {
@@ -1472,10 +1472,10 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     }
     if (
         value?.type === "restart_record_dismiss"
-        && typeof value.session_id === "string"
-        && value.session_id.length > 0
-        && value.session_id.length <= 256
-        && !value.session_id.includes("\0")
+        && (value.session_id === null || (typeof value.session_id === "string"
+            && value.session_id.length > 0
+            && value.session_id.length <= 256
+            && !value.session_id.includes("\0")))
     ) {
         return { type: "restart_record_dismiss", session_id: value.session_id };
     }

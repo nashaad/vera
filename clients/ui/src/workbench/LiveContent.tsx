@@ -329,6 +329,6 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     }, [visible, path, tab.id, tab.item?.type, tab.item?.id, workbench.focus]);
     if (path === undefined) return null;
     return <PaneContextScopeContext.Provider value={{ tab: tab.id, view: tab.container }}>
-        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} />
+        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} />
     </PaneContextScopeContext.Provider>;
 }
