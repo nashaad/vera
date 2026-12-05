@@ -7,14 +7,20 @@ import { AppearanceSection } from "../../clients/ui/src/pages/settings/Appearanc
 import { ApprovalsSection } from "../../clients/ui/src/pages/settings/ApprovalsSection.tsx";
 import { BrowserSection } from "../../clients/ui/src/pages/settings/BrowserSection.tsx";
 import { DataSection } from "../../clients/ui/src/pages/settings/DataSection.tsx";
+import { DevicesSection } from "../../clients/ui/src/pages/settings/DevicesSection.tsx";
+import { GitSection } from "../../clients/ui/src/pages/settings/GitSection.tsx";
+import { KeyboardSection } from "../../clients/ui/src/pages/settings/KeyboardSection.tsx";
+import { ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
 import { ProviderCards } from "../../clients/ui/src/pages/settings/ProviderCards.tsx";
 import { ProvidersSection } from "../../clients/ui/src/pages/settings/ProvidersSection.tsx";
 import { followStopped, nextRowHighlight, RowHighlightContext } from "../../clients/ui/src/pages/settings/RowHighlight.tsx";
 import { nextActiveIndex, searchSettings, SETTINGS_ROWS } from "../../clients/ui/src/pages/settings/rows.ts";
 import { SETTINGS_SECTIONS } from "../../clients/ui/src/pages/settings/sections.ts";
+import { SearchProvidersSection } from "../../clients/ui/src/pages/settings/SearchProvidersSection.tsx";
 import { ShowSection } from "../../clients/ui/src/pages/settings/ShowSection.tsx";
 import { SettingRow } from "../../clients/ui/src/pages/settings/SettingRow.tsx";
 import { UpdatesSection } from "../../clients/ui/src/pages/settings/UpdatesSection.tsx";
+import { WorkspacesSection } from "../../clients/ui/src/pages/settings/WorkspacesSection.tsx";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
 import type { UiState } from "../../clients/ui/src/state/connection.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
@@ -55,10 +61,12 @@ function withEnvironment(section: ReturnType<typeof createElement>): string {
     ));
 }
 
+function highlight(rowId: string | undefined, content: ReactElement): ReactElement {
+    return createElement(RowHighlightContext.Provider, { value: { rowId, sheen: 1, sheenReady: true } }, content);
+}
+
 function withHighlight(rowId: string | undefined, content: ReactElement): string {
-    return withDom(() => renderToStaticMarkup(
-        createElement(RowHighlightContext.Provider, { value: { rowId, sheen: 1, sheenReady: true } }, content),
-    ));
+    return withDom(() => renderToStaticMarkup(highlight(rowId, content)));
 }
 
 const providerCardsProps = {
@@ -130,6 +138,20 @@ describe("settings search matching", () => {
         expect(searchSettings("FINDER").some((hit) => hit.kind === "row" && hit.rowId === "data.desktop-folder")).toBe(true);
     });
 
+    test("@core ranks a section name, then row names, then other matches", () => {
+        const ordered = searchSettings("appearance").map((hit) => hit.kind === "section" ? `section:${hit.sectionId}` : `row:${hit.rowId}`);
+        expect(ordered).toEqual([
+            "section:appearance",
+            "row:data.appearance",
+            "row:appearance.text-size",
+            "row:appearance.code-size",
+            "row:appearance.density",
+            "row:appearance.reduce-motion",
+            "row:appearance.past-approvals",
+            "section:data",
+        ]);
+    });
+
     test("@core needs every word in the same row or section, in any order", () => {
         expect(searchSettings("blocks transcript")).toEqual([]);
         expect(searchSettings("transcript past").flatMap((hit) => hit.kind === "row" ? [hit.rowId] : [])).toEqual(["appearance.past-approvals"]);
@@ -154,15 +176,21 @@ describe("settings search matching", () => {
 });
 
 describe("settings rows and their rendering", () => {
-    const renderers: Readonly<Record<string, () => string>> = {
-        appearance: () => withDom(() => renderToStaticMarkup(createElement(AppearanceSection))),
-        browser: () => withDom(() => renderToStaticMarkup(createElement(BrowserSection))),
-        agents: () => withEnvironment(createElement(AgentsSection)),
-        approvals: () => withDom(() => renderToStaticMarkup(createElement(ApprovalsSection))),
-        providers: () => withDom(() => `${renderToStaticMarkup(createElement(ProvidersSection))}${renderToStaticMarkup(providerCards())}`),
-        updates: () => withDom(() => renderToStaticMarkup(createElement(UpdatesSection))),
-        show: () => withDom(() => renderToStaticMarkup(createElement(ShowSection))),
-        data: () => withEnvironment(createElement(DataSection)),
+    const renderers: Readonly<Record<string, (rowId?: string) => string>> = {
+        appearance: (rowId) => withHighlight(rowId, createElement(AppearanceSection)),
+        browser: (rowId) => withHighlight(rowId, createElement(BrowserSection)),
+        agents: (rowId) => withEnvironment(highlight(rowId, createElement(AgentsSection))),
+        approvals: (rowId) => withHighlight(rowId, createElement(ApprovalsSection)),
+        providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
+        models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),
+        search: (rowId) => withHighlight(rowId, createElement(SearchProvidersSection)),
+        workspaces: (rowId) => withEnvironment(highlight(rowId, createElement(WorkspacesSection))),
+        git: (rowId) => withEnvironment(highlight(rowId, createElement(GitSection))),
+        devices: (rowId) => withEnvironment(highlight(rowId, createElement(DevicesSection))),
+        keyboard: (rowId) => withHighlight(rowId, createElement(KeyboardSection)),
+        updates: (rowId) => withHighlight(rowId, createElement(UpdatesSection)),
+        show: (rowId) => withHighlight(rowId, createElement(ShowSection)),
+        data: (rowId) => withEnvironment(highlight(rowId, createElement(DataSection))),
     };
 
     test("@core every listed row is rendered by its section, matches the list text, and every rendered id is listed", () => {
@@ -171,6 +199,9 @@ describe("settings rows and their rendering", () => {
         const listed = new Set(SETTINGS_ROWS.map((row) => row.rowId));
         const rendered = new Set<string>();
         const renderedText = new Map<string, RenderedRowText>();
+        for (const section of SETTINGS_SECTIONS) {
+            if (renderers[section.id] === undefined) throw new Error(`no renderer for section ${section.id}`);
+        }
         for (const row of SETTINGS_ROWS) {
             if (renderers[row.sectionId] === undefined) throw new Error(`no renderer for section ${row.sectionId}`);
         }
@@ -179,6 +210,7 @@ describe("settings rows and their rendering", () => {
             const ids = idsIn(html);
             for (const id of ids) {
                 if (!listed.has(id)) throw new Error(`${sectionId} rendered ${id}, which SETTINGS_ROWS does not list.`);
+                if (rendered.has(id)) throw new Error(`${sectionId} rendered ${id} more than once.`);
                 rendered.add(id);
                 renderedText.set(id, renderedRowText(html, sectionId, id));
             }
@@ -201,6 +233,20 @@ describe("settings rows and their rendering", () => {
             if (text.description !== row.description) {
                 throw new Error(`${row.rowId} renders the description ${JSON.stringify(text.description)}, but SETTINGS_ROWS says ${JSON.stringify(row.description)}.`);
             }
+        }
+    });
+
+    test("@core every listed row carries the search highlight and sheen on its own element", () => {
+        for (const row of SETTINGS_ROWS) {
+            const render = renderers[row.sectionId];
+            if (render === undefined) throw new Error(`no renderer for section ${row.sectionId}`);
+            const html = render(row.rowId);
+            const tags = [...html.matchAll(/<[^>]+\bdata-setting-id="([^"]+)"[^>]*>/g)];
+            const matches = tags.filter((tag) => tag[1] === row.rowId);
+            if (matches.length !== 1) throw new Error(`${row.rowId} rendered ${matches.length} times in ${row.sectionId}.`);
+            const tag = matches[0]![0];
+            if (!tag.includes('data-search-hit="true"')) throw new Error(`${row.rowId} has no search highlight.`);
+            if (!/\bdata-sheen="[^"]+"/.test(tag)) throw new Error(`${row.rowId} has no sheen.`);
         }
     });
 });

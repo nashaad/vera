@@ -4,7 +4,7 @@ import { FolderPage } from "../../../extensions/notes/browser/discovery-folder-p
 import { ResultList } from "../../../extensions/notes/browser/discovery-list.ts";
 import { Tree } from "../../../extensions/notes/browser/discovery-tree.ts";
 import type { Row } from "../../../extensions/notes/browser/discovery-types.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 import type { VeraAnnexDraggedItem } from "../../../src/sdk/annex-page-context.ts";
 
 interface StartedDrag {

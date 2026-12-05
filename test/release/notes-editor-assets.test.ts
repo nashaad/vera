@@ -16,10 +16,9 @@ test("source and packed Notes browser and server bundles build", async () => {
             "extensions/notes/editor.html",
             "extensions/notes/blocks.ts",
             "extensions/notes/browser/tab-document.ts",
-            "extensions/notes/browser/links.ts",
             "extensions/notes/image-host.ts",
             "extensions/notes/page-images.ts",
-            "packages/notes/src/remote.ts",
+            "packages/markdown-editor/src/index.ts",
         ]) {
             expect(existsSync(join(releaseRoot, entry))).toBe(true);
         }

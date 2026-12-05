@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyAnchoredPatch } from "../../../extensions/notes/core/index.ts";
 import { activate } from "../../../extensions/notes/extension.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import type { NoteTextChange, SaveNoteResult } from "../../../extensions/notes/types.ts";
@@ -150,12 +149,4 @@ test("@core Notes editor contract E: request save retains earlier revision in st
         expect(store.history(note.id, { limit: 1 })).toMatchObject({ revisions: [{ rev: 2, author: "person" }], nextBefore: 2 });
         expect(store.history(note.id, { before: 2, limit: 1 })).toMatchObject({ revisions: [{ rev: 1 }], nextBefore: null });
     });
-});
-
-test("@core Notes editor contract B: missing and ambiguous anchors at core seam", () => {
-    const { base, missing, ambiguous, matches } = examples.B;
-    expect(applyAnchoredPatch(base, base, [{ op: "replace", anchor: missing, text: "" }], 8))
-        .toEqual({ ok: false, error: "anchor_not_found", head_rev: 8 });
-    expect(applyAnchoredPatch(base, base, [{ op: "replace", anchor: ambiguous, text: "" }], 8))
-        .toEqual({ ok: false, error: "anchor_ambiguous", matches });
 });

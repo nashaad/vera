@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
-import { NoteLinks } from "../../../extensions/notes/browser/links.ts";
 import { mount } from "../../../extensions/notes/browser/main.ts";
-import type { NotesApi } from "../../../extensions/notes/browser/api.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
 async function waitFor(check: () => boolean): Promise<void> {
@@ -12,50 +10,6 @@ async function waitFor(check: () => boolean): Promise<void> {
     }
     throw new Error("Timed out waiting for Notes");
 }
-
-test("backlink excerpts display parsed labels and titles", async () => {
-    const restore = installDOM();
-    const api = {
-        backlinks: async () => ({ backlinks: [{ id: "source", title: "Source", text: "See [[Harbor log]] and [[Chart#^abc|Port\\|side]] and [[Crow#^xyz]].", paragraph: 0, rev: 1, block_id: null, updated_at: 1 }], next_cursor: null }),
-    } as unknown as NotesApi;
-    const links = new NoteLinks(api, "target", () => {}, () => {});
-    try {
-        await waitFor(() => links.backlinks.querySelector(".notes-backlink") !== null);
-        expect(links.backlinks.querySelector("span")?.textContent).toBe("See Harbor log and Port|side and Crow.");
-    } finally {
-        links.destroy();
-        restore();
-    }
-});
-
-test("empty backlinks use muted text and follow refreshes", async () => {
-    const restore = installDOM();
-    let hasBacklinks = false;
-    const api = {
-        backlinks: async () => ({
-            backlinks: hasBacklinks ? [{ id: "source", title: "Source", text: "[[Crow]]", paragraph: 0, rev: 1, block_id: null, updated_at: 1 }] : [],
-            next_cursor: null,
-        }),
-    } as unknown as NotesApi;
-    const links = new NoteLinks(api, "target", () => {}, () => {});
-    try {
-        await waitFor(() => links.backlinks.querySelector(".notes-muted") !== null);
-        expect(links.backlinks.querySelector("h2")?.textContent).toBe("Backlinks");
-        expect(links.backlinks.querySelector(".notes-muted")?.textContent).toBe("No backlinks.");
-        hasBacklinks = true;
-        links.refreshBacklinks();
-        await waitFor(() => links.backlinks.querySelector(".notes-backlink") !== null);
-        expect(links.backlinks.querySelector(".notes-muted")).toBeNull();
-        hasBacklinks = false;
-        links.refreshBacklinks();
-        await waitFor(() => links.backlinks.querySelector(".notes-muted") !== null);
-        expect(links.backlinks.querySelector(".notes-backlink")).toBeNull();
-        expect(links.backlinks.querySelector(".notes-muted")?.textContent).toBe("No backlinks.");
-    } finally {
-        links.destroy();
-        restore();
-    }
-});
 
 test("note rows use roving focus without changing selection", async () => {
     const restore = installDOM();

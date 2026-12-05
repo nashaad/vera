@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { installDOM } from "../../packages/notes/test/dom.ts";
+import { installDOM } from "../dom.ts";
 import dark from "../../clients/ui/src/theme/themes/dark.json";
 import light from "../../clients/ui/src/theme/themes/light.json";
 

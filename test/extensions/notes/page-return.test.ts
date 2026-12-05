@@ -3,7 +3,7 @@ import { mount } from "../../../extensions/notes/browser/main.ts";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { TabDocument } from "../../../extensions/notes/browser/tab-document.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 import { NOTES_SELECTION_CHANNEL } from "../../../extensions/notes/desktop-placement.ts";
 

@@ -49,6 +49,11 @@ import type {
     ScheduleListResult,
 } from "../../ui/src/protocol/palette-sources.ts";
 import type { UpdateAction, UpdateState } from "../../ui/src/protocol/updates.ts";
+import type {
+    SearchProviderAction,
+    SearchProvidersResult,
+    SearchProviderVerifyResult,
+} from "../../ui/src/protocol/search-providers.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
 import type { CatalogListResult, CatalogPreviewResult } from "../../ui/src/protocol/extension-catalog.ts";
@@ -265,6 +270,12 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.annexSaveBegin, frameName, pagePath, name, bounds, focused)) as string | undefined,
     completeAnnexFileSave: async (ticket, url) => { await ipcRenderer.invoke(CHANNELS.annexSaveComplete, ticket, url); },
     cancelAnnexFileSave: async (ticket) => { await ipcRenderer.invoke(CHANNELS.annexSaveCancel, ticket); },
+    readSearchProviders: async () =>
+        (await ipcRenderer.invoke(CHANNELS.searchProvidersRead)) as SearchProvidersResult,
+    changeSearchProviders: async (action: SearchProviderAction) =>
+        (await ipcRenderer.invoke(CHANNELS.searchProvidersChange, action)) as SearchProvidersResult,
+    verifySearchProvider: async (id: string) =>
+        (await ipcRenderer.invoke(CHANNELS.searchProviderVerify, id)) as SearchProviderVerifyResult,
     readAnnexPages: async () => (await ipcRenderer.invoke(CHANNELS.annexPages)) as AnnexPagesResult,
     verifyAnnexFrame: async (name: string, pagePath: string) => {
         if (typeof name !== "string" || typeof pagePath !== "string") return undefined;

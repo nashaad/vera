@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AccessibleMenu } from "../../../extensions/notes/browser/menu.ts";
 import { showContextMenu } from "../../../extensions/notes/browser/context-menu.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 
 let restoreDOM: () => void;
 

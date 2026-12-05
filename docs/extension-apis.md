@@ -787,10 +787,9 @@ markdown artifacts an agent writes, with comments you leave in the margin.
 
 ### Build a Notes editor
 
-An editor contributes an annex page with `"editor_for": "vera.notes"` and
-makes its extension request-capable with `"requests.call"`. Notes passes the
-note ID in the page URL's `note` query parameter. The editor must validate it
-before using it: `note_` followed by a 26-character uppercase Crockford ULID,
+An editor can contribute an annex page with `"editor_for": "vera.notes"` and
+make its extension request-capable with `"requests.call"`. A note ID must be
+validated before use: `note_` followed by a 26-character uppercase Crockford ULID,
 whose first character is `0` through `7`. The page server calls the Notes host with
 `page.host.call`; a browser module reaches its page server through routes it
 registers:
@@ -914,16 +913,9 @@ The link index builds in the background after an existing store is upgraded.
 Backlinks and broken-link results can be incomplete until indexing finishes.
 Revision-writing handlers use the host-verified origin for attribution.
 
-To run the editor conformance suite against another editor, call
-`runEditorConformanceSuite(name, open)` from
-`test/extensions/notes/editor-conformance-suite.ts` with a factory implementing
-`EditorConformanceAdapter`. The factory opens the supplied source text. Its
-`edit` and `paste` methods use UTF-16 offsets in the current source, `text`
-returns what a save would submit, and `cleanup` closes the editor. The built-in
-adapter runs with `bun test test/extensions/notes/editor-conformance.test.ts`.
-The store request
-suite runs with `bun test test/extensions/notes/editor-contract.test.ts`.
-Example Q exceeds the note save limit and runs against core in
+The store request suite runs with
+`bun test test/extensions/notes/editor-contract.test.ts`. Example Q exceeds the
+note save limit and runs against core in
 `test/extensions/notes/conformance.test.ts`.
 
 ### Use Notes core

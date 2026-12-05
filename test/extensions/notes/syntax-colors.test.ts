@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mount as mountNotes } from "../../../extensions/notes/browser/main.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
 const names = ["comment", "string", "number", "keyword", "function", "type", "property", "tag"] as const;

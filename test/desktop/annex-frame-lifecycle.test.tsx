@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { installDOM } from "../../packages/notes/test/dom.ts";
+import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { AnnexFrame } from "../../clients/ui/src/views/AnnexFrame.tsx";

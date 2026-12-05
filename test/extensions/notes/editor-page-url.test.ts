@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { resolvePageRequest } from "../../../clients/ui/src/pagepane/resolve-request.ts";
 import { newNoteId } from "../../../extensions/notes/ids.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM, JSDOM } from "../../dom.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
 import { mount as mountEditor } from "../../fixtures/notes/editor/page.ts";
 
@@ -22,10 +21,6 @@ interface FixtureEditorPage {
 interface FixtureEditorServer {
     activatePage(page: FixtureEditorPage): void;
 }
-
-const { JSDOM } = createRequire(new URL("../../../packages/notes/package.json", import.meta.url))("jsdom") as {
-    JSDOM: new (html: string, options: { url: string }) => { window: Window & typeof globalThis };
-};
 
 async function waitFor(check: () => boolean): Promise<void> {
     for (let index = 0; index < 100; index++) {

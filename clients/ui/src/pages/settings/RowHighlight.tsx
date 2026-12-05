@@ -24,12 +24,14 @@ const NO_HIGHLIGHT: RowHighlight = { rowId: undefined, sheen: 0, sheenReady: fal
 
 export const RowHighlightContext = createContext<RowHighlight>(NO_HIGHLIGHT);
 
-// The attributes a row carries while the search highlight names it. The sheen alternates two names so a repeat pick restarts it.
-export function useSearchHit(rowId: string | undefined): Readonly<Record<string, string>> {
+export function useSettingRow(rowId: string | undefined): Readonly<Record<string, string>> {
     const highlight = useContext(RowHighlightContext);
-    if (rowId === undefined || rowId !== highlight.rowId) return {};
-    const attributes: Record<string, string> = { "data-search-hit": "true" };
-    if (highlight.sheenReady) attributes["data-sheen"] = highlight.sheen % 2 === 0 ? "a" : "b";
+    if (rowId === undefined) return {};
+    const attributes: Record<string, string> = { "data-setting-id": rowId };
+    if (rowId === highlight.rowId) {
+        attributes["data-search-hit"] = "true";
+        if (highlight.sheenReady) attributes["data-sheen"] = highlight.sheen % 2 === 0 ? "a" : "b";
+    }
     return attributes;
 }
 

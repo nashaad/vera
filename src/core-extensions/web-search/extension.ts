@@ -1,7 +1,7 @@
 import type { VeraExtensionApi, VeraSearchProviderInfo } from "../../sdk/extensions.ts";
 import { builtInProviders } from "./providers.ts";
 import { formatSearchResults, searchWeb } from "./search.ts";
-import { SearchStore } from "./store.ts";
+import { SearchStore, type SearchKeySource } from "./store.ts";
 export { activateClient } from "./client.ts";
 
 export function activate(vera: VeraExtensionApi): void {
@@ -42,7 +42,7 @@ export function activate(vera: VeraExtensionApi): void {
             return { output: formatSearchResults(result.results, result.provider.label, result.notices) };
         },
     });
-    vera.requests.handle("providers", () => vera.search.providers().map((provider) => providerInfo(provider)));
+    vera.requests.handle("providers", () => vera.search.providers().map((provider) => providerInfo(provider, store)));
     vera.requests.handle("verify", async (payload, { signal }) => {
         const id = payload !== null && typeof payload === "object" ? (payload as { id?: unknown }).id : undefined;
         const provider = vera.search.providers().find((entry) => entry.id === id);
@@ -53,11 +53,15 @@ export function activate(vera: VeraExtensionApi): void {
     });
 }
 
-function providerInfo(provider: VeraSearchProviderInfo): { id: string; label: string; requiresKey: boolean; keyEnv?: string } {
+function providerInfo(
+    provider: VeraSearchProviderInfo,
+    store: SearchStore<VeraSearchProviderInfo>,
+): { id: string; label: string; requiresKey: boolean; keyEnv?: string; keySource: SearchKeySource } {
     return {
         id: provider.id,
         label: provider.label,
         requiresKey: provider.requiresKey,
         ...(provider.keyEnv === undefined ? {} : { keyEnv: provider.keyEnv }),
+        keySource: store.keySource(provider),
     };
 }

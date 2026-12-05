@@ -1,4 +1,5 @@
 import type { LastGoodConfigFile } from "../../../../src/config.ts";
+import { isExtensionId } from "../../../../src/extensions/extension-id.ts";
 import type { AssignmentEdit } from "../../../../src/model/assignment-edits.ts";
 import {
     MAX_DISABLED_INCLUDED,
@@ -35,7 +36,13 @@ export type AssignmentTask =
     | (TaskBase & { readonly kind: "read" })
     | (TaskBase & { readonly kind: "included-extensions" })
     | (TaskBase & { readonly kind: "edit"; readonly change: AssignmentChange })
-    | (TaskBase & { readonly kind: "assign-all"; readonly provider: string; readonly model: string });
+    | (TaskBase & { readonly kind: "assign-all"; readonly provider: string; readonly model: string })
+    | (TaskBase & { readonly kind: "extension-config"; readonly id: string });
+
+// The config a config.json `extensions` entry gives one extension, as the host would pass it in `vera.config`.
+export type ExtensionConfigResult =
+    | { readonly ok: true; readonly config: unknown }
+    | AssignmentsFailure;
 
 interface ReplyBase {
     readonly lastGood?: LastGoodConfigFile;
@@ -45,7 +52,8 @@ export type AssignmentTaskReply =
     | (ReplyBase & { readonly kind: "read"; readonly result: AssignmentsResult })
     | (ReplyBase & { readonly kind: "included-extensions"; readonly result: IncludedExtensionsResult })
     | (ReplyBase & { readonly kind: "edit"; readonly result: AssignmentWriteResult })
-    | (ReplyBase & { readonly kind: "assign-all"; readonly result: AssignAllResult });
+    | (ReplyBase & { readonly kind: "assign-all"; readonly result: AssignAllResult })
+    | (ReplyBase & { readonly kind: "extension-config"; readonly result: ExtensionConfigResult });
 
 type Fields = Record<string, unknown>;
 
@@ -102,6 +110,11 @@ export function parseAssignmentTask(value: unknown): AssignmentTask | undefined 
         const model = modelArgument(value.model);
         return provider === undefined || model === undefined ? undefined : { ...base, kind: "assign-all", provider, model };
     }
+    if (value.kind === "extension-config") {
+        const id = value.id;
+        if (typeof id !== "string" || id.length > MAX_INCLUDED_ID_CHARS || !isExtensionId(id)) return undefined;
+        return { ...base, kind: "extension-config", id };
+    }
     return undefined;
 }
 
@@ -126,6 +139,10 @@ export function parseAssignmentTaskReply(value: unknown): AssignmentTaskReply | 
         const result = failureOf(value.result) ?? assignedToAllOf(value.result);
         return result === undefined ? undefined : { ...base, kind: "assign-all", result };
     }
+    if (value.kind === "extension-config") {
+        const result = extensionConfigOf(value.result);
+        return result === undefined ? undefined : { ...base, kind: "extension-config", result };
+    }
     return undefined;
 }
 
@@ -147,6 +164,13 @@ function disabledOf(value: unknown): IncludedExtensionsResult | undefined {
     if (disabled.some((id) => id.length === 0 || id.length > MAX_INCLUDED_ID_CHARS)) return undefined;
     if (value.notice !== undefined && typeof value.notice !== "string") return undefined;
     return { ok: true, disabled, ...(value.notice === undefined ? {} : { notice: value.notice }) };
+}
+
+function extensionConfigOf(value: unknown): ExtensionConfigResult | undefined {
+    const failure = failureOf(value);
+    if (failure !== undefined) return failure;
+    if (!isFields(value) || value.ok !== true || !("config" in value)) return undefined;
+    return { ok: true, config: value.config };
 }
 
 function writtenOf(value: unknown): AssignmentWriteResult | undefined {

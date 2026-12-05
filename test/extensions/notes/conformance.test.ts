@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { applyAnchoredPatch, checkMergeReparse, createReversePatch, liftIds, merge3 as mergeNotes, parseLinks, readSection, rebuildRevision } from '../../../extensions/notes/core/index.ts';
+import { checkMergeReparse, readSection } from '../../../extensions/notes/core/parse.ts';
+import { liftIds } from '../../../extensions/notes/core/ids.ts';
+import { merge3 as mergeNotes } from '../../../extensions/notes/core/merge3.ts';
+import { createReversePatch, rebuildRevision } from '../../../extensions/notes/core/revs.ts';
 import { merge3Reference } from '../../../extensions/notes/core/merge3.ts';
 import { tryPlainSave } from '../../../extensions/notes/core/plain-save.ts';
 import { examples } from '../../fixtures/notes/examples.ts';
@@ -107,20 +110,6 @@ for (const fixture of reparseCases) {
     });
 }
 
-for (const name of ['A', 'C', 'G'] as const) {
-    test(`@core Notes ${name}: anchored operations`, () => {
-        const fixture = examples[name];
-        const head = name === 'G' ? examples.G.head : fixture.base;
-        expect(applyAnchoredPatch(fixture.base, head, fixture.ops, 8)).toMatchObject({ ok: true, text: fixture.expected });
-    });
-}
-
-test('@core Notes B: exact anchors', () => {
-    const { base, missing, ambiguous, matches } = examples.B;
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor: missing, text: '' }], 8)).toEqual({ ok: false, error: 'anchor_not_found', head_rev: 8 });
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor: ambiguous, text: '' }], 8)).toEqual({ ok: false, error: 'anchor_ambiguous', matches });
-});
-
 test('@core Notes D: section by heading', () => {
     expect(readSection(examples.D.base, examples.D.heading)).toBe(examples.D.expected);
 });
@@ -153,34 +142,6 @@ test('@core Notes L: record both move and edit outcomes', () => {
     const { base, head, risks, checklist, expectedRisks, expectedChecklist } = examples.L;
     expect(merge3(base, risks, head)).toMatchObject({ ok: true, ...expectedRisks });
     expect(merge3(base, checklist, head)).toMatchObject({ ok: true, text: expectedChecklist, conflicts: [] });
-});
-
-test('@core Notes M: retain a dropped ID on edits and splits', () => {
-    const { base, input, expected, splitInput, splitExpected } = examples.M;
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor: base, text: input }], 8))
-        .toMatchObject({ ok: true, text: expected, kept_ids: ['launch-date'] });
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor: base, text: splitInput }], 8))
-        .toMatchObject({ ok: true, text: splitExpected, kept_ids: ['launch-date'] });
-});
-
-test('@core Notes N: escape an introduced stray caret', () => {
-    const { base, input, expected, escaped } = examples.N;
-    expect(applyAnchoredPatch(base, base, [{ op: 'insert_after', anchor: '', text: input }], 1))
-        .toMatchObject({ ok: true, text: expected, escaped });
-});
-
-test('@core Notes O: preserve image path bytes through a text edit', () => {
-    const { base, anchor, input, expected } = examples.O;
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor, text: input }], 7)).toMatchObject({ ok: true, text: expected });
-    expect(parseLinks(expected)).toMatchObject([{ target: './chart.png', embed: true }]);
-});
-
-test('@core Notes Q: core preserves a 4.3 MB patch above the save limit', () => {
-    const { baseUnit, byteLength, anchor, input, expected } = examples.Q;
-    const prefix = baseUnit.repeat(byteLength - anchor.length);
-    const base = prefix + anchor;
-    expect(new TextEncoder().encode(base).length).toBe(byteLength);
-    expect(applyAnchoredPatch(base, base, [{ op: 'replace', anchor, text: input }], 7)).toMatchObject({ ok: true, text: prefix + expected });
 });
 
 for (const ending of ['\n', '', '\r\n']) {

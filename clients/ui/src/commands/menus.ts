@@ -16,6 +16,10 @@ export type MenuEntry =
         readonly disabled?: boolean;
         // A right-hand note, such as a setting's current value.
         readonly hint?: string;
+        // Longer wording a pointer can reveal without widening the menu.
+        readonly title?: string;
+        // The same wording for assistive technology when a tooltip is not enough.
+        readonly description?: string;
         readonly swatch?: string;
     };
 

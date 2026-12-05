@@ -260,6 +260,27 @@ window.
     terminal, `vera -p` and the web client never offer notes.
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
+  - Web search lists the web search services Vera tries, in fallback order, or
+    says none are connected. Each connected row shows where its key comes from
+    (Key saved, Key from the
+    environment variable's name, No key, or nothing when no key is needed).
+    The host reports that source, so an exported key counts even though the
+    desktop cannot read it. A switch turns a provider on or off, and the ⋯
+    menu holds Move up, Move down, Set key, Remove key, Verify and Remove.
+    Remove key appears only when a saved key exists, Remove only for a
+    built-in, and Verify runs one small real search, which may incur service
+    charges, with its result shown in that row. Add a service lists Exa and
+    Brave with their credit notes, then any provider an extension loads, and
+    asks for the key in a masked field when the provider needs one and has
+    none. With the host not running, the screen says so, shows the providers
+    saved in this home with their saved keys, and disables every control; it
+    does not read the desktop's environment. A saved extension provider keeps
+    the label the host last reported, or shows its id when the desktop has not
+    read the host yet. A host that does not report key sources shows a notice:
+    saved keys are shown and environment keys are not checked. Removing a provider takes a built-in off the list while keeping
+    its key. The section writes the same files as the terminal's
+    `/search-providers`, so either client shows the other's changes; see
+    Search the web.
   - Workspaces lists the folders of the listed sessions, leaving out chats, the most recently
     active first, each with its path, session count and last activity, and Open,
     New chat here and Show in Finder.

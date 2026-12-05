@@ -181,25 +181,42 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
     },
 ];
 
-// Results list row hits first, then section hits, each in screen order.
+// Results rank section names, then row names, then the rest, each in screen order.
 export function searchSettings(query: string): readonly SettingsSearchHit[] {
     const words = query.trim();
     if (words === "") return [];
     const sectionById = new Map(SETTINGS_SECTIONS.map((section) => [section.id, section]));
-    const hits: SettingsSearchHit[] = [];
+    const rows: Array<{ readonly row: SettingsRowEntry; readonly nameMatch: boolean }> = [];
     for (const row of SETTINGS_ROWS) {
         const section = sectionById.get(row.sectionId);
         if (section === undefined) continue;
         const haystack = `${row.name} ${row.description} ${row.terms} ${section.name}`;
         if (!matchesSettingsQuery(haystack, words)) continue;
-        hits.push({ kind: "row", sectionId: row.sectionId, rowId: row.rowId, name: row.name });
+        rows.push({ row, nameMatch: matchesSettingsQuery(row.name, words) });
     }
-    for (const section of SETTINGS_SECTIONS) {
-        if (matchesSettingsQuery(`${section.name} ${section.terms}`, words)) {
-            hits.push({ kind: "section", sectionId: section.id, name: section.name });
-        }
-    }
-    return hits;
+    const sections = SETTINGS_SECTIONS
+        .filter((section) => matchesSettingsQuery(`${section.name} ${section.terms}`, words))
+        .map((section) => ({ section, nameMatch: matchesSettingsQuery(section.name, words) }));
+    const rowHit = ({ row }: { readonly row: SettingsRowEntry }): SettingsSearchHit => ({
+        kind: "row",
+        sectionId: row.sectionId,
+        rowId: row.rowId,
+        name: row.name,
+    });
+    return [
+        ...sections.filter((hit) => hit.nameMatch).map(({ section }): SettingsSearchHit => ({
+            kind: "section",
+            sectionId: section.id,
+            name: section.name,
+        })),
+        ...rows.filter((hit) => hit.nameMatch).map(rowHit),
+        ...rows.filter((hit) => !hit.nameMatch).map(rowHit),
+        ...sections.filter((hit) => !hit.nameMatch).map(({ section }): SettingsSearchHit => ({
+            kind: "section",
+            sectionId: section.id,
+            name: section.name,
+        })),
+    ];
 }
 
 // Moves the active result, wrapping at either end; -1 starts from the top going down and the bottom going up.

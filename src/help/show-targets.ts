@@ -43,6 +43,7 @@ export const SHOW_TARGETS: readonly ShowTarget[] = [
     settings("approvals", "Approvals", true),
     settings("providers", "Providers", true),
     settings("models", "Models", false),
+    settings("search", "Web search", false),
     settings("workspaces", "Workspaces", false),
     settings("git", "Git & PRs", false),
     settings("devices", "Devices", false),

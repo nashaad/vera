@@ -11,14 +11,13 @@ test("release runtime copies bundled agents beside bundled skills", async () => 
         const source = join(root, "source");
         const release = join(root, "release with spaces");
         for (const directory of [
-            "clients", "config", "docs", "extensions", "packages/notes/src",
+            "clients", "config", "docs", "extensions",
             "packages/markdown-editor/src", "src/agents/bundled", "src/skills/bundled",
         ]) {
             await mkdir(join(source, directory), { recursive: true });
         }
         for (const file of [
             "index.ts", "package.json", "tsconfig.json", "bunfig.toml",
-            "packages/notes/package.json", "packages/notes/LICENSE",
             "packages/markdown-editor/package.json", "packages/markdown-editor/LICENSE",
         ]) {
             await writeFile(join(source, file), "");

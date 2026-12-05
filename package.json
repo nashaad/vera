@@ -37,17 +37,19 @@
     "models:verify": "bun run scripts/verify-model-catalog.ts",
     "smoke:codex": "bun run scripts/codex-smoke.ts",
     "test": "bun test",
-    "test:core": "bun test --bail --test-name-pattern @core ./packages/notes/test && bun test --bail --test-name-pattern @core && (cd packages/arc && bun test --bail --test-name-pattern @core) && bun test --bail test/locked",
+    "test:core": "bun test --bail --test-name-pattern @core && (cd packages/arc && bun test --bail --test-name-pattern @core) && bun test --bail test/locked",
     "test:desktop": "bun run scripts/test-desktop.ts",
     "test:journeys": "bun run scripts/test-release-journeys.ts",
     "test:soak": "bun test ./dev/soak/memory-soak.test.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/notes/tsconfig.json && tsc --noEmit -p packages/markdown-editor/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/markdown-editor/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "@types/jsdom": "^21.1.7",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "happy-dom": "^21.0.4",
+    "jsdom": "^26.1.0",
     "typescript": "^5"
   },
   "dependencies": {

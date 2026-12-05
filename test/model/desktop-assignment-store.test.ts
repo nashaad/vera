@@ -289,3 +289,49 @@ test("an included-extensions answer to another request, or from a task that fail
     const failing = new AssignmentService(trialHome(), () => Promise.reject(new Error("The task stopped without answering.")));
     expect(await failing.readIncludedExtensions()).toEqual({ ok: false, reason: "The task stopped without answering." });
 });
+
+test("@core the extension-config task copies between processes and returns the configured entry", async () => {
+    const home = trialHome();
+    const extension = join(home, "web-search");
+    mkdirSync(extension);
+    writeFileSync(join(extension, "vera.extension.json"), JSON.stringify({
+        id: "vera.web-search",
+        version: "0.1.0",
+        sdk: "1",
+        entrypoint: "./extension.ts",
+        capabilities: [],
+    }));
+    writeFileSync(join(extension, "extension.ts"), "");
+    const seeded = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(home, "config.json"), JSON.stringify({
+        ...seeded,
+        extensions: [{ path: extension, config: { providers: ["exa", "brave"] } }],
+    }));
+
+    const task = { kind: "extension-config" as const, home, id: "vera.web-search" };
+    expect(parseAssignmentTask(JSON.parse(JSON.stringify(task)))).toEqual(task);
+    expect(parseAssignmentTask(structuredClone(task))).toEqual(task);
+    expect(await inTaskProcesses(home).readExtensionConfig("vera.web-search"))
+        .toEqual({ ok: true, config: { providers: ["exa", "brave"] } });
+    expect(await inTaskProcesses(trialHome()).readExtensionConfig("vera.web-search"))
+        .toEqual({ ok: true, config: {} });
+});
+
+test("extension-config tasks and answers of the wrong shape are not read", () => {
+    for (const task of [
+        { kind: "extension-config", home: "/h" },
+        { kind: "extension-config", home: "/h", id: "" },
+        { kind: "extension-config", home: "/h", id: "bad id!" },
+        { kind: "extension-config", home: "/h", id: "x".repeat(MAX_INCLUDED_ID_CHARS + 1) },
+        { kind: "extension-config", home: 1, id: "vera.web-search" },
+    ]) {
+        expect(parseAssignmentTask(task)).toBeUndefined();
+    }
+    for (const reply of [
+        { kind: "extension-config" },
+        { kind: "extension-config", result: { ok: true } },
+        { kind: "extension-config", result: { ok: false } },
+    ]) {
+        expect(parseAssignmentTaskReply(reply)).toBeUndefined();
+    }
+});

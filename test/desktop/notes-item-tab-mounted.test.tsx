@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { installDOM } from "../../packages/notes/test/dom.ts";
+import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { defaultLayout, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";

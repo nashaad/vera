@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { lastGoodConfigNotice, readVeraConfigOverLastGood, type LastGoodConfigFile, type LastGoodVeraConfig } from "../../../../src/config.ts";
 import type { ModelAssignmentRow } from "../../../../src/config/model-assignments.ts";
+import { loadExtensionManifest } from "../../../../src/extensions/manifest.ts";
 import type { VeraCatalogModel } from "../../../../src/config/model-catalog.ts";
 import {
     addedModel,
@@ -24,6 +25,7 @@ import type {
     AssignmentsView,
     AssignmentWriteResult,
 } from "../../../ui/src/protocol/assignments.ts";
+import type { ExtensionConfigResult } from "./task-protocol.ts";
 
 // Reads and writes the home's config.json by path, so the folder the app was started from never matters.
 export class AssignmentStore {
@@ -94,6 +96,19 @@ export class AssignmentStore {
         }
     }
 
+    // The config the host passes this extension in `vera.config`: a configured entry replaces the included one.
+    readExtensionConfig(id: string): ExtensionConfigResult {
+        try {
+            const read = this.readConfig();
+            const notice = lastGoodConfigNotice(read);
+            if (read.config === undefined && notice !== undefined) return { ok: false, reason: notice };
+            const entry = (read.config?.extensions ?? []).find((extension) => manifestId(extension.path) === id);
+            return { ok: true, config: entry?.config ?? {} };
+        } catch (error) {
+            return { ok: false, reason: reasonOf(error) };
+        }
+    }
+
     private readConfig(): LastGoodVeraConfig {
         const next = readVeraConfigOverLastGood({ path: this.configPath }, this.kept);
         this.kept = next.lastGood;
@@ -134,6 +149,14 @@ function assignedOf(entry: VeraCatalogModel): AssignedModel {
         model: entry.model,
         ...(entry.reasoning_effort === undefined ? {} : { effort: entry.reasoning_effort }),
     };
+}
+
+function manifestId(path: string): string | undefined {
+    try {
+        return loadExtensionManifest(path).manifest.id;
+    } catch {
+        return undefined;
+    }
 }
 
 function reasonOf(error: unknown): string {
