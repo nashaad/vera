@@ -59,7 +59,7 @@ export function installStyle(): void {
         .notes-home { flex: 1; min-height: 0; overflow: auto; padding: calc(var(--vera-space) * 5.5) calc(var(--vera-space) * 7); container-type: inline-size; }
         .notes-home > * { max-width: 880px; }
         .notes-home-label { margin: 0 0 calc(var(--vera-space) * 2); color: var(--vera-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-        .notes-home-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: calc(var(--vera-space) * 2.5); margin-bottom: calc(var(--vera-space) * 5); }
+        .notes-home-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: calc(var(--vera-space) * 2.5); margin-bottom: calc(var(--vera-space) * 5); }
         .notes-home-card { position: relative; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-raised); }
         .notes-home-card:hover { background: var(--vera-surface-hover); }
         .notes-page .notes-home-open { display: flex; flex-direction: column; gap: calc(var(--vera-space) * 1.25); width: 100%; height: 96px; padding: calc(var(--vera-space) * 2.5); border: 0; background: transparent; color: inherit; text-align: left; overflow: hidden; }
@@ -84,14 +84,14 @@ export function installStyle(): void {
             .notes-layout:not(.layout-side) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
             .notes-list { max-height: calc(var(--vera-row-height) * 5); }
         }
+
+        ${discoveryStyles}
         @media (max-height: 480px) {
             .page:has(.notes-page) { height: auto; min-height: 100dvh; }
             .notes-page { height: auto; }
-            .notes-layout { min-height: calc(var(--vera-row-height) * 12); }
-            .notes-editor { min-height: calc(var(--vera-row-height) * 12); }
+            .notes-page .notes-layout { min-height: calc(var(--vera-row-height) * 12); }
+            .notes-page .notes-layout:is(.layout-stacked, :not(.layout-side)) { grid-template-rows: minmax(12rem, auto) minmax(calc(var(--vera-row-height) * 12), 1fr); }
         }
-
-        ${discoveryStyles}
 `;
     document.head.append(style);
 }

@@ -163,11 +163,11 @@ test("large and small folder listings page in the same order under every sort", 
     }
 });
 
-test("pins keep the order they were pinned in and carry the opening text of a note and the introduction of a folder", () => {
+test("pins keep the order they were pinned in and carry the opening text of a note, cut at a word, and the introduction of a folder", () => {
     const dir = mkdtempSync(join(tmpdir(), "notes-pin-snippet-"));
     const store = NotesStore.open(join(dir, "notes.db"));
     try {
-        const long = store.create({ title: "Harbor", text: "Tide ".repeat(60), author: "person" });
+        const long = store.create({ title: "Harbor", text: "Tides ".repeat(50), author: "person" });
         const folder = store.library({ action: "createFolder", title: "Charts" }) as { id: string };
         store.library({ action: "intro", folder: folder.id, value: "Survey charts for the reef." });
         store.library({ action: "pin", id: long.id, kind: "note", title: "Harbor", value: long.id });
@@ -175,7 +175,8 @@ test("pins keep the order they were pinned in and carry the opening text of a no
         store.library({ action: "pin", id: "q", kind: "search", title: "Query", value: "{}" });
         store.library({ action: "pin", id: long.id, kind: "note", title: "Harbor", value: long.id });
         const pins = store.library({ action: "pins" }) as { title: string; snippet: string }[];
-        expect(pins.map((pin) => [pin.title, pin.snippet.length])).toEqual([["Harbor", 125], ["Charts", 27], ["Query", 0]]);
+        expect(pins.map((pin) => [pin.title, pin.snippet.length])).toEqual([["Harbor", 120], ["Charts", 27], ["Query", 0]]);
+        expect(pins[0]!.snippet).toBe(`${"Tides ".repeat(20).trimEnd()}…`);
         expect(pins[1]!.snippet).toBe("Survey charts for the reef.");
     } finally {
         store.close();

@@ -157,9 +157,10 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
         case "pins":
             return db
                 .query(
-                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value,coalesce(substr(d.text,1,125),substr(f.introduction,1,125),'') snippet FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY p.rowid LIMIT 51 OFFSET ?",
+                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value,coalesce(substr(d.text,1,126),substr(f.introduction,1,126),'') snippet FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY p.rowid LIMIT 51 OFFSET ?",
                 )
-                .all(page);
+                .all(page)
+                .map(pin => ({ ...(pin as Record<string, unknown>), snippet: pinSnippet(String((pin as { snippet: unknown }).snippet)) }));
         case "pin": {
             const id = text(input, "id"),
                 label = text(input, "title"),
@@ -176,4 +177,12 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
         default:
             throw invalid("Unknown library action");
     }
+}
+
+// Pin cards show the start of the text; a longer text ends at a word with an ellipsis.
+function pinSnippet(text: string): string {
+    if (text.length <= 125) return text;
+    const cut = text.slice(0, 125);
+    const space = cut.search(/\s\S*$/);
+    return `${(space > 60 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

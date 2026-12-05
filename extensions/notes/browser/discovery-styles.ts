@@ -59,7 +59,9 @@ export const discoveryStyles = `
     .notes-page .discovery-parts .discovery-parts-sort select { min-width: 0; padding: calc(var(--vera-space) * 0.5) var(--vera-space); border: 0; border-radius: var(--vera-radius-sm); background: var(--vera-surface-raised); color: var(--vera-text); }
     .notes-page .notes-undo { margin: var(--vera-space) 0; }
     .notes-branchbody { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-    .notes-tree { flex: none; width: var(--notes-nav-width, 45%); min-width: 176px; padding: var(--vera-space); overflow: auto; overflow-x: clip; box-sizing: border-box; }
+    .notes-tree { flex: none; display: flex; flex-direction: column; width: var(--notes-nav-width, 45%); min-width: 176px; padding: var(--vera-space); overflow: hidden; box-sizing: border-box; }
+    .notes-tree > :not(.notes-tree-items) { flex: none; }
+    .notes-tree-items { flex: 1; min-height: 0; overflow: auto; overflow-x: clip; }
     .notes-branchbody > .notes-divider { flex: 0 0 9px; background: linear-gradient(90deg, transparent 4px, var(--vera-border-input) 4px 5px, transparent 5px); }
     .notes-branchbody > .notes-divider:is(:hover, :focus-visible) { background: linear-gradient(90deg, transparent 4px, var(--vera-border-input) 4px 5px, transparent 5px); box-shadow: inset 2px 0 var(--vera-focus); }
     .notes-segmented { display: flex; gap: 2px; margin-bottom: calc(var(--vera-space) * 2); padding: 2px; border-radius: var(--vera-radius); background: var(--vera-surface-input, var(--vera-surface)); border: thin solid var(--vera-border); }
@@ -128,7 +130,7 @@ export const discoveryStyles = `
     }
     @container (max-width: 299px) {
         .notes-branchbody > .notes-divider { display: none; }
-        .notes-branchbody > .notes-tree { display: block; flex: 1; width: auto; min-width: 0; }
+        .notes-branchbody > .notes-tree { display: flex; flex: 1; width: auto; min-width: 0; }
         .notes-branchbody > .notes-list, .notes-discovery > .notes-paging { display: none; }
     }
     .notes-page .notes-layout.layout-stacked > .notes-divider { display: none; }
