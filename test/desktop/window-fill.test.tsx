@@ -288,6 +288,60 @@ test("@core Files and Changes offer fill only in their own active right-pane tab
     });
 });
 
+test("@core Changes body keeps its flex layout in every placement", async () => {
+    const viewsCss = await Bun.file(new URL("../../clients/ui/src/styles/views.css", import.meta.url)).text();
+    const changesCss = await Bun.file(new URL("../../clients/ui/src/styles/changes.css", import.meta.url)).text();
+    const installStyles = (window: Window) => {
+        const style = window.document.createElement("style");
+        style.textContent = `:root { --vera-space: 4px; }\n${viewsCss}\n${changesCss}`;
+        window.document.head.appendChild(style);
+    };
+    const checkBody = (window: Window, placement: string) => {
+        const body = window.document.querySelector(`${placement} [data-view="core.changes"] > .view-body`);
+        if (body === null) throw new Error(`Missing Changes body in ${placement}`);
+        expect(body.querySelector(":scope > .changes-view")).not.toBeNull();
+        const style = window.getComputedStyle(body);
+        expect([style.display, style.flexDirection, style.overflow, style.paddingTop, style.paddingBottom])
+            .toEqual(["flex", "column", "hidden", "0px", "0px"]);
+    };
+
+    await withWorkbench(async ({ window, controller, router, click }) => {
+        installStyles(window);
+        await act(async () => controller().dispatch({ type: "openTab", container: "core.changes", tab: "changes" }));
+        checkBody(window, '[data-placement="rightPane"]');
+        await click('[data-tab-body="changes"] [aria-label="Fill window"]');
+        checkBody(window, '[data-placement="rightPane"]');
+        await click('[data-tab-body="changes"] [aria-label="Restore window"]');
+        checkBody(window, '[data-placement="rightPane"]');
+        await act(async () => controller().dispatch({ type: "moveView", view: "core.plan", to: { container: "core.changes" } }));
+        await act(async () => controller().dispatch({ type: "setViewCollapsed", view: "core.changes", collapsed: true }));
+        const collapsed = window.document.querySelector('[data-placement="rightPane"] [data-view="core.changes"] > .view-body');
+        if (collapsed === null) throw new Error("Missing collapsed Changes body");
+        expect(collapsed.hasAttribute("hidden")).toBe(true);
+        expect(window.getComputedStyle(collapsed).display).toBe("none");
+        await act(async () => controller().dispatch({ type: "setViewCollapsed", view: "core.changes", collapsed: false }));
+        checkBody(window, '[data-placement="rightPane"]');
+        await act(async () => router().moveContent({
+            type: "moveContent", from: "rightPane", tab: "changes",
+            expectedCenter: controller().workbench.layout.panes.center.active, expectedRoute: router().route,
+        }));
+        checkBody(window, '[data-placement="center"]');
+        await act(async () => clearActiveSession("crow-fill"));
+        const empty = window.document.querySelector('[data-placement="center"] [data-view="core.changes"] > .view-body');
+        if (empty === null) throw new Error("Missing empty Changes body");
+        expect(empty.querySelector(":scope > .view-empty")).not.toBeNull();
+        expect(window.getComputedStyle(empty).overflow).toBe("auto");
+    });
+
+    for (const location of ["sidebar", "panel"] as const) {
+        await withWorkbench(async ({ window, controller }) => {
+            installStyles(window);
+            await act(async () => controller().dispatch({ type: "moveContainer", container: "core.changes", location }));
+            checkBody(window, `[data-location="${location}"]`);
+        });
+    }
+});
+
 test("@core resetting or moving a filled Changes view restores the window", async () => {
     await withWorkbench(async ({ window, controller, click }) => {
         await act(async () => controller().dispatch({ type: "openTab", container: "core.changes", tab: "changes" }));

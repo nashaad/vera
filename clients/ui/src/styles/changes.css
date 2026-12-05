@@ -1,4 +1,4 @@
-.location .view-body:has(> .changes-view) {
+.view > .view-body:not([hidden]):has(> .changes-view) {
     display: flex;
     flex-direction: column;
     overflow: hidden;
