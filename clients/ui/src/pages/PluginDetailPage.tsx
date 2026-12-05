@@ -1,0 +1,349 @@
+import { useEffect, useState, type ReactNode } from "react";
+
+import {
+    ArrowRightIcon,
+    BlocksIcon,
+    ChevronRightIcon,
+    GlobeIcon,
+    MoreIcon,
+    PlusIcon,
+} from "../components/Icons.tsx";
+import type { MenuEntry } from "../commands/menus.ts";
+import { requestNewChatPrefill } from "../composer/newChatPrefill.ts";
+import { ContextMenu } from "../workbench/ContextMenu.tsx";
+import { PluginInstallPreview, PluginInstallRefusal, pluginRestartNotes } from "../plugins/PluginInstallPreview.tsx";
+import { seeMoreLabel } from "../plugins/items.ts";
+import { SLACK_CATALOG_ID, SLACK_LISTING, slackSkillRows } from "../plugins/slack.ts";
+import type {
+    DesktopBridge,
+    McpLoginState,
+    PluginInstallPreviewResult,
+    PluginRecordState,
+} from "../protocol/bridge.ts";
+import type { PluginInstallPreview as PreviewData } from "../protocol/plugin-install.ts";
+import { useRouter } from "./router.tsx";
+
+type Preview = Extract<PluginInstallPreviewResult, { ok: true }>;
+type Report = { readonly ok: boolean; readonly message: string };
+
+function desktopBridge(): DesktopBridge | undefined {
+    return typeof window === "undefined" ? undefined : window.veraDesktop;
+}
+
+function Section({ title, count, children }: { readonly title: string; readonly count?: number; readonly children: ReactNode }) {
+    return (
+        <section className="plugin-detail-section">
+            <div className="plugin-detail-section-head">
+                <h2>{title}</h2>
+                {count === undefined ? null : <span className="plugin-detail-count">{count}</span>}
+            </div>
+            {children}
+        </section>
+    );
+}
+
+function Row({ name, description, muted }: { readonly name: string; readonly description: string; readonly muted?: boolean }) {
+    return (
+        <div className="plugin-detail-row" data-muted={muted}>
+            <span className="catalog-tile"><BlocksIcon /></span>
+            <span className="plugin-detail-row-body">
+                <strong>{name}</strong>
+                <span>{description}</span>
+            </span>
+        </div>
+    );
+}
+
+export function PluginDetailPage({ id }: { readonly id: string }) {
+    const { navigate } = useRouter();
+    const bridge = desktopBridge();
+    const [record, setRecord] = useState<PluginRecordState | null | undefined>(undefined);
+    const [login, setLogin] = useState<McpLoginState | undefined>(undefined);
+    const [previewData, setPreviewData] = useState<PreviewData | undefined>(undefined);
+    const [sheet, setSheet] = useState<Preview | undefined>(undefined);
+    const [refusal, setRefusal] = useState<string | undefined>(undefined);
+    const [busy, setBusy] = useState(false);
+    const [report, setReport] = useState<Report | undefined>(undefined);
+    const [menu, setMenu] = useState<{ readonly x: number; readonly y: number } | undefined>(undefined);
+    const [skillsExpanded, setSkillsExpanded] = useState(false);
+    const [reload, setReload] = useState(0);
+
+    const supported = id === SLACK_LISTING.id;
+    const skills = slackSkillRows();
+    const shownSkills = skillsExpanded ? skills : skills.slice(0, 5);
+
+    useEffect(() => {
+        if (bridge === undefined || !supported) return undefined;
+        let live = true;
+        bridge.readPluginState(SLACK_LISTING.id).then(
+            (result) => { if (live) setRecord(result.ok ? result.record : null); },
+            () => { if (live) setRecord(null); },
+        );
+        bridge.readMcpLogin(SLACK_LISTING.mcp[0]?.name ?? "slack").then(
+            (result) => { if (live) setLogin(result); },
+            () => { if (live) setLogin({ signedIn: false }); },
+        );
+        bridge.previewPluginInstall(SLACK_CATALOG_ID).then(
+            (result) => { if (live && result.ok) setPreviewData(result.preview); },
+            () => undefined,
+        );
+        return () => {
+            live = false;
+        };
+    }, [bridge, supported, reload]);
+
+    useEffect(() => {
+        const refresh = (): void => setReload((current) => current + 1);
+        window.addEventListener("focus", refresh);
+        return () => window.removeEventListener("focus", refresh);
+    }, []);
+
+    if (!supported) {
+        return (
+            <div className="page-scroll"><div className="page"><div className="page-inner catalog-page" data-wide="true">
+                <h1 className="catalog-title">Plugin not found</h1>
+                <p className="catalog-lede">This build knows only the Slack plugin.</p>
+                <button type="button" className="catalog-add" onClick={() => navigate({ kind: "customize" })}>Back to Plugins</button>
+            </div></div></div>
+        );
+    }
+
+    const installed = record !== null && record !== undefined;
+    const enabled = record?.enabled ?? false;
+    const signIn = SLACK_LISTING.mcp[0]?.signIn === true;
+    const server = previewData?.mcp.servers.find((entry) => entry.name === SLACK_LISTING.mcp[0]?.name);
+
+    async function openInstall(): Promise<void> {
+        if (bridge === undefined || busy) return;
+        setBusy(true);
+        setReport(undefined);
+        setRefusal(undefined);
+        try {
+            const result = await bridge.previewPluginInstall(SLACK_CATALOG_ID);
+            if (result.ok) setSheet(result);
+            else if ("reason" in result) setRefusal(result.reason);
+        } catch {
+            setRefusal("Vera could not read the Slack package.");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function confirmInstall(): Promise<void> {
+        if (bridge === undefined || sheet === undefined || busy) return;
+        setBusy(true);
+        try {
+            const result = await bridge.installPlugin(sheet.token);
+            setSheet(undefined);
+            if (result.ok) {
+                const notes = pluginRestartNotes(result.result.preview);
+                setReport({ ok: true, message: [`Installed ${result.result.preview.name}.`, ...notes].join(" ") });
+                setRecord({ name: result.result.preview.name, version: result.result.preview.version, enabled: true });
+                setReload((current) => current + 1);
+            } else {
+                setReport({ ok: false, message: result.reason });
+            }
+        } catch {
+            setSheet(undefined);
+            setReport({ ok: false, message: "Vera could not install that plugin." });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function runMenu(command: string): Promise<void> {
+        if (bridge === undefined) return;
+        if (command === "toggle") {
+            const result = await bridge.setPluginEnabled(SLACK_LISTING.id, !enabled);
+            setReport(result.ok ? { ok: true, message: result.message } : { ok: false, message: result.reason });
+            if (result.ok) setRecord((current) => current === null || current === undefined ? current : { ...current, enabled: result.enabled ?? !enabled });
+            return;
+        }
+        if (command === "remove") {
+            const result = await bridge.removePlugin(SLACK_LISTING.id);
+            setReport(result.ok ? { ok: true, message: result.message } : { ok: false, message: result.reason });
+            if (result.ok) setRecord(null);
+            return;
+        }
+        if (command === "reveal" && previewData !== undefined) {
+            await bridge.revealFolder(previewData.source_path);
+        }
+    }
+
+    function startPrompt(text: string): void {
+        requestNewChatPrefill(text);
+        navigate({ kind: "home" });
+    }
+
+    function startSignIn(): void {
+        requestNewChatPrefill(`/mcp-login ${SLACK_LISTING.mcp[0]?.name ?? "slack"}`);
+        navigate({ kind: "home" });
+    }
+
+    const entries: readonly MenuEntry[] = [
+        { kind: "item", label: enabled ? "Turn off" : "Turn on", command: "toggle" },
+        { kind: "item", label: "Remove", command: "remove" },
+        { kind: "separator" },
+        { kind: "item", label: "Open folder", command: "reveal", disabled: previewData === undefined },
+    ];
+
+    return (
+        <div className="page-scroll">
+            <div className="page">
+                <div className="page-inner catalog-page plugin-detail-page" data-wide="true">
+                    <button type="button" className="plugin-breadcrumb" onClick={() => navigate({ kind: "customize" })} data-plugin-breadcrumb>
+                        Plugins <ChevronRightIcon /> <span>{SLACK_LISTING.name}</span>
+                    </button>
+
+                    <header className="plugin-detail-head">
+                        <span className="plugin-detail-tile"><BlocksIcon /></span>
+                        <div className="plugin-detail-title">
+                            <h1>{SLACK_LISTING.name}</h1>
+                            <p>By {SLACK_LISTING.publisher} • {SLACK_LISTING.tagline}</p>
+                        </div>
+                        <div className="plugin-detail-actions">
+                            <button
+                                type="button"
+                                className="catalog-row-action"
+                                aria-label="More actions"
+                                aria-haspopup="menu"
+                                data-plugin-detail-menu
+                                onClick={(event) => {
+                                    const box = event.currentTarget.getBoundingClientRect();
+                                    setMenu({ x: box.right - 8, y: box.bottom + 6 });
+                                }}
+                            >
+                                <MoreIcon />
+                            </button>
+                            <button
+                                type="button"
+                                className={installed ? "plugin-installed" : "catalog-add"}
+                                data-plugin-detail-install
+                                disabled={busy || installed || bridge === undefined}
+                                onClick={() => { void openInstall(); }}
+                            >
+                                <PlusIcon />
+                                {installed ? "Installed" : "Install plugin"}
+                            </button>
+                        </div>
+                    </header>
+
+                    {report === undefined ? null : (
+                        <p className="catalog-note" role="status" data-tone={report.ok ? undefined : "danger"}>{report.message}</p>
+                    )}
+
+                    <div className="plugin-banner">
+                        {SLACK_LISTING.prompts.map((prompt) => (
+                            <div className="plugin-prompt" key={prompt.text}>
+                                <span className="plugin-prompt-app" style={{ color: prompt.accent }}>
+                                    <BlocksIcon />
+                                    {SLACK_LISTING.name}
+                                </span>
+                                <span className="plugin-prompt-text">{prompt.text}</span>
+                                <button
+                                    type="button"
+                                    className="plugin-prompt-go"
+                                    aria-label={`Start a chat with: ${prompt.text}`}
+                                    onClick={() => startPrompt(prompt.text)}
+                                >
+                                    <ArrowRightIcon />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+
+                    <p className="plugin-detail-description">{SLACK_LISTING.description}</p>
+
+                    {installed ? (
+                        <div className="plugin-login" data-signed-in={login?.signedIn === true}>
+                            <span>{login?.signedIn === true ? "Slack is signed in." : "Slack is not signed in."}</span>
+                            {signIn && login?.signedIn !== true ? (
+                                <button type="button" className="catalog-add" data-plugin-sign-in onClick={startSignIn}>
+                                    Sign in to Slack
+                                </button>
+                            ) : null}
+                        </div>
+                    ) : null}
+
+                    <Section title="Apps" count={1}>
+                        <Row name={SLACK_LISTING.app.name} description={SLACK_LISTING.app.description} />
+                    </Section>
+
+                    <Section title="MCP servers" count={SLACK_LISTING.mcp.length}>
+                        {SLACK_LISTING.mcp.map((entry) => (
+                            <Row
+                                key={entry.name}
+                                name={entry.name}
+                                description={`${server === undefined
+                                    ? entry.transport
+                                    : server.transport === "http" ? "Streamable HTTP" : "stdio"}${entry.signIn ? " · Needs sign-in" : ""}`}
+                            />
+                        ))}
+                    </Section>
+
+                    <Section title="Skills" count={skills.length}>
+                        {shownSkills.map((skill) => (
+                            <Row key={skill.name} name={skill.name} description={skill.description} />
+                        ))}
+                        {skills.length > 5 && !skillsExpanded ? (
+                            <button type="button" className="plugin-see-more" onClick={() => setSkillsExpanded(true)}>
+                                {seeMoreLabel(skills.slice(5).map((skill) => skill.name))}
+                            </button>
+                        ) : null}
+                    </Section>
+
+                    <Section title="Information">
+                        <dl className="plugin-info">
+                            <dt>Capabilities</dt><dd>{SLACK_LISTING.capabilities.join(", ")}</dd>
+                            <dt>Developer</dt><dd>{SLACK_LISTING.publisher}</dd>
+                            <dt>Category</dt><dd>{SLACK_LISTING.category}</dd>
+                            <dt>Version</dt><dd>{record?.version ?? SLACK_LISTING.version}</dd>
+                            <dt>Links</dt>
+                            <dd className="plugin-links">
+                                {([
+                                    ["Website", SLACK_LISTING.links.website],
+                                    ["Privacy Policy", SLACK_LISTING.links.privacy],
+                                    ["Terms of Service", SLACK_LISTING.links.terms],
+                                ] as const).map(([label, url]) => (
+                                    <button
+                                        key={label}
+                                        type="button"
+                                        className="plugin-link"
+                                        onClick={() => { void bridge?.openUrl(url); }}
+                                    >
+                                        <GlobeIcon />
+                                        {label}
+                                    </button>
+                                ))}
+                            </dd>
+                        </dl>
+                        <p className="plugin-notice">{SLACK_LISTING.notice}</p>
+                    </Section>
+
+                    {menu === undefined ? null : (
+                        <ContextMenu
+                            entries={entries}
+                            x={menu.x}
+                            y={menu.y}
+                            align="end"
+                            onRun={(command) => {
+                                setMenu(undefined);
+                                void runMenu(command);
+                            }}
+                            onClose={() => setMenu(undefined)}
+                        />
+                    )}
+                    {refusal === undefined ? null : <PluginInstallRefusal reason={refusal} onClose={() => setRefusal(undefined)} />}
+                    {sheet === undefined ? null : (
+                        <PluginInstallPreview
+                            preview={sheet.preview}
+                            busy={busy}
+                            onCancel={() => setSheet(undefined)}
+                            onInstall={() => { void confirmInstall(); }}
+                        />
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

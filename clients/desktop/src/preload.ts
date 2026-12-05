@@ -30,8 +30,11 @@ import type {
     FileEditSave,
     FolderListing,
     HostModelsResult,
+    McpLoginState,
     ModelOperationKind,
     ModelOperationResult,
+    PluginActionAnswer,
+    PluginStateResult,
     ProviderListResult,
     ProviderResult,
     ProviderSave,
@@ -127,8 +130,13 @@ const bridge: DesktopBridge = {
     installDesktopExtension: async (token: string) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionInstall, token)) as ExtensionChangeResult,
     cancelDesktopExtension: (token: string) => ipcRenderer.send(CHANNELS.desktopExtensionCancel, token),
-    previewPluginInstall: async () => (await ipcRenderer.invoke(CHANNELS.pluginInstallPreview)) as PluginInstallPreviewResult,
+    previewPluginInstall: async (source?: "slack") => (await ipcRenderer.invoke(CHANNELS.pluginInstallPreview, source)) as PluginInstallPreviewResult,
     installPlugin: async (token: string) => (await ipcRenderer.invoke(CHANNELS.pluginInstallConfirm, token)) as PluginInstallResult,
+    readPluginState: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginState, name)) as PluginStateResult,
+    setPluginEnabled: async (name: string, enabled: boolean) => (await ipcRenderer.invoke(CHANNELS.pluginSetEnabled, name, enabled)) as PluginActionAnswer,
+    removePlugin: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginRemove, name)) as PluginActionAnswer,
+    readMcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLoginState, server)) as McpLoginState,
+    openUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.openUrl, url)) === true,
     setDesktopExtensionEnabled: async (id: string, enabled: boolean) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionEnable, id, enabled)) as ExtensionChangeResult,
     removeDesktopExtension: async (id: string) =>

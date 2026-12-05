@@ -8,6 +8,7 @@ import { ArcShellPage } from "./arc/ArcShellPage.tsx";
 import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
+import { PluginDetailPage } from "./PluginDetailPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
@@ -63,6 +64,8 @@ function OtherPage({ route, renderContent, standaloneTask }: { readonly route: E
             return <DevicesPage />;
         case "customize":
             return <PluginsPage />;
+        case "plugin":
+            return <PluginDetailPage id={route.id} />;
         case "settings":
             return <SettingsPage />;
         case "tour":

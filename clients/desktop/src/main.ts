@@ -1,7 +1,7 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -13,6 +13,7 @@ import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
+import { listPlugins, removePlugin, setPluginEnabled } from "../../../src/plugins/manager.ts";
 import { findDesktopPackage } from "../../../src/release/desktop-packages.ts";
 import { runningDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { desktopBuildPackagesDirectory } from "../../../src/release/layout.ts";
@@ -26,9 +27,12 @@ import type {
     FileEditSave,
     FilePreview,
     FolderListing,
+    McpLoginState,
     OpenSidekickResult,
+    PluginActionAnswer,
     PluginInstallPreviewResult,
     PluginInstallResult,
+    PluginStateResult,
     SyncSidekickResult,
 } from "../../ui/src/protocol/bridge.ts";
 import { NO_PINS } from "../../ui/src/protocol/pins.ts";
@@ -252,6 +256,21 @@ const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSIO
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
+
+// The prototype lists packages this checkout carries. A catalog id never becomes an arbitrary path.
+const PLUGIN_CATALOG: Readonly<Record<string, string>> = {
+    slack: join("examples", "plugins", "slack"),
+};
+
+function catalogPluginFolder(id: string): string | undefined {
+    const relative = PLUGIN_CATALOG[id];
+    if (relative === undefined) return undefined;
+    for (const root of [process.cwd(), join(import.meta.dirname, "..", "..", "..")]) {
+        const folder = join(root, relative);
+        if (existsSync(join(folder, "plugin.json"))) return folder;
+    }
+    return undefined;
+}
 const extensionService = new ExtensionService(extensionStore, themeService, (task) => installTasks.run(task), () => installMenu());
 const catalogTasks = new TaskRunner(() => startTaskProcess<CatalogTask>(CATALOG_TASK_FILE, CATALOG_TASK_SERVICE), parseCatalogReply);
 const extensionCatalog = new ExtensionCatalogService(catalogAddress(), extensionStore, extensionService, (task) => catalogTasks.run(task));
@@ -834,11 +853,17 @@ registerSearchProviderHandlers({
         return result.config;
     },
 });
-ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
+ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
-    const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
-    const source = picked.filePaths[0];
-    if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
+    let source: string | undefined;
+    if (catalogId !== undefined) {
+        source = typeof catalogId === "string" ? catalogPluginFolder(catalogId) : undefined;
+        if (source === undefined) return { ok: false, reason: "That plugin is not in this build." };
+    } else {
+        const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
+        source = picked.filePaths[0];
+        if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
+    }
     pluginInstallSources.clear();
     try {
         const reply = await pluginInstallTasks.run({ kind: "preview", source });
@@ -860,6 +885,74 @@ ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Pro
         return reply.ok && reply.result !== undefined ? { ok: true, result: reply.result } : { ok: false, reason: reply.ok ? "Vera could not install that plugin." : reply.reason };
     } catch {
         return { ok: false, reason: "Vera could not install that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginState, (event, name: unknown): PluginStateResult => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        const entry = listPlugins().plugins.find((plugin) => plugin.record.name === name);
+        if (entry === undefined) return { ok: true, record: null };
+        return {
+            ok: true,
+            record: {
+                name: entry.record.name,
+                ...(entry.record.version === undefined ? {} : { version: entry.record.version }),
+                ...(entry.record.description === undefined ? {} : { description: entry.record.description }),
+                enabled: entry.record.enabled,
+            },
+        };
+    } catch {
+        return { ok: false, reason: "Vera could not read its plugin list." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginSetEnabled, (event, name: unknown, enabled: unknown): PluginActionAnswer => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256 || typeof enabled !== "boolean") {
+        return { ok: false, reason: "That is not a plugin change." };
+    }
+    try {
+        const record = setPluginEnabled(name, enabled);
+        return {
+            ok: true,
+            enabled: record.enabled,
+            message: `${record.name} is ${record.enabled ? "on" : "off"}. Restart the host to apply it to running tools.`,
+        };
+    } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : "Vera could not change that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginRemove, (event, name: unknown): PluginActionAnswer => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        removePlugin(name);
+        return { ok: true, message: `Removed ${name}. Restart the host to unload its tools.` };
+    } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : "Vera could not remove that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.mcpLoginState, (event, server: unknown): McpLoginState => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
+    try {
+        const path = join(selectedVeraHome(), "machine", "extension-data", "vera.mcp", "tokens.json");
+        const all = JSON.parse(readFileSync(path, "utf8")) as Record<string, { readonly accessToken?: unknown }>;
+        const token = all[server];
+        return { signedIn: typeof token?.accessToken === "string" && token.accessToken.length > 0 };
+    } catch {
+        return { signedIn: false };
+    }
+});
+ipcMain.handle(CHANNELS.openUrl, async (event, value: unknown): Promise<boolean> => {
+    if (!fromWindow(event) || typeof value !== "string") return false;
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+        await shell.openExternal(url.toString());
+        return true;
+    } catch {
+        return false;
     }
 });
 registerUpdateHandlers({ service: updates, fromWindow });
