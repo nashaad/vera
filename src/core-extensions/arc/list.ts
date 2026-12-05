@@ -73,7 +73,7 @@ export function register(vera: ArcExtensionApi): void {
                 },
                 "cursor": {
                     "type": "string",
-                    "description": "The next_cursor from a previous call with the same filters."
+                    "description": "The next_cursor from a previous call with the same filters. Omit or leave blank for the first page."
                 }
             },
             "required": [],
