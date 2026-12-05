@@ -72,7 +72,7 @@ export function sessionModelAdapter(
             }
             return created;
         },
-        reg.defaultProvider,
+        () => reg.defaultProvider,
         reg.options.credentialFingerprint,
         reg.options.prepareModelRequest?.({
             sessionId: store.header.id,
@@ -104,7 +104,7 @@ export async function askSession(
     ) {
         throw new Error(`Session ${id} is not open`);
     }
-    const blocked = reg.blockRefusalFor(id);
+    const blocked = reg.blockRefusalFor(id) ?? reg.options.turnStartRefusal?.(id);
     if (blocked !== undefined) {
         throw new SessionBlockedError(blocked);
     }

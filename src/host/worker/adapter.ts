@@ -58,14 +58,13 @@ export function createWorkerAdapter(
                 captureFailedRequest,
             });
         },
-        options.provider,
+        () => currentConfig().provider,
         (provider: string) => adapterCacheFingerprint(
             currentConfig(),
             credentialFingerprint(authStorage, provider),
             provider,
         ),
-        (request, provider) =>
-            applyModelRequestOptions(request, currentConfig(), provider),
+        (request, provider) => prepareWithUsableConfig(request, provider, currentConfig()),
     );
 }
 
@@ -75,8 +74,18 @@ export function createWorkerRequestPreparer(
     const currentConfig = createLiveEffectiveVeraConfigReader(options.config, {
         ...(options.configPath === undefined ? {} : { path: options.configPath }),
     });
-    return (request, provider) =>
-        applyModelRequestOptions(request, currentConfig(), provider);
+    return (request, provider) => prepareWithUsableConfig(request, provider, currentConfig());
+}
+
+function prepareWithUsableConfig(
+    request: Parameters<PrepareModelRequest>[0],
+    provider: string,
+    config: VeraConfig,
+): ReturnType<PrepareModelRequest> {
+    if (config.model === "") {
+        throw new Error("The home config cannot be used. Repair it or complete provider setup before starting a turn.");
+    }
+    return applyModelRequestOptions(request, config, provider);
 }
 
 export { createWorkerAdapter as runWorkerAdapter };

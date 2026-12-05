@@ -895,6 +895,7 @@ export class AgentRegistry {
         ownershipTransfer = false,
     ): Promise<ResidentAgent> {
         const identity = await this.bindSessionIdentity(store);
+        const setupUnavailable = this.options.turnStartRefusal?.(store.header.id) !== undefined;
         const startupProfile = store.header.contextAssemblyMode ?? "default";
         const registry = this;
         const disabledPromptContributions = () =>
@@ -936,7 +937,7 @@ export class AgentRegistry {
             attachImage: (path, signal, sourcePath) =>
                 imageAttachments.attachFile(path, signal, sourcePath),
             onRunStateChanged: () => this.notifyRosterChanged(),
-            turnStartRefusal: () => this.blockRefusalFor(store.header.id),
+            turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id),
             onSessionUsed: () => { void this.options.forgetRestartRecords?.(store.header.id); },
             onSessionFactsChanged: (update) => {
                 const current = this.agents.get(store.header.id);
@@ -996,6 +997,9 @@ export class AgentRegistry {
                 ? {}
                 : { parentId }),
             ...(adapter === undefined ? {} : { adapter }),
+            ...(setupUnavailable && (storedSettings === undefined || storedSettings.provider === undefined)
+                ? { setupFallback: { provider: storedSettings?.provider === undefined, model: storedSettings === undefined } }
+                : {}),
             modelSettings: supportedModelSettings(
                 storedSettings === undefined
                     ? {

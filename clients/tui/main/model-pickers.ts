@@ -8,7 +8,7 @@ import { createAuthStorage } from "../../../src/providers/auth-storage.ts";
 import { readProviderCatalogSnapshot } from "../../../src/model/catalog-cache.ts";
 import { initialModelBrowseScope, modelBrowse } from "../model-browse.ts";
 import { updateTuiSettingsPickerSearch } from "../settings-picker.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { lastGoodConfigNotice, readLastGoodConfig } from "./last-good-config.ts";
 import type { ModelAssignmentId, ModelAssignmentRow } from "../../../src/config/model-assignments.ts";
 import { addedModel, assignModelToAll, assignmentRefusal, assignmentRows, modelRefusal, needsFavorite, writeAssignmentEdit, type AssignmentEdit, type EditedAssignment } from "../../../src/model/assignment-edits.ts";

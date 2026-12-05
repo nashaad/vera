@@ -969,7 +969,8 @@ function isPermissionRule(value: unknown): value is PermissionRule {
     return isRecord(value)
         && typeof value.name === "string"
         && value.name.length > 0
-        && isPermissionPredicate(value.when)
+        && (isPermissionPredicate(value.when)
+            || (value.then === "deny" && isRecord(value.when) && Object.keys(value.when).length === 0))
         && isPermissionOutcome(value.then);
 }
 

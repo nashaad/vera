@@ -326,7 +326,7 @@ export interface StartHostServerOptions {
     readonly handleExtensionRequest?: ExtensionRequestHandler;
     readonly annexExtensionCalls?: AnnexExtensionCalls;
     readonly providerSignIn?: ProviderSignInService;
-    readonly selectProviderModel?: (provider: string, model: string) => Promise<void>;
+    readonly selectProviderModel?: (provider: string, model: string, signal?: AbortSignal) => Promise<void>;
     readonly forgetProvider?: (provider: string, workspace?: string) => Promise<ModelTurnSettings | undefined>;
     readonly setProviderEnabled?: (provider: string, enabled: boolean, workspace?: string) => Promise<ProviderEnabledOutcome>;
     readonly stopWhenIdle?: StopWhenIdleControl;
@@ -1860,13 +1860,16 @@ function receiveConnection(
         if (request?.type === "provider_select_model") {
             clearDeadline(); finished = true;
             const operationClosed = operationOpened();
+            const controller = new AbortController();
+            const cancel = () => controller.abort();
+            socket.once("close", cancel);
             try {
                 if (selectProviderModel === undefined) throw new Error("Model selection is unavailable");
-                await selectProviderModel(request.provider, request.model);
+                await selectProviderModel(request.provider, request.model, controller.signal);
                 await send({ type: "provider_select_model_result", request_id: request.request_id });
             } catch (error) {
                 await send({ type: "provider_request_failed", request_id: request.request_id, reason: error instanceof Error ? error.message : "Could not select model" }).catch(() => {});
-            } finally { operationClosed(); socket.end(); }
+            } finally { socket.off("close", cancel); operationClosed(); socket.end(); }
             return;
         }
         if (request?.type === "provider_list" || request?.type === "provider_save"

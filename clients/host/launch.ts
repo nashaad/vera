@@ -12,7 +12,6 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadOptionalVeraConfig, VeraConfigError } from "../../src/config.ts";
 import { loadEffectiveVeraConfig, type ConfigRecoveryDiagnostic } from "../../src/config/effective.ts";
 import {
     ensureResidentHost,
@@ -292,7 +291,7 @@ async function inspectHome(): Promise<BootInspection> {
     const orphans = hostAnswers ? 0 : stoppableResetCandidates(discovery.candidates).length;
     const problem = activeReleaseProblem();
     const homeProblem = homeFilesystemProblem(discovery.home);
-    const blocker = configBlocker() ?? environmentBlocker(discovery.home);
+    const blocker = environmentBlocker(discovery.home);
     return {
         ...(blocker === undefined ? {} : { startBlocker: blocker }),
         home: discovery.home,
@@ -311,29 +310,15 @@ async function inspectHome(): Promise<BootInspection> {
     };
 }
 
-// A config the host would refuse, found before a start is tried and a repair that cannot help is offered.
-function configBlocker(): BootInspection["startBlocker"] {
-    try {
-        const effective = loadEffectiveVeraConfig();
-        if (effective === undefined || !effective.setupRequired) return undefined;
-        loadOptionalVeraConfig();
-    } catch (error) {
-        if (error instanceof VeraConfigError) return { label: "Config", error };
-        return {
-            label: "Config",
-            error: new Error(
-                `Vera cannot read its config: ${error instanceof Error ? error.message : String(error)}.\n`
-                + "Fix that file's permissions or move it aside, then run Vera again.",
-            ),
-        };
-    }
-    return undefined;
-}
-
 function configWarningChecks(): BootCheck[] {
     try {
         const effective = loadEffectiveVeraConfig();
-        if (effective === undefined || effective.setupRequired) return [];
+        if (effective === undefined) return [];
+        if (effective.setupRequired) return effective.diagnostics.map((diagnostic) => ({
+            label: "Config",
+            status: "warn" as const,
+            detail: `${diagnostic.field}: ${wholeFileReason(diagnostic)}. Repair the home config or complete provider setup before starting a turn. The file was not changed.`,
+        }));
         return effective.diagnostics.map((diagnostic: ConfigRecoveryDiagnostic) => ({
             label: "Config",
             status: "warn",
@@ -345,6 +330,17 @@ function configWarningChecks(): BootCheck[] {
         }));
     } catch {
         return [];
+    }
+}
+
+function wholeFileReason(diagnostic: ConfigRecoveryDiagnostic): string {
+    switch (diagnostic.reason) {
+        case "invalid_json": return "invalid JSON";
+        case "unreadable": return "cannot read the file";
+        case "missing_required": return "required setting is missing";
+        case "unsupported_schema": return "missing or unsupported schema version";
+        case "cannot_isolate": return "cannot recover the configuration";
+        case "invalid_setting": return diagnostic.detail ?? "invalid setting";
     }
 }
 

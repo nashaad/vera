@@ -260,6 +260,31 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         }),
         ...createSessionHooks({ currentConfig, extensions, hostLog, home, startupFindings, sessionImportNotes }),
         sessionBlockDirectory: blockedDirectory,
+        turnStartRefusal: (sessionId) => {
+            const config = currentConfig();
+            if (config.model === "") {
+                applyConfigDefaults(registry, config);
+                return "The home config cannot be used. Repair it or complete provider setup before starting a turn.";
+            }
+            if (registry.defaultModel === "") applyConfigDefaults(registry, config);
+            const entry = registry.agents.get(sessionId);
+            const fallback = entry?.setupFallback;
+            if (entry !== undefined && fallback !== undefined) {
+                const stored = entry.store.modelSettings();
+                entry.modelSettings = {
+                    ...entry.modelSettings,
+                    ...(fallback.provider && stored?.provider === undefined ? { provider: config.provider } : {}),
+                    ...(fallback.model && stored === undefined ? {
+                        model: config.model,
+                        ...(config.reasoning_effort === undefined ? {} : { reasoningEffort: config.reasoning_effort }),
+                    } : {}),
+                };
+                delete entry.setupFallback;
+                registry.pushWorkerState(sessionId);
+                entry.agent.requestModelSettings();
+            }
+            return undefined;
+        },
         turnsHeld: (): boolean => options.turnsHeld(),
         credentialFingerprint: (provider) => adapterCacheFingerprint(
             currentConfig(),

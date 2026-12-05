@@ -1,7 +1,7 @@
 import { TuiRightPaneState } from "./right-pane-state.ts";
 import { clearRightPane, closeRightPanePicker, closeRightPaneTab, hideRightPane, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab, updateRightPaneChatTitle } from "./main/right-pane.ts";
 import { scheduleRightPaneImageResize } from "./main/right-pane-image.ts";
-import { listProvidersThroughHost, loginProviderThroughHost, saveKnownProviderKeyThroughHost, saveProviderThroughHost } from "../../src/host/provider-sign-in-client.ts";
+import { listProvidersThroughHost, loginProviderThroughHost, saveKnownProviderKeyThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../src/host/provider-sign-in-client.ts";
 import { openUrl } from "../../src/url-opener.ts";
 import type { SaveProviderInput } from "../../src/providers/save-provider.ts";
 import type { ProviderSignInStatus } from "../../src/providers/provider-sign-in.ts";
@@ -63,7 +63,7 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { tipsEnabled as configuredTipsEnabled, type VeraExtensionConfig } from "../../src/config.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import {
     loadPoolFile,
     poolFileIssueNotices,
@@ -589,6 +589,7 @@ export interface TuiDependencies {
     readonly listProviders?: () => Promise<readonly ProviderSignInStatus[]>;
     readonly saveProvider?: (input: SaveProviderInput & { readonly custom: boolean }) => Promise<ProviderSignInStatus>;
     readonly saveProviderKey?: (provider: string, key: string) => Promise<void>;
+    readonly selectProviderModel?: (provider: string, model: string, signal?: AbortSignal) => Promise<void>;
     readonly forgetProvider?: (provider: string, workspace?: string) => Promise<ModelTurnSettings | undefined>;
     readonly setProviderEnabled?: (provider: string, enabled: boolean, workspace?: string) => Promise<ProviderEnabledOutcome>;
     /** Ends one session's turn through the host. Used by the stop-now action. */
@@ -922,6 +923,7 @@ export async function startConfiguredTui(
             listProviders: async () => (await listProvidersThroughHost(await pairedSocket())).providers,
             saveProvider: async (input) => saveProviderThroughHost(await pairedSocket(), input),
             saveProviderKey: async (provider, key) => saveKnownProviderKeyThroughHost(await pairedSocket(), provider, key),
+            selectProviderModel: async (provider, model, signal) => selectProviderModelThroughHost(await pairedSocket(), provider, model, signal),
             loginProvider: async (provider, onBrowserUnavailable, onAuthorizationUrl) => {
                 await loginProviderThroughHost(await pairedSocket(), provider, (url) => {
                     onAuthorizationUrl?.(url);

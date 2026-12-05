@@ -1,5 +1,6 @@
 import { selectOnboardingModel } from "../providers/select-onboarding-model.ts";
 import { createProviderSignInService } from "../providers/provider-sign-in.ts";
+import { createConfiguredModelAdapter } from "../providers/configured.ts";
 import { accessSync, constants, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, resolve, basename } from "node:path";
@@ -7,7 +8,8 @@ import { configuredModelAssignments as modelOperationAssignments } from "../conf
 import { derivedModelName } from "../config/model-catalog.ts";
 import { effectiveCatalog } from "../model/catalog.ts";
 import { applyModelOperation } from "../model/model-operations.ts";
-import { connectedProviderCatalogs, modelsFromConnectedCatalogs } from "../providers/catalog-state.ts";
+import { admitModel } from "../model/admission.ts";
+import { connectedProviderCatalogs, modelsFromConnectedCatalogs, type ProviderCatalogStateOptions } from "../providers/catalog-state.ts";
 import { forgetProviderConnection } from "../providers/forget-provider.ts";
 import { providerDisableRefusal } from "../providers/provider-disable-refusal.ts";
 import { providerEnabled } from "../providers/provider-enabled.ts";
@@ -627,7 +629,8 @@ async function startHostRuntime(
         }
     };
     const discoversModelsAtStartup = workerReservations === undefined
-        && options.createAdapter === undefined && options.skipStartupDiscovery !== true;
+        && options.createAdapter === undefined && options.skipStartupDiscovery !== true
+        && currentConfig().model !== "";
     let models = await timed("model_discovery", () =>
         discoversModelsAtStartup
             ? discoverAvailableModels(
@@ -709,6 +712,7 @@ async function startHostRuntime(
             return;
         }
         const config = currentConfig();
+        if (config.model === "") return;
         const listings = await refreshProviderCatalogListings(config, {
             authStorage,
             cacheDir: cacheDirectory,
@@ -850,6 +854,8 @@ async function startHostRuntime(
             return [];
         }
     };
+    let setupCatalogConfig = (): VeraConfig => currentConfig();
+    let setupCatalogOptions = (): ProviderCatalogStateOptions => ({ authStorage, cacheDir: cacheDirectory });
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
     let annexUrl: string | undefined;
@@ -956,7 +962,8 @@ async function startHostRuntime(
             const refreshProviderCatalogNow = async (
                 provider: string,
             ): Promise<readonly SuggestedModel[] | undefined> => {
-                const config = currentConfig();
+                const config = setupCatalogConfig();
+                if (currentConfig().model === "") return undefined;
                 const previousModels = models;
                 let attempted = false;
                 let succeeded = false;
@@ -1074,17 +1081,15 @@ async function startHostRuntime(
                     readAvailableModels: () => models,
                     refreshAvailableModels: options.createAdapter === undefined
                         ? () => {
-                            models = withProviderRefreshability(modelsFromConnectedCatalogs(currentConfig(), models, {
-                                authStorage,
-                                cacheDir: cacheDirectory,
-                            }), currentConfig());
+                            const config = setupCatalogConfig();
+                            models = withProviderRefreshability(modelsFromConnectedCatalogs(config, models, setupCatalogOptions()), config);
                             return models;
                         }
                         : undefined,
-                    providerCatalogs: () => connectedProviderCatalogs(currentConfig(), { authStorage, cacheDir: cacheDirectory }),
+                    providerCatalogs: () => connectedProviderCatalogs(setupCatalogConfig(), setupCatalogOptions()),
                     refreshableProviders: () => {
-                        const config = currentConfig();
-                        return connectedProviderCatalogs(config, { authStorage, cacheDir: cacheDirectory })
+                        const config = setupCatalogConfig();
+                        return connectedProviderCatalogs(config, setupCatalogOptions())
                             .filter((provider) => providerEnabled(config, provider.id))
                             .filter((provider) => isRefreshableProvider(provider.id, config)
                                 || (provider.id === OPENAI_CODEX_PROVIDER_ID && hasCodexCredential(authStorage))
@@ -1128,6 +1133,7 @@ async function startHostRuntime(
                     },
                     admitToPool: (entry, onStep, admissionOptions) => {
                         const config = currentConfig();
+                        if (config.model === "") throw new Error("Repair the home config or complete provider setup first.");
                         return admitToPool(entry, onStep, {
                             ...admissionOptions,
                             ...(options.processWorker === true ? { path: join(home, "pool.json") } : {}),
@@ -1259,7 +1265,9 @@ async function startHostRuntime(
                             recordLearned: () => {},
                         }),
                         admitToPool: (entry: { provider: string; model: string }, onStep: Parameters<typeof admitToPool>[1],
-                            admissionOptions?: { verify?: boolean }) => admitToPool(entry, onStep, {
+                            admissionOptions?: { verify?: boolean }) => {
+                            if (currentConfig().model === "") throw new Error("Repair the home config or complete provider setup first.");
+                            return admitToPool(entry, onStep, {
                             ...admissionOptions,
                             createAdapter: (provider) => createRequestOptionsSnapshotAdapter(
                                 (selected) => createAdapter(selected), provider, currentConfig(),
@@ -1269,7 +1277,8 @@ async function startHostRuntime(
                                 id, declared, ...(learned === undefined ? {} : { learned }),
                             }),
                             onWriteRefused: (error) => hostLog({ type: "pool_write_refused", message: error.message }),
-                        }),
+                        });
+                        },
                         removeFromPool: (entry: { provider: string; model: string }) => workerGlobals.request<void>("poolRemove", entry),
                         namePoolEntry: (entry: { provider: string; model: string }, name: string | null, projectRoot: string) =>
                             workerGlobals.request<boolean>("poolName", entry, name, projectRoot),
@@ -1499,6 +1508,16 @@ async function startHostRuntime(
             : new SchedulerRuntime(schedulerOptions);
         const providerGenerations = new Map<string, number>();
         const providerSignIn = createProviderSignInService({ configPath, cacheDir: cacheDirectory, authStorage });
+        setupCatalogConfig = () => {
+            const config = currentConfig();
+            return config.model === "" ? providerSignIn.setupConfig() ?? config : config;
+        };
+        setupCatalogOptions = () => {
+            const draft = providerSignIn.setupDraft();
+            return draft === undefined ? { authStorage, cacheDir: cacheDirectory } : {
+                authStorage: providerSignIn.setupAuthStorage(), cacheDir: cacheDirectory, snapshot: draft.catalog,
+            };
+        };
         const storageMeasurer = createStorageMeasurer({
             home,
             sessionDirectory,
@@ -1648,16 +1667,16 @@ async function startHostRuntime(
                     save: async (input) => {
                         const saved = catalogRefreshes.then(async () => {
                             const result = await providerSignIn.save(input);
-                            const config = currentConfig();
-                            if (isRefreshableProvider(input.id, config) || input.declaration.protocol === "anthropic-messages") {
+                            const config = setupCatalogConfig();
+                            if (currentConfig().model !== "" && (isRefreshableProvider(input.id, config) || input.declaration.protocol === "anthropic-messages")) {
                                 recordCatalogAttempt(input.id, config, "success");
                             }
-                            if (input.replaces !== undefined && input.replaces !== input.id) {
+                            if (currentConfig().model !== "" && input.replaces !== undefined && input.replaces !== input.id) {
                                 try { forgetCatalogRefreshRecord(input.replaces, { cacheDir: cacheDirectory }); }
                                 catch (error) { hostLog({ type: "catalog_refresh_record_forget_failed", provider: input.replaces, ...hostErrorFields(error) }); }
                             }
                             providerGenerations.set(input.id, (providerGenerations.get(input.id) ?? 0) + 1);
-                            models = modelsFromConnectedCatalogs(config, models, { authStorage, cacheDir: cacheDirectory });
+                            models = modelsFromConnectedCatalogs(config, models, setupCatalogOptions());
                             announceGlobalChange("config");
                             announceGlobalChange("catalog");
                             return result;
@@ -1666,16 +1685,44 @@ async function startHostRuntime(
                         return await saved;
                     },
                 },
-                selectProviderModel: async (provider, model) => {
+                selectProviderModel: async (provider, model, signal) => {
                     const generation = providerGenerations.get(provider) ?? 0;
-                    await selectOnboardingModel({ provider, model, configPath, poolPath: join(home, "pool.json"),
+                    const config = setupCatalogConfig();
+                    const setupRequired = currentConfig().model === "";
+                    const draft = setupRequired ? providerSignIn.setupDraft() : undefined;
+                    if (draft !== undefined && draft.input.id !== provider) throw new Error("Provider connection changed; select a model from the current provider.");
+                    const catalogOptions = setupCatalogOptions();
+                    const isCurrent = () => generation === (providerGenerations.get(provider) ?? 0)
+                        && (!setupRequired || draft === providerSignIn.setupDraft());
+                    await selectOnboardingModel({ provider, model, configPath, poolPath: join(home, "pool.json"), signal, isCurrent,
+                        ...(config.providers?.[provider] === undefined ? {} : { declaration: config.providers[provider] }),
+                        ...(config.provider_endpoints?.[provider] === undefined ? {} : { endpoint: config.provider_endpoints[provider] }),
+                        ...(draft === undefined ? {} : {
+                            commitSetupConfig: (replace) => providerSignIn.commitSetupConfig(draft, replace),
+                            onSetupSaved: () => providerSignIn.publishSetupDraft(draft),
+                        }),
                         verify: async () => {
+                            const discovered = modelsFromConnectedCatalogs(config, registry.modelsForClient(), catalogOptions);
+                            if (setupRequired) {
+                                if (!discovered.some((row) => row.provider === provider && row.model === model)) {
+                                    return { provider, model, status: "failed" as const, reason: "Model not discovered. Refresh the provider catalog." };
+                                }
+                                const catalog = draft?.input.id === provider ? draft.catalog
+                                    : effectiveCatalog(provider, { cacheDir: cacheDirectory });
+                                const verdict = await admitModel({ provider, model, signal,
+                                    adapter: options.createAdapter === undefined
+                                        ? createConfiguredModelAdapter({ ...config, provider }, { authStorage: draft === undefined ? authStorage : providerSignIn.setupAuthStorage(), log: hostLog })
+                                        : createAdapter(provider),
+                                    catalogModel: catalog.models.find((row) => row.id === model),
+                                });
+                                return verdict.status === "added"
+                                    ? { provider, model, status: "passed" as const, learned: verdict.learned }
+                                    : { provider, model, status: "failed" as const, reason: verdict.reason };
+                            }
                             const results = await applyModelOperation({ operation: "verify", models: [{ provider, model }] }, {
-                                isCurrent: () => generation === (providerGenerations.get(provider) ?? 0),
-                                discovered: registry.modelsForClient(),
-                                assignments: modelOperationAssignments(currentConfig()).map((slot) => ({ label: slot.label, models: slot.declared })),
-                                createAdapter: (id) => createAdapter(id),
-                                catalog: (id, name) => effectiveCatalog(id, { cacheDir: cacheDirectory }).models.find((row) => row.id === name),
+                                isCurrent, discovered,
+                                assignments: modelOperationAssignments(config).map((slot) => ({ label: slot.label, models: slot.declared })),
+                                createAdapter, catalog: (id, name) => effectiveCatalog(id, { cacheDir: cacheDirectory }).models.find((row) => row.id === name),
                                 path: join(home, "pool.json"),
                             });
                             return results[0];
@@ -1769,6 +1816,7 @@ async function startHostRuntime(
                     return await forgotten;
                 },
                 operateModels: async (request, onResult, onStep) => {
+                    if (currentConfig().model === "") throw new Error("Repair the home config or complete provider setup first.");
                     const generations = new Map(request.models.map(({ provider }) =>
                         [provider, providerGenerations.get(provider) ?? 0]));
                     await applyModelOperation(request, {
@@ -1788,6 +1836,7 @@ async function startHostRuntime(
                 refreshCatalogs: () => {
                     const refreshed = catalogRefreshes.then(async () => {
                         const config = currentConfig();
+                        if (config.model === "") throw new Error("Repair the home config or complete provider setup first.");
                         refreshWebDevArenaInBackground(0);
                         const listings = await refreshProviderCatalogListings(config, {
                             authStorage,
@@ -3082,7 +3131,7 @@ export function configuredCatalog(
     cacheDir?: string,
 ): readonly SuggestedModel[] {
     const catalog = catalogModels(config);
-    const complete = catalog.some((item) =>
+    const complete = config.model === "" || catalog.some((item) =>
         item.provider === config.provider && item.model === config.model
     )
         ? catalog

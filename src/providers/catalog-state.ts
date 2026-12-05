@@ -4,6 +4,7 @@ import { readProviderCatalogSnapshot, readSavedProviderCatalogSnapshot, type Pro
 import { catalogRefreshScope, readCatalogRefreshRecord, type CatalogRefreshAttempt } from "../model/catalog-refresh-store.ts";
 import { reduceModels } from "../model/catalog-reduction.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
+import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { catalogMatchesEndpoint } from "./catalog-endpoint.ts";
 import { providerEnabled } from "./provider-enabled.ts";
 import { configuredProviders, isProviderConnected, type ProviderConnectionOptions } from "./registry.ts";
@@ -17,12 +18,17 @@ export interface ProviderCatalogState {
 
 const connectionCache = createReadCache<readonly ProviderCatalogState[]>(1);
 
+export interface ProviderCatalogStateOptions extends ProviderConnectionOptions, ProviderCatalogCacheOptions {
+    readonly snapshot?: ProviderCatalog;
+}
+
 export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" | "provider_endpoints"> | undefined,
-    options: ProviderConnectionOptions & ProviderCatalogCacheOptions = {}): readonly ProviderCatalogState[] {
+    options: ProviderCatalogStateOptions = {}): readonly ProviderCatalogState[] {
     const descriptors = configuredProviders(config);
     const connected = descriptors.filter((provider) => isProviderConnected(provider, options));
     const snapshots = connected.map((provider) => {
-        const snapshot = readSavedProviderCatalogSnapshot(provider.id, options);
+        const snapshot = options.snapshot?.provider === provider.id
+            ? options.snapshot : readSavedProviderCatalogSnapshot(provider.id, options);
         return snapshot !== undefined && catalogMatchesEndpoint(provider, snapshot) ? snapshot : undefined;
     });
     const records = connected.map((provider) => readCatalogRefreshRecord(provider.id, options));
@@ -43,12 +49,13 @@ export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" |
 }
 
 export function modelsFromConnectedCatalogs(config: VeraConfig, models: readonly SuggestedModel[],
-    options: ProviderConnectionOptions & ProviderCatalogCacheOptions = {}): readonly SuggestedModel[] {
+    options: ProviderCatalogStateOptions = {}): readonly SuggestedModel[] {
     const descriptors = configuredProviders(config);
     return connectedProviderCatalogs(config, options)
         .filter((provider) => providerEnabled(config, provider.id))
         .flatMap((provider) => {
-            const snapshot = readProviderCatalogSnapshot(provider.id, options);
+            const snapshot = options.snapshot?.provider === provider.id
+                ? options.snapshot : readProviderCatalogSnapshot(provider.id, options);
             const descriptor = descriptors.find((row) => row.id === provider.id);
             if (descriptor === undefined || !catalogMatchesEndpoint(descriptor, snapshot)) return [];
             if (snapshot.fetched_at === undefined) {

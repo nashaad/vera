@@ -1011,6 +1011,7 @@ ipcMain.handle(CHANNELS.catalogRefresh, (event, provider: unknown, workspace: un
     return refreshProvider(hostSocketPath, id, workspaceArgument(workspace));
 });
 let providerLogin: AbortController | undefined;
+let providerVerification: AbortController | undefined;
 ipcMain.handle(CHANNELS.providerList, async (event) => {
     if (!fromWindow(event) || hostSocketPath === undefined) return { ok: false, reason: "The host is not running." };
     try { return { ok: true, ...await listProvidersThroughHost(hostSocketPath) }; }
@@ -1036,8 +1037,12 @@ ipcMain.handle(CHANNELS.providerSelectModel, async (event, provider: unknown, mo
     const id = providerArgument(provider);
     const name = modelArgument(model);
     if (!fromWindow(event) || hostSocketPath === undefined || id === undefined || name === undefined) return { ok: false, reason: "That model is unavailable." };
-    try { await selectProviderModelThroughHost(hostSocketPath, id, name); return { ok: true }; }
+    providerVerification?.abort();
+    const controller = new AbortController();
+    providerVerification = controller;
+    try { await selectProviderModelThroughHost(hostSocketPath, id, name, controller.signal); return { ok: true }; }
     catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "The model did not answer." }; }
+    finally { if (providerVerification === controller) providerVerification = undefined; }
 });
 ipcMain.handle(CHANNELS.providerSignIn, async (event, value: unknown) => {
     const provider = providerArgument(value);
@@ -1056,7 +1061,9 @@ ipcMain.handle(CHANNELS.providerSignIn, async (event, value: unknown) => {
     } catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Sign-in failed." }; }
     finally { if (providerLogin === controller) providerLogin = undefined; }
 });
-ipcMain.on(CHANNELS.providerSignInCancel, (event) => { if (fromWindow(event)) providerLogin?.abort(); });
+ipcMain.on(CHANNELS.providerSignInCancel, (event) => {
+    if (fromWindow(event)) { providerLogin?.abort(); providerVerification?.abort(); }
+});
 ipcMain.handle(CHANNELS.providerForget, (event, provider: unknown, workspace: unknown) => {
     const id = providerArgument(provider);
     if (!fromWindow(event) || id === undefined) return { ok: false, reason: "That is not a provider Vera knows." };

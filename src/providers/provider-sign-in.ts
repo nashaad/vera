@@ -1,13 +1,16 @@
 import { connectedProviderCatalogs } from "./catalog-state.ts";
-import type { VeraConfig } from "../config.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
+import { defaultVeraConfigPath, type VeraConfig } from "../config.ts";
+import { loadEffectiveVeraConfig, loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
+import { fileReadStamp } from "../store/read-cache.ts";
 import { createAuthStorage, type AuthStorage } from "./auth-storage.ts";
+import { writeProviderCatalogSnapshot } from "../model/catalog-cache.ts";
+import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { loginOpenAICodex } from "./openai-codex-oauth.ts";
 import { isSafeProviderId } from "./provider-id.ts";
 import { providerEndpointError } from "./read-model-catalog.ts";
 import { providerEnabled } from "./provider-enabled.ts";
 import { configuredProviders, findConfiguredProvider } from "./registry.ts";
-import { saveProvider, type SaveProviderInput } from "./save-provider.ts";
+import { discoverProvider, mergedProviderDeclaration, saveProvider, type SaveProviderInput } from "./save-provider.ts";
 
 export interface ProviderSignInStatus {
     readonly id: string;
@@ -29,22 +32,71 @@ export interface ProviderSignInOptions {
     readonly authStorage?: AuthStorage;
     readonly env?: Readonly<Record<string, string | undefined>>;
     readonly login?: typeof loginOpenAICodex;
+    readonly fetch?: typeof fetch;
+}
+
+export interface SetupProviderDraft {
+    readonly input: SaveProviderInput;
+    readonly stamp: string;
+    readonly catalog: ProviderCatalog;
 }
 
 export interface ProviderSignInService {
     list(): readonly ProviderSignInStatus[];
     needsSetup(): boolean;
+    setupConfig(): VeraConfig | undefined;
+    setupDraft(): SetupProviderDraft | undefined;
+    setupAuthStorage(): AuthStorage;
+    commitSetupConfig(draft: SetupProviderDraft, replace: () => void): void;
+    publishSetupDraft(draft: SetupProviderDraft): void;
     save(input: SaveProviderInput & { readonly custom: boolean; readonly reuseExisting?: boolean }): Promise<ProviderSignInStatus>;
     login(provider: string, signal: AbortSignal, onUrl: (url: string) => void): Promise<ProviderSignInStatus>;
 }
 
 export function createProviderSignInService(options: ProviderSignInOptions = {}): ProviderSignInService {
     const auth = options.authStorage ?? createAuthStorage();
+    const path = options.configPath ?? defaultVeraConfigPath();
+    let draft: SetupProviderDraft | undefined;
+    const setupDraft = (): SetupProviderDraft | undefined => {
+        if (draft !== undefined && (fileReadStamp(path) !== draft.stamp
+            || loadEffectiveVeraConfig({ path })?.setupRequired !== true)) draft = undefined;
+        return draft;
+    };
+    const setupConfig = (): VeraConfig | undefined => {
+        const config = loadEffectiveVeraConfig({ path })?.config;
+        const candidate = setupDraft();
+        if (config === undefined || candidate === undefined) return config;
+        const { input } = candidate;
+        if (input.shipped === true) {
+            const endpoints = { ...config.provider_endpoints };
+            if (input.restore === true) delete endpoints[input.id];
+            else endpoints[input.id] = input.declaration.base_url;
+            return { ...config, provider_endpoints: endpoints };
+        }
+        return { ...config, providers: { ...config.providers, [input.id]: mergedProviderDeclaration(
+            input.editing === undefined ? undefined : config.providers?.[input.editing], input.declaration,
+        ) } };
+    };
+    const setupAuthStorage = (): AuthStorage => {
+        const candidate = setupDraft();
+        const credential = candidate?.input.apiKey === undefined
+            ? candidate === undefined ? undefined : auth.getCredential(candidate.input.id)
+            : { type: "api_key" as const, key: candidate.input.apiKey };
+        return {
+            getCredential(provider) {
+                return candidate?.input.id === provider ? credential : auth.getCredential(provider);
+            },
+            setCredential() { throw new Error("Setup credentials are read only"); },
+            deleteCredential() { throw new Error("Setup credentials are read only"); },
+        };
+    };
     const list = (): readonly ProviderSignInStatus[] => {
-        const config = loadOptionalVeraConfig({ path: options.configPath });
-        const connected = new Set(connectedProviderCatalogs(config, { authStorage: auth, cacheDir: options.cacheDir, env: options.env }).map((entry) => entry.id));
+        const config = setupConfig();
+        const candidate = setupDraft();
+        const credentials = setupAuthStorage();
+        const connected = new Set(connectedProviderCatalogs(config, { authStorage: credentials, cacheDir: options.cacheDir, env: options.env, snapshot: candidate?.catalog }).map((entry) => entry.id));
         return configuredProviders(config).map((provider) => {
-            const credential = auth.getCredential(provider.id);
+            const credential = credentials.getCredential(provider.id);
             const connectedBy = credential?.type === "api_key" ? "key" as const
                 : credential?.type === "oauth" ? "browser" as const
                     : provider.envVar !== undefined && Boolean((options.env ?? process.env)[provider.envVar]) ? "environment" as const
@@ -70,10 +122,32 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
     };
     return {
         list,
-        needsSetup: () => providerSetupRequired(loadOptionalVeraConfig({ path: options.configPath }), { authStorage: auth, cacheDir: options.cacheDir, env: options.env }),
+        setupConfig,
+        setupDraft,
+        setupAuthStorage,
+        commitSetupConfig(candidate, replace) {
+            if (candidate !== setupDraft()) throw new Error("Provider connection changed; verify it again.");
+            const { id, apiKey } = candidate.input;
+            if (apiKey === undefined) return replace();
+            const previous = auth.getCredential(id);
+            if (previous?.type === "api_key" && previous.key === apiKey) return replace();
+            auth.setCredential(id, { type: "api_key", key: apiKey });
+            try {
+                replace();
+            } catch (error) {
+                if (previous === undefined) auth.deleteCredential(id);
+                else auth.setCredential(id, previous);
+                throw error;
+            }
+        },
+        publishSetupDraft(candidate) {
+            writeProviderCatalogSnapshot(candidate.catalog, { cacheDir: options.cacheDir });
+            if (draft === candidate) draft = undefined;
+        },
+        needsSetup: () => providerSetupRequired(loadEffectiveVeraConfig({ path })?.config, { authStorage: auth, cacheDir: options.cacheDir, env: options.env }),
         async save(input) {
             if (!isSafeProviderId(input.id) || input.id.length > 128) throw new Error("Invalid provider name");
-            const provider = findConfiguredProvider(input.id, loadOptionalVeraConfig({ path: options.configPath }));
+            const provider = findConfiguredProvider(input.id, setupConfig());
             if (provider === undefined && !input.custom) throw new Error("Unknown provider");
             if (provider !== undefined && input.custom && !provider.custom) throw new Error("Provider name is already in use");
             const stored = input.editing === input.id && input.reuseExisting === true ? auth.getCredential(input.id) : undefined;
@@ -92,7 +166,27 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
             if (url.username || url.password) throw new Error("Endpoint cannot contain credentials");
             if (provider?.fixedEndpoint && provider.baseUrl !== input.declaration.base_url) throw new Error("This provider has a fixed endpoint");
             try {
-                const result = await saveProvider({ ...input, shipped: provider !== undefined && !provider.custom }, auth, { configPath: options.configPath, cacheDir: options.cacheDir });
+                const shipped = provider !== undefined && !provider.custom;
+                const needsSetup = loadEffectiveVeraConfig({ path })?.setupRequired === true;
+                const stamp = needsSetup ? fileReadStamp(path) : undefined;
+                if (needsSetup && stamp === undefined) throw new Error("The home config cannot be read. Repair it before setup.");
+                const restoredEndpoint = shipped && input.restore === true
+                    ? findConfiguredProvider(input.id, undefined)?.baseUrl : undefined;
+                if (shipped && input.restore === true && restoredEndpoint === undefined) throw new Error("The provider default endpoint is unavailable.");
+                const savedInput = { ...input, shipped, ...(restoredEndpoint === undefined ? {} : {
+                    declaration: { ...input.declaration, base_url: restoredEndpoint },
+                }) };
+                if (needsSetup) {
+                    draft = undefined;
+                    const result = await discoverProvider(savedInput, auth, loadEffectiveVeraConfig({ path })?.config, {
+                        env: options.env, fetch: options.fetch,
+                    });
+                    if (fileReadStamp(path) !== stamp) throw new Error("The home config changed during setup. Review it and try again.");
+                    draft = { input: savedInput, stamp: stamp!, catalog: result.catalog };
+                    return { ...status(input.id), models_discovered: result.modelCount };
+                }
+                draft = undefined;
+                const result = await saveProvider(savedInput, auth, { configPath: options.configPath, cacheDir: options.cacheDir, env: options.env, fetch: options.fetch });
                 return { ...status(input.id), models_discovered: result.modelCount };
             } catch (error) {
                 const message = error instanceof Error ? error.message : "Could not save provider";
@@ -119,8 +213,8 @@ function safeEndpoint(value: string | undefined): string | undefined {
 }
 
 export function providerSetupRequired(
-    config: Pick<VeraConfig, "providers" | "provider_endpoints"> | undefined,
+    config: (Pick<VeraConfig, "providers" | "provider_endpoints"> & Partial<Pick<VeraConfig, "model">>) | undefined,
     options: Parameters<typeof connectedProviderCatalogs>[1] = {},
 ): boolean {
-    return connectedProviderCatalogs(config, options).length === 0;
+    return config?.model === "" || connectedProviderCatalogs(config, options).length === 0;
 }

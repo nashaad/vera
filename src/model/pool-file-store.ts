@@ -182,6 +182,15 @@ export function recordModelVerification(modelId: string, facts: LearnedFacts, op
     });
 }
 
+export function keepVerifiedModel(modelId: string, facts: LearnedFacts, options: PoolStoreOptions = {}): PoolFile {
+    return updatePoolFile(options, (file) => {
+        const entry = file.models[modelId];
+        return { ...file, models: { ...file.models, [modelId]: {
+            ...entry, added: true, learned: { ...entry?.learned, ...facts },
+        } } };
+    });
+}
+
 export function recordLearned(
     modelId: string,
     facts: LearnedFacts,

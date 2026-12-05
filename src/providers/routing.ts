@@ -129,14 +129,15 @@ export class ProviderRoutingAdapter implements ModelAdapter {
 
     constructor(
         private readonly createAdapter: (provider: string) => ModelAdapter,
-        private readonly defaultProvider: string,
+        private readonly defaultProvider: string | (() => string),
         private readonly fingerprint?: CredentialFingerprint,
         private readonly prepareRequest?: PrepareModelRequest,
         private readonly beforeTerminal?: BeforeModelTerminal,
     ) {}
 
     stream(request: ModelRequest): ModelStream {
-        const provider = request.provider ?? this.defaultProvider;
+        const provider = request.provider ?? (typeof this.defaultProvider === "function"
+            ? this.defaultProvider() : this.defaultProvider);
         if (this.prepareRequest !== undefined || this.beforeTerminal !== undefined) {
             const output = new ModelEventStream();
             void this.producePrepared(provider, request, output);

@@ -2,7 +2,7 @@ import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { prepareTuiFileText, tuiFileLocation } from "../file-preparation.ts";
 import { fileErrorMessage } from "../../../src/attachments/files.ts";
 import { filePathMentions } from "../file-paths.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { PLUGIN_BROWSER_COMMAND, PLUGIN_BROWSER_EXTENSION } from "../../../src/core-extensions/customize/commands.ts";
 import { invokeDirectClientExtensionCommand } from "../../../src/extensions/client.ts";
 import { renderExtensionInstallPreview, renderExtensionMutation } from "../../../src/extensions/manager-command.ts";

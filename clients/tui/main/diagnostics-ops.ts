@@ -1,4 +1,4 @@
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import type { AgentUpdate } from "../../../src/engine/protocol.ts";
 import { defaultFailureReportDirectory, failureReportMarkdown, failureReportOneshotInput, writeFailureReport } from "../../../src/store/failure-report.ts";
 import { defaultModelFailureLedgerPath, modelFailureNudge, readModelFailures, summariseModelFailures } from "../../../src/store/model-failures.ts";

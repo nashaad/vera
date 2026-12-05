@@ -142,6 +142,9 @@ export function createSessionHooks(options: SessionHookOptions): Pick<AgentRegis
             return hooks;
         },
         prepareModelRequest: ({ sessionId, workspace }) => async (request, provider) => {
+            if (currentConfig().model === "") {
+                throw new Error("The home config cannot be used. Repair it or complete provider setup before starting a turn.");
+            }
             const body: Record<string, import("../../sdk/hooks.ts").JsonValue> = {};
             for (const hook of extensions.modelRequestHooks()) {
                 const value = await hook.run({

@@ -194,9 +194,18 @@ asking, after saving a timestamped backup next to the file. It acts only on the
 home's `config.json`. A failure in a project's `.vera/config.json` names that
 file for you to edit.
 
-A file that is not JSON or is missing `schema_version` or `model` may still
-prevent startup. Vera reports the problem and can offer to move the file to a
-backup before starting first-run setup. Omitting `provider` is valid.
+If Home config is not JSON, has a missing or unsupported `schema_version`, or
+is missing `model`, Vera starts in provider setup and reports the specific
+problem. You can open conversations, but new model turns are refused until the
+file is repaired or provider setup verifies and saves a model. Startup,
+attachment and inspection leave the damaged file unchanged. Omitting
+`provider` is valid.
+
+You can repair the file yourself while Vera is running; open clients can then
+send new turns without reconnecting. Alternatively, complete provider setup and
+verify a model. A successful setup saves a new config and keeps a byte-for-byte
+backup of the original beside it. A failed verification leaves the original
+config unchanged.
 
 ### The home path is too long
 
@@ -238,12 +247,10 @@ same cause.
 
 ## config.json stopped loading
 
-If `config.json` stops loading while Vera is running, for example after an
-edit leaves it invalid, the model and provider pages and Switch model keep
-showing the last settings that loaded. Each says so in one line that starts
-with `config.json could not be read:` and gives the reason. Assigning a model
-while the file is broken is refused with the same reason, and the page stays
-open. Fix the file; each page reads it again when it opens.
+If Home config becomes invalid while Vera is running, new model turns are
+refused until you repair the file or complete provider setup as described
+above. Open conversations stay connected, and the file is not changed by the
+refusal.
 
 Skills and `/plugins` keep the last settings that loaded too. See
 [Turn a skill off](skills.md#turn-a-skill-off).

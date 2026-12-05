@@ -1,6 +1,6 @@
 /** Vera's side of running a local runtime: reading what it is doing, and starting, stopping and repointing it. The wizard puts one on the machine; this is everything after that. */
 
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { configuredProviders, type ProviderDescriptor } from "../../../src/providers/registry.ts";
 import type { OutriderService } from "../../../src/providers/outrider.ts";
 import { localRuntimeActivity } from "../local-runtime-status.ts";
