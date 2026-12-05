@@ -18,6 +18,7 @@ import { useAnnexPanes } from "./pagepane/useAnnexPanes.ts";
 import { Overlays } from "./overlays/Overlays.tsx";
 import { createArcSource } from "./pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
+import { CutShortContext } from "./pages/CutShortGroup.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
 import { currentRoute } from "./pages/routes.ts";
 import { RouterProvider } from "./pages/router.tsx";
@@ -31,6 +32,7 @@ import { bannerFor } from "./state/connection.ts";
 import { OutputLog } from "./state/outputLog.ts";
 import { hiddenCommands, unavailableContainers } from "./state/surfaces.ts";
 import { useDesktopFlagsLoaded } from "./state/useDesktopFlags.ts";
+import { useCutShort } from "./state/useCutShort.ts";
 import { useHostConnection } from "./state/useHostConnection.ts";
 import { useVisibility, useWindowEvidence } from "./state/useSurfaces.ts";
 import { ViewEnvContext } from "./views/env.tsx";
@@ -57,6 +59,7 @@ export function App() {
     const [log] = useState(() => new OutputLog());
     const { state, reconnect, answer, refreshSessions, showMoreSessions, listAgents, getWorkRows, backgroundCommands } = useHostConnection(log);
     useWindowEvidence(state, log);
+    const cutShort = useCutShort(state.phase === "attached", window.veraDesktop, listAgents);
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
     const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
@@ -95,6 +98,7 @@ export function App() {
     const route = currentRoute(workbench.router);
     const centerPage = workbench.layout.center !== undefined && route.kind === "extension" ? route.path : undefined;
     return (
+        <CutShortContext.Provider value={cutShort}>
         <ArcSourcesProvider sources={arcSources}>
         <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden} centerPage={centerPage}>
             <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
@@ -134,5 +138,6 @@ export function App() {
             </PageLinksProvider>
         </WorkbenchProvider>
         </ArcSourcesProvider>
+        </CutShortContext.Provider>
     );
 }

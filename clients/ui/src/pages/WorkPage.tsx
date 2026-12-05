@@ -17,6 +17,7 @@ import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState, Page } from "./Page.tsx";
 import { MessageAllAction, MessageAllControl } from "./MessageAllControl.tsx";
+import { CutShortGroup } from "./CutShortGroup.tsx";
 import { useRouter } from "./router.tsx";
 import { runningDetail, waitingDetail, workBuckets, type WorkRowView } from "./workBuckets.ts";
 
@@ -145,6 +146,7 @@ export function WorkPage() {
                 setOpen={setMessageAllOpen}
                 setBusy={setMessageAllBusy}
             />
+            <CutShortGroup attached={connection.phase === "attached"} rows={connection.sessionRows ?? []} navigate={navigate} />
             <div className="work-grouping" role="group" aria-label="Group by">
                 <span>Group by</span>
                 <button type="button" aria-pressed={grouping === "state"} onClick={() => setWorkGrouping("state")}>State</button>

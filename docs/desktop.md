@@ -755,7 +755,7 @@ doctor on the host banner works whether or not the health check is shown.
 Auto shows a part once it has something to show:
 
 - Search, once the host lists a session.
-- Work, once the host lists two sessions.
+- Work, once the host lists two sessions or while the cut-short list is not empty.
 - Plugins, once the window has connected to the host.
 - Review, once the open session has changed files.
 - Changes, in a session that has a folder.

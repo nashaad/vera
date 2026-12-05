@@ -5,6 +5,33 @@ import { join } from "node:path";
 import { recoverPoolCrashedTurns } from "../../src/host/pool/crash-scan.ts";
 import { RestartLedger } from "../../src/host/pool/restart-ledger.ts";
 
+test("@core pooled recovery does not recreate a cleared crash", async () => {
+    const home = await fs.mkdtemp(join(await fs.realpath(process.env.TMPDIR ?? "/tmp"), "vera-scan-"));
+    try {
+        const lockPath = join(home, "host.json");
+        const recordPath = join(home, "restarts", "ledger.jsonl");
+        const at = new Date().toISOString();
+        await fs.writeFile(lockPath, JSON.stringify({ schema_version: 3, pid: 2_147_483_646,
+            started_at: at, socket_path: join(home, "host.sock"), build_id: "previous" }));
+        const ledger = new RestartLedger(recordPath);
+        await ledger.append({ session_id: "cut", cause: "crash", at });
+        await ledger.clear("cut");
+        let record: ((id: string) => Promise<void>) | undefined;
+        const result = await recoverPoolCrashedTurns({ lockPath, sessionDirectory: home, recordPath, ledger,
+            owner: () => "w", timeoutMs: 2_000, setRecorder: (next) => { record = next; },
+            workers: [{ id: "w", ready: () => true, discover: async () => {
+                await record!("cut");
+                await record!("another");
+                return [];
+            }, recover: async () => "done" }],
+        });
+        expect(result).toEqual({ recorded: ["another"], failures: [] });
+        expect((await ledger.list()).map((row) => row.session_id)).toEqual(["another"]);
+    } finally {
+        await fs.rm(home, { recursive: true, force: true });
+    }
+});
+
 test("the crash scan deadline includes candidate enumeration", async () => {
     await fs.mkdir("/tmp/vera-dev", { recursive: true });
     const home = await fs.mkdtemp(join(await fs.realpath("/tmp/vera-dev"), "pd-deadline-"));

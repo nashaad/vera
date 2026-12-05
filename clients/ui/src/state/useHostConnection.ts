@@ -209,8 +209,15 @@ export function useHostConnection(log: OutputLog): HostConnection {
         return () => clearInterval(timer);
     }, [state.phase]);
 
+    const listAgents = useCallback((options?: ListAgentsOptions) => {
+        const client = clientRef.current;
+        if (client === undefined) return Promise.reject(new Error("The host is not connected."));
+        return client.listAgents(options);
+    }, []);
+
     return {
         state,
+        listAgents,
         refreshSessions,
         showMoreSessions,
         getWorkRows,
@@ -223,11 +230,6 @@ export function useHostConnection(log: OutputLog): HostConnection {
             window.veraDesktop.answer(id, yes);
             log.append("info", `Answered ${yes ? "yes" : "no"}.`);
             dispatch({ type: "answered" });
-        },
-        listAgents: (options) => {
-            const client = clientRef.current;
-            if (client === undefined) return Promise.reject(new Error("The host is not connected."));
-            return client.listAgents(options);
         },
     };
 }

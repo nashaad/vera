@@ -27,6 +27,36 @@ test("a later cut records both the original requester and who forced the stop", 
     expect(await stopped.promise).toEqual({ reason: "host_stop_force", requester: first, forced_by: cutter });
 });
 
+for (const build of [null, "next-build"]) test(`@core a pooled ${build ? "update" : "stop"} waits for the confirmed cut record before reporting stopped`, async () => {
+    const writing = Promise.withResolvers<void>();
+    const flushed = Promise.withResolvers<void>();
+    const stopped = Promise.withResolvers<void>();
+    const events: string[] = [];
+    let waiting = [working];
+    const coordinator = new StopWhenIdle({
+        waitingOn: () => [], waitingOnAsync: async () => waiting, pollIntervalMs: 1,
+        cutSession: async () => { waiting = []; return true; },
+        recordCut: async (row) => {
+            writing.resolve(); await flushed.promise;
+            events.push(`${row.cause}:${row.target_build_id ?? ""}`);
+        },
+        onStopped: () => { events.push("stopped"); stopped.resolve(); },
+    });
+    const seen = Promise.withResolvers<void>();
+    coordinator.request((event) => { if (event.type === "waiting") seen.resolve(); }, build, { cutFirst: build === null });
+    await seen.promise;
+    if (build !== null) {
+        await settle();
+        expect(events).toEqual([]);
+        void coordinator.cutWait();
+    }
+    await writing.promise;
+    await settle();
+    flushed.resolve();
+    await stopped.promise;
+    expect(events).toEqual([build ? `update:${build}` : "stop:", "stopped"]);
+});
+
 function settle(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 20));
 }
