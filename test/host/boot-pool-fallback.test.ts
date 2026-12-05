@@ -11,6 +11,10 @@ import { bootResidentHost } from "../../src/host/boot.ts";
 import type { HostLockRecord } from "../../src/host/lockfile.ts";
 import { requestHostIdentity } from "../../src/host/protocol.ts";
 import { RELEASE_SESSION_WORKER_NAME } from "../../src/release/layout.ts";
+import { VERA_CONFIG_SCHEMA_VERSION } from "../../src/config.ts";
+import { createAgentThroughHost } from "../../src/host/agent-start-client.ts";
+import { attachAgent, type AttachedAgentClient } from "../../src/host/attached-client.ts";
+import { defaultSessionDirectory, SessionStore } from "../../src/store/session-store.ts";
 
 interface ProcessRecord {
     readonly pid: number;
@@ -35,6 +39,144 @@ async function waitFor(check: () => boolean | Promise<boolean>, label: string): 
         await Bun.sleep(25);
     }
 }
+
+socketAndLoopbackTest("@core cold boot recovers optional config in a process worker", async () => {
+    const root = mkdtempSync(join(tmpdir(), "boot-config-"));
+    const home = join(root, "h");
+    const configPath = join(home, "config.json");
+    const hostRecord = join(home, "runtime", "host.json");
+    const workerDirectory = join(home, "runtime", "workers");
+    const blockedPath = join(root, "blocked.txt");
+    const writtenPath = join(root, "written.txt");
+    const secret = "private-invalid-setting";
+    const workers = new Set<number>();
+    let requests = 0;
+    let client: AttachedAgentClient | undefined;
+    let terminalClient: ReturnType<typeof Bun.spawn> | undefined;
+    const stub = Bun.serve({
+        hostname: "127.0.0.1", port: 0,
+        fetch(request) {
+            if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
+            requests += 1;
+            const call = requests === 1;
+            const delta = call ? {
+                role: "assistant", tool_calls: [
+                    { index: 0, id: "blocked", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: `echo bad > ${blockedPath}` }) } },
+                    { index: 1, id: "allowed", type: "function", function: { name: "write", arguments: JSON.stringify({ path: writtenPath, content: "worker used valid rule\n" }) } },
+                ],
+            } : { role: "assistant", content: "done" };
+            const chunk = { id: "stub", object: "chat.completion.chunk", model: "stub-model",
+                choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] };
+            return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+        },
+    });
+    const read = (path: string): ProcessRecord | undefined => {
+        try { return JSON.parse(readFileSync(path, "utf8")) as ProcessRecord; } catch { return undefined; }
+    };
+    try {
+        mkdirSync(home);
+        const original = `${JSON.stringify({
+            schema_version: VERA_CONFIG_SCHEMA_VERSION, provider: "stub", model: "stub-model", approval_mode: "auto",
+            curated_models_url: "", host: { workers: 1 },
+            providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "none" } },
+            context_limit: secret, cut_short_max_age_days: -1,
+            extensions: [{ path: join(root, "disabled"), enabled: false }, { path: secret }],
+            permission_rules: [
+                { name: "broken-shell-rule", when: { tool: "bash" }, then: secret },
+                { name: "allow-write", when: { tool: "write" }, then: "allow" },
+            ],
+        }, null, 2)}\n`;
+        writeFileSync(configPath, original);
+        expect(existsSync(join(home, "runtime"))).toBe(false);
+        const env = { ...process.env, HOME: sourceTestHome(root), VERA_HOME: home, VERA_DEV_INSTANCE: "dropwork dev", TMPDIR: root };
+        const boot = Bun.spawn([process.execPath, "clients/cli/main.ts", "boot", "--json"], {
+            cwd: process.cwd(), env, stdout: "pipe", stderr: "pipe", stdin: "ignore",
+        });
+        const [output, errors, code] = await Promise.all([new Response(boot.stdout).text(), new Response(boot.stderr).text(), boot.exited]);
+        expect({ code, errors }).toEqual({ code: 0, errors: "" });
+        const events = output.trim().split("\n").map((line) => JSON.parse(line) as { type: string; label?: string; status?: string; detail?: string });
+        const warnings = events.filter((event) => event.type === "check" && event.label === "Config");
+        expect(warnings).toHaveLength(4);
+        expect(warnings.every((event) => event.status === "warn")).toBe(true);
+        for (const field of ["context_limit", "cut_short_max_age_days", "extensions[1]", "permission_rules[0]"]) expect(JSON.stringify(warnings)).toContain(field);
+        expect(output).not.toContain(secret);
+        expect(events.some((event) => event.type === "ready")).toBe(true);
+        let terminalOutput = "";
+        terminalClient = Bun.spawn([process.execPath, "clients/cli/main.ts"], {
+            cwd: process.cwd(), env,
+            terminal: {
+                cols: 120, rows: 40,
+                data(_terminal, chunk) { terminalOutput += new TextDecoder().decode(chunk); },
+            },
+        });
+        const tui = terminalClient;
+        await waitFor(() => {
+            if (tui.exitCode !== null) throw new Error(`Terminal exited before Home: ${terminalOutput.replaceAll(secret, "<redacted>")}`);
+            return terminalOutput.includes("Message Vera") || terminalOutput.includes("or just start typing")
+                || terminalOutput.includes("Vera has no provider yet");
+        }, "terminal Home or composer");
+        expect(terminalOutput).toContain("context_limit");
+        expect(terminalOutput).not.toContain(secret);
+        if (!terminalOutput.includes("Message Vera")) {
+            if (terminalOutput.includes("Vera has no provider yet")) tui.terminal?.write("\x1b[B");
+            tui.terminal?.write("\r");
+            await waitFor(() => {
+                if (tui.exitCode !== null) throw new Error("Terminal exited before opening the composer");
+                return terminalOutput.includes("Message Vera");
+            }, "terminal composer");
+        }
+        tui.terminal?.write("terminal recovery check");
+        await waitFor(() => terminalOutput.includes("terminal recovery check"), "terminal composer");
+        for (let count = 0; count < 3 && tui.exitCode === null; count += 1) {
+            tui.terminal?.write("\x03");
+            await Bun.sleep(150);
+        }
+        await waitFor(() => tui.exitCode !== null, "terminal exit");
+        expect(await tui.exited).toBe(0);
+        tui.terminal?.close();
+        terminalClient = undefined;
+        const host = read(hostRecord);
+        expect(host?.pid).toBeDefined();
+        const agent = await createAgentThroughHost(join(home, "runtime", "host.sock"), root);
+        expect(agent.location?.worker_id).toBe("w0");
+        const worker = read(join(workerDirectory, "w0.json"));
+        expect(worker?.pid).toBeDefined();
+        expect(worker?.pid).not.toBe(host?.pid);
+        if (worker !== undefined) workers.add(worker.pid);
+        client = await attachAgent({ socketPath: agent.location!.socket_path, agentId: agent.id });
+        await client.send({ type: "prompt", content: "exercise the two tools" });
+        while ((await client.receive(AbortSignal.timeout(15_000))).type !== "turn_finished") {}
+        expect(requests).toBe(2);
+        expect(existsSync(blockedPath)).toBe(false);
+        expect(readFileSync(writtenPath, "utf8")).toBe("worker used valid rule\n");
+        const results = (await SessionStore.open(join(defaultSessionDirectory(home), `${agent.id}.jsonl`))).messages()
+            .filter((message) => message.role === "tool_result");
+        expect(results.some((message) => message.toolCallId === "blocked" && message.isError)).toBe(true);
+        expect(results.some((message) => message.toolCallId === "allowed" && !message.isError)).toBe(true);
+        expect(readFileSync(configPath, "utf8")).toBe(original);
+        expect(readdirSync(home).filter((name) => name.startsWith("config.json.backup"))).toEqual([]);
+    } finally {
+        client?.close();
+        if (terminalClient !== undefined) {
+            if (terminalClient.exitCode === null) terminalClient.kill();
+            await terminalClient.exited;
+            terminalClient.terminal?.close();
+        }
+        const host = read(hostRecord);
+        if (existsSync(workerDirectory)) {
+            for (const name of readdirSync(workerDirectory)) {
+                const worker = read(join(workerDirectory, name));
+                if (worker !== undefined) workers.add(worker.pid);
+            }
+        }
+        if (host !== undefined && alive(host.pid) && verified(host.pid, home, "vera-host")) process.kill(host.pid, "SIGTERM");
+        for (const pid of workers) if (alive(pid) && verified(pid, home, "session-worker")) process.kill(pid, "SIGTERM");
+        if (host !== undefined) await waitFor(() => !alive(host.pid), "host exit");
+        for (const pid of workers) await waitFor(() => !alive(pid), `worker ${pid} exit`);
+        stub.stop(true);
+        rmSync(root, { recursive: true, force: true });
+    }
+}, 45_000);
 
 socketAndLoopbackTest("@core boot adopts a waiting source-wrapper session worker", async () => {
     const root = mkdtempSync(join(tmpdir(), "boot-wrapper-"));

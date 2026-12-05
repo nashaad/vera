@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
 import { DELETED_RETENTION_MS, NotesStore, PURGE_BATCH_SIZE } from "../../../extensions/notes/store.ts";
 import { migrateNotes, NOTES_SCHEMA_VERSION } from "../../../extensions/notes/schema.ts";
 import { indexNotesBatch } from "../../../extensions/notes/store/indexing.ts";
+import { LEGACY_PNG, seedLegacyImages } from "./legacy-images.ts";
 
 function withPath(run: (path: string) => void): void {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-schema-"));
@@ -34,12 +36,10 @@ test("a newer schema is refused without downgrading it", () => {
 test("image schema version 3 upgrades link indexes without losing images, revisions or conflicts", () => {
     withPath((path) => {
         const initial = NotesStore.open(path);
-        const image = { id: "img_test", hash: "a".repeat(64), mime: "image/png", size: 42 };
-        const target = initial.createWithImages(
-            { title: "Lantern", text: "north ^star\n\n![Chart](map.png)\n", author: "person", now: 1 },
-            [{ path: "map.png", item: image.id }], "folder/lantern.md", [image],
-        );
-        const imageVersion = initial.imageVersion(target.id);
+        const image = { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", hash: createHash("sha256").update(LEGACY_PNG).digest("hex"), mime: "image/png", size: LEGACY_PNG.length };
+        const target = initial.create({ title: "Lantern", text: "north ^star\n\n![Chart](map.png)\n", author: "person", now: 1 });
+        seedLegacyImages(dirname(path), target.id, [{ id: image.id, bytes: LEGACY_PNG, mime: image.mime, paths: ["map.png"] }], "folder/lantern.md");
+        const imageVersion = initial.headState(target.id).image_version;
         const source = initial.create({ title: "Route", text: "Follow [[Lantern#^star]]\n", author: "person", now: 2 });
         initial.save({ id: target.id, baseRev: 1, text: "south ^star\n\n![Chart](map.png)\n", author: "person", now: 3 });
         initial.close();
@@ -68,9 +68,7 @@ test("image schema version 3 upgrades link indexes without losing images, revisi
             index.exec("PRAGMA foreign_keys = ON");
             try { while (indexNotesBatch(index)) {} } finally { index.close(); }
             expect(upgraded.revision(target.id, 1)).toBe("north ^star\n\n![Chart](map.png)\n");
-            expect(upgraded.imageVersion(target.id)).toBe(imageVersion);
-            expect(upgraded.sourcePath(target.id)).toBe("folder/lantern.md");
-            expect(upgraded.imageLinks(target.id)).toEqual([{ path: "map.png", item: image.id }]);
+            expect(upgraded.headState(target.id).image_version).toBe(imageVersion);
             expect(upgraded.linkedImage(target.id, "map.png")).toEqual(image);
             expect(upgraded.history(target.id).revisions.map((entry) => entry.rev)).toEqual([2, 1]);
             expect(upgraded.conflicts(target.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 0, blockId: "star" });
@@ -82,6 +80,7 @@ test("image schema version 3 upgrades link indexes without losing images, revisi
         const raw = new Database(path, { readonly: true });
         try {
             expect(raw.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(NOTES_SCHEMA_VERSION);
+            expect(raw.query("SELECT source_path FROM documents WHERE id = ?").get(target.id)).toEqual({ source_path: "folder/lantern.md" });
         } finally {
             raw.close();
         }
@@ -91,14 +90,12 @@ test("image schema version 3 upgrades link indexes without losing images, revisi
 test("@core version four migration preserves images, refs, block IDs and history", () => {
     withPath((path) => {
         const initial = NotesStore.open(path);
-        const image = { id: "img_chart", hash: "a".repeat(64), mime: "image/png", size: 42 };
-        const target = initial.createWithImages(
-            { title: "Lantern", text: "north ^star\n\n![Chart](map.png)\n", author: "person", now: 1 },
-            [{ path: "map.png", item: image.id }], "folder/lantern.md", [image],
-        );
+        const image = { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAW", hash: createHash("sha256").update(LEGACY_PNG).digest("hex"), mime: "image/png", size: LEGACY_PNG.length };
+        const target = initial.create({ title: "Lantern", text: "north ^star\n\n![Chart](map.png)\n", author: "person", now: 1 });
+        seedLegacyImages(dirname(path), target.id, [{ id: image.id, bytes: LEGACY_PNG, mime: image.mime, paths: ["map.png"] }], "folder/lantern.md");
         const source = initial.create({ title: "Route", text: "Follow [[Lantern#^star]] ^route\n", author: "person", now: 2 });
         initial.save({ id: target.id, baseRev: 1, text: "south ^star\n\n![Chart](map.png)\n", author: "agent:deck", now: 3 });
-        const imageVersion = initial.imageVersion(target.id);
+        const imageVersion = initial.headState(target.id).image_version;
         initial.close();
 
         const tables = ["documents", "revisions", "block_ids", "image_items", "links", "note_index_state", "note_titles", "ref_targets", "refs"] as const;
@@ -138,6 +135,7 @@ test("@core version four migration preserves images, refs, block IDs and history
             check.exec("PRAGMA foreign_keys = ON");
             expect(check.query("PRAGMA user_version").get()).toEqual({ user_version: NOTES_SCHEMA_VERSION });
             expect(snapshot(check)).toEqual(before);
+            expect(check.query("SELECT source_path FROM documents WHERE id = ?").get(target.id)).toEqual({ source_path: "folder/lantern.md" });
             expect(check.query(`SELECT id, doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id
                                 FROM conflicts WHERE id = 7`).get()).toEqual(oldConflict);
             expect(check.query("SELECT folded_into, kept_author FROM conflicts WHERE id = 7").get())
@@ -145,9 +143,7 @@ test("@core version four migration preserves images, refs, block IDs and history
             expect(check.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'conflicts_folded_into'").get())
                 .toEqual({ name: "conflicts_folded_into" });
             expect(check.query("PRAGMA foreign_key_check").all()).toEqual([]);
-            expect(upgraded.imageVersion(target.id)).toBe(imageVersion);
-            expect(upgraded.sourcePath(target.id)).toBe("folder/lantern.md");
-            expect(upgraded.imageLinks(target.id)).toEqual([{ path: "map.png", item: image.id }]);
+            expect(upgraded.headState(target.id).image_version).toBe(imageVersion);
             expect(upgraded.linkedImage(target.id, "map.png")).toEqual(image);
             expect(upgraded.resolveLink("Lantern", "star")).toMatchObject({ status: "resolved", note: { id: target.id } });
             expect(upgraded.backlinks(target.id).backlinks.map((entry) => entry.id)).toEqual([source.id]);
@@ -161,7 +157,7 @@ test("@core version four migration preserves images, refs, block IDs and history
             expect(upgraded.resolve({ conflict: 7, choice: "theirs", author: "person" })).toEqual({});
             expect(check.query("SELECT state FROM conflicts WHERE id = 8").get()).toEqual({ state: "theirs" });
             expect(upgraded.restore({ id: target.id, rev: 1, author: "person", now: 4 })).toEqual({ rev: 3 });
-            expect(upgraded.imageLinks(target.id)).toEqual([{ path: "map.png", item: image.id }]);
+            expect(upgraded.linkedImage(target.id, "map.png")).toEqual(image);
             expect(upgraded.backlinks(target.id).backlinks.map((entry) => entry.id)).toEqual([source.id]);
         } finally {
             check.close();

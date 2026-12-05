@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { NotesStore } from "../../extensions/notes/store.ts";
-import { applyIncoming, edits, inspectDraft } from "./incoming";
+import { applyIncoming, edits, inspectDraft, rebaseDraft } from "./incoming";
 const store = NotesStore.open(":memory:");
 const base = "Launch Friday with toast 1\n\nCount 4\n\nLocal paragraph\n";
 const saved = base.replace("1", "2").replace("4", "5");
@@ -22,3 +22,11 @@ store.save({ id: note.id, baseRev: note.headRev, text: applied + "Typing\n", aut
 assert.equal(store.read(note.id).text, applied.replace("4", "5") + "Typing\n");
 
 assert.equal(applyIncoming(base, saved, base.replace("Friday", "Thursday"), first).state, "ready");
+assert.equal(rebaseDraft(base, draft, saved), saved.replace("Local", "My local"));
+assert.equal(rebaseDraft(base, base.replace("1", "9"), saved), undefined);
+assert.equal(rebaseDraft(base, draft, draft), draft);
+const multiBase = "Alpha\n\nBeta\n\nGamma\n\nDelta\n";
+const multiDraft = multiBase.replace("Alpha", "Alpha local").replace("Gamma", "Gamma local");
+const multiSaved = multiBase.replace("Beta", "Beta remote").replace("Delta", "Delta remote");
+assert.equal(rebaseDraft(multiBase, multiDraft, multiSaved), multiSaved.replace("Alpha", "Alpha local").replace("Gamma", "Gamma local"));
+store.close();

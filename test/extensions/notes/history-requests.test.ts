@@ -78,6 +78,7 @@ test("@core unanchored conflict requests refuse writing choices and allow theirs
         const database = new Database(join(root, "notes.db"));
         let conflict: number;
         try {
+            database.exec("PRAGMA busy_timeout = 5000");
             const row = database.query<{ id: number }, [string]>(
                 `INSERT INTO conflicts (doc, rev, kept, base, mine, suggested, author, state, created_at, at, block_id)
                  VALUES (?, 1, 'Launch Monday', 'Launch Friday', 'Launch Tuesday', 'Launch Thursday',

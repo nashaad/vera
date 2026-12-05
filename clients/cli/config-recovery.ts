@@ -1,8 +1,10 @@
 import {
     defaultVeraConfigPath,
     loadOptionalVeraConfig,
+    searchSkipFoldersInvalid,
     VeraConfigError,
 } from "../../src/config.ts";
+import { loadEffectiveVeraConfig, safeConfigReason } from "../../src/config/effective.ts";
 import {
     applyConfigSetAside,
     planConfigSetAside,
@@ -53,6 +55,17 @@ export function configFixParts(
     };
 }
 
+export function checkConfigForExplicitRepair(): void {
+    const config = loadOptionalVeraConfig();
+    if (config === undefined || !searchSkipFoldersInvalid(config)) return;
+    const diagnostic = loadEffectiveVeraConfig()?.diagnostics.find((entry) =>
+        entry.field === "search" || entry.field === "search.skip_folders" || entry.field.startsWith("search.skip_folders[")
+    );
+    const field = diagnostic?.field ?? "search";
+    const reason = diagnostic?.detail ?? "invalid setting";
+    throw new VeraConfigError(defaultVeraConfigPath(), `${field}: ${reason}`, field, reason);
+}
+
 export interface ConfigRecoveryOutcome {
     // The failure still standing, or undefined when Vera's config now loads.
     readonly error: VeraConfigError | undefined;
@@ -67,7 +80,7 @@ export interface ConfigRecoveryOutcome {
 export async function recoverConfig(
     error: VeraConfigError,
     io: ConfigRecoveryIo,
-    options: { readonly assumeYes?: boolean } = {},
+    options: { readonly assumeYes?: boolean; readonly validate?: () => unknown } = {},
 ): Promise<ConfigRecoveryOutcome> {
     let current = error;
     for (let step = 0; step < MAX_SET_ASIDE_STEPS; step += 1) {
@@ -76,11 +89,14 @@ export async function recoverConfig(
             : undefined;
         if (plan === undefined) return { error: current, reported: false };
         const cards = options.assumeYes === true ? undefined : io.cards;
-        if (cards === undefined) io.write(`${current.message}\n`);
+        const field = plan.kind === "entry" ? plan.field : undefined;
+        const reason = safeConfigReason(current.reason);
+        const safe = new VeraConfigError(current.path, field === undefined ? reason : `${field}: ${reason}`, field, reason);
+        if (cards === undefined) io.write(`${safe.message}\n`);
         const approved = options.assumeYes === true
             || (cards === undefined
                 ? await io.confirm(`${plan.question} [y/N] `)
-                : await cards.ask(configQuestionCard(current, plan)));
+                : await cards.ask(configQuestionCard(safe, plan)));
         if (!approved) {
             if (cards === undefined) io.write(`${configAdvice(current)}\n`);
             else cards.show(configAdviceCard(current, configFixParts(current)));
@@ -90,7 +106,7 @@ export async function recoverConfig(
         if (cards === undefined) io.write(`${result.summary}\n`);
         else cards.show(configDoneCard(current.path, result));
         try {
-            loadOptionalVeraConfig();
+            (options.validate ?? loadOptionalVeraConfig)();
             return { error: undefined, reported: true };
         } catch (next) {
             if (!(next instanceof VeraConfigError)) throw next;

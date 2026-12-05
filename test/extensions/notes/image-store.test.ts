@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesStore } from "../../../extensions/notes/store.ts";
+import { seedLegacyImages } from "./legacy-images.ts";
 
 describe("note image links", () => {
     test("@core reuses image statements across file-backed note writes", () => {
@@ -41,38 +42,25 @@ describe("note image links", () => {
             let lastId = "";
             let lastItem = "";
             for (let i = 0; i < 35; i++) {
-                const item = { id: `img_${i}`, hash: i.toString(16).padStart(64, "0"), mime: "image/png", size: 42 };
-                const note = store.transaction(() => {
-                    const imported = store.prepareBlockImport(undefined, "[[Harbor]] ![Map](map.png)");
-                    return store.createWithImages(
-                        { title: `Raven ${i}`, text: imported.text, author: "user" },
-                        [{ path: "map.png", item: item.id }], `Raven ${i}.md`, [item], imported.metadata,
-                    );
-                });
+                const item = { id: `img_0${String(i).padStart(25, "0")}`, bytes: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${i}</title></svg>`), mime: "image/svg+xml", paths: ["map.png"] };
+                const note = store.create({ title: `Raven ${i}`, text: "[[Harbor]] ![Map](map.png)", author: "user" });
+                seedLegacyImages(root, note.id, [item], `Raven ${i}.md`);
+                store.save({ id: note.id, baseRev: 1, text: "[[Harbor]]", author: "user" });
+                store.restore({ id: note.id, rev: 1, author: "user" });
                 lastId = note.id;
                 lastItem = item.id;
                 if (i === 3) warmed = new Map([...seen].map(([sql, statements]) => [sql, statements.size]));
             }
-            expect(prepared.length).toBeGreaterThanOrEqual(11);
+            expect(prepared.length).toBeGreaterThan(0);
             expect(seen.size).toBe(warmed.size);
             for (const [sql, statements] of seen) expect(statements.size).toBe(warmed.get(sql) ?? 0);
             expect(store.backlinks(harbor.id).backlinks).toHaveLength(35);
-            expect(store.imageLinks(lastId)).toEqual([{ path: "map.png", item: lastItem }]);
-            const other = NotesStore.open(join(root, "other.db"));
-            try {
-                const item = { id: "img_other", hash: "f".repeat(64), mime: "image/png", size: 42 };
-                const links = [{ path: "map.png", item: item.id }];
-                const note = other.createWithImages({ title: "Other", text: "![Map](map.png)", author: "user" }, links, "other.md", [item]);
-                store.close();
-                for (const statement of prepared) expect(() => statement.get()).toThrow("finalized");
-                expect(other.saveWithImages({ id: note.id, baseRev: 1, text: "Changed ![Map](map.png)", author: "user" }, links).rev).toBe(2);
-                expect(other.imageLinks(note.id)).toEqual(links);
-            } finally {
-                other.close();
-            }
+            expect(store.linkedImage(lastId, "map.png")?.id).toBe(lastItem);
+            store.close();
+            for (const statement of prepared) expect(() => statement.get()).toThrow("finalized");
             const reopened = NotesStore.open(path);
             try {
-                expect(reopened.imageLinks(lastId)).toEqual([{ path: "map.png", item: lastItem }]);
+                expect(reopened.linkedImage(lastId, "map.png")?.id).toBe(lastItem);
                 expect(reopened.revision(lastId, 1)).toBe("[[Harbor]] ![Map](map.png)");
             } finally {
                 reopened.close();
@@ -86,42 +74,21 @@ describe("note image links", () => {
     test("retains item hashes and the imported source path", () => {
         const root = mkdtempSync(join(tmpdir(), "notes-image-items-"));
         const store = NotesStore.open(join(root, "notes.db"));
+        const database = (store as unknown as { database: Database }).database;
         try {
-            const item = { id: "img_first", hash: "a".repeat(64), mime: "image/png", size: 42 };
-            const note = store.createWithImages({ title: "Crow", text: "text", author: "user" }, [{ path: "a.png", item: item.id }], "folder/crow.md", [item]);
+            const item = { id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), mime: "image/svg+xml", paths: ["a.png"] };
+            const note = store.create({ title: "Crow", text: "![a](a.png)", author: "user" });
+            seedLegacyImages(root, note.id, [item], "folder/crow.md");
             store.rename(note.id, "Renamed");
-            expect(store.sourcePath(note.id)).toBe("folder/crow.md");
-            store.saveWithImages({ id: note.id, baseRev: 1, text: "text", author: "user" }, [], "other/crow.md");
-            expect(store.sourcePath(note.id)).toBe("other/crow.md");
-            expect(store.imageItemByHash(note.id, item.hash)).toEqual(item);
-            expect(store.imageLinks(note.id)).toEqual([]);
+            expect(database.query("SELECT source_path FROM documents WHERE id = ?").get(note.id)).toEqual({ source_path: "folder/crow.md" });
+            expect(store.linkedImage(note.id, "a.png")?.id).toBe(item.id);
+            store.save({ id: note.id, baseRev: 1, text: "text", author: "user" });
+            expect(database.query("SELECT source_path FROM documents WHERE id = ?").get(note.id)).toEqual({ source_path: "folder/crow.md" });
+            expect(store.linkedImage(note.id, "a.png")).toBeUndefined();
         } finally {
             store.close();
             rmSync(root, { recursive: true, force: true });
         }
     });
 
-    test("creates and saves links atomically with text revisions", () => {
-        const root = mkdtempSync(join(tmpdir(), "notes-image-store-"));
-        const store = NotesStore.open(join(root, "notes.db"));
-        try {
-            const first = [{ path: "a.png", item: "img_first" }];
-            const firstItem = { id: "img_first", hash: "a".repeat(64), mime: "image/png", size: 42 };
-            const note = store.createWithImages({ title: "test", text: "text\n", author: "user" }, first, undefined, [firstItem]);
-            expect(store.imageLinks(note.id)).toEqual(first);
-            expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "text\n", author: "user" }, first).rev).toBe(1);
-            const second = [{ path: "a.png", item: "img_second" }];
-            const secondItem = { id: "img_second", hash: "b".repeat(64), mime: "image/png", size: 43 };
-            expect(store.saveWithImages({ id: note.id, baseRev: 1, text: "text\n", author: "user" }, second, undefined, [secondItem]).rev).toBe(1);
-            expect(store.revision(note.id, 1)).toBe("text\n");
-            expect(store.imageLinks(note.id)).toEqual(second);
-            expect(() => store.saveWithImages({ id: note.id, baseRev: 1, text: "changed", author: "user" }, [second[0]!, second[0]!])).toThrow();
-            expect(store.read(note.id)?.headRev).toBe(1);
-            expect(store.read(note.id)?.text).toBe("text\n");
-            expect(store.imageLinks(note.id)).toEqual(second);
-        } finally {
-            store.close();
-            rmSync(root, { recursive: true, force: true });
-        }
-    });
 });

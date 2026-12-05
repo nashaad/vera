@@ -18,10 +18,6 @@ export function tuiApprovalQuestion(
         input: call.input as Readonly<Record<string, unknown>>,
         grants: (request.permissionGrants ?? []).map((grant) => grant.when),
         shell: call.name === "bash",
-        ...(request.workspace === undefined || request.workspace.length === 0
-            ? {}
-            : { workspace: request.workspace }),
-        chat: request.chat === true,
     });
     if (headline === undefined) return undefined;
     return {

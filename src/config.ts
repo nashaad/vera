@@ -593,10 +593,11 @@ export interface LastGoodConfigFile {
  */
 export function createLastGoodVeraConfigReader(
     options: LoadVeraConfigOptions = {},
+    load: (options: LoadVeraConfigOptions) => VeraConfig | undefined = loadOptionalVeraConfig,
 ): () => LastGoodVeraConfig {
     let lastGood: LastGoodConfigFile | undefined;
     return () => {
-        const next = readVeraConfigOverLastGood(options, lastGood);
+        const next = readVeraConfigOverLastGood(options, lastGood, load);
         lastGood = next.lastGood;
         return next.read;
     };
@@ -606,11 +607,12 @@ export function createLastGoodVeraConfigReader(
 export function readVeraConfigOverLastGood(
     options: LoadVeraConfigOptions,
     lastGood: LastGoodConfigFile | undefined,
+    load: (options: LoadVeraConfigOptions) => VeraConfig | undefined = loadOptionalVeraConfig,
 ): { readonly read: LastGoodVeraConfig; readonly lastGood: LastGoodConfigFile | undefined } {
     const path = options.path ?? defaultVeraConfigPath();
     try {
         // Pass options through unchanged: an explicit path moves where hooks and extensions resolve.
-        const config = loadOptionalVeraConfig(options);
+        const config = load(options);
         return { read: { config }, lastGood: config === undefined ? undefined : { path, config } };
     } catch (error) {
         return {
@@ -659,8 +661,19 @@ export function loadVeraConfig(
         throw new VeraConfigError(path, `it is not valid JSON (${message})`);
     }
 
-    const migrated = workerConfigReadOnly ? value : migrateShippedProviderDeclarations(path, value);
+    const migrated = workerConfigReadOnly ? value : migrateShippedProviderDeclarations(path, value, { persist: false });
     const config = checkVeraConfigValue(path, migrated);
+    if (!workerConfigReadOnly && migrated !== value && !searchSkipFoldersInvalid(config)) {
+        migrateShippedProviderDeclarations(path, value);
+    }
+    return resolveVeraConfig(config, options);
+}
+
+export function resolveVeraConfig(
+    config: VeraConfig,
+    options: LoadVeraConfigOptions = {},
+): VeraConfig {
+    const path = options.path ?? defaultVeraConfigPath();
     const hooks = config.hooks === undefined ? undefined : resolveHookCommands(
         config.hooks,
         options.path === undefined
@@ -727,6 +740,9 @@ export function checkVeraConfigValue(path: string, value: unknown): VeraConfig {
         );
     }
     const config = parsed.config;
+    if (config.hooks !== undefined) {
+        resolveHookCommands(config.hooks, join(dirname(path), "hooks"), path);
+    }
     if (config.prompt_contribution_order !== undefined) {
         try {
             validatePromptContributionOrder(config.prompt_contribution_order);
@@ -749,6 +765,7 @@ export function checkVeraConfigValue(path: string, value: unknown): VeraConfig {
 export function migrateShippedProviderDeclarations(
     path: string,
     value: unknown,
+    options: { readonly persist?: boolean } = {},
 ): unknown {
     if (!isPlainRecord(value) || !isPlainRecord(value.providers)) {
         return value;
@@ -837,7 +854,7 @@ export function migrateShippedProviderDeclarations(
             ? {}
             : { provider_endpoints: { ...endpoints, digitalocean: customBaseUrl } }),
     };
-    writeMigratedConfig(path, migrated);
+    if (options.persist !== false) writeMigratedConfig(path, migrated);
     return migrated;
 }
 
@@ -1602,15 +1619,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         );
     }
     const contextSizeEvents = parseContextSizeEvents(config.context_size_events);
-    if (contextSizeEvents === undefined) {
-        return configProblem(
-            "context_size_events",
-            expectedValue(
-                "an array of numbers above 0 and at most 1",
-                config.context_size_events,
-            ),
-        );
-    }
+    if (contextSizeEvents === undefined) return undefined;
     const sandbox = parseSandboxConfig(config.sandbox);
     if (sandbox === undefined) return undefined;
     const approvalMode = config.approval_mode === undefined
@@ -1735,12 +1744,13 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
 
 function parseContextSizeEvents(value: unknown): readonly number[] | undefined {
     if (value === undefined) return [];
-    if (!Array.isArray(value)) return undefined;
+    const expected = "an array of numbers above 0 and at most 1";
+    if (!Array.isArray(value)) return configProblem("context_size_events", expectedValue(expected, value));
     const levels: number[] = [];
-    for (const entry of value) {
+    for (const [index, entry] of value.entries()) {
         if (typeof entry !== "number" || !Number.isFinite(entry)
             || entry <= 0 || entry > 1) {
-            return undefined;
+            return configProblem(`context_size_events[${index}]`, expectedValue(expected, entry));
         }
         levels.push(entry);
     }
@@ -2434,8 +2444,10 @@ function parseInboxConfig(value: unknown): VeraInboxConfig | undefined {
             ),
         );
     }
-    if (new Set(families).size !== families.length) {
-        return configProblem("inbox.admit", "expected each source name once");
+    const seen = new Set<string>();
+    for (const [index, family] of families.entries()) {
+        if (seen.has(family)) return configProblem(`inbox.admit[${index}]`, "expected each source name once");
+        seen.add(family);
     }
     return { admit: families };
 }
@@ -2508,14 +2520,10 @@ function parseStringList(
         );
     }
     const normalized = value.map((item) => item.trim());
-    const repeated = normalized.findIndex((item, index) =>
-        normalized.indexOf(item) !== index
-    );
-    if (repeated >= 0) {
-        return configProblem(
-            `${field}[${repeated}]`,
-            `${JSON.stringify(normalized[repeated])} is listed twice`,
-        );
+    const seen = new Set<string>();
+    for (const [index, item] of normalized.entries()) {
+        if (seen.has(item)) return configProblem(`${field}[${index}]`, `${JSON.stringify(item)} is listed twice`);
+        seen.add(item);
     }
     return normalized;
 }

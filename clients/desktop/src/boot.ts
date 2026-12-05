@@ -140,6 +140,12 @@ export class BootSession {
             this.emit({ type: "question", id, text });
             return;
         }
+        if (message.type === "check" && message.label === "Config" && message.status === "warn"
+            && typeof message.detail === "string") {
+            this.emit({ type: "boot_warning", detail: message.detail });
+            this.armTimer();
+            return;
+        }
         if (message.type === "waiting") {
             this.armTimer();
             this.emit({ type: "phase", phase: "waiting" });

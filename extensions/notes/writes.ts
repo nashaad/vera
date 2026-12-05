@@ -48,7 +48,7 @@ export class InvalidNoteMergeError extends Error {
     }
 }
 
-export function saveNote(database: Database, input: SaveNoteInput, preserveImageLinks = false, mergeBase?: string): SaveNoteResult {
+export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResult {
     noteBytes(input.text);
     const conflictUpdates = input.conflictUpdates === undefined ? undefined : validateConflictUpdates(input.conflictUpdates);
     const save = database.transaction(() => {
@@ -58,14 +58,14 @@ export function saveNote(database: Database, input: SaveNoteInput, preserveImage
         }
         const now = input.now ?? Date.now();
         const merged = input.baseRev !== note.headRev;
-        const base = mergeBase ?? (merged ? rebuildNoteRevision(database, note, input.baseRev) : note.text);
+        const base = merged ? rebuildNoteRevision(database, note, input.baseRev) : note.text;
         const result = merge3(base, input.text, note.text);
         if (!result.ok) throw new InvalidNoteMergeError(result.failures);
         const bytes = noteBytes(result.text);
         const rev = result.text === note.text
             ? note.headRev
             : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, merged ? "merge" : "save", now);
-        if (!preserveImageLinks) syncImageLinks(database, input.id, result.text, now);
+        syncImageLinks(database, input.id, result.text, now);
         recordNoteIds(database, input.id, rev, result.text, result.ids);
         indexSource(database, input.id, result.text);
         if ((blockIdsChanged(note.text, result.text) || result.ids.aliases.length) && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);

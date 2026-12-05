@@ -8,6 +8,7 @@ import {
     tuiApprovalPath,
     tuiEditHunkLines,
     TUI_APPROVAL_BODY_LINES,
+    type TuiApprovalLine,
 } from "../../clients/tui/approval-body.ts";
 import {
     createTuiApprovalView,
@@ -43,7 +44,7 @@ function approval(
             type: "tool_approval",
             toolCall: { id: "call-1", name, input },
             reason: "Permission mode ask requires ask.",
-            warning: "If allowed, this command runs with your full user permissions.",
+            warning: "",
             permissionGrants: [{
                 kind: "action",
                 when: { tool: name, path: `${process.cwd()}/clients/tui` },
@@ -183,6 +184,219 @@ test("a write is shown as its path and size", () => {
     ].join("\n"));
 });
 
+test("a nonempty warning follows each tool body in muted rows", () => {
+    const warning = "This is outside the project folder.";
+    const cases: Array<{ name: string; input: JsonObject; lines: TuiApprovalLine[] }> = [
+        {
+            name: "bash",
+            input: { command: "printf crow" },
+            lines: [{ text: "$ printf crow", tone: "text" }],
+        },
+        {
+            name: "bash",
+            input: { unexpected: true },
+            lines: [{ text: 'bash {"unexpected":true}', tone: "text" }],
+        },
+        {
+            name: "edit",
+            input: { path: "/outside/chart.txt", edits: [{ old_string: "old", new_string: "new" }] },
+            lines: [
+                { text: "/outside/chart.txt", tone: "path" },
+                { text: "- old", tone: "del" },
+                { text: "+ new", tone: "add" },
+            ],
+        },
+        {
+            name: "write",
+            input: { path: "/outside/chart.txt", content: "ahoy" },
+            lines: [
+                { text: "/outside/chart.txt", tone: "path" },
+                { text: "1 line", tone: "muted" },
+                { text: "+ ahoy", tone: "add" },
+            ],
+        },
+        {
+            name: "builtin_browser_eval",
+            input: { script: "first\nsecond" },
+            lines: [{ text: "first", tone: "text" }, { text: "second", tone: "text" }],
+        },
+        {
+            name: "frobnicate",
+            input: { level: 3 },
+            lines: [{ text: 'frobnicate {"level":3}', tone: "text" }],
+        },
+    ];
+
+    for (const { name, input, lines } of cases) {
+        const update = approval(name, input);
+        expect(tuiApprovalBody(update).lines).toEqual(lines);
+        expect(tuiApprovalBody({
+            ...update,
+            request: { ...update.request, warning },
+        }).lines).toEqual([
+            ...lines,
+            { text: "", tone: "muted" },
+            { text: warning, tone: "muted" },
+        ]);
+    }
+});
+
+test("a subagent tool body retains its source and warning", () => {
+    const update = approval("write", { path: "/outside/chart.txt", content: "ahoy" });
+    const warning = "This is outside the project folder.";
+    expect(tuiApprovalBody({
+        ...update,
+        request: { ...update.request, sourceAgentId: "scout", sourceTask: "Review chart", warning },
+    }).lines).toEqual([
+        { text: "Requested by agent scout", tone: "muted" },
+        { text: "Task: Review chart", tone: "muted" },
+        { text: "", tone: "muted" },
+        { text: "/outside/chart.txt", tone: "path" },
+        { text: "1 line", tone: "muted" },
+        { text: "+ ahoy", tone: "add" },
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+});
+
+test("a shell without a warning renders no extra warning rows", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 20 });
+    const view = createTuiApprovalView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    view.update(approval("bash", { command: "pwd" }), ask);
+
+    try {
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("$ pwd");
+        expect(view.detailsText.content.chunks.map((chunk) => chunk.text)).toEqual(["$ pwd"]);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a write outside the workspace renders its warning", async () => {
+    const update = approval("write", { path: "/outside/chart.txt", content: "ahoy" });
+    const warning = "This is outside the project folder.";
+    const setup = await createTestRenderer({ width: 80, height: 20 });
+    const view = createTuiApprovalView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    view.update({ ...update, request: { ...update.request, warning } }, ask);
+
+    try {
+        await setup.flush();
+        const frame = setup.captureCharFrame();
+        const rows = frame.split("\n");
+        const warningRow = rows.findIndex((row) => row.includes(warning));
+        expect(warningRow).toBeGreaterThan(1);
+        expect(rows[warningRow - 2]).toContain("+ ahoy");
+        expect(rows[warningRow - 1]?.trim()).toBe("┃");
+        const chunk = view.detailsText.content.chunks.find((item) => item.text === warning);
+        expect(chunk?.fg).toEqual(fg(TUI_MUTED)("").fg);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a 30-line write keeps its warning after the clipped body", () => {
+    const update = approval("write", {
+        path: "/outside/chart.txt",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n"),
+    });
+    const warning = "This is outside the project folder.";
+    const warned = { ...update, request: { ...update.request, warning } };
+    const capped = tuiApprovalBody(warned);
+    const withoutWarning = tuiApprovalBody(update);
+    expect(capped.hidden).toBe(17);
+    expect(capped.lines).toHaveLength(TUI_APPROVAL_BODY_LINES + 3);
+    expect(capped.lines.slice(0, -2)).toEqual([...withoutWarning.lines]);
+    expect(capped.lines.slice(-3)).toEqual([
+        { text: "… 17 more lines · Ctrl+R expand", tone: "muted" },
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+    const expanded = tuiApprovalBody(warned, true);
+    expect(expanded.hidden).toBe(0);
+    expect(expanded.lines.slice(-3)).toEqual([
+        { text: "+ line 29", tone: "add" },
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+});
+
+test("a warning does not clip a body at the line limit", () => {
+    const update = approval("write", {
+        path: "/outside/chart.txt",
+        content: Array.from({ length: 13 }, (_, index) => `line ${index}`).join("\n"),
+    });
+    const warning = "This is outside the project folder.";
+    const body = tuiApprovalBody({ ...update, request: { ...update.request, warning } });
+    expect(body.hidden).toBe(0);
+    expect(body.lines).toHaveLength(TUI_APPROVAL_BODY_LINES + 2);
+    expect(body.lines.slice(-3)).toEqual([
+        { text: "+ line 12", tone: "add" },
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+});
+
+test("a long write renders its warning below the folded and expanded body", async () => {
+    const update = approval("write", {
+        path: "/outside/chart.txt",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n"),
+    });
+    const warning = "This is outside the project folder.";
+    const warned = { ...update, request: { ...update.request, warning } };
+    const setup = await createTestRenderer({ width: 80, height: 24 });
+    const view = createTuiApprovalView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    view.update(warned, ask);
+
+    try {
+        await setup.flush();
+        view.details.scrollTo(view.details.scrollHeight);
+        await setup.flush();
+        const rows = setup.captureCharFrame().split("\n");
+        const markerRow = rows.findIndex((row) => row.includes("17 more lines"));
+        const warningRow = rows.findIndex((row) => row.includes(warning));
+        expect(markerRow).toBeGreaterThanOrEqual(0);
+        expect(warningRow).toBe(markerRow + 2);
+        expect(rows[markerRow + 1]?.trim()).toBe("┃");
+        expect(view.handleKey(warned, { name: "r", ctrl: true })).toEqual({ handled: true });
+        await setup.flush();
+        view.details.scrollTo(view.details.scrollHeight);
+        await setup.flush();
+        const expanded = setup.captureCharFrame();
+        expect(expanded).toContain("+ line 29");
+        expect(expanded).toContain(warning);
+        expect(expanded).not.toContain("17 more lines");
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
+test("a capped body includes its warning when expanded", () => {
+    const update = approval("write", {
+        path: "/outside/chart.txt",
+        content: Array.from({ length: 20 }, (_, index) => `line ${index}`).join("\n"),
+    });
+    const warning = "This is outside the project folder.";
+    const warned = { ...update, request: { ...update.request, warning } };
+    const capped = tuiApprovalBody(warned);
+    expect(capped.hidden).toBeGreaterThan(0);
+    expect(capped.lines.at(-3)?.text).toContain("more lines");
+    expect(capped.lines.slice(-2)).toEqual([
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+    expect(tuiApprovalBody(warned, true).lines.slice(-2)).toEqual([
+        { text: "", tone: "muted" },
+        { text: warning, tone: "muted" },
+    ]);
+});
+
 test("an eval script is shown as its lines, not as JSON", () => {
     expect(tuiApprovalBodyText(approval("builtin_browser_eval", {
         script: "const rows = [...document.querySelectorAll('tr')];\nreturn rows.map((row) => row.innerText);",
@@ -297,7 +511,7 @@ test("ctrl+r expands the capped call in place", async () => {
     }
 });
 
-test("the always-allow row carries the words and the body does not repeat them", () => {
+test("the always-allow row stays concise and the body does not repeat it", () => {
     const update = approval("bash", { command: "curl https://example.com" });
     const single = {
         ...update,
@@ -312,7 +526,7 @@ test("the always-allow row carries the words and the body does not repeat them",
         },
     };
     expect(renderTuiApproval(single, ask))
-        .toContain("2 Yes, and always allow curl commands");
+        .toContain("3 Always allow");
     expect(tuiApprovalBodyText(single)).not.toContain("remember");
 
     const many = {
@@ -330,9 +544,8 @@ test("the always-allow row carries the words and the body does not repeat them",
             ],
         },
     };
-    // Grants the words cannot describe fall back to the fixed phrase.
     expect(renderTuiApproval(many, ask))
-        .toContain("2 Yes, and always allow actions like this");
+        .toContain("3 Always allow");
     expect(tuiApprovalBodyText(many)).not.toContain("remember");
 });
 

@@ -93,6 +93,7 @@ function install(setup: Setup, fake: FakeBuild, options: RunOptions = {}): Promi
         report: () => {},
         ...rest,
         desktop: {
+            platform: "darwin",
             build: fake.build,
             applicationsDirectory: setup.apps,
             isRunning: () => false,

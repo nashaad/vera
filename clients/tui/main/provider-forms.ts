@@ -1,7 +1,8 @@
 import { type ProviderDescriptor } from "../../../src/providers/registry.ts";
 import { runModelOperation } from "./model-operations.ts";
 import { modelBrowse } from "../model-browse.ts";
-import { loadOptionalVeraConfig, updateVeraConfigDefaults } from "../../../src/config.ts";
+import { updateVeraConfigDefaults } from "../../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { lastGoodConfigNotice, readLastGoodConfig } from "./last-good-config.ts";
 import { isConfigurationRequiredUiRequestUpdate, type UiRequestUpdate } from "../../../src/engine/protocol.ts";
 import type { RenameSessionResult } from "../../../src/host/session-rename-client.ts";

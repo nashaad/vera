@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { installDOM } from "../dom.ts";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { sessionRowColorMenu, sessionRowMenu } from "../../clients/ui/src/commands/session-row-menu.ts";
@@ -21,6 +22,10 @@ import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { initialWatch } from "../../clients/ui/src/session/transcript.ts";
 
 describe("window session commands", () => {
+    let restoreDOM: () => void;
+    beforeAll(() => { restoreDOM = installDOM(); });
+    afterAll(() => restoreDOM());
+
     afterEach(() => {
         closeSessionSheet();
         clearActiveSession("crow-1");

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 import { LayoutStore } from "../../clients/desktop/src/layout-store.ts";
 import { ChatSync } from "../../clients/ui/src/chat/ChatSync.tsx";
@@ -92,6 +92,7 @@ async function fixture(run: (f: {
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
     const mount = async () => {
+        const { createRoot } = await import("react-dom/client");
         root = createRoot(container as unknown as HTMLElement);
         await act(async () => { root!.render(<Fixture />); await Promise.resolve(); await Promise.resolve(); });
         expect(controller?.loaded).toBe(true);

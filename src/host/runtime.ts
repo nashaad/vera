@@ -14,13 +14,14 @@ import { providerEnabled } from "../providers/provider-enabled.ts";
 import { readModelCatalog } from "../providers/read-model-catalog.ts";
 
 import {
-    createLiveVeraConfigReader,
     defaultVeraConfigPath,
     overridePatchDefaults,
     updateVeraConfigDefaults,
     type VeraConfig,
     type VeraProviderId,
 } from "../config.ts";
+import { loadEffectiveVeraConfig } from "../config/effective.ts";
+import { createLiveEffectiveVeraConfigReader } from "../config/live-effective.ts";
 import { eventLogRoot } from "../engine/events.ts";
 import { availableModels, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
@@ -290,6 +291,7 @@ export interface StartResidentHostOptions {
     readonly startupLog?: HostLog;
     readonly startupFindings?: StartupFindings;
     readonly webRoot?: string;
+    readonly startAnnex?: typeof startAnnexProcess;
     // Catalog requests only; model turns keep their own adapters.
     readonly catalogFetch?: typeof globalThis.fetch;
     // Tests point the Codex catalog at a fake endpoint.
@@ -481,7 +483,7 @@ async function startHostRuntime(
     const poolPath = options.home === undefined
         ? undefined
         : join(home, "pool.json");
-    if (workerReservations === undefined) {
+    if (workerReservations === undefined && (loadEffectiveVeraConfig({ path: configPath })?.diagnostics.length ?? 0) === 0) {
         reconcileSavedState({
             home,
             configPath,
@@ -490,7 +492,7 @@ async function startHostRuntime(
         });
     }
     let announceGlobalChange: (kind: GlobalChange) => void = () => {};
-    const readConfig = createLiveVeraConfigReader(options.config, {
+    const readConfig = createLiveEffectiveVeraConfigReader(options.config, {
         path: configPath,
         ...(options.projectRoot === undefined
             ? {}
@@ -1838,7 +1840,7 @@ async function startHostRuntime(
             await timed("scheduler", () => scheduler!.start());
         }
         try {
-            annex = await startAnnexProcess({
+            annex = await (options.startAnnex ?? startAnnexProcess)({
                 home,
                 hostSocketPath: server.socketPath,
                 extensionCallCredential: annexCredential,

@@ -79,19 +79,19 @@ socketTest("unattended boot protects an answering host with a missing lock", asy
         ]);
         expect(code, `${output}\n${errors}`).toBe(1);
         const lines = output.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-        expect(lines.some((line) => line.type === "question")).toBe(false);
+        expect(lines.find((line) => line.type === "question")?.id).toBe("stop_answering_host");
+        const warning = lines.find((line) => line.type === "check" && line.label === "Config");
+        expect(warning?.status).toBe("warn");
+        expect(warning?.detail).toContain("extensions[0]");
         expect(lines.at(-1)?.type).toBe("failed");
-        expect(lines.at(-1)?.message).toContain("extensions[0]: path is missing");
+        expect(lines.at(-1)?.message).toContain(`Host PID ${pid} was left running`);
         expect((await requestHostIdentity(socketPath))?.pid).toBe(pid);
         expect(requests.every((type) => type === "host_identity")).toBe(true);
         await expect(readFile(join(home, "runtime", "host.json"))).rejects.toMatchObject({ code: "ENOENT" });
         await expect(readdir(join(home, "runtime", "backups"))).rejects.toMatchObject({ code: "ENOENT" });
         child = undefined;
     } finally {
-        if (child !== undefined && child.exitCode === null) {
-            child.kill("SIGTERM");
-            await child.exited;
-        }
+        if (child !== undefined) await child.exited;
         await new Promise<void>((resolve) => server.close(() => resolve()));
         await rm(root, { recursive: true, force: true });
     }

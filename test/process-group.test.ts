@@ -89,6 +89,15 @@ test("a nonleader, a reused leader, and a zombie-only orphan are not group signa
     }
 });
 
+test("@core a verified group can exit between the snapshot and the signal", () => {
+    for (const [code, expected] of [["ESRCH", "gone"], ["EPERM", "not_delivered"]] as const) {
+        const result = signalVerifiedProcessGroup(record, "SIGTERM", {
+            reads: reads([], { kill: () => { throw Object.assign(new Error(code), { code }); } }),
+        });
+        expect(result).toBe(expected);
+    }
+});
+
 test("the last listing determines identity before a group signal", () => {
     const signals: string[] = [];
     let listings = 0;

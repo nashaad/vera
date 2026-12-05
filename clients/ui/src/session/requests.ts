@@ -21,7 +21,7 @@ export interface ApprovalRequest {
     // Set when a subagent asked; it takes no remembered answer and no typed answer.
     readonly sourceAgentId?: string;
     readonly sourceTask?: string;
-    // Only Yes, this time and No.
+    // Only Allow once and Don't allow.
     readonly restrictedChoices?: boolean;
     readonly allowNotes?: false;
     readonly review?: ApprovalReview;
@@ -76,6 +76,7 @@ export type { ApprovalDecision } from "../../../shared/approval-answers.ts";
 export interface PastApproval {
     readonly request: ApprovalRequest;
     readonly decision: ApprovalDecision;
+    readonly switchedToAuto?: boolean;
 }
 
 // Answered approvals kept for the transcript, newest last.

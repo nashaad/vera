@@ -35,7 +35,7 @@ const request: ToolApprovalUiRequestUpdate = {
             input: { command: "curl https://example.com" },
         },
         reason: "This command may access the network.",
-        warning: "This command runs with your full user permissions.",
+        warning: "",
         permissionGrants: [{
             kind: "command",
             when: { tool: "bash", executable: "curl" },
@@ -46,20 +46,50 @@ const request: ToolApprovalUiRequestUpdate = {
     seq: 1,
 };
 
-test("TUI approval shows the exact command, honest warning, and the ask answers in order", () => {
+test("TUI approval shows the exact command and the ask answers in order", () => {
     expect(renderTuiApproval(request, ask)).toBe([
         "Run curl?",
         "This command may access the network.",
         "",
         "$ curl https://example.com",
         "",
-        "This command runs with your full user permissions.",
-        "",
-        "1 Yes, for this chat",
-        "2 Yes, and always allow curl commands",
-        "3 Yes, and switch to Approve for me",
-        "4 No",
+        "1 Allow once",
+        "2 Allow for this chat",
+        "3 Always allow",
+        "4 Allow, and switch to Approve for me",
+        "5 Don't allow",
     ].join("\n"));
+});
+
+test("TUI approval renders delete and outside-write warnings", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 20 });
+    const view = createTuiApprovalView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    try {
+        for (const { command, warning } of [
+            { command: "rm old.txt", warning: "Deleted files don't go to the Trash." },
+            { command: "touch /outside/new.txt", warning: "This is outside the project folder." },
+        ]) {
+            const update: ToolApprovalUiRequestUpdate = {
+                ...request,
+                requestId: command,
+                request: {
+                    ...request.request,
+                    reason: "",
+                    warning,
+                    permissionGrants: undefined,
+                    toolCall: { ...request.request.toolCall, input: { command } },
+                },
+            };
+            expect(renderTuiApproval(update, ask)).toContain(warning);
+            view.update(update, ask);
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain(warning);
+        }
+    } finally {
+        setup.renderer.destroy();
+    }
 });
 
 test("TUI approval without a known mode leaves out the switch and leaves no gap", () => {
@@ -69,11 +99,10 @@ test("TUI approval without a known mode leaves out the switch and leaves no gap"
         "",
         "$ curl https://example.com",
         "",
-        "This command runs with your full user permissions.",
-        "",
-        "1 Yes, for this chat",
-        "2 Yes, and always allow curl commands",
-        "3 No",
+        "1 Allow once",
+        "2 Allow for this chat",
+        "3 Always allow",
+        "4 Don't allow",
     ].join("\n"));
 });
 
@@ -96,8 +125,8 @@ test("child approvals identify their agent and task, and take only one-call answ
     // with it.
     expect(renderTuiApproval(childRequest, ask)).not.toContain("Permission mode");
     expect(renderTuiApproval(childRequest, ask)).not.toContain("ask.default");
-    expect(renderTuiApproval(childRequest, ask)).not.toContain("Yes, for this chat");
-    expect(renderTuiApproval(childRequest, ask)).not.toContain("always allow");
+    expect(renderTuiApproval(childRequest, ask)).not.toContain("Allow for this chat");
+    expect(renderTuiApproval(childRequest, ask)).not.toContain("Always allow");
     expect(renderTuiApproval(childRequest, ask)).not.toContain("switch to Approve");
     expect(tuiApprovalHint(childRequest)).toBe(
         "approval required · Esc deny · Ctrl+C stop",
@@ -118,7 +147,7 @@ test("a restricted approval offers this time, no, and the typed answer", () => {
     expect(tuiApprovalHint(restricted)).toBe(
         "approval required · Tab tell Vera · Esc deny · Ctrl+C stop",
     );
-    expect(renderTuiApproval(restricted, ask)).toContain("1 Yes, this time");
+    expect(renderTuiApproval(restricted, ask)).toContain("1 Allow once");
     expect(renderTuiApproval(restricted, ask)).not.toContain("for this chat");
     expect(renderTuiApproval(restricted, ask)).not.toContain("always allow");
     expect(renderTuiApproval(restricted, ask)).not.toContain("switch to Approve");
@@ -135,11 +164,9 @@ test("without a grant the first answer is this time and the switch still shows",
         "",
         "$ curl https://example.com",
         "",
-        "This command runs with your full user permissions.",
-        "",
-        "1 Yes, this time",
-        "2 Yes, and switch to Approve for me",
-        "3 No",
+        "1 Allow once",
+        "2 Allow, and switch to Approve for me",
+        "3 Don't allow",
     ].join("\n"));
     expect(selectableApprovalKeys(noGrants, ask)).toEqual(["1", "2", "3"]);
 });
@@ -157,15 +184,10 @@ test("TUI approval answers map to the rows in order", async () => {
     const answer = (name: string) => view.handleKey(request, { name });
 
     try {
-        expect(answer("1").response?.response).toEqual({
-            type: "tool_approval",
-            decision: "allow_similar",
-        });
-        expect(answer("2").response?.response).toEqual({
-            type: "tool_approval",
-            decision: "allow_always",
-        });
-        expect(answer("3")).toEqual({
+        expect(answer("1").response?.response).toEqual({ type: "tool_approval", decision: "allow_once" });
+        expect(answer("2").response?.response).toEqual({ type: "tool_approval", decision: "allow_similar" });
+        expect(answer("3").response?.response).toEqual({ type: "tool_approval", decision: "allow_always" });
+        expect(answer("4")).toEqual({
             handled: true,
             response: {
                 type: "ui_response",
@@ -174,11 +196,11 @@ test("TUI approval answers map to the rows in order", async () => {
             },
             switchToAuto: true,
         });
-        expect(answer("4").response?.response).toEqual({
+        expect(answer("5").response?.response).toEqual({
             type: "tool_approval",
             decision: "deny",
         });
-        expect(answer("5")).toEqual({ handled: false });
+        expect(answer("6")).toEqual({ handled: false });
         expect(answer("a")).toEqual({ handled: false });
         expect(answer("escape").response?.response).toEqual({
             type: "tool_approval",
@@ -205,8 +227,8 @@ test("arrow selection walks every offered answer and stops at the edges", async 
     try {
         expect(view.handleKey(request, { name: "up" })).toEqual({ handled: true });
         expect(view.handleKey(request, { name: "return" }).response?.response)
-            .toEqual({ type: "tool_approval", decision: "allow_similar" });
-        for (const _ of [1, 2]) view.handleKey(request, { name: "down" });
+            .toEqual({ type: "tool_approval", decision: "allow_once" });
+        for (const _ of [1, 2, 3]) view.handleKey(request, { name: "down" });
         expect(view.handleKey(request, { name: "return" }).response?.response)
             .toEqual({ type: "tool_approval", decision: "allow_once" });
         expect(view.handleKey(request, { name: "down" }).handled).toBe(true);
@@ -235,6 +257,7 @@ test("every offered row is bright; none is dimmed", async () => {
         view.update(request, ask);
         expect(attributes()).toEqual([
             TextAttributes.BOLD,
+            TextAttributes.NONE,
             TextAttributes.NONE,
             TextAttributes.NONE,
             TextAttributes.NONE,
@@ -380,8 +403,9 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         const commandLine = lines.find((line) => line.includes("$ grep"));
         expect(headerLine?.indexOf("Run"))
             .toBe(commandLine?.indexOf("$"));
-        expect(frame).toContain("1 Yes, for this chat");
-        expect(frame).toContain("2 Yes, and always allow curl commands");
+        expect(frame).toContain("1 Allow once");
+        expect(frame).toContain("2 Allow for this chat");
+        expect(frame).toContain("3 Always allow");
         expect(frame).toContain("Tab to tell Vera what to do instead · Esc to deny");
         expect(view.box.bottom).toBe(0);
         expect(view.box.width).toBe(80);
@@ -404,8 +428,8 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         expect(view.box.left).toBe(0);
         expect(frame).toContain("Run curl?");
         expect(frame).toContain("$ grep");
-        expect(frame).toContain("1 Yes, for this chat");
-        expect(frame).toContain("2 Yes, and always allow");
+        expect(frame).toContain("1 Allow once");
+        expect(frame).toContain("2 Allow for this chat");
         expect(frame.split("\n")[view.box.screenY + view.box.height - 1])
             .toBe(`┃${" ".repeat(41)}`);
         expect(view.actions.screenY).toBeLessThan(12);
@@ -416,15 +440,15 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         await setup.flush();
         expect(view.details.scrollTop).toBeGreaterThan(0);
         expect(view.actions.screenY).toBe(actionsY);
-        expect(setup.captureCharFrame()).toContain("1 Yes, for this chat");
+        expect(setup.captureCharFrame()).toContain("1 Allow once");
 
         setup.resize(30, 8);
         view.update(requestWithCommand("pwd", "short-terminal"), ask);
         await setup.flush();
         frame = setup.captureCharFrame();
         expect(view.box.left).toBe(0);
-        expect(frame).toContain("1 Yes, for this chat");
-        expect(frame).toContain("2 Yes, and always");
+        expect(frame).toContain("1 Allow once");
+        expect(frame).toContain("2 Allow for this chat");
         // Answer rows win over the footer when the terminal is this short.
         expect(frame).not.toContain("Tab to tell");
         expect(view.bar.visible).toBe(false);
@@ -434,14 +458,17 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         await setup.flush();
         frame = setup.captureCharFrame();
         expect(frame).not.toContain("Run curl?");
-        expect(frame).toContain("1 Yes, for");
-        expect(frame).toContain("2 Yes, and");
+        expect(frame).toContain("1 Allow once");
+        expect(frame).toContain("2 Allow for");
+        expect(frame).toContain("3 Always allow");
+        expect(frame).toContain("4 Allow, and switch");
+        expect(frame).toContain("5 Don't allow");
     } finally {
         setup.renderer.destroy();
     }
 });
 
-test("the always allow row names the file and the body does not repeat it", async () => {
+test("the always allow row stays concise and the body does not repeat it", async () => {
     const path = "/private/var/folders/qs/72rgxnlj6djf0j_rwhx0l60m0000gn/T/vera/";
     const longScope: ToolApprovalUiRequestUpdate = {
         ...request,
@@ -474,7 +501,7 @@ test("the always allow row names the file and the body does not repeat it", asyn
         view.update(longScope, ask);
         await setup.flush();
         const frame = setup.captureCharFrame();
-        expect(frame).toContain("2 Yes, and always allow writing todo.md");
+        expect(frame).toContain("3 Always allow");
         expect(frame).not.toContain("remember:");
     } finally {
         setup.renderer.destroy();
@@ -516,7 +543,7 @@ test("TUI approval grows with content before details begin scrolling", async () 
         expect(view.box.height).toBeLessThanOrEqual(20);
         expect(view.box.screenY + view.box.height).toBe(22);
         expect(view.details.scrollHeight).toBeGreaterThan(view.details.height);
-        expect(setup.captureCharFrame()).toContain("1 Yes, for this chat");
+        expect(setup.captureCharFrame()).toContain("1 Allow once");
     } finally {
         setup.renderer.destroy();
     }

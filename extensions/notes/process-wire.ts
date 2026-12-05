@@ -7,7 +7,6 @@ import { NotesRefusal } from "./store/refusal.ts";
 // Bound at load, so a page that replaces globalThis.fetch does not reroute the Notes wire.
 const nativeFetch = globalThis.fetch;
 
-// An image upload carries up to MAX_IMAGE_BYTES as base64 inside JSON.
 export const NOTES_PROCESS_MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 export interface NotesEndpoint {

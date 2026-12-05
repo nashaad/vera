@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 import { BrowserSync } from "../../clients/ui/src/browser/BrowserSync.tsx";
 import { browserSlots } from "../../clients/ui/src/browser/slots.ts";
@@ -59,6 +59,7 @@ async function mountFixture(child: ReactNode, initial: LayoutState, initialRegis
     Object.defineProperty(browser, "veraDesktop", { configurable: true, value: { onEvent: () => () => {}, browser: native } });
     const element = browser.document.createElement("div");
     browser.document.body.append(element);
+    const { createRoot } = await import("react-dom/client");
     root = createRoot(element as unknown as Element);
     const commands = new CommandRegistry();
     async function show(layout: LayoutState, contributions: RegistrySnapshot) {

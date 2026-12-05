@@ -6,6 +6,7 @@ import { isCompiledRelease } from "../../src/release/runtime-path.ts";
 
 import { renderCliFailure } from "../cli/failure.ts";
 import { loadOrCreateVeraConfig, VeraConfigError } from "../../src/config.ts";
+import { loadEffectiveVeraConfig } from "../../src/config/effective.ts";
 import {
     processIsDevelopmentInstance,
     registerDevInstance,
@@ -82,7 +83,10 @@ async function startHostEntrypoint(setStopLog: (log: HostLog, removeSignals: () 
     if (blocker !== undefined) failStartup(blocker);
     let config;
     try {
-        config = loadOrCreateVeraConfig();
+        const effective = loadEffectiveVeraConfig();
+        config = effective !== undefined && !effective.setupRequired && effective.diagnostics.length > 0
+            ? effective.config
+            : loadOrCreateVeraConfig();
     } catch (error) {
         if (error instanceof VeraConfigError) failStartup(error);
         recordHostStartupFailure(renderCliFailure(error));

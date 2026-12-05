@@ -7,8 +7,11 @@ import { join } from "node:path";
 
 import {
     loadVeraConfig,
+    searchSkipFoldersInvalid,
     VeraConfigError,
 } from "../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig } from "../../src/config/effective.ts";
+import { defaultSearchSkipFolders, effectiveSearchSkipFolders } from "../../src/search-config.ts";
 
 function fixture(raw: Record<string, unknown>): { directory: string; path: string } {
     const directory = mkdtempSync(join(tmpdir(), "vera-digitalocean-migration-"));
@@ -28,6 +31,44 @@ function baseConfig(provider: Record<string, unknown>, extra: Record<string, unk
         ...extra,
     };
 }
+
+test("@core recovery keeps a migratable config unchanged until an explicit repair", () => {
+    const { directory, path } = fixture(baseConfig({
+        protocol: "openai-chat",
+        base_url: "https://inference.do-ai.run/v1",
+        credential: "api_key",
+    }, { context_limit: -1 }));
+    const before = readFileSync(path, "utf8");
+    try {
+        expect(loadOptionalEffectiveVeraConfig({ path })?.provider).toBe("digitalocean");
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(() => loadVeraConfig({ path })).toThrow(VeraConfigError);
+        expect(readFileSync(path, "utf8")).toBe(before);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core invalid search exclusions prevent implicit provider migration", () => {
+    const { directory, path } = fixture(baseConfig({
+        protocol: "openai-chat",
+        base_url: "https://inference.do-ai.run/v1",
+        credential: "api_key",
+    }, { search: { skip_folders: ["~/kept", "relative-secret"] } }));
+    const before = readFileSync(path, "utf8");
+    try {
+        const effective = loadOptionalEffectiveVeraConfig({ path });
+        expect(effective?.search?.skip_folders).toContain("~/kept");
+        expect(readFileSync(path, "utf8")).toBe(before);
+        const strict = loadVeraConfig({ path });
+        expect(searchSkipFoldersInvalid(strict)).toBe(true);
+        expect(strict.search).toBeUndefined();
+        expect(effectiveSearchSkipFolders(strict.search?.skip_folders)).toEqual(defaultSearchSkipFolders());
+        expect(readFileSync(path, "utf8")).toBe(before);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
 
 test("an equivalent DigitalOcean custom declaration is removed atomically", () => {
     const { directory, path } = fixture(baseConfig({

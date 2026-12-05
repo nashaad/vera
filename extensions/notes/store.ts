@@ -1,7 +1,7 @@
 import { installVectorIndex,indexVectorBatch } from "./discovery-vectors.ts";
 import { installLibrary, libraryRequest } from "./discovery-library.ts";
 import { discoveryQuery } from "./discovery-query.ts";
-import { Database, type Statement } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -13,13 +13,10 @@ import { lines } from "./core/diff.ts";
 import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./blocks.ts";
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
-import { checkBlockExport, exportBlockText } from "./store/block-export.ts";
-import { insertBlockImport, prepareBlockImport, type PreparedBlockImport } from "./store/block-import.ts";
-import type { BlockMetadata } from "./block-frontmatter.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
-import { IMAGE_RETENTION_MS, MAX_NOTE_IMAGE_BYTES, MAX_NOTE_IMAGE_ITEMS, noteBytes } from "./limits.ts";
-import { closeImageStatements, replaceImageLinks, syncImageLinks } from "./image-links.ts";
+import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
+import { closeImageStatements, syncImageLinks } from "./image-links.ts";
 import { readLiveChanges } from "./live.ts";
 import {
     FIND_DEFAULT_LIMIT,
@@ -32,10 +29,8 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { duplicatedTitle, InvalidBaseRevisionError, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
-import { applyTextChange, textFingerprint } from "./save-change.ts";
+import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
-import { UPLOAD_OPEN_CONFLICTS_ERROR } from "./upload-errors.ts";
 import type {
     ConflictPage,
     ConflictPageOptions,
@@ -52,7 +47,6 @@ import type {
     RestoreNoteResult,
     RevisionPage,
     SaveNoteInput,
-    NoteSaveChangeInput,
     SaveNoteResult,
 } from "./types.ts";
 
@@ -61,11 +55,6 @@ export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = IMAGE_RETENTION_MS;
 export const PURGE_BATCH_SIZE = 50;
-
-export class SupersededSaveError extends NotesRefusal {
-    readonly code = "superseded";
-    constructor() { super("superseded", 409); }
-}
 
 export class ParagraphChangedError extends Error {
     readonly code = "paragraph_changed";
@@ -90,16 +79,8 @@ export interface ImageItem {
     readonly size: number;
 }
 
-interface ImageWriteStatements {
-    setSource?: Statement<null, [string, string, string]>;
-    insertItem?: Statement<null, [string, string, string, string, number]>;
-    itemUsage?: Statement<{ count: number; bytes: number }, [string]>;
-}
-
 export class NotesStore {
     private indexTimer: ReturnType<typeof setTimeout> | undefined;
-    private imageWriteStatements: ImageWriteStatements = {};
-    private readonly editors = new Map<string, { seq: number; rev: number; used: number }>();
 
     private constructor(private readonly database: Database) {
         let firstBatch = true;
@@ -160,8 +141,6 @@ export class NotesStore {
     close(): void {
         if (this.indexTimer !== undefined) clearTimeout(this.indexTimer);
         closeImageStatements(this.database);
-        for (const statement of Object.values(this.imageWriteStatements)) statement.finalize();
-        this.imageWriteStatements = {};
         this.database.close();
     }
 
@@ -216,58 +195,12 @@ export class NotesStore {
         return row;
     }
 
-    imageVersion(id: string): number {
-        const row = this.database.query<{ imageVersion: number }, [string]>(
-            "SELECT image_version AS imageVersion FROM documents WHERE id = ? AND deleted_at IS NULL",
-        ).get(id);
-        if (row === null) throw new NoteNotFoundError();
-        return row.imageVersion;
-    }
-
     changes(id: string, from: number): NoteLiveChanges {
         return readLiveChanges(this.database, id, from);
     }
 
-    save(input: SaveNoteInput | NoteSaveChangeInput): SaveNoteResult {
-        const now = Date.now();
-        for (const [id, entry] of this.editors) {
-            if (now - entry.used >= 120_000) this.editors.delete(id);
-        }
-        const editor = input.editor;
-        const previous = editor === undefined ? undefined : this.editors.get(editor.id);
-        if (previous && editor && editor.seq <= previous.seq) throw new SupersededSaveError();
-        let result: SaveNoteResult;
-        if ("change" in input) {
-            const note = requireNote(this.database, input.id);
-            if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
-                throw new InvalidBaseRevisionError();
-            }
-            const base = input.baseRev === note.headRev ? note.text : rebuildNoteRevision(this.database, note, input.baseRev);
-            const fingerprint = textFingerprint(base);
-            if (fingerprint.length !== input.base.length || fingerprint.hash !== input.base.hash) {
-                throw new NotesRefusal("base text mismatch", 409);
-            }
-            let text: string;
-            let mergeBase = base;
-            try {
-                text = applyTextChange(base, input.change);
-                if (input.inFlight) {
-                    const inFlightText = applyTextChange(base, input.inFlight.change);
-                    if (previous && input.inFlight.seq <= previous.seq) mergeBase = inFlightText;
-                }
-            } catch {
-                throw new NotesRefusal("invalid text change", 400);
-            }
-            result = saveNote(this.database, { ...input, text }, false, mergeBase);
-        } else {
-            result = saveNote(this.database, input);
-        }
-        if (editor) {
-            this.editors.delete(editor.id);
-            this.editors.set(editor.id, { seq: editor.seq, rev: result.rev, used: now });
-            if (this.editors.size > 256) this.editors.delete(this.editors.keys().next().value!);
-        }
-        return result;
+    save(input: SaveNoteInput): SaveNoteResult {
+        return saveNote(this.database, input);
     }
 
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {
@@ -386,104 +319,6 @@ export class NotesStore {
         return run.immediate();
     }
 
-    prepareBlockImport(id: string | undefined, text: string): PreparedBlockImport {
-        return prepareBlockImport(this.database, id, text);
-    }
-
-    checkExport(id: string): void {
-        requireNote(this.database, id);
-        checkBlockExport(this.database, id);
-    }
-
-    exportText(id: string): string {
-        const note = requireNote(this.database, id);
-        return exportBlockText(this.database, id, note.text);
-    }
-
-    createWithImages(input: CreateNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = [], metadata?: BlockMetadata): NoteDocument {
-        const create = this.database.transaction(() => {
-            const note = this.create(input);
-            if (metadata && (metadata.aliases.length || metadata.deleted.length)) {
-                insertBlockImport(this.database, note.id, metadata);
-                refreshTitle(this.database, note.title);
-                pruneDeletedIds(this.database);
-            }
-            this.storeImageItems(note.id, items);
-            if (sourcePath !== undefined) this.setSourcePath(note.id, sourcePath);
-            replaceImageLinks(this.database, note.id, links, input.now ?? Date.now());
-            return note;
-        });
-        return create.immediate();
-    }
-
-    imageLinks(id: string): readonly { path: string; item: string }[] {
-        requireNote(this.database, id);
-        return this.database.query<{ path: string; item: string }, [string]>(
-            "SELECT path, item FROM links WHERE doc = ? AND unlinked_at IS NULL ORDER BY path",
-        ).all(id);
-    }
-
-    checkUpload(id: string, baseRev: number): void {
-        const head = this.head(id);
-        if (this.database.query<null, [string]>("SELECT 1 FROM conflicts WHERE doc = ? AND state = 'open' LIMIT 1").get(id)) {
-            throw new NotesRefusal(UPLOAD_OPEN_CONFLICTS_ERROR, 409);
-        }
-        if (head !== baseRev) throw new NotesRefusal("This note changed. Upload again.", 409);
-    }
-
-    saveWithImages(input: SaveNoteInput, links: readonly { path: string; item: string }[], sourcePath?: string, items: readonly ImageItem[] = [], metadata?: BlockMetadata): SaveNoteResult {
-        const save = this.database.transaction(() => {
-            this.checkUpload(input.id, input.baseRev);
-            if (metadata && (metadata.aliases.length || metadata.deleted.length)) {
-                const note = requireNote(this.database, input.id);
-                insertBlockImport(this.database, input.id, metadata);
-                refreshTitle(this.database, note.title);
-            }
-            this.storeImageItems(input.id, items);
-            if (sourcePath !== undefined) this.setSourcePath(input.id, sourcePath);
-            const result = saveNote(this.database, input, true);
-            if (metadata && (metadata.aliases.length || metadata.deleted.length)) pruneDeletedIds(this.database);
-            replaceImageLinks(this.database, input.id, links, input.now ?? Date.now());
-            return result;
-        });
-        return save.immediate();
-    }
-
-    sourcePath(id: string): string | null {
-        requireNote(this.database, id);
-        return this.database.query<{ source_path: string | null }, [string]>("SELECT source_path FROM documents WHERE id = ?").get(id)!.source_path;
-    }
-
-    imageItemByHash(id: string, hash: string): ImageItem | undefined {
-        requireNote(this.database, id);
-        return this.database.query<ImageItem, [string, string]>("SELECT id, hash, mime, size FROM image_items WHERE doc = ? AND hash = ?").get(id, hash) ?? undefined;
-    }
-
-    imageItem(id: string, item: string): ImageItem | undefined {
-        requireNote(this.database, id);
-        return this.database.query<ImageItem, [string, string]>("SELECT id, hash, mime, size FROM image_items WHERE doc = ? AND id = ?").get(id, item) ?? undefined;
-    }
-
-    private setSourcePath(id: string, path: string): void {
-        const statement = this.imageWriteStatements.setSource ??= this.database.prepare<null, [string, string, string]>(
-            "UPDATE documents SET source_path = ? WHERE id = ? AND source_path IS NOT ?",
-        );
-        statement.run(path, id, path);
-    }
-
-    private storeImageItems(id: string, items: readonly ImageItem[]): void {
-        const insert = this.imageWriteStatements.insertItem ??= this.database.prepare<null, [string, string, string, string, number]>(
-            "INSERT INTO image_items (id, doc, hash, mime, size) VALUES (?, ?, ?, ?, ?)",
-        );
-        for (const item of items) insert.run(item.id, id, item.hash, item.mime, item.size);
-        const usageStatement = this.imageWriteStatements.itemUsage ??= this.database.prepare<{ count: number; bytes: number }, [string]>(
-            "SELECT count(*) AS count, coalesce(sum(size), 0) AS bytes FROM image_items WHERE doc = ?",
-        );
-        const usage = usageStatement.get(id)!;
-        if (usage.count > MAX_NOTE_IMAGE_ITEMS) throw new NotesRefusal("note exceeds the 500 image item limit", 413);
-        if (usage.bytes > MAX_NOTE_IMAGE_BYTES) throw new NotesRefusal("note images exceed the 120 MiB limit", 413);
-    }
-
     linkedImage(id: string, path: string): ImageItem | undefined {
         requireNote(this.database, id);
         return this.database.query<ImageItem, [string, string]>(
@@ -491,15 +326,6 @@ export class NotesStore {
              JOIN image_items i ON i.doc = l.doc AND i.id = l.item
              WHERE l.doc = ? AND l.path = ? AND l.unlinked_at IS NULL`,
         ).get(id, path) ?? undefined;
-    }
-
-    exportLinks(id: string, rev: number, after: string): readonly { path: string; id: string; mime: string; size: number }[] {
-        if (this.head(id) !== rev) throw new NotesRefusal("note revision changed", 409);
-        return this.database.query<{ path: string; id: string; mime: string; size: number }, [string, string]>(
-            `SELECT l.path, i.id, i.mime, i.size FROM links l
-             JOIN image_items i ON i.doc = l.doc AND i.id = l.item
-             WHERE l.doc = ? AND l.path > ? AND l.unlinked_at IS NULL ORDER BY l.path LIMIT 101`,
-        ).all(id, after);
     }
 
     hasImageItem(item: string): boolean {

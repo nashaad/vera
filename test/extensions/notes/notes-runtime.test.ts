@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { ImageHost } from "../../../extensions/notes/image-host.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { DELETED_RETENTION_MS, NotesStore } from "../../../extensions/notes/store.ts";
-import { UploadStaging } from "../../../extensions/notes/upload-staging.ts";
 import type { VeraExtensionRequestContext } from "../../../src/sdk/extensions.ts";
 
 const context: VeraExtensionRequestContext = {
@@ -29,8 +28,6 @@ test("@core cleanup starts after the first response and purges hourly until disp
     jest.useFakeTimers();
     const close = spyOn(NotesStore.prototype, "close");
     const orphans = spyOn(ImageHost.prototype, "cleanupOrphans");
-    const results = spyOn(ImageHost.prototype, "cleanupResults");
-    const staging = spyOn(UploadStaging.prototype, "cleanStale");
     const purge = spyOn(ImageHost.prototype, "purgeBatch");
     const timers = spyOn(globalThis, "setTimeout");
     const runtime = openNotes(root);
@@ -41,16 +38,12 @@ test("@core cleanup starts after the first response and purges hourly until disp
         expect(await runtime.handle("create", { title: "Crow", text: "treasure" }, context)).toEqual({ id: expect.stringMatching(/^note_/) });
         expect(await runtime.handle("list", {}, context)).toMatchObject({ notes: [{ title: "Crow" }] });
         expect(orphans).not.toHaveBeenCalled();
-        expect(results).not.toHaveBeenCalled();
-        expect(staging).not.toHaveBeenCalled();
         expect(purge).not.toHaveBeenCalled();
         expect(existsSync(orphan)).toBe(true);
         expect(database.query("SELECT id FROM documents WHERE id = ?").get(expired.id)).not.toBeNull();
 
         jest.advanceTimersByTime(0);
         expect(orphans).toHaveBeenCalledTimes(1);
-        expect(results).toHaveBeenCalledTimes(1);
-        expect(staging).toHaveBeenCalledTimes(1);
         expect(purge).toHaveBeenCalledTimes(1);
         expect(existsSync(orphan)).toBe(false);
         expect(database.query("SELECT id FROM documents WHERE id = ?").get(expired.id)).toBeNull();
@@ -68,8 +61,6 @@ test("@core cleanup starts after the first response and purges hourly until disp
         database.close();
         timers.mockRestore();
         purge.mockRestore();
-        staging.mockRestore();
-        results.mockRestore();
         orphans.mockRestore();
         close.mockRestore();
         jest.useRealTimers();
@@ -95,42 +86,6 @@ test("a failed database migration closes the connection and a later open succeed
         runtime.dispose();
     } finally {
         close.mockRestore();
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("cleanup waits for an asynchronous first request to finish", async () => {
-    const root = mkdtempSync(join(tmpdir(), "vera-notes-async-first-"));
-    jest.useFakeTimers();
-    const gate = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    const image = spyOn(ImageHost.prototype, "image").mockImplementation(async () => {
-        started.resolve();
-        await gate.promise;
-        return { ok: true } as never;
-    });
-    const orphans = spyOn(ImageHost.prototype, "cleanupOrphans");
-    const purge = spyOn(ImageHost.prototype, "purgeBatch");
-    const runtime = openNotes(root);
-    try {
-        const pending = runtime.handle("image-upload-image", {}, context);
-        await started.promise;
-        jest.advanceTimersByTime(0);
-        expect(orphans).not.toHaveBeenCalled();
-        expect(purge).not.toHaveBeenCalled();
-        gate.resolve();
-        expect(await pending).toEqual({ ok: true });
-        expect(orphans).not.toHaveBeenCalled();
-        jest.advanceTimersByTime(0);
-        expect(orphans).toHaveBeenCalledTimes(1);
-        expect(purge).toHaveBeenCalledTimes(1);
-    } finally {
-        gate.resolve();
-        runtime.dispose();
-        purge.mockRestore();
-        orphans.mockRestore();
-        image.mockRestore();
-        jest.useRealTimers();
         rmSync(root, { recursive: true, force: true });
     }
 });
@@ -195,8 +150,6 @@ test("disposing after the first response cancels the pending cleanup", async () 
     const root = mkdtempSync(join(tmpdir(), "vera-notes-close-"));
     jest.useFakeTimers();
     const orphans = spyOn(ImageHost.prototype, "cleanupOrphans");
-    const results = spyOn(ImageHost.prototype, "cleanupResults");
-    const staging = spyOn(UploadStaging.prototype, "cleanStale");
     const purge = spyOn(ImageHost.prototype, "purgeBatch");
     const runtime = openNotes(root);
     try {
@@ -204,13 +157,9 @@ test("disposing after the first response cancels the pending cleanup", async () 
         runtime.dispose();
         jest.advanceTimersByTime(60 * 60 * 1000);
         expect(orphans).not.toHaveBeenCalled();
-        expect(results).not.toHaveBeenCalled();
-        expect(staging).not.toHaveBeenCalled();
         expect(purge).not.toHaveBeenCalled();
     } finally {
         purge.mockRestore();
-        staging.mockRestore();
-        results.mockRestore();
         orphans.mockRestore();
         jest.useRealTimers();
         rmSync(root, { recursive: true, force: true });

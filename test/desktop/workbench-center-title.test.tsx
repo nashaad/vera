@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { TitleBar } from "../../clients/ui/src/components/TitleBar.tsx";
@@ -63,6 +62,7 @@ async function fixture(run: (f: { window: Window; router: () => Router; publish:
     }
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(container as unknown as HTMLElement);
     try {
         chatTabs.reset();

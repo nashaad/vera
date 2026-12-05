@@ -17,6 +17,7 @@ export interface ApprovalLayout {
     readonly hints: boolean;
     // Blank rows between the details and the answers.
     readonly gap: number;
+    readonly details: number;
 }
 
 // The details keep two rows so the command is not scrolled out behind the reason.
@@ -62,14 +63,16 @@ export function approvalLayout(input: ApprovalLayoutInput): ApprovalLayout {
             + approvalBottomPadding(input)
             + (hints ? HINT_ROWS : 0);
     };
-    const steps: readonly ApprovalLayout[] = [
+    const steps: readonly Omit<ApprovalLayout, "details">[] = [
         { folder: wantsFolder, hints: hintsFit, gap: 1 },
         { folder: wantsFolder, hints: false, gap: 1 },
         { folder: false, hints: false, gap: 1 },
         { folder: false, hints: false, gap: 0 },
     ];
-    return steps.find((step) => needed(step.folder, step.hints, step.gap) <= limit)
+    const selected = steps.find((step) => needed(step.folder, step.hints, step.gap) <= limit)
         ?? steps[steps.length - 1]!;
+    const details = Math.max(0, limit - needed(selected.folder, selected.hints, selected.gap) + DETAILS_ROWS);
+    return { ...selected, details };
 }
 
 function wrappedLineCount(text: string, width: number): number {

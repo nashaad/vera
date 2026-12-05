@@ -10,6 +10,7 @@ import {
     startingVeraConfig,
     type VeraConfig,
 } from "../../src/config.ts";
+import { loadEffectiveVeraConfig } from "../../src/config/effective.ts";
 import { shippedProviderIds } from "../../src/providers/definitions.ts";
 import { resolveAgentIdentifier } from "./agent-id.ts";
 import { exportLastReply, LastReplyExportError } from "./last-reply.ts";
@@ -72,7 +73,7 @@ import {
 } from "../../src/host/supervision.ts";
 import { residentHostEntrypoint, residentHostSpawnSpec } from "../host/launch.ts";
 import { isCompiledRelease } from "../../src/release/runtime-path.ts";
-import { isDefaultConfigError, recoverConfig } from "./config-recovery.ts";
+import { checkConfigForExplicitRepair, isDefaultConfigError, recoverConfig } from "./config-recovery.ts";
 import { confirmBusyHostUpgrade, confirmHostReset } from "./startup-confirm.ts";
 import type { CardPresenter } from "./startup-prompt.ts";
 import { hostHomeProblem } from "../../src/host/startup-failure.ts";
@@ -1001,10 +1002,23 @@ export async function runCli(
         const checkNetwork = args.includes(PROVIDER_CHECK_FLAG);
         const doctorAssumeYes = assumeYes || args.includes("--yes")
             || args.includes("-y");
+        if (args.includes(CONFIG_ONLY_FLAG) && !doctorAssumeYes) {
+            const result = loadEffectiveVeraConfig();
+            if (result !== undefined && result.diagnostics.length > 0) {
+                for (const diagnostic of result.diagnostics) {
+                    output.write(`${diagnostic.field}: ${diagnostic.detail ?? diagnostic.reason.replaceAll("_", " ")}\n`);
+                }
+                output.write("The config file was not changed. Edit it or run vera doctor --config --yes to set aside invalid entries.\n");
+                return 1;
+            }
+            output.write("Vera's config loads.\n");
+            return 0;
+        }
         const configFailure = await doctorConfigFailure(
             doctorAssumeYes,
             output,
             dependencies,
+            args.includes(CONFIG_ONLY_FLAG) && doctorAssumeYes,
         );
         if (configFailure !== undefined) {
             if (!configFailure.reported) {
@@ -1852,9 +1866,11 @@ async function doctorConfigFailure(
     assumeYes: boolean,
     output: CliOutput,
     dependencies: CliDependencies,
+    checkSearch: boolean,
 ): Promise<ConfigFailure | undefined> {
+    const validate = checkSearch ? checkConfigForExplicitRepair : loadOptionalVeraConfig;
     try {
-        loadOptionalVeraConfig();
+        validate();
         return undefined;
     } catch (error) {
         if (!isDefaultConfigError(error)) throw error;
@@ -1868,7 +1884,7 @@ async function doctorConfigFailure(
                 confirm: dependencies.confirmConfigSetAside ?? confirmOnStandardStreams,
                 cards: await startupCards([], dependencies),
             },
-            { assumeYes },
+            { assumeYes, validate },
         );
         return outcome.error === undefined ? undefined : outcome;
     }

@@ -325,9 +325,14 @@ test("@core a lost headless executor stops its command and replays the interrupt
         const next = resumed.attach();
         await next.receive();
         next.send({ type: "prompt", content: "Are you ready?" });
+        const signal = AbortSignal.timeout(5_000);
+        while (true) {
+            const update = await next.receive(signal);
+            if (update.type === "user_prompt" && update.content === "Are you ready?") break;
+        }
         const updates = [];
         while (true) {
-            const update = await next.receive(AbortSignal.timeout(5_000));
+            const update = await next.receive(signal);
             updates.push(update);
             if (update.type === "turn_finished") break;
         }

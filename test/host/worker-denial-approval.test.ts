@@ -126,6 +126,7 @@ test("mediated approvals preserve options and return either host decision", asyn
         const options = {
             timeoutMs: 12_000,
             restrictedChoices: true as const,
+            warningPredicates: [{ verb: "write" as const, path: "/outside/file", scope: "outside_workspace" as const }],
             allowNotes: false as const,
             review: { decision: "deny" as const, reason: "Risk", riskLevel: "medium" as const, model: "r/m" },
             pendingLimit: { key: "classifier-denial", max: 16 },

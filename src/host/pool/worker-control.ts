@@ -15,7 +15,8 @@ import { sessionTarget } from "./routing.ts";
 import { createPublicForwarder } from "./public-forward.ts";
 import { defaultPermissionPreferencesPath } from "../../engine/permission-preferences.ts";
 import { TurnHaltedError } from "../../engine/inbound-command-router.ts";
-import { createLiveVeraConfigReader, defaultVeraConfigPath } from "../../config.ts";
+import { defaultVeraConfigPath } from "../../config.ts";
+import { createLiveEffectiveVeraConfigReader } from "../../config/live-effective.ts";
 import { WorkerGlobals } from "./worker-globals.ts";
 import type { GlobalChange } from "./global-services.ts";
 import { applyConfigDefaults } from "./config-defaults.ts";
@@ -109,7 +110,7 @@ export async function startControlledWorker(
         index: hello.index, count: hello.count,
     }, globals, remoteExtensions(peer, bootstrap.extensionCatalog), () => turnsHeld, observations);
     const host = runtime.sessionHost;
-    const currentConfig = createLiveVeraConfigReader(bootstrap.options.config, {
+    const currentConfig = createLiveEffectiveVeraConfigReader(bootstrap.options.config, {
         path: bootstrap.options.configPath ?? defaultVeraConfigPath(home),
     });
     const reloadDefaults = (): void => applyConfigDefaults(host.registry, currentConfig());

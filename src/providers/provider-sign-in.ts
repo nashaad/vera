@@ -1,5 +1,6 @@
 import { connectedProviderCatalogs } from "./catalog-state.ts";
-import { loadOptionalVeraConfig, type VeraConfig } from "../config.ts";
+import type { VeraConfig } from "../config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { createAuthStorage, type AuthStorage } from "./auth-storage.ts";
 import { loginOpenAICodex } from "./openai-codex-oauth.ts";
 import { isSafeProviderId } from "./provider-id.ts";

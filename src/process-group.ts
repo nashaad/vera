@@ -102,8 +102,8 @@ export function signalVerifiedProcessGroup(
     try {
         (reads.kill ?? process.kill)(-record.pid, signal);
         return "sent";
-    } catch {
-        return "not_delivered";
+    } catch (error) {
+        return (error as NodeJS.ErrnoException | null | undefined)?.code === "ESRCH" ? "gone" : "not_delivered";
     }
 }
 

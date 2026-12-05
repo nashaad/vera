@@ -30,7 +30,7 @@ export default async function journey(ctx) {
             await send(ctx.page, prompt);
             if (choice) {
                 await card.waitFor({ timeout: 60_000 });
-                if (choice === "deny") await card.getByRole("button", { name: "Deny", exact: true }).click();
+                if (choice === "deny") await card.locator(".request-close").click();
                 else await card.locator(`[data-choice="${choice}"]`).click();
             }
             await ctx.page.getByText(`Crow ${label} complete.`, { exact: true }).waitFor({ timeout: 60_000 });

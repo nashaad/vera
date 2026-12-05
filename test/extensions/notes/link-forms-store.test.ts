@@ -3,39 +3,15 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ImageHost } from "../../../extensions/notes/image-host.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { indexNotesBatch } from "../../../extensions/notes/store/indexing.ts";
 import { encodeTablePipes } from "@corvines/markdown-editor/table";
 
-async function upload(host: ImageHost, name: string, text: string): Promise<string> {
-    const manifest = { name, sourcePath: name, textSize: Buffer.byteLength(text), images: [] };
-    const { uploadId } = host.start({ manifest }) as { uploadId: string };
-    const result = await host.upload({ uploadId, text }, "person") as { note: { id: string }; warnings?: string[] };
-    expect(result.warnings).toBeUndefined();
-    return result.note.id;
-}
-
-function exportText(host: ImageHost, doc: string): string {
-    const meta = host.meta({ doc, frontmatter: true }) as { token: string; rev: number; textSize: number };
-    const chunks: Buffer[] = [];
-    let offset: number | null = 0;
-    while (offset !== null && offset < meta.textSize) {
-        const chunk = host.chunk({ doc, rev: meta.rev, token: meta.token, offset }) as { data: string; next: number | null };
-        chunks.push(Buffer.from(chunk.data, "base64"));
-        offset = chunk.next;
-    }
-    host.closeExport({ token: meta.token });
-    return Buffer.concat(chunks).toString("utf8");
-}
-
-test("file-backed refs, backlinks, export and upload preserve link forms", async () => {
+test("file-backed refs and backlinks preserve link forms", () => {
     const root = mkdtempSync(join(tmpdir(), "notes-link-forms-"));
     const path = join(root, "original", "notes.db");
     let original = NotesStore.open(path);
     const raw = new Database(path);
-    const imported = NotesStore.open(join(root, "imported", "notes.db"));
-    const importedHost = new ImageHost(imported, join(root, "imported"));
     try {
         raw.exec("PRAGMA foreign_keys = ON");
         while (indexNotesBatch(raw)) {}
@@ -64,42 +40,22 @@ test("file-backed refs, backlinks, export and upload preserve link forms", async
         expect(original.read(source.id)?.text).toBe(body);
         expect(original.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([0, 1, 2, 3, 4]);
 
-        const host = new ImageHost(original, join(root, "original"));
-        try {
-            const sourceExport = exportText(host, source.id);
-            expect(sourceExport).toBe(body.replace("#^old|old label", "#^kept|old label"));
-            const targetExport = exportText(host, target.id);
-            expect(targetExport).toContain('vera-block-aliases: ["old = kept"]');
-            const sourceId = await upload(importedHost, "Source.md", sourceExport);
-            imported.create({ title: "Retainer", text: "[[Crow\\#Chart\\|Map#^old|label]]", author: "person" });
-            const targetId = await upload(importedHost, "Crow#Chart|Map.md", targetExport);
-            expect(imported.read(sourceId)?.text).toBe(sourceExport);
-            expect(imported.resolveLink("Crow#Chart|Map", "old")).toMatchObject({ status: "resolved", blockId: "kept" });
-            expect(imported.backlinks(targetId).backlinks.filter(row => row.id === sourceId).map(row => row.paragraph)).toEqual([0, 1, 2, 3, 4]);
-            expect(exportText(importedHost, sourceId)).toBe(sourceExport);
-        } finally {
-            host.dispose();
-        }
+        expect(original.resolveLink("Crow#Chart|Map", "old")).toMatchObject({ status: "resolved", blockId: "kept" });
         original.rename(target.id, "Renamed");
         expect(original.read(source.id)?.text).toBe(body);
         expect(original.backlinks(target.id).backlinks).toEqual([]);
     } finally {
         raw.close();
         original.close();
-        importedHost.dispose();
-        imported.close();
         rmSync(root, { recursive: true, force: true });
     }
 });
 
-test("table links index and export labels and escaped title pipes", async () => {
+test("table links index labels and escaped title pipes", () => {
     const root = mkdtempSync(join(tmpdir(), "notes-table-links-"));
     const path = join(root, "original", "notes.db");
     const original = NotesStore.open(path);
     const raw = new Database(path);
-    const host = new ImageHost(original, join(root, "original"));
-    const imported = NotesStore.open(join(root, "imported", "notes.db"));
-    const importedHost = new ImageHost(imported, join(root, "imported"));
     try {
         raw.exec("PRAGMA foreign_keys = ON");
         while (indexNotesBatch(raw)) {}
@@ -119,21 +75,10 @@ test("table links index and export labels and escaped title pipes", async () => 
         ]);
         expect(original.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([2, 3, 4]);
         expect(original.backlinks(literal.id).backlinks.map(row => row.paragraph)).toEqual([5, 6]);
-        const exported = exportText(host, source.id);
-        expect(exported).toBe(text.replace("#^old\\|", "#^kept\\|").replace("#^old-map", "#^map"));
-        const sourceId = await upload(importedHost, "Source.md", exported);
-        const targetId = await upload(importedHost, "Crow.md", exportText(host, target.id));
-        const literalId = await upload(importedHost, "Crow|Map.md", exportText(host, literal.id));
-        expect(imported.read(sourceId)?.text).toBe(exported);
-        expect(imported.backlinks(targetId).backlinks.map(row => row.paragraph)).toEqual([2, 3, 4]);
-        expect(imported.backlinks(literalId).backlinks.map(row => row.paragraph)).toEqual([5, 6]);
-        expect(exportText(importedHost, sourceId)).toBe(exported);
+        expect(original.read(source.id)?.text).toBe(text);
     } finally {
-        host.dispose();
-        importedHost.dispose();
         raw.close();
         original.close();
-        imported.close();
         rmSync(root, { recursive: true, force: true });
     }
 });

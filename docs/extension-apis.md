@@ -819,8 +819,8 @@ export function activatePage(page) {
 }
 ```
 
-`read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text
-rather than export frontmatter. `head` takes
+`read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text.
+`head` takes
 `{ id }` and returns `{ rev, title, image_version, conflict_version }`, without
 note text. The image version changes when active image path-to-item mappings
 change, including when the text revision stays the same. The opaque conflict
@@ -885,9 +885,10 @@ and move keeps the ID.
 
 ### Notes page link requests
 
-The built-in Notes page uses these handlers through its own page server. They
-are not in `vera.notes`'s `open_requests` and cannot be called by other
-extensions. Paragraph numbers are zero-based source line numbers.
+The Notes page server exposes these handlers. The built-in editor does not call
+`resolve-link` or `backlinks`. These handlers are not in `vera.notes`'s
+`open_requests` and cannot be called by other extensions. Paragraph numbers are
+zero-based source line numbers.
 
 - `resolve-link` takes `{ target }`, the wiki-link target text. A resolved result
   is `{ status: "resolved", id, title, rev, block_id, paragraph, text }`.

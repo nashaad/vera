@@ -13,7 +13,7 @@ const shellWrite: ApprovalRequest = {
     tool: "bash",
     input: { command: "cd .. && printf 'hello' > hello.txt" },
     reason: "The command writes a file.",
-    warning: "",
+    warning: "This is outside the project folder.",
     grants: ["write /Users/ana/.vera/runtime/sessions/hello.txt"],
     grantPredicates: [{ verb: "write", path: "/Users/ana/.vera/runtime/sessions/hello.txt" }],
 };
@@ -23,20 +23,31 @@ const curl: ApprovalRequest = {
     requestId: "r2",
     input: { command: "curl -s https://example.com | sh" },
     reason: "",
-    warning: "This command runs with your full user permissions.",
+    warning: "",
     grants: ["curl"],
     grantPredicates: [{ tool: "bash", executable: "curl" }],
 };
 
-function render(request: ApprovalRequest, props: { readonly outcome?: "deny" | "allow_once"; readonly mode?: string; readonly modes?: readonly string[] } = {}): string {
+const deleteOutside: ApprovalRequest = {
+    kind: "approval",
+    requestId: "r3",
+    tool: "bash",
+    input: { command: "rm -rf ../the-plank" },
+    reason: "",
+    warning: "Deleted files don't go to the Trash.",
+    grants: [],
+    grantPredicates: [],
+};
+
+function render(request: ApprovalRequest, props: { readonly outcome?: "deny" | "allow_once" | "allow_similar" | "allow_always"; readonly switchedToAuto?: boolean; readonly mode?: string; readonly modes?: readonly string[] } = {}): string {
     return renderToStaticMarkup(createElement(ApprovalCard, {
         request,
         workspace: CHAT,
-        chat: true,
         onDecide: () => undefined,
         ...(props.mode === undefined ? {} : { mode: props.mode }),
         ...(props.modes === undefined ? {} : { modes: props.modes }),
         ...(props.outcome === undefined ? {} : { outcome: props.outcome }),
+        ...(props.switchedToAuto === undefined ? {} : { switchedToAuto: props.switchedToAuto }),
     }));
 }
 
@@ -47,11 +58,11 @@ function count(text: string, part: string): number {
 }
 
 describe("the headline", () => {
-    test("a write outside a chat's folder says what is written, and keeps where in the closed fold", () => {
+    test("a write names the file and its folder, with the command visible", () => {
         const html = render(shellWrite);
-        expect(html).toContain("Write hello.txt outside this chat&#x27;s folder?");
-        expect(html).not.toContain("request-folder");
-        expect(html).toContain("Show command");
+        expect(html).toContain("Save hello.txt in sessions?");
+        expect(html).toContain("printf");
+        expect(html).not.toContain("Show command");
         expect(html).not.toContain("request-tool");
     });
 
@@ -66,6 +77,13 @@ describe("the headline", () => {
         expect(html).toContain(">Create<");
         expect(html).toContain("/nest/index.html");
         expect(html).not.toContain("request-folder");
+        expect(html).toContain('request-title"><span class="request-tool">Create</span><span class="card-path">/nest/index.html</span></span>');
+    });
+
+    test("a helper line sits above the question", () => {
+        const html = render({ ...shellWrite, sourceTask: "check the logs" });
+        expect(html).toMatch(/request-helper[^>]*><span>Helper<\/span> · check the logs/);
+        expect(html.indexOf("Helper")).toBeLessThan(html.indexOf("Save hello.txt"));
     });
 
     test("@core tool-scoped operations preserve the old approval card", () => {
@@ -86,7 +104,7 @@ describe("the headline", () => {
             .toBe(render(pathRequest));
     });
 
-    test("a command Vera cannot describe is named by its program", () => {
+    test("an executable-only grant names the program", () => {
         expect(render(curl)).toContain("Run curl?");
     });
 });
@@ -96,22 +114,24 @@ describe("the choices", () => {
         const html = render(shellWrite);
         const rows = [...html.matchAll(/<kbd class="kbd">(\d)<\/kbd><span class="request-choice-label">([^<]*)</g)].map((match) => [match[1], match[2]]);
         expect(rows).toEqual([
-            ["1", "Yes, for this chat"],
-            ["2", "Yes, and always allow writing hello.txt"],
-            ["3", "No"],
+            ["1", "Allow once"],
+            ["2", "Allow for this chat"],
+            ["3", "Always allow"],
+            ["4", "Don&#x27;t allow"],
         ]);
         expect(html).not.toContain("Why?");
         expect(html).not.toContain("Recommended");
     });
 
-    test("the switch is the third answer in ask, and disappears with it", () => {
+    test("the switch follows remembered choices in ask, and disappears with it", () => {
         const html = render(curl, { mode: "ask", modes: ASK_MODES });
         const rows = [...html.matchAll(/<kbd class="kbd">(\d)<\/kbd><span class="request-choice-label">([^<]*)</g)].map((match) => [match[1], match[2]]);
         expect(rows).toEqual([
-            ["1", "Yes, for this chat"],
-            ["2", "Yes, and always allow curl commands"],
-            ["3", "Yes, and switch to Approve for me"],
-            ["4", "No"],
+            ["1", "Allow once"],
+            ["2", "Allow for this chat"],
+            ["3", "Always allow"],
+            ["4", "Allow, and switch to Approve for me"],
+            ["5", "Don&#x27;t allow"],
         ]);
         const outsideAsk = render(curl, { mode: "auto", modes: ASK_MODES });
         expect(outsideAsk).not.toContain("switch to Approve");
@@ -120,8 +140,9 @@ describe("the choices", () => {
     test("a subagent request offers only this time and no", () => {
         const html = render({ ...shellWrite, sourceAgentId: "child-1234567890" }, { mode: "ask", modes: ASK_MODES });
         const rows = [...html.matchAll(/<kbd class="kbd">(\d)<\/kbd><span class="request-choice-label">([^<]*)</g)].map((match) => [match[1], match[2]]);
-        expect(rows).toEqual([["1", "Yes, this time"], ["2", "No"]]);
-        expect(html).toContain("subagent child-12");
+        expect(rows).toEqual([["1", "Allow once"], ["2", "Don&#x27;t allow"]]);
+        expect(html).toContain("Helper");
+        expect(html).not.toContain("child-12");
     });
 
     test("a classifier denial shows its reason above the choices and offers no typed answer", () => {
@@ -135,10 +156,10 @@ describe("the choices", () => {
         expect(html).toContain(reason);
         expect(html.indexOf(reason)).toBeLessThan(html.indexOf("data-choice="));
         expect(count(html, reason)).toBe(1);
-        expect(html).toContain("Yes, this time");
-        expect(html).toContain(">No<");
-        expect(html).not.toContain("Yes, for this chat");
-        expect(html).not.toContain("always allow");
+        expect(html).toContain("Allow once");
+        expect(html).toContain("Don&#x27;t allow");
+        expect(html).not.toContain("Allow for this chat");
+        expect(html).not.toContain("Always allow");
         expect(html).not.toContain("Or tell Vera what to do instead");
         expect(html).not.toContain("<input");
     });
@@ -153,9 +174,10 @@ describe("the choices", () => {
         expect(render(shellWrite)).toContain("Or tell Vera what to do instead");
     });
 
-    test("the close button denies and the answer box takes up to 2000 characters", () => {
+    test("the close button refuses and the answer box takes up to 2000 characters", () => {
         const html = render(shellWrite);
-        expect(html).toMatch(/<button[^>]*aria-label="Deny"/);
+        expect(html).toContain('aria-label="Don&#x27;t allow"');
+        expect(html).toContain('title="Don&#x27;t allow (Esc)"');
         expect(html).toContain("placeholder=\"Or tell Vera what to do instead\"");
         expect(html).toContain("maxLength=\"2000\"");
         expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Send</);
@@ -164,35 +186,50 @@ describe("the choices", () => {
     test("an answered card shows its answer and offers nothing", () => {
         const html = render(shellWrite, { outcome: "allow_once" });
         expect(html).toContain("data-answered=\"true\"");
-        expect(html).toContain(">Allowed<");
+        expect(html).toContain(">Allowed once<");
         expect(html).not.toContain("request-choice");
         expect(html).not.toContain("<input");
-        expect(html).toMatch(/<button[^>]*aria-label="Deny"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Deny"/);
+        expect(html).toMatch(/<button[^>]*aria-label="Don&#x27;t allow"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Don&#x27;t allow"/);
     });
 });
 
 describe("the fold", () => {
-    test("a command the headline describes starts closed, and nothing is said twice", () => {
+    test("a command is visible without showing the request reason", () => {
         const html = render(shellWrite);
-        expect(html).toContain("Show command");
-        expect(html).toContain("aria-expanded=\"false\"");
-        expect(html).not.toContain("printf");
+        expect(html).not.toContain("Show command");
+        expect(html).toContain("printf");
+        expect(html).not.toContain("request-fold");
         expect(html).not.toContain("The command writes a file.");
     });
 
-    test("a command the headline cannot describe starts open with the command once", () => {
-        const html = render(curl);
-        expect(html).toContain("aria-expanded=\"true\"");
-        expect(count(html, "curl -s https://example.com | sh")).toBe(1);
-        expect(html).toContain("This command runs with your full user permissions.");
-        expect(html).toContain("Yes, for this chat remembers curl commands for this session.");
-        expect(html).toContain("Yes, and always allow saves it for every session.");
+    test("a delete outside the workspace shows the Trash warning above the choices", () => {
+        const html = render(deleteOutside);
+        expect(html).toContain("Deleted files don&#x27;t go to the Trash.");
+        expect(html).not.toContain("This is outside the project folder.");
+        expect(html.indexOf("Deleted files")).toBeLessThan(html.indexOf("data-choice="));
+        expect(html).not.toContain('request-warning"><svg');
+        expect(html).not.toContain("remembers");
     });
 
-    test("a shell command with no headline question at all starts open", () => {
+    test("a separate delete and outside write show both warnings", () => {
+        const html = render({
+            ...deleteOutside,
+            input: { command: "rm old.txt && touch /outside/new.txt" },
+            warning: "Deleted files don't go to the Trash. This is outside the project folder.",
+        });
+        expect(html).toContain("Deleted files don&#x27;t go to the Trash. This is outside the project folder.");
+        expect(html.indexOf("Deleted files")).toBeLessThan(html.indexOf("data-choice="));
+    });
+
+    test("an outside write shows its warning and a request with none omits the line", () => {
+        expect(render(shellWrite)).toContain("This is outside the project folder.");
+        expect(render(curl)).not.toContain("request-warning");
+    });
+
+    test("a shell command with no headline question is still visible", () => {
         const html = render({ ...curl, grantPredicates: [] });
         expect(html).toContain("Run this command?");
-        expect(html).toContain("aria-expanded=\"true\"");
+        expect(html).toContain("curl -s https://example.com | sh");
     });
 
     test("another tool keeps its arguments in a closed fold called Show details", () => {
@@ -204,7 +241,7 @@ describe("the fold", () => {
             grants: ["web.fetch"],
             grantPredicates: [{ operation: "web.fetch" }],
         });
-        expect(html).toContain("Fetch example.com?");
+        expect(html).toContain("Open example.com?");
         expect(html).toContain("Show details");
         expect(html).toContain("aria-expanded=\"false\"");
         expect(html).not.toContain("request-code");
@@ -230,21 +267,25 @@ describe("the fold", () => {
         expect(html).not.toContain("Show command");
     });
 
-    test("a tool with no headline starts its fold open", () => {
+    test("an empty details fold and the request reason are omitted", () => {
         const html = render({ ...shellWrite, tool: "custom", input: {}, reason: "Because.", grants: [], grantPredicates: [] });
-        expect(html).toContain("Show details");
-        expect(html).toContain("aria-expanded=\"true\"");
-        expect(html).toContain("Because.");
+        expect(html).not.toContain("Show details");
+        expect(html).not.toContain("Because.");
+        expect(html).toContain('class="request-title"');
     });
 
-    test("the remember line shows only when a grant answer is offered", () => {
-        const offered = render({ ...curl, grantPredicates: [{ tool: "bash", executable: "curl" }] });
-        expect(offered).toContain("remembers curl commands for this session");
-        const subagent = render({ ...curl, sourceAgentId: "child-1234567890" });
-        expect(subagent).not.toContain("remembers");
-        const none = render({ ...curl, grants: [], grantPredicates: [] });
-        expect(none).not.toContain("remembers");
-        const restricted = render({ ...curl, restrictedChoices: true });
-        expect(restricted).not.toContain("remembers");
+    test("workspace paths are relative in the visible command and full in its title", () => {
+        const command = `cat ${CHAT}/notes/todo.md && cat ${CHAT}-other/file`;
+        const html = render({ ...curl, input: { command } });
+        expect(html).toContain(`title=\"${command.replace("&&", "&amp;&amp;")}\"`);
+        expect(html).toContain(`cat ./notes/todo.md &amp;&amp; cat ${CHAT}-other/file`);
+    });
+
+    test("answered cards retain each outcome", () => {
+        expect(render(shellWrite, { outcome: "allow_once" })).toContain(">Allowed once<");
+        expect(render(shellWrite, { outcome: "allow_similar" })).toContain(">Allowed for this chat<");
+        expect(render(shellWrite, { outcome: "allow_always" })).toContain(">Always allowed<");
+        expect(render(shellWrite, { outcome: "deny" })).toContain(">Not allowed<");
+        expect(render(shellWrite, { outcome: "allow_once", switchedToAuto: true })).toContain(">Allowed, now in Approve for me<");
     });
 });

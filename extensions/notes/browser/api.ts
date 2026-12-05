@@ -1,7 +1,4 @@
 import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
-import type { ImportFiles } from "./import-files.ts";
-
-
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {
@@ -39,33 +36,6 @@ export interface NoteContent {
     readonly text: string;
 }
 
-export type LinkResolution =
-    | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly rev: number; readonly block_id: string | null; readonly paragraph: number | null; readonly text: string }
-    | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number | null }
-    | { readonly status: "missing" }
-    | { readonly status: "ambiguous" };
-
-export interface BacklinkCursor {
-    readonly updated_at: number;
-    readonly id: string;
-    readonly paragraph: number;
-}
-
-export interface Backlink {
-    readonly id: string;
-    readonly title: string;
-    readonly paragraph: number;
-    readonly block_id: string | null;
-    readonly rev: number;
-    readonly text: string;
-    readonly updated_at: number;
-}
-
-export interface BacklinkPage {
-    readonly backlinks: readonly Backlink[];
-    readonly next_cursor: BacklinkCursor | null;
-}
-
 function wireUpdates(updates?: readonly NoteConflictUpdate[]) {
     return updates?.map(update => ({ id: update.id, mine: update.mine, fold_ids: update.foldIds, defer_mine: update.deferMine }));
 }
@@ -75,23 +45,6 @@ export class NotesRequestError extends Error {
         super(code === "paragraph_changed" ? "The paragraph changed. Review the current text and try again." : code);
         this.name = "NotesRequestError";
     }
-}
-
-export interface UploadResult {
-    readonly note: { readonly id: string };
-    readonly result?: SaveNoteResult;
-    readonly warnings?: readonly string[];
-}
-
-export interface SaveEditor {
-    readonly id: string;
-    readonly seq: number;
-}
-
-export interface LeavingSave {
-    readonly base: { readonly length: number; readonly hash: string };
-    readonly change: NoteTextChange;
-    readonly inFlight?: { readonly seq: number; readonly change: NoteTextChange };
 }
 
 export interface EditorIdentity {
@@ -139,17 +92,10 @@ export class NotesApi {
         return this.request("rename", { id, title }, keepalive);
     }
 
-    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[], editor?: SaveEditor, signal?: AbortSignal): Promise<SaveNoteResult> {
+    save(id: string, baseRev: number, text: string, updates?: readonly NoteConflictUpdate[], signal?: AbortSignal): Promise<SaveNoteResult> {
         return this.request("save", {
-            id, base_rev: baseRev, text, editor,
+            id, base_rev: baseRev, text,
             conflict_updates: wireUpdates(updates),
-        }, true, signal, true);
-    }
-
-    saveLeaving(id: string, baseRev: number, leaving: LeavingSave, updates: readonly NoteConflictUpdate[], editor: SaveEditor, signal?: AbortSignal): Promise<SaveNoteResult> {
-        return this.request("save", {
-            id, base_rev: baseRev, base: leaving.base, change: leaving.change,
-            in_flight: leaving.inFlight, editor, conflict_updates: wireUpdates(updates),
         }, true, signal, true);
     }
 
@@ -159,14 +105,6 @@ export class NotesApi {
 
     resolve(conflict: number, choice: ConflictChoice, text?: string): Promise<ResolveConflictResult> {
         return this.request("resolve", { conflict, choice, text });
-    }
-
-    resolveLink(target: string, signal?: AbortSignal): Promise<LinkResolution> {
-        return this.request("resolve-link", { target }, false, signal);
-    }
-
-    backlinks(id: string, cursor: BacklinkCursor | null, signal?: AbortSignal): Promise<BacklinkPage> {
-        return this.request("backlinks", { id, cursor, limit: 50 }, false, signal);
     }
 
     brokenLinks(id: string, after: BrokenLinkCursor | null, limit = 50): Promise<BrokenLinkPage> {
@@ -187,42 +125,6 @@ export class NotesApi {
 
     editorUrl(id: string): string {
         return `${this.prefix}editor?${new URLSearchParams({ note: id })}`;
-    }
-
-    exportUrl(id: string): string {
-        return `${this.prefix}export?${new URLSearchParams({ doc: id })}`;
-    }
-
-    async checkExport(id: string): Promise<void> {
-        const response = await fetch(`${this.exportUrl(id)}&check=1`);
-        await this.check(response);
-    }
-
-    async upload(files: ImportFiles, target?: { readonly doc: string; readonly baseRev: number }): Promise<UploadResult> {
-        const started = await this.request<{ uploadId: string }>("upload-start", {
-            ...target,
-            name: files.name,
-            sourcePath: files.sourcePath,
-            textSize: files.textSize,
-            images: files.images.map(({ path, file }) => ({ path, name: file.name, size: file.size })),
-        });
-        let finished = false;
-        try {
-            for (const { path, file } of files.images) {
-                const query = new URLSearchParams({ upload: started.uploadId, path });
-                const response = await fetch(`${this.prefix}upload-image?${query}`, {
-                    method: "POST",
-                    headers: { "content-type": "application/octet-stream" },
-                    body: file,
-                });
-                await this.check(response);
-            }
-            const result = await this.request<UploadResult>("upload-finish", { uploadId: started.uploadId, text: files.text });
-            finished = true;
-            return result;
-        } finally {
-            if (!finished) await this.request("upload-abort", { uploadId: started.uploadId }).catch(() => {});
-        }
     }
 
     async editors(): Promise<readonly EditorPage[]> {
@@ -290,7 +192,6 @@ export class NotesApi {
     private async request<T>(name: string, body: object, keepalive = false, signal?: AbortSignal, liveOrSave = false): Promise<T> {
         const serialized = JSON.stringify(body);
         const fits = !keepalive || new TextEncoder().encode(serialized).byteLength <= 64 * 1024;
-        if (keepalive && !fits && "change" in body) console.warn("Notes save exceeds the 64 KiB keepalive limit; sending an ordinary request.");
         const init: RequestInit = {
             method: "POST",
             headers: { "content-type": "application/json" },

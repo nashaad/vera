@@ -1091,6 +1091,7 @@ export async function relayChildToolApproval(_reg: AgentRegistry, parent: Regist
                 ...(update.request.chat === true ? { chat: true as const } : {}),
                 ...(signal === undefined ? {} : { signal }),
             },
+            update.request.warning,
         );
         return result?.behavior === "allow" ? "allow_once" : "deny";
     }

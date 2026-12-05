@@ -28,8 +28,12 @@ test("@core reachability follows roots and dependencies and reports cycles", () 
             writeFileSync(target, content);
         };
         put("extensions/crow/vera.extension.json", JSON.stringify({ entrypoint: "extension.ts", contributes: { pages: [{ server: "server.ts", browser: "browser.ts" }] } }));
-        put("extensions/crow/extension.ts", 'import type { Bird } from "./types"; export type { Bird }; import("./dynamic"); import "parrot-private/src/private.ts"; import "./build";');
+        put("extensions/crow/extension.ts", 'import type { Bird } from "./types"; import type { Legacy } from "./type-only-runtime"; export type { Bird, Legacy }; export type { Other } from "./type-export-runtime"; type Ref = import("./type-expression-runtime").Ref; import { type Mixed, value } from "./mixed"; void value; import("./dynamic"); import "parrot-private/src/private.ts"; import "./build";');
         put("extensions/crow/types.ts", "export interface Bird {};");
+        put("extensions/crow/type-only-runtime.ts", "export interface Legacy {}; export const unused = 1;");
+        put("extensions/crow/type-export-runtime.ts", "export interface Other {}; export const unused = 2;");
+        put("extensions/crow/type-expression-runtime.ts", "export interface Ref {}; export const unused = 3;");
+        put("extensions/crow/mixed.ts", "export interface Mixed {}; export const value = 1;");
         put("extensions/crow/dynamic.ts", 'export * from "../../packages/parrot/src/shared";');
         put("extensions/crow/server.ts", "export {};");
         put("extensions/crow/browser.ts", "export {};");
@@ -54,7 +58,11 @@ test("@core reachability follows roots and dependencies and reports cycles", () 
         put("packages/parrot/src/dead.css", "body { color: red; }");
         const result = checkReachability(root, { "extensions/crow/missing.ts": "Missing file." });
         expect(result.errors).toEqual([]);
-        expect(result.unreachable).toEqual(["extensions/crow/a.ts", "extensions/crow/b.ts", "extensions/crow/dead-build.ts", "extensions/crow/dead-bundle.ts", "packages/parrot/src/dead.css"]);
+        expect(result.unreachable).toEqual([
+            "extensions/crow/a.ts", "extensions/crow/b.ts", "extensions/crow/dead-build.ts", "extensions/crow/dead-bundle.ts",
+            "extensions/crow/type-export-runtime.ts", "extensions/crow/type-expression-runtime.ts", "extensions/crow/type-only-runtime.ts",
+            "packages/parrot/src/dead.css",
+        ]);
         expect(result.staleAllowlist).toEqual(["extensions/crow/missing.ts"]);
         expect(result.roots).toContain("extensions/crow/dev-bundle.ts");
         expect(result.roots).toContain("extensions/crow/esbuild-bundle.ts");

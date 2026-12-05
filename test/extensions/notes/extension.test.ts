@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activate } from "../../../extensions/notes/extension.ts";
 import { parseEndpoint } from "../../../extensions/notes/process-wire.ts";
+import { NOTES_REQUESTS } from "../../../extensions/notes/request-names.ts";
+import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import { includedExtensions } from "../../../src/extensions/included.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
@@ -67,23 +69,24 @@ test("the host registry activates the included extension in its own storage", as
 test("all Notes request names remain registered and routable", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-routes-"));
     const extension = activateAt(root);
+    const runtime = openNotes(root);
     const names = [
-        "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
-        "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
+        "image-lookup", "export-meta", "export-chunk", "export-close",
         "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "resolve-link",
         "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
         "conflicts", "resolve", "endpoint",
     ];
     try {
         expect([...extension.handlers.keys()]).toEqual(names);
-        for (const name of names) {
+        for (const name of NOTES_REQUESTS) {
             try {
-                await extension.handlers.get(name)!({}, context);
+                await runtime.handle(name, {}, context);
             } catch (error) {
                 expect(error).not.toBeInstanceOf(TypeError);
             }
         }
     } finally {
+        runtime.dispose();
         await extension.dispose();
         rmSync(root, { recursive: true, force: true });
     }

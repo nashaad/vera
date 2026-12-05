@@ -4,34 +4,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesApi, NotesApiError, NotesRequestError } from "../../../extensions/notes/browser/api.ts";
-import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
+import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
-import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
-import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
 test("@core Notes routes classify real store refusals across the page boundary", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-refusal-"));
-    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
-    let dispose: (() => void | Promise<void>) | undefined;
     const signal = AbortSignal.timeout(30_000);
-    const origin = { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } as const;
-    activate({
-        storage: { profile: root, machine: root },
-        onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
-    } as never);
-    const stopPage = activatePage({
-        storage: { profile: root, machine: root },
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, payload: JsonValue) => {
-            const result = await handlers.get(name)!(payload, { signal, origin });
-            return JSON.parse(JSON.stringify(result)) as JsonValue;
-        } },
-    } as never);
+    let stopRuntime: (() => void) | undefined;
+    let stopHost: (() => void) | undefined;
+    let stopPage: (() => Promise<void>) | undefined;
     async function post(name: string, payload: unknown): Promise<Response> {
         const request = new Request(`http://localhost/${name}`, { method: "POST", body: JSON.stringify(payload) });
         return await routes.get(name)!(request, new URL(request.url));
@@ -43,6 +28,15 @@ test("@core Notes routes classify real store refusals across the page boundary",
         expect(response.headers.get("cache-control")).toBe("no-store");
     }
     try {
+        const runtime = openNotes(root);
+        stopRuntime = () => runtime.dispose();
+        const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
+        stopHost = () => host.dispose();
+        stopPage = activatePage({
+            storage: { profile: root, machine: root },
+            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            host,
+        } as never);
         await check("head", { id: 42 }, 400, "invalid id");
         await check("read", { id: "absent" }, 404, "Notes request failed.");
         await check("rename", { id: "absent", title: "Lost" }, 404, "note not found");
@@ -52,35 +46,14 @@ test("@core Notes routes classify real store refusals across the page boundary",
         await check("save", { id: created.id, base_rev: 4, text: "South" }, 409, "invalid base revision");
         await check("create", { title: "Large", text: "x".repeat(1024 * 1024 + 1) }, 413,
             "note text exceeds the 1 MiB limit (1048576 bytes)");
-        await check("upload-start", { name: "map.md", sourcePath: "map.md", textSize: 0, images: [], doc: created.id, baseRev: 9 }, 409,
-            "This note changed. Upload again.");
-        await check("upload-start", { name: "map.md", sourcePath: "map.md", textSize: 1024 * 1024 + 1, images: [] }, 413,
-            "Note text exceeds 1 MiB or has an invalid size.");
-        const upload = await (await post("upload-start", {
-            name: "map.md", sourcePath: "map.md", textSize: 0, images: [{ path: "bad.png", name: "bad.png", size: 3 }],
-        })).json() as { uploadId: string };
-        const badImage = new Request(`http://localhost/upload-image?upload=${upload.uploadId}&path=bad.png`, {
-            method: "POST", body: "bad",
-        });
-        const rejectedImage = await routes.get("upload-image")!(badImage, new URL(badImage.url));
-        expect(rejectedImage.status).toBe(400);
-        expect(await rejectedImage.json()).toEqual({ error: "The image content is invalid." });
         const missingImage = new Request(`http://localhost/image?doc=${created.id}&path=missing.png`);
         const image = await routes.get("image")!(missingImage, new URL(missingImage.url));
         expect(image.status).toBe(404);
         expect(await image.json()).toEqual({ error: "Notes request failed." });
-        const missingExport = new Request("http://localhost/export?doc=absent");
-        const exported = await routes.get("export")!(missingExport, new URL(missingExport.url));
-        expect(exported.status).toBe(404);
-        expect(await exported.json()).toEqual({ error: "Notes request failed." });
         const malformed = new Request("http://localhost/head", { method: "POST", body: "{" });
         const invalidJson = await routes.get("head")!(malformed, new URL(malformed.url));
         expect(invalidJson.status).toBe(400);
         expect((await invalidJson.json() as { error: string }).error).toBeTruthy();
-        const malformedUpload = new Request("http://localhost/upload-start", { method: "POST", body: "{" });
-        const invalidUpload = await routes.get("upload-start")!(malformedUpload, new URL(malformedUpload.url));
-        expect(invalidUpload.status).toBe(400);
-        expect(await invalidUpload.json()).toEqual({ error: "Notes request failed." });
 
         const brokenBody = new ReadableStream<Uint8Array>({
             start(controller) { controller.error(new Error("body stream failed")); },
@@ -92,7 +65,7 @@ test("@core Notes routes classify real store refusals across the page boundary",
 
         const external = { signal, origin: { kind: "annex-page-server" } as const, caller: "acme.editor" };
         try {
-            await handlers.get("rename")!({ id: "absent", title: "Lost" }, external);
+            await runtime.handle("rename", { id: "absent", title: "Lost" }, external);
             throw new Error("expected missing note");
         } catch (error) {
             expect(error).toBeInstanceOf(NotesRefusal);
@@ -102,6 +75,7 @@ test("@core Notes routes classify real store refusals across the page boundary",
         globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
             const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
             const url = new URL(request.url);
+            if (url.origin !== "http://localhost") return originalFetch(request);
             return await routes.get(url.pathname.slice(1))!(request, url);
         }) as typeof fetch;
         try {
@@ -124,34 +98,9 @@ test("@core Notes routes classify real store refusals across the page boundary",
             database.close();
         }
     } finally {
-        await stopPage();
-        await dispose?.();
+        await stopPage?.();
+        stopHost?.();
+        stopRuntime?.();
         rmSync(root, { recursive: true, force: true });
-    }
-});
-
-test("Notes routes hide internal failures and refuse invalid export information", async () => {
-    const routes = new Map<string, VeraAnnexRouteHandler>();
-    const stopPage = activatePage({
-        storage: { profile: "/unused", machine: "/unused" },
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: fakeNotesHost((name) => {
-            if (name === "image-upload-start") throw new SyntaxError("internal failure");
-            if (name === "export-meta") return { ready: false };
-            throw new Error("unexpected request");
-        }),
-    } as never);
-    try {
-        const upload = new Request("http://localhost/upload-start", { method: "POST", body: "{}" });
-        const failed = await routes.get("upload-start")!(upload, new URL(upload.url));
-        expect(failed.status).toBe(500);
-        expect(await failed.json()).toEqual({ error: "Notes request failed." });
-        expect(failed.headers.get("cache-control")).toBe("no-store");
-        const invalidExport = new Request("http://localhost/export?doc=crow&check=1");
-        const response = await routes.get("export")!(invalidExport, new URL(invalidExport.url));
-        expect(response.status).toBe(500);
-        expect(await response.json()).toEqual({ error: "Invalid note export information." });
-    } finally {
-        await stopPage();
     }
 });

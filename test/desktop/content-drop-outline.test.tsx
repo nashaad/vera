@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { TitleBar } from "../../clients/ui/src/components/TitleBar.tsx";
@@ -91,6 +90,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
             </RouterProvider>
         </WorkbenchContext.Provider>;
     }
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(rootNode as unknown as HTMLElement);
     const node = (selector: string): HTMLElement => {
         const found = rootNode.querySelector(selector);

@@ -26,12 +26,12 @@ async function approvalJourney(decision: "yes" | "no"): Promise<void> {
         tui.sendText("Write the crow's map.");
         tui.sendKey("Enter");
         const prompt = await tui.waitForVisiblePaneWhere(
-            (pane) => /\b\d+ No\b/.test(pane),
+            (pane) => /\b\d+ Don't allow\b/.test(pane),
             "the tool approval prompt",
         );
         expect(existsSync(markerPath)).toBe(false);
-        const noKey = prompt.match(/\b(\d+) No\b/)?.[1];
-        if (noKey === undefined) throw new Error("Approval prompt has no No answer");
+        const noKey = prompt.match(/\b(\d+) Don't allow\b/)?.[1];
+        if (noKey === undefined) throw new Error("Approval prompt has no Don't allow answer");
         tui.sendKey(decision === "yes" ? "1" : noKey);
         await tui.waitForVisiblePane(REPLY);
 

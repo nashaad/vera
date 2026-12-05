@@ -41,6 +41,40 @@ test("@core a ready host attaches and the host facts fill in from the polls", ()
     expect(toneOf(state)).toBe("success");
 });
 
+test("@core boot configuration warnings survive attachment and appear in the banner", () => {
+    const state = run(
+        event({ type: "boot_warning", detail: "host.workers: expected a number" }),
+        event({ type: "boot_warning", detail: "extensions[1]: path is missing" }),
+        event(READY),
+        { type: "identity", identity: { pid: 42, protocol_version: 7 } },
+        { type: "sessions", count: 3, rows: [] },
+    );
+    expect(bannerFor(state)).toMatchObject({ kind: "config", tone: "warning" });
+    expect(bannerFor(state)?.detail).toContain("host.workers");
+    expect(bannerFor(state)?.detail).toContain("extensions[1]");
+    expect(bannerFor(state)?.detail).toContain("vera doctor --config");
+    const reconnecting = reduceConnection(state, { type: "reconnecting" });
+    expect(reconnecting.configWarnings).toBeUndefined();
+});
+
+test("@core each desktop boot replaces warnings across repeated reconnects", () => {
+    let state = run(
+        event({ type: "phase", phase: "starting" }),
+        event({ type: "boot_warning", detail: "first error" }),
+        event(READY),
+    );
+    expect(bannerFor(state)?.detail).toContain("first error");
+    state = reduceConnection(state, event({ type: "phase", phase: "starting" }));
+    state = reduceConnection(state, event({ type: "boot_warning", detail: "second error" }));
+    state = reduceConnection(state, event(READY));
+    expect(bannerFor(state)?.detail).toContain("second error");
+    expect(bannerFor(state)?.detail).not.toContain("first error");
+    state = reduceConnection(state, event({ type: "phase", phase: "starting" }));
+    state = reduceConnection(state, event(READY));
+    expect(state.configWarnings).toBeUndefined();
+    expect(bannerFor(state)).toBeUndefined();
+});
+
 test("@core losing the host drops live facts, keeps the last known build and home, and offers Reconnect", () => {
     const state = run(
         event(READY),

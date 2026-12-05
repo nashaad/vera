@@ -35,7 +35,7 @@ def run(page, url, name, block, side):
             assert page.locator(".notes-table").is_visible(), "Typing below the table exposed its source"
     page.keyboard.press("ArrowLeft")
     page.keyboard.type("X")
-    page.get_by_role("button", name="Save", exact=True).click()
+    page.keyboard.press("Meta+s")
     page.get_by_text("Saved", exact=True).wait_for()
     lines[target] = "nortXh"
     actual = state()["text"]
@@ -49,6 +49,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         browser = driver.chromium.launch(channel="chrome")
         for width in [460, 1080]:
             page = browser.new_page(viewport={"width": width, "height": 710})
+            page.add_init_script("localStorage.setItem('notes.autosave', '0')")
             page.set_default_timeout(4000)
             for name, block in blocks.items():
                 for side in ["before", "after"]:

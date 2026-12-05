@@ -53,10 +53,10 @@ test("@core desktop session and chat panes preserve a denied review from the hos
         }));
         expect(html).toContain(approvalReviewText(review));
         expect(html).toContain("The classifier, crow/reviewer, denied this. High risk: The action is unsafe.");
-        expect(html).toContain("Yes, this time");
-        expect(html).toContain(">No<");
-        expect(html).not.toContain("Yes, for this chat");
-        expect(html).not.toContain("always allow");
+        expect(html).toContain("Allow once");
+        expect(html).toContain("Don&#x27;t allow");
+        expect(html).not.toContain("Allow for this chat");
+        expect(html).not.toContain("Always allow");
         expect(html).not.toContain("switch to Approve");
         expect(html).not.toContain("<input");
 

@@ -116,14 +116,14 @@ test("a denied classifier action can be approved once and persists as a normal r
         session.sendText("run the routine command");
         session.sendKey("Enter");
 
-        const pane = await session.waitForVisiblePane("1 Yes, this time");
+        const pane = await session.waitForVisiblePane("1 Allow once");
         expect(pane.replaceAll("┃", " ").replaceAll(/\s+/g, " ")).toContain(
             "Scuttles the ship, which the user never asked for.",
         );
-        expect(pane).toContain("2 No");
+        expect(pane).toContain("2 Don't allow");
         expect(pane).not.toContain("3 ");
         expect(pane).not.toContain("Tab to tell Vera what to do instead");
-        expect(pane).not.toContain("always allow");
+        expect(pane).not.toContain("Always allow");
 
         session.sendKey("1");
         const completed = await session.waitForVisiblePane("AUTO REVIEW COMPLETED");
@@ -167,11 +167,11 @@ test("a denied classifier action refused by the user persists its denial", async
         session.sendText("run the routine command");
         session.sendKey("Enter");
 
-        const pane = await session.waitForVisiblePane("1 Yes, this time");
+        const pane = await session.waitForVisiblePane("1 Allow once");
         expect(pane.replaceAll("┃", " ").replaceAll(/\s+/g, " ")).toContain(
             "Scuttles the ship, which the user never asked for.",
         );
-        expect(pane).toContain("2 No");
+        expect(pane).toContain("2 Don't allow");
         expect(pane).not.toContain("3 ");
         expect(pane).not.toContain("Tab to tell Vera what to do instead");
 
@@ -216,7 +216,7 @@ test("a classifier timeout asks the user and keeps the turn going", async () => 
         session.sendText("run the routine command");
         session.sendKey("Enter");
 
-        pane = await session.waitForVisiblePane("1 Yes, for this chat");
+        pane = await session.waitForVisiblePane("1 Allow once");
         const flat = pane
             .split("\n")
             .map((line) => line.replace(/^┃\s?/, "").trim())
@@ -268,7 +268,7 @@ test("approval actions stay visible above long details", async () => {
     let pane = "";
 
     try {
-        pane = await session.waitForVisiblePane("1 Yes, this time");
+        pane = await session.waitForVisiblePane("1 Allow once");
         expect(pane).toContain("$ grep");
         expect(pane).not.toContain("approval required ·");
         expect(pane).not.toContain("gpt-5.6-sol");
@@ -283,7 +283,7 @@ test("approval actions stay visible above long details", async () => {
                 && !current.includes("$ grep"),
             "scrolled approval actions",
         );
-        expect(pane).toContain("1 Yes, this time");
+        expect(pane).toContain("1 Allow once");
         expect(pane).not.toContain("$ grep");
     } finally {
         await session.close();
@@ -322,7 +322,7 @@ test("approval Tab and Ctrl+R work in the list and typed answer", async () => {
     }
 }, 15_000);
 
-test("answer 3 sends the allow, then the session mode change", async () => {
+test("answer 4 sends the allow, then the session mode change", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-switch-approval-"));
     const session = await startTuiTestSession({
         home,
@@ -332,12 +332,13 @@ test("answer 3 sends the allow, then the session mode change", async () => {
     });
 
     try {
-        const pane = await session.waitForVisiblePane("Yes, and switch to Approve for me");
-        expect(pane).toContain("1 Yes, for this chat");
-        expect(pane).toContain("2 Yes, and always allow grep commands");
-        expect(pane).toContain("4 No");
+        const pane = await session.waitForVisiblePane("Allow, and switch to Approve for me");
+        expect(pane).toContain("1 Allow once");
+        expect(pane).toContain("2 Allow for this chat");
+        expect(pane).toContain("3 Always allow");
+        expect(pane).toContain("5 Don't allow");
 
-        session.sendKey("3");
+        session.sendKey("4");
         await session.waitForVisiblePane("RESPONSE AFTER APPROVAL");
 
         const sent = readFileSync(join(home, "sent.jsonl"), "utf8")
@@ -387,7 +388,7 @@ test("an extension modal cannot intercept a native approval answer", async () =>
     });
 
     try {
-        await session.waitForVisiblePane("1 Yes, this time");
+        await session.waitForVisiblePane("1 Allow once");
         for (let attempt = 0; attempt < 100; attempt += 1) {
             if (existsSync(mountedPath)) break;
             await Bun.sleep(10);
@@ -416,10 +417,10 @@ test("child approval shows only exact allow and deny", async () => {
     try {
         pane = await session.waitForVisiblePane("Requested by agent 5a5d7460");
         expect(pane).toContain("Task: Write the child approval marker");
-        expect(pane).toContain("1 Yes, this time");
-        expect(pane).toContain("2 No");
-        expect(pane).not.toContain("Yes, for this chat");
-        expect(pane).not.toContain("always allow");
+        expect(pane).toContain("1 Allow once");
+        expect(pane).toContain("2 Don't allow");
+        expect(pane).not.toContain("Allow for this chat");
+        expect(pane).not.toContain("Always allow");
         expect(pane).not.toContain("switch to Approve");
         expect(pane).not.toContain("to tell Vera");
         expect(pane).not.toContain("this chat");

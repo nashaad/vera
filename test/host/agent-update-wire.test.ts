@@ -1111,7 +1111,7 @@ test("host wire validates semantic session grants on approvals", () => {
                 input: { command: "git push origin main" },
             },
             reason: "This command may access the network.",
-            warning: "This command runs with your full user permissions.",
+            warning: "",
             permissionGrants: [{
                 kind: "action",
                 when: { operation: "git.push" },

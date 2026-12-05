@@ -168,6 +168,9 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         request: SandboxCommandRequest,
     ): Promise<SandboxPreparation> {
         const config = this.options.config();
+        if (config.recovery_block_commands === true) {
+            return { refusal: "Command execution is restricted until the sandbox setting in config.json is repaired." };
+        }
         if (!config.enabled) return NO_SANDBOX_PREPARATION;
         const commandId = commandIdFor(request);
         if (request.approvalMode === "full_access") {
