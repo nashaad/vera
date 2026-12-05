@@ -109,7 +109,7 @@ test("@core content drop reducer swaps inactive tab and preserves focus and hist
     expect(moved.focus).toEqual({ tab: "usage" });
     expect(moved.router.history.slice(0, -1)).toEqual(state.router.history.slice(0, -1));
     expect(moved.router.history).toHaveLength(state.router.history.length);
-    expect(currentRoute(moved.router)).toEqual({ kind: "extension", path: "/usage", title: USAGE });
+    expect(currentRoute(moved.router)).toEqual({ kind: "extension", path: "/usage", title: USAGE, tab: "usage" });
 });
 
 test("@core content drop moves an existing session without discarding a migrated duplicate", () => {

@@ -88,7 +88,7 @@ test("folder paths, tree entries, folder moves and title filters persist in the 
         expect(store.library({ action: "path", folder: charts.id })).toMatchObject([{ title: "Projects" }, { title: "Charts" }]);
         expect(store.library({ action: "folders", folder: reef.id })).toEqual([]);
         expect(store.library({ action: "entries", folder: reef.id })).toMatchObject([{ title: "Drift log", kind: "note" }]);
-        expect(store.library({ action: "pins" })).toEqual([{ id: reef.id, title: "projects", kind: "folder", value: reef.id }]);
+        expect(store.library({ action: "pins" })).toEqual([{ id: reef.id, title: "projects", kind: "folder", value: reef.id, snippet: "" }]);
         const found = store.discover({ title: "surv", paths: true });
         expect(found.notes.map((note) => [note.id, note.folder, note.path])).toEqual([[survey.id, charts.id, "Projects / Charts"]]);
         expect(store.discover({ query: "clay", title: "loose" }).notes).toEqual([]);
@@ -157,6 +157,26 @@ test("large and small folder listings page in the same order under every sort", 
                 }
             }
         }
+    } finally {
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("pins keep the order they were pinned in and carry the opening text of a note and the introduction of a folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "notes-pin-snippet-"));
+    const store = NotesStore.open(join(dir, "notes.db"));
+    try {
+        const long = store.create({ title: "Harbor", text: "Tide ".repeat(60), author: "person" });
+        const folder = store.library({ action: "createFolder", title: "Charts" }) as { id: string };
+        store.library({ action: "intro", folder: folder.id, value: "Survey charts for the reef." });
+        store.library({ action: "pin", id: long.id, kind: "note", title: "Harbor", value: long.id });
+        store.library({ action: "pin", id: folder.id, kind: "folder", title: "Charts", value: folder.id });
+        store.library({ action: "pin", id: "q", kind: "search", title: "Query", value: "{}" });
+        store.library({ action: "pin", id: long.id, kind: "note", title: "Harbor", value: long.id });
+        const pins = store.library({ action: "pins" }) as { title: string; snippet: string }[];
+        expect(pins.map((pin) => [pin.title, pin.snippet.length])).toEqual([["Harbor", 125], ["Charts", 27], ["Query", 0]]);
+        expect(pins[1]!.snippet).toBe("Survey charts for the reef.");
     } finally {
         store.close();
         rmSync(dir, { recursive: true, force: true });

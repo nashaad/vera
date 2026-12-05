@@ -248,4 +248,36 @@ describe("annex page context", () => {
         expect(posts.at(-1)?.data.closed).toBe(false);
         context.dispose();
     });
+
+    test("@core visits post to the desktop, and a visit before it connects replaces the opening entry", () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        context.desktop.recordVisit({ note: "n1" });
+        context.desktop.recordVisit({ note: "n2" });
+        expect(posts.filter((post) => post.data.kind === "visit")).toEqual([]);
+        send("hello", { token: "t1" });
+        expect(posts.filter((post) => post.data.kind === "visit").map((post) => post.data))
+            .toEqual([{ channel: "vera-pane-context-v1", kind: "visit", token: "t1", query: { note: "n2" }, replace: true }]);
+        context.desktop.recordVisit({ folder: "f1" });
+        context.desktop.recordVisit({});
+        context.desktop.recordVisit({ note: "n3" }, { replace: true });
+        context.desktop.recordVisit({ bad: 1 } as unknown as Record<string, string>);
+        expect(posts.filter((post) => post.data.kind === "visit").slice(1).map((post) => [post.data.query, post.data.replace]))
+            .toEqual([[{ folder: "f1" }, false], [{}, false], [{ note: "n3" }, true]]);
+        context.dispose();
+    });
+
+    test("@core a show from Back or Forward reaches the open handler marked as history", async () => {
+        const { posts, target, send } = frame();
+        const context = setupDesktopPageContext(target);
+        const requests: [Record<string, string>, boolean][] = [];
+        context.desktop.setOpenHandler((query, request) => { requests.push([query, request.history]); return true; });
+        send("hello", { token: "t1" });
+        send("show", { token: "t1", id: "s1", query: { note: "n1" } });
+        send("show", { token: "t1", id: "s2", query: { folder: "f1" }, history: true });
+        await flush();
+        expect(requests).toEqual([[{ note: "n1" }, false], [{ folder: "f1" }, true]]);
+        expect(posts.filter((post) => post.data.kind === "show-result").map((post) => post.data.shown)).toEqual([true, true]);
+        context.dispose();
+    });
 });

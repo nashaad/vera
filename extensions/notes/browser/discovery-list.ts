@@ -71,6 +71,7 @@ export class ResultList {
         const start = view.page * PAGE_SIZE;
         this.count.textContent = view.notes ? `${start + 1}–${start + view.notes}` : "0";
         this.setPagers(view.page > 0, view.hasNext);
+        this.paging.hidden = view.page === 0 && !view.hasNext;
     }
 
     refuse(message: string): void {
@@ -83,6 +84,7 @@ export class ResultList {
         this.element.replaceChildren(...(notice ? [notice] : []));
         this.count.textContent = "";
         this.setPagers(false, false);
+        this.paging.hidden = true;
     }
 
     stopLoading(): void {

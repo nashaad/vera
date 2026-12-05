@@ -3,7 +3,9 @@ import type {
     VeraAnnexContextProvider,
     VeraAnnexDesktopContext,
     VeraAnnexOpenHandler,
+    VeraAnnexOpenQuery,
     VeraAnnexSearchRequest,
+    VeraAnnexVisitOptions,
 } from "../../../src/sdk/annex-page-context.ts";
 
 export class FakeDesktop implements VeraAnnexDesktopContext {
@@ -11,6 +13,7 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
     providerCalls = 0;
     readonly drafts: string[] = [];
     readonly searches: VeraAnnexSearchRequest[] = [];
+    readonly visits: { readonly query: VeraAnnexOpenQuery; readonly replace: boolean }[] = [];
     openHandler: VeraAnnexOpenHandler | undefined;
     closeTabHandler: VeraAnnexCloseTabHandler | undefined;
     private available = false;
@@ -53,6 +56,10 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
 
     setCloseTabHandler(handler: VeraAnnexCloseTabHandler | undefined): void {
         this.closeTabHandler = handler;
+    }
+
+    recordVisit(query: VeraAnnexOpenQuery, options?: VeraAnnexVisitOptions): void {
+        this.visits.push({ query, replace: options?.replace === true });
     }
 
     openSearch(request: VeraAnnexSearchRequest): boolean {

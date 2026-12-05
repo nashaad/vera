@@ -779,6 +779,19 @@ focus. The handler returns `true`, or a promise of it, when it closed one of the
 page's tabs; `false` or a throw lets the desktop close its own tab as usual, and
 no answer within 10 seconds closes nothing. Pass `undefined` to unregister.
 
+`context.desktop.setOpenHandler(handler)` receives the query of an `openPage`
+or a search result aimed at the page, and returns `true`, or a promise of it,
+when it showed what was asked. Its second argument is `{ history }`: `true`
+when Back or Forward returns to a place the page recorded, which the page
+shows in its current view.
+
+`context.desktop.recordVisit(query, { replace })` adds the place the page now
+shows to the desktop's Back and Forward, named by the query its open handler
+takes. The query has the same limits as `openPage`. Recording the place
+already current adds nothing. `replace: true` updates the current entry
+instead, as when the page restores where it was on start; a visit recorded
+before the desktop connects always replaces.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 

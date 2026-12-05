@@ -65,7 +65,7 @@ test("@core the real layout controller restores a durable center before the stor
     });
     expect(controller?.loaded).toBe(true);
     expect(controller?.workbench.layout.panes.center).toEqual(saved.panes.center);
-    expect(route).toEqual({ kind: "extension", path: "/usage", title: "/usage" });
+    expect(route).toMatchObject({ kind: "extension", path: "/usage", title: "/usage" });
     expect(browser.sessionStorage.getItem(SESSION_ROUTE_STORAGE_KEY)).toBeNull();
     expect(writes).toEqual([]);
 });

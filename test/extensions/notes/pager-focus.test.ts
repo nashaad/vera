@@ -45,3 +45,27 @@ test("list pager retains focus across pages and failures, and leaves moved focus
         expect(document.activeElement).toBe(search);
     } finally { stop(); globalThis.fetch = originalFetch; restore(); }
 });
+
+test("list pager hides when every note fits on one page", async () => {
+    const restore = installDOM();
+    const originalFetch = globalThis.fetch;
+    let more = false;
+    globalThis.fetch = (async (input: unknown) => {
+        if (String(input).endsWith("/library")) return Response.json([]);
+        return Response.json({ notes: [], sort: "relevance", nextOffset: more ? 50 : null });
+    }) as typeof fetch;
+    const root = document.createElement("div"); document.body.append(root);
+    const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
+    try {
+        await tick();
+        const paging = root.querySelector<HTMLElement>(".notes-paging")!;
+        expect(paging.hidden).toBe(true);
+        stop();
+        more = true;
+        const again = document.createElement("div"); document.body.append(again);
+        const stopAgain = mount(again, { api: "http://localhost/", desktop: new FakeDesktop() });
+        await tick();
+        expect(again.querySelector<HTMLElement>(".notes-paging")!.hidden).toBe(false);
+        stopAgain();
+    } finally { globalThis.fetch = originalFetch; restore(); }
+});

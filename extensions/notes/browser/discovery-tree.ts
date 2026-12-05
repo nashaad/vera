@@ -1,9 +1,10 @@
 import type { NotesApi } from "./api.ts";
 import type { ContextMenuItem } from "./context-menu.ts";
-import { button, select, text } from "./discovery-dom.ts";
+import { button, text } from "./discovery-dom.ts";
 import { PAGE_SIZE, type Entry, type FolderStep, type Pin, type Row, type TagCount } from "./discovery-types.ts";
 import { attachRowMenu } from "./row-menu.ts";
 import { attachNoteDrag, type NoteDragDesktop } from "./note-drag.ts";
+import { Segmented } from "./segmented.ts";
 
 type TreeMode = "folders" | "tags" | "pins";
 
@@ -24,15 +25,21 @@ export interface TreeHost {
     pin(pin: Pin): void;
     menu(row: Row, node: HTMLElement): readonly ContextMenuItem[];
     pinMenu(pin: Pin): readonly ContextMenuItem[];
+    home(): void;
     error(error: unknown): void;
 }
 
 const MAX_DEPTH = 2;
+const CLOCK = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>';
 
 export class Tree {
     readonly element = document.createElement("nav");
-    private readonly mode = select<TreeMode>("Navigation view", [["folders", "Folders"], ["tags", "Tags"], ["pins", "Pinned"]]);
+    private readonly mode = new Segmented<TreeMode>("Navigation view", [["folders", "Folders"], ["tags", "Tags"], ["pins", "Pinned"]], () => {
+        this.offset = 0;
+        void this.render();
+    });
     private readonly items = document.createElement("div");
+    private readonly home = document.createElement("button");
     private readonly expanded = new Set<string>();
     private readonly collapsed = new Set<string>();
     private offset = 0;
@@ -43,11 +50,17 @@ export class Tree {
         this.element.className = "notes-tree";
         this.element.setAttribute("aria-label", "Discovery navigation");
         this.items.className = "notes-tree-items";
-        this.mode.addEventListener("change", () => {
-            this.offset = 0;
-            void this.render();
-        });
-        this.element.append(this.mode, this.items);
+        this.home.type = "button";
+        this.home.className = "notes-tree-home";
+        this.home.innerHTML = CLOCK;
+        this.home.append("Recent");
+        this.home.addEventListener("click", () => this.owner.home());
+        this.element.append(this.home, this.mode.element, this.items);
+    }
+
+    markHome(shown: boolean): void {
+        if (shown) this.home.setAttribute("aria-current", "page");
+        else this.home.removeAttribute("aria-current");
     }
 
     // Expansion belongs to one location, so leaving it drops what was opened there.
@@ -71,7 +84,7 @@ export class Tree {
         this.stale = false;
         const fragment = document.createDocumentFragment();
         try {
-            const mode = this.mode.value as TreeMode;
+            const mode = this.mode.value;
             if (mode === "tags") await this.tags(fragment);
             else if (mode === "pins") await this.pins(fragment);
             else await this.folders(fragment, version);

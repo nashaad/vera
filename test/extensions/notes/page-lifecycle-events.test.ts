@@ -17,15 +17,15 @@ test("@core switching and closing wait for the active note to save", async () =>
     }) as typeof fetch;
     const stop = mount(root, { api: "/notes/", desktop });
     try {
-        expect(await desktop.openHandler!({ note: "first" })).toBe(true);
+        expect(await desktop.openHandler!({ note: "first" }, { history: false })).toBe(true);
         const frame = root.querySelector("iframe")!;
         let stored = false;
         Object.defineProperty(frame, "contentWindow", { value: { noteTab: { dispose() {}, flush: async () => stored } } });
-        expect(await desktop.openHandler!({ note: "second" })).toBe(false);
+        expect(await desktop.openHandler!({ note: "second" }, { history: false })).toBe(false);
         expect(await desktop.closeTabHandler!()).toBe(true);
         expect(root.querySelector("iframe")).toBe(frame);
         stored = true;
-        expect(await desktop.openHandler!({ note: "second" })).toBe(true);
+        expect(await desktop.openHandler!({ note: "second" }, { history: false })).toBe(true);
         expect(root.querySelector("iframe")?.src).toEndWith("editor?note=second");
         expect(await desktop.closeTabHandler!()).toBe(true);
         expect(root.querySelector("iframe")?.src).toEndWith("editor?note=first");
@@ -60,7 +60,7 @@ for (const name of ["pane-context-main-notes-center", "pane-context-side-notes-p
         }) as typeof fetch;
         const stop = mount(root, { api: "/notes/", desktop });
         try {
-            expect(await desktop.openHandler!({ note: "first" })).toBe(true);
+            expect(await desktop.openHandler!({ note: "first" }, { history: false })).toBe(true);
             const frame = root.querySelector("iframe")!;
             let saved!: Promise<boolean>;
             Object.defineProperty(frame, "contentWindow", { value: { noteTab: {

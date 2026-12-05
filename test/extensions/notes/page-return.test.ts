@@ -132,7 +132,7 @@ for (const choice of ["click", "deep link", "close"] as const) {
                 page.root.querySelectorAll<HTMLButtonElement>(".notes-row")[1]!.click();
                 await waitFor(() => editorId(page.root) === second);
             } else if (choice === "deep link") {
-                expect(await page.desktop.openHandler!({ note: second })).toBe(true);
+                expect(await page.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
             } else {
                 expect(await page.desktop.closeTabHandler!()).toBe(false);
             }
@@ -168,8 +168,8 @@ for (const status of [404, 503]) {
 test("@core returning to a recreated Notes page reopens the active note and its stored content", async () => {
     await fixture(async ({ openPage, first, second }) => {
         const page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
-        expect(await page.desktop.openHandler!({ note: second })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
         expect(editorId(page.root)).toBe(second);
         page.stop();
         const returned = openPage();
@@ -184,13 +184,13 @@ test("@core returning to a recreated Notes page reopens the active note and its 
 test("@core center and right Notes frames do not share their active selection", async () => {
     await fixture(async ({ openPage, first, second }) => {
         let center = openPage();
-        expect(await center.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await center.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         center.stop();
 
         window.name = "pane-context-other-notes-pane";
         let right = openPage();
         expect(editorId(right.root)).toBeNull();
-        expect(await right.desktop.openHandler!({ note: second })).toBe(true);
+        expect(await right.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
         right.stop();
         right = openPage();
         await new Promise(resolve => setTimeout(resolve, 20));
@@ -216,12 +216,12 @@ test("@core separate desktop windows keep separate Notes selections", async () =
         };
         try {
             let page = openPage();
-            expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+            expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
             page.stop();
             Object.defineProperty(window, "sessionStorage", { configurable: true, value: otherStorage });
             page = openPage();
             expect(editorId(page.root)).toBeNull();
-            expect(await page.desktop.openHandler!({ note: second })).toBe(true);
+            expect(await page.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
             page.stop();
             Object.defineProperty(window, "sessionStorage", { configurable: true, value: firstStorage });
             page = openPage();
@@ -249,11 +249,11 @@ function moveNotesFrame(frame: string, center: boolean): void {
 test("@core a right Notes page moved to center becomes the returning selection", async () => {
     await fixture(async ({ openPage, first, second }) => {
         let page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         page.stop();
         window.name = "pane-context-other-notes-pane";
         page = openPage();
-        expect(await page.desktop.openHandler!({ note: second })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
         moveNotesFrame("pane-context-other", true);
         page.stop();
         window.name = "pane-context-new-notes-center";
@@ -265,7 +265,7 @@ test("@core a right Notes page moved to center becomes the returning selection",
 test("@core moving a center Notes page to the right clears only its saved selection", async () => {
     await fixture(async ({ openPage, first }) => {
         let page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         moveNotesFrame("pane-context-test", false);
         page.stop();
         window.name = "pane-context-new-notes-center";
@@ -278,10 +278,10 @@ test("@core moving a center Notes page to the right clears only its saved select
 test("@core a late move from center cannot clear the incoming center selection", async () => {
     await fixture(async ({ openPage, first, second }) => {
         const center = openPage();
-        expect(await center.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await center.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         window.name = "pane-context-other-notes-pane";
         const right = openPage();
-        expect(await right.desktop.openHandler!({ note: second })).toBe(true);
+        expect(await right.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
         moveNotesFrame("pane-context-other", true);
         moveNotesFrame("pane-context-test", false);
         center.stop();
@@ -297,10 +297,10 @@ for (const incoming of ["note", "empty"] as const) {
         await fixture(async ({ openPage, first, second }) => {
             window.name = "pane-context-other-notes-pane";
             const right = openPage();
-            if (incoming === "note") expect(await right.desktop.openHandler!({ note: second })).toBe(true);
+            if (incoming === "note") expect(await right.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
             window.name = "pane-context-test-notes-center";
             const center = openPage();
-            expect(await center.desktop.openHandler!({ note: first })).toBe(true);
+            expect(await center.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
             moveNotesFrame("pane-context-other", true);
             window.name = "pane-context-test-notes-center";
             window.dispatchEvent(new Event("pagehide"));
@@ -320,7 +320,7 @@ for (const incoming of ["note", "empty"] as const) {
 test("@core pagehide from an unrecognized frame cannot overwrite the saved selection", async () => {
     await fixture(async ({ openPage, first, second }) => {
         const page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         window.sessionStorage.setItem("vera.notes.active-note", JSON.stringify({ id: second, frame: "pane-context-test" }));
         window.name = "unrecognized";
         window.dispatchEvent(new Event("pagehide"));
@@ -334,7 +334,7 @@ test("@core pagehide from an unrecognized frame cannot overwrite the saved selec
 test("@core clicking the selected tab does not cancel a slow restore", async () => {
     await fixture(async ({ openPage, first, delayHead }) => {
         let page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         page.stop();
         const pending = delayHead(first);
         page = openPage();
@@ -349,7 +349,7 @@ for (const action of ["Delete", "Backspace", "middle-click"] as const) {
     test(`@core ${action} on the lone empty tab does not cancel a slow restore`, async () => {
         await fixture(async ({ openPage, first, delayHead }) => {
             let page = openPage();
-            expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+            expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
             page.stop();
             const pending = delayHead(first);
             page = openPage();
@@ -367,7 +367,7 @@ for (const choice of ["click", "deep link"] as const) {
     test(`@core a newer ${choice} wins over a slow Notes restore`, async () => {
         await fixture(async ({ openPage, first, second, delayHead }) => {
             let page = openPage();
-            expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+            expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
             page.stop();
             const pending = delayHead(first);
             page = openPage();
@@ -376,7 +376,7 @@ for (const choice of ["click", "deep link"] as const) {
                 await waitFor(() => page.root.querySelectorAll(".notes-row").length === 2);
                 page.root.querySelectorAll<HTMLButtonElement>(".notes-row")[1]!.click();
             } else {
-                expect(await page.desktop.openHandler!({ note: second })).toBe(true);
+                expect(await page.desktop.openHandler!({ note: second }, { history: false })).toBe(true);
             }
             await waitFor(() => editorId(page.root) === second);
             pending.release();
@@ -393,7 +393,7 @@ for (const status of [404, 503]) {
     test(`@core a ${status} restore response ${status === 404 ? "clears" : "retains"} the selection`, async () => {
         await fixture(async ({ openPage, first, failHead, headReads }) => {
             let page = openPage();
-            expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+            expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
             page.stop();
             failHead(first, status);
             const initialReads = headReads(first);
@@ -419,14 +419,14 @@ for (const status of [404, 503]) {
 test("@core closing a note or selecting an empty tab does not reopen it on return", async () => {
     await fixture(async ({ openPage, first }) => {
         let page = openPage();
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         expect(await page.desktop.closeTabHandler!()).toBe(true);
         page.stop();
         page = openPage();
         await new Promise(resolve => setTimeout(resolve, 20));
         expect(editorId(page.root)).toBeNull();
-        expect(page.root.querySelector(".notes-editor .notes-empty")?.textContent).toBe("Select a note or create one.");
-        expect(await page.desktop.openHandler!({ note: first })).toBe(true);
+        expect(page.root.querySelector(".notes-editor > .notes-home")).not.toBeNull();
+        expect(await page.desktop.openHandler!({ note: first }, { history: false })).toBe(true);
         page.root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
         await waitFor(() => editorId(page.root) === null);
         page.stop();

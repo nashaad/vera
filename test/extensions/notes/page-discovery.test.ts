@@ -5,7 +5,7 @@ import { FakeDesktop } from "./page-desktop-fake.ts";
 
 interface FakeFolder { id: string; title: string; parent: string | null }
 interface FakeNote { id: string; title: string; folder: string | null }
-interface FakePin { id: string; title: string; kind: string; value: string }
+interface FakePin { id: string; title: string; kind: string; value: string; snippet: string }
 interface Call { readonly name: string; readonly body: Record<string, unknown> }
 
 let restore: () => void;
@@ -44,7 +44,7 @@ function library(body: Record<string, unknown>): Response {
         }
         case "pins": return json(pins);
         case "pin":
-            pins.push({ id: body.id as string, title: body.title as string, kind: body.kind as string, value: body.value as string });
+            pins.push({ id: body.id as string, title: body.title as string, kind: body.kind as string, value: body.value as string, snippet: "" });
             return json({});
         case "unpin":
             pins = pins.filter(pin => pin.id !== body.id);
@@ -191,10 +191,8 @@ test("Pin adds a note to the Pinned view and Unpin removes it", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     key(openMenu(row("Harbor log")!), "p");
     await waitFor(() => pins.length === 1);
-    expect(pins[0]).toEqual({ id: "n1", title: "Harbor log", kind: "note", value: "n1" });
-    const mode = root.querySelector<HTMLSelectElement>('select[aria-label="Navigation view"]')!;
-    mode.value = "pins";
-    mode.dispatchEvent(new window.Event("change"));
+    expect(pins[0]).toEqual({ id: "n1", title: "Harbor log", kind: "note", value: "n1", snippet: "" });
+    root.querySelector<HTMLButtonElement>('[aria-label="Navigation view"] [data-value="pins"]')!.click();
     const items = root.querySelector(".notes-tree-items")!;
     await waitFor(() => items.querySelector(".notes-tree-item") === null && byText("Harbor log", items) !== undefined);
     byText("Unpin", openMenu(byText("Harbor log", items)!))!.click();
@@ -343,7 +341,56 @@ test("closing the active tab opens its neighbour, and closing the last tab leave
     tab("Harbor log").querySelector<HTMLButtonElement>(".notes-tab-close")!.click();
     await waitFor(() => openTitle() === undefined);
     expect(tabTitles()).toEqual(["*New tab"]);
-    expect(root.querySelector(".notes-empty")!.textContent).toBe("Select a note or create one.");
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+    expect([...root.querySelectorAll(".notes-home-row .notes-home-title")].map(item => item.textContent)).toEqual(["Harbor log", "Drift log", "Quay log"]);
+});
+
+test("the Notes home shows pins as cards and recent notes, and each opens or unpins", async () => {
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+    expect(root.querySelector(".notes-home-card")).toBeNull();
+    pins.push({ id: "n2", title: "Drift log", kind: "note", value: "n2", snippet: "Logged   the\ndrift." });
+    key(openMenu(row("Harbor log")!), "p");
+    await waitFor(() => root.querySelectorAll(".notes-home-card").length === 2);
+    const cards = () => [...root.querySelectorAll(".notes-home-card")].map(card => card.querySelector(".notes-home-open")!.textContent);
+    expect(cards()).toEqual(["Drift logLogged the drift.", "Harbor log"]);
+    expect(calls.find(call => call.name === "discover" && call.body.sort === "modifiedDesc")?.body).toMatchObject({ descendants: true, paths: true });
+    expect(root.querySelector(".notes-home-unpin")!.getAttribute("aria-label")).toBe("Unpin Drift log");
+    const unpin = root.querySelector<HTMLButtonElement>(".notes-home-unpin")!;
+    unpin.focus();
+    unpin.click();
+    await waitFor(() => cards().length === 1);
+    expect(document.activeElement).toBe(root.querySelector(".notes-home-open"));
+    expect(pins.map(pin => pin.id)).toEqual(["n1"]);
+    root.querySelector<HTMLButtonElement>(".notes-home-row")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(root.querySelector(".notes-home")).toBeNull();
+});
+
+test("Recent in the tree returns the current tab to the Notes home and stays marked while it shows", async () => {
+    const recent = () => root.querySelector<HTMLButtonElement>(".notes-tree-home")!;
+    await waitFor(() => row("Harbor log") !== undefined);
+    expect(recent().getAttribute("aria-current")).toBe("page");
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(recent().hasAttribute("aria-current")).toBe(false);
+    recent().click();
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+    expect(openTitle()).toBeUndefined();
+    expect(tabTitles()).toEqual(["*New tab"]);
+    expect(recent().getAttribute("aria-current")).toBe("page");
+});
+
+test("the Navigation view segments switch with arrow keys and keep one tab stop", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const segments = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Navigation view"] [role="tab"]')];
+    expect(segments.map(segment => [segment.textContent, segment.getAttribute("aria-selected"), segment.tabIndex])).toEqual([["Folders", "true", 0], ["Tags", "false", -1], ["Pinned", "false", -1]]);
+    segments[0]!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(segments.map(segment => segment.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+    expect(document.activeElement).toBe(segments[2]!);
+    const items = root.querySelector(".notes-tree-items")!;
+    await waitFor(() => items.textContent === "No pinned items");
+    segments[2]!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(segments[0]!.tabIndex).toBe(0);
 });
 
 test("a background tab closes without loading, and + adds an empty tab", async () => {
@@ -365,16 +412,14 @@ test("@core search, a tag and a saved search open the desktop search on the Note
     await waitFor(() => row("Harbor log") !== undefined);
     root.querySelector<HTMLButtonElement>('.discovery-heading [aria-label="Search notes"]')!.click();
     expect(desktop.searches).toEqual([{ tab: "notes", query: "", options: {} }]);
-    const mode = root.querySelector<HTMLSelectElement>('select[aria-label="Navigation view"]')!;
-    mode.value = "tags";
-    mode.dispatchEvent(new window.Event("change"));
+    const segment = (value: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Navigation view"] [data-value="${value}"]`)!;
+    segment("tags").click();
     const items = root.querySelector(".notes-tree-items")!;
     await waitFor(() => byText("#harbor (1)", items) !== undefined);
     byText("#harbor (1)", items)!.click();
     expect(desktop.searches.at(-1)).toEqual({ tab: "notes", query: "", options: { tag: "harbor" } });
-    pins.push({ id: "s1", title: "Logs", kind: "search", value: JSON.stringify({ folder: "f1", query: "log", filters: { include: ["x"] }, method: "semantic", sort: "titleAsc" }) });
-    mode.value = "pins";
-    mode.dispatchEvent(new window.Event("change"));
+    pins.push({ id: "s1", title: "Logs", kind: "search", value: JSON.stringify({ folder: "f1", query: "log", filters: { include: ["x"] }, method: "semantic", sort: "titleAsc" }), snippet: "" });
+    segment("pins").click();
     await waitFor(() => byText("Logs", items) !== undefined);
     byText("Logs", items)!.click();
     await waitFor(() => desktop.searches.length === 3);
@@ -386,10 +431,10 @@ test("@core the desktop opens a note by id in a new reading tab", async () => {
     await waitFor(() => row("Harbor log") !== undefined);
     row("Harbor log")!.click();
     await waitFor(() => openTitle() === "Harbor log");
-    expect(await desktop.openHandler!({ note: "n3" })).toBe(true);
+    expect(await desktop.openHandler!({ note: "n3" }, { history: false })).toBe(true);
     expect(openTitle()).toBe("Quay log");
     expect(tabTitles()).toEqual(["Harbor log", "*Quay log"]);
-    expect(await desktop.openHandler!({ page: "x" })).toBe(false);
+    expect(await desktop.openHandler!({ page: "x" }, { history: false })).toBe(false);
     stop?.();
     stop = undefined;
     expect(desktop.openHandler).toBeUndefined();
@@ -402,7 +447,7 @@ test("@core Close Tab from the desktop closes the active note tab and passes on 
     expect(await desktop.closeTabHandler!()).toBe(false);
     row("Harbor log")!.click();
     await waitFor(() => openTitle() === "Harbor log");
-    expect(await desktop.openHandler!({ note: "n3" })).toBe(true);
+    expect(await desktop.openHandler!({ note: "n3" }, { history: false })).toBe(true);
     expect(tabTitles()).toEqual(["Harbor log", "*Quay log"]);
     expect(closeHidden()).toEqual([false, false]);
     expect(await desktop.closeTabHandler!()).toBe(true);
@@ -414,4 +459,30 @@ test("@core Close Tab from the desktop closes the active note tab and passes on 
     stop?.();
     stop = undefined;
     expect(desktop.closeTabHandler).toBeUndefined();
+});
+
+test("@core Notes records each note, folder and home it shows, and Back or Forward shows them in the current tab", async () => {
+    const places = () => desktop.visits.map(visit => [visit.query, visit.replace]);
+    await waitFor(() => row("Harbor log") !== undefined);
+    expect(places()).toEqual([[{}, true]]);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    row("Projects")!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    root.querySelector<HTMLButtonElement>(".notes-tree-home")!.click();
+    await waitFor(() => root.querySelector(".notes-home") !== null);
+    expect(places()).toEqual([[{}, true], [{ note: "n1" }, false], [{ folder: "f1" }, false], [{}, false]]);
+
+    const before = desktop.visits.length;
+    expect(await desktop.openHandler!({ folder: "f1" }, { history: true })).toBe(true);
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    expect(await desktop.openHandler!({ note: "n3" }, { history: true })).toBe(true);
+    await waitFor(() => openTitle() === "Quay log");
+    expect(tabTitles()).toEqual(["*Quay log"]);
+    expect(await desktop.openHandler!({}, { history: true })).toBe(true);
+    await waitFor(() => root.querySelector(".notes-home") !== null);
+    expect(tabTitles()).toEqual(["*New tab"]);
+    expect(desktop.visits.slice(before).every(visit => !visit.replace)).toBe(true);
+    expect(await desktop.openHandler!({}, { history: false })).toBe(false);
+    expect(await desktop.openHandler!({ folder: "f1" }, { history: false })).toBe(false);
 });

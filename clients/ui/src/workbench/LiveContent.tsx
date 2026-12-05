@@ -16,7 +16,7 @@ import { useRouter } from "../pages/router.tsx";
 import { SessionPage } from "../pages/SessionPage.tsx";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { PageFrame } from "../views/PageFrame.tsx";
-import { keepPageShowing, showKeptPage } from "../views/page-show.ts";
+import { keepPageShowing, requestPageShow, showKeptPage } from "../views/page-show.ts";
 import { contentElementId } from "./content-id.ts";
 import { itemRoute } from "./item-registry.ts";
 import { PaneContextScopeContext } from "./pane-context.tsx";
@@ -312,6 +312,14 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     useLayoutEffect(() => {
         if (stored === undefined && initial !== undefined) pageTabs.show(tab.id, initial);
     }, [tab.id, stored, initial]);
+    // Back or Forward reached a place this tab's page recorded; the frame stays and the page shows it.
+    useEffect(() => {
+        if (!center || route.kind !== "extension" || route.tab !== tab.id || pageTabs.place(tab.id) === route.path) return;
+        pageTabs.visit(tab.id, route.path);
+        const at = route.path.indexOf("?");
+        const query = Object.fromEntries(new URLSearchParams(at < 0 ? "" : route.path.slice(at + 1)));
+        void requestPageShow(route.path, query, tab.id, undefined, undefined, true);
+    }, [route]);
     useEffect(() => {
         if (!visible || path === undefined || tab.item === undefined) return;
         const target = itemRoute(tab.item.type, tab.item.id);

@@ -41,6 +41,8 @@ export interface ExtensionRoute {
     readonly path: string;
     // The page's label, which the header shows.
     readonly title: string;
+    // The page tab that shows it, so Back and Forward return to that tab rather than any tab of the page.
+    readonly tab?: string;
 }
 
 export interface TaskScope {

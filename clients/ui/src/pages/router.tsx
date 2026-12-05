@@ -10,7 +10,7 @@ import { ArcDraftWarning } from "./arc/ArcDraftWarning.tsx";
 import { discardArcDraft } from "./arc/draft-guard.ts";
 import { arcWorkbenchNeedsWarning, removedDirtyArcTabs } from "./arc/guard-navigation.ts";
 import { writeStoredSessionRoute } from "./session-storage.ts";
-import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
+import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
 import {
     currentRoute,
     lastSession,
@@ -34,6 +34,7 @@ export interface Router {
     readonly lastSession: SessionRoute | undefined;
     readonly navigate: (route: Route) => void;
     readonly missingRestoredSession: (agentId: string) => void;
+    readonly recordPageVisit: (visit: Omit<PageVisit, "type">) => void;
 }
 
 const RouterContext = createContext<Router | undefined>(undefined);
@@ -102,6 +103,7 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         restored.current = undefined;
         request({ type: "router", action: { type: "reset" } });
     }, [request]);
+    const recordPageVisit = useCallback((visit: Omit<PageVisit, "type">) => dispatchWorkbench({ type: "pageVisit", ...visit }), [dispatchWorkbench]);
     const router = useMemo<Router>(() => ({
         commands,
         workbench,
@@ -117,7 +119,8 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         lastSession: lastSession(workbench.router),
         navigate: (route) => navigate({ type: "navigate", route }),
         missingRestoredSession,
-    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, guardedLayout, dropItem, canDropItem, missingRestoredSession, navigate, entries]);
+        recordPageVisit,
+    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, guardedLayout, dropItem, canDropItem, missingRestoredSession, recordPageVisit, navigate, entries]);
     return <RouterContext.Provider value={router}>
         {children}
         {pending === undefined ? null : <ArcDraftWarning title="Leave task?" tabs={removedDirtyArcTabs(workbench, proposeWorkbench(pending))} onCancel={() => setPending(undefined)} onDiscard={() => {

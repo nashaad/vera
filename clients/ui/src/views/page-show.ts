@@ -11,12 +11,13 @@ interface ShowRequest {
     readonly query: PageShowQuery;
     readonly tab?: string;
     readonly valid?: () => boolean;
+    readonly history: boolean;
     readonly resolve: (shown: boolean) => void;
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
 // A frame that can take requests now: its page answered the handshake.
-type Deliver = (id: string, query: PageShowQuery) => Promise<boolean>;
+type Deliver = (id: string, query: PageShowQuery, history: boolean) => Promise<boolean>;
 
 interface ListeningFrame {
     readonly path: string;
@@ -35,11 +36,11 @@ const waiting: ShowRequest[] = [];
 const frames = new Map<string, Set<ListeningFrame>>();
 const durable = new Map<string, Map<string, DurableTarget>>();
 
-function runDelivery(frame: ListeningFrame, id: string, query: PageShowQuery, finish: (shown: boolean) => void): void {
+function runDelivery(frame: ListeningFrame, id: string, query: PageShowQuery, history: boolean, finish: (shown: boolean) => void): void {
     frame.busy = true;
     let delivered: Promise<boolean>;
     try {
-        delivered = frame.deliver(id, query);
+        delivered = frame.deliver(id, query, history);
     } catch {
         delivered = Promise.resolve(false);
     }
@@ -62,13 +63,13 @@ function pump(frame: ListeningFrame): void {
             request!.resolve(false);
             continue;
         }
-        runDelivery(frame, request!.id, request!.query, request!.resolve);
+        runDelivery(frame, request!.id, request!.query, request!.history, request!.resolve);
         return;
     }
     const target = frame.replay;
     frame.replay = undefined;
     if (target !== undefined && frame.tab !== undefined && durable.get(frame.path)?.get(frame.tab) === target) {
-        runDelivery(frame, crypto.randomUUID(), target.query, () => {});
+        runDelivery(frame, crypto.randomUUID(), target.query, false, () => {});
     }
 }
 
@@ -76,12 +77,13 @@ function replay(frame: ListeningFrame, target: DurableTarget): void {
     frame.replay = target;
     if (frame.busy) return;
     frame.replay = undefined;
-    runDelivery(frame, crypto.randomUUID(), target.query, () => {});
+    runDelivery(frame, crypto.randomUUID(), target.query, false, () => {});
 }
 
 // Asks a page to show something. A page already listening gets it now; otherwise the first one
 // of that path to connect within the wait gets it, so the caller can open the page and then ask.
-export function requestPageShow(path: string, query: PageShowQuery, tab?: string, signal?: AbortSignal, valid?: () => boolean): Promise<boolean> {
+// history marks a return through Back or Forward to a place the page recorded.
+export function requestPageShow(path: string, query: PageShowQuery, tab?: string, signal?: AbortSignal, valid?: () => boolean, history = false): Promise<boolean> {
     if (signal?.aborted) return Promise.resolve(false);
     const framePath = pageFramePath(path);
     const listening = frames.get(framePath);
@@ -101,7 +103,7 @@ export function requestPageShow(path: string, query: PageShowQuery, tab?: string
         };
         const timer = setTimeout(abort, WAIT_MS);
         signal?.addEventListener("abort", abort, { once: true });
-        const request: ShowRequest = { id, path: framePath, query, ...(tab === undefined ? {} : { tab }), ...(valid === undefined ? {} : { valid }), resolve: finish, timer };
+        const request: ShowRequest = { id, path: framePath, query, ...(tab === undefined ? {} : { tab }), ...(valid === undefined ? {} : { valid }), history, resolve: finish, timer };
         waiting.push(request);
         if (selected !== undefined) pump(selected);
     });

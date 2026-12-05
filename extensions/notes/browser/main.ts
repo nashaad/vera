@@ -1,9 +1,10 @@
 import { divider } from "./discovery-divider.ts";
-import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
 import { NotesApi, NotesApiError } from "./api.ts";
 import type { TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
+import { NotesHome } from "./notes-home.ts";
 import { NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
 import { installStyle } from "./styles.ts";
 import { MAX_NOTE_ID_LENGTH, NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, validNoteId, type NotesSelectionRequest, type NotesSelectionValue } from "../desktop-placement.ts";
@@ -76,10 +77,13 @@ class NoteUnavailableError extends Error {
 
 class NotesPage {
     private readonly discovery: Discovery;
+    private readonly home: NotesHome;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
     private active?: { id: string; title: string; frame: HTMLIFrameElement };
     private switching = false;
+    // The folder whose page the editor column shows, if any.
+    private folder: string | undefined;
     private stopped = false;
     private restoreVersion = 0;
     private waitingForStored = false;
@@ -130,7 +134,13 @@ class NotesPage {
         layout.className = "notes-layout";
         this.editor = document.createElement("div");
         this.editor.className = "notes-editor";
-        this.editor.append(emptyMessage());
+        this.home = new NotesHome(this.api, {
+            open: id => void this.open(id),
+            openPin: pin => void this.discovery.openPin(pin),
+            unpin: pin => void this.discovery.unpin(pin),
+            error: error => this.showError(error),
+        });
+        this.editor.append(this.home.element);
         this.tabs = new NoteTabs({
             activate: index => void this.activateTab(index),
             close: index => void this.closeTab(index),
@@ -138,11 +148,15 @@ class NotesPage {
         });
         this.discovery = new Discovery(this.api, {
             open: (id, newTab) => this.open(id, newTab),
-            showFolder: folderPage => this.showFolder(folderPage),
+            showFolder: (folder, folderPage) => this.showFolder(folder, folderPage),
             create: folder => this.create(folder),
             rename: (id, title) => this.rename(id, title),
             error: error => this.showError(error),
             search: (query, options) => this.desktop.openSearch({ tab: "notes", query, options }),
+            pinsChanged: () => {
+                if (this.home.element.isConnected) void this.home.render();
+            },
+            home: () => void this.goHome(),
         }, layout, desktop);
         const column = document.createElement("div");
         column.className = "notes-editor-column";
@@ -167,9 +181,12 @@ class NotesPage {
             this.remember(saved?.id, true);
             if (saved?.id !== undefined) void this.restore(saved.id);
         }
-        this.desktop.setOpenHandler(query => query.note === undefined ? false : this.open(query.note, true));
+        this.desktop.setOpenHandler((query, request) => this.show(query, request.history));
         this.desktop.setCloseTabHandler(() => this.closeActiveTab());
+        this.visit(true);
         this.discovery.start();
+        this.discovery.markHome(true);
+        void this.home.render();
     }
 
     private sendSelection(message: NotesSelectionRequest | NotesSelectionValue): void {
@@ -188,7 +205,10 @@ class NotesPage {
         const current = () => !this.stopped && this.restoreVersion === version;
         try {
             await this.showNote(id, current);
-            if (current() && this.active?.id === id) this.placeTab(id, false);
+            if (current() && this.active?.id === id) {
+                this.placeTab(id, false);
+                this.visit(true);
+            }
         } catch (error) {
             if (current()) {
                 if (error instanceof NoteUnavailableError && this.center && readActiveNote()?.id === id) this.remember(undefined);
@@ -208,6 +228,7 @@ class NotesPage {
         this.desktop.setOpenHandler(undefined);
         this.desktop.setCloseTabHandler(undefined);
         this.discovery.stop();
+        this.home.stop();
         this.releaseActive();
     }
 
@@ -221,6 +242,7 @@ class NotesPage {
             await this.showNote(id);
             if (this.active?.id !== id) return false;
             this.placeTab(id, newTab);
+            this.visit();
             return true;
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -260,6 +282,7 @@ class NotesPage {
             }
             this.tabs.select(index);
             this.remember(tab.id ?? undefined);
+            this.visit();
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
@@ -297,11 +320,13 @@ class NotesPage {
             if (next.id === null) this.showEmpty();
             else await this.showNote(next.id);
             this.remember(next.id ?? undefined);
+            this.visit();
         } catch (error) {
             if (!this.stopped) this.showError(error);
             this.tabs.set(this.tabs.active, { id: null, title: NEW_TAB_TITLE });
             this.showEmpty();
             this.remember(undefined);
+            this.visit();
         } finally {
             this.setSwitching(false);
         }
@@ -316,22 +341,55 @@ class NotesPage {
             this.tabs.select(this.tabs.insert({ id: null, title: NEW_TAB_TITLE }));
             this.showEmpty();
             this.remember(undefined);
+            this.visit();
         } finally {
             this.setSwitching(false);
         }
+    }
+
+    private async goHome(): Promise<boolean> {
+        if (this.switching) return false;
+        this.restoreVersion++;
+        this.setSwitching(true);
+        try {
+            if (!await this.flushForNavigation() || this.stopped) return false;
+            this.tabs.set(this.tabs.active, { id: null, title: NEW_TAB_TITLE });
+            this.showEmpty();
+            this.remember(undefined);
+            this.visit();
+            return true;
+        } finally {
+            this.setSwitching(false);
+        }
+    }
+
+    // Back and Forward return here in the current tab; a page link opens a note in a new one.
+    private async show(query: VeraAnnexOpenQuery, history: boolean): Promise<boolean> {
+        if (query.note !== undefined) return this.open(query.note, !history);
+        if (!history) return false;
+        if (query.folder !== undefined) return this.discovery.showFolder(query.folder);
+        return Object.keys(query).length === 0 ? this.goHome() : false;
+    }
+
+    private visit(replace = false): void {
+        const place: VeraAnnexOpenQuery = this.active !== undefined ? { note: this.active.id } : this.folder !== undefined ? { folder: this.folder } : {};
+        this.desktop.recordVisit(place, { replace });
     }
 
     private showEmpty(): void {
         this.releaseActive();
         const empty = document.createElement("div");
         empty.className = "notes-editor";
-        empty.append(emptyMessage());
+        empty.append(this.home.element);
         this.editor.replaceWith(empty);
         this.editor = empty;
+        void this.home.render();
         this.discovery.markSelected(undefined);
+        this.discovery.markHome(true);
     }
 
     private releaseActive(): void {
+        this.folder = undefined;
         const frame = this.active?.frame;
         (frame?.contentWindow as TabEditorWindow | null)?.noteTab?.dispose();
         frame?.remove();
@@ -340,7 +398,7 @@ class NotesPage {
         this.showError();
     }
 
-    private async showFolder(folderPage: HTMLElement): Promise<boolean> {
+    private async showFolder(folder: string, folderPage: HTMLElement): Promise<boolean> {
         if (this.switching) return false;
         this.restoreVersion++;
         this.setSwitching(true);
@@ -352,6 +410,9 @@ class NotesPage {
             this.remember(undefined);
             this.editor.replaceWith(folderPage);
             this.editor = folderPage;
+            this.folder = folder;
+            this.discovery.markHome(false);
+            this.visit();
             return true;
         } finally {
             this.setSwitching(false);
@@ -375,6 +436,7 @@ class NotesPage {
             if (this.stopped) return false;
             await this.showNote(note.id);
             this.placeTab(note.id, false);
+            this.visit();
             return true;
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -415,6 +477,7 @@ class NotesPage {
             return { label, text };
         });
         this.discovery.markSelected(id);
+        this.discovery.markHome(false);
     }
 
     private setSwitching(disabled: boolean): void {
@@ -439,13 +502,6 @@ class NotesPage {
             this.error.textContent = message === "That file is empty." ? message : `Notes: ${message}`;
         }
     }
-}
-
-function emptyMessage(): HTMLElement {
-    const empty = document.createElement("p");
-    empty.className = "notes-empty";
-    empty.textContent = "Select a note or create one.";
-    return empty;
 }
 
 function alert(): HTMLElement {

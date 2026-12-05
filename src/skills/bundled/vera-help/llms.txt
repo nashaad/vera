@@ -47,7 +47,7 @@ Annex pages, including Notes, Usage and Artifacts, follow the desktop theme and 
 Open Notes from the sidebar or a content pane to browse, search, rename and open notes in tabs. Manual: `docs/desktop.md`.
 Returning to Notes in the center reopens its active note, including after restarting the desktop; a note closed before quitting stays closed. Manual: `docs/desktop.md`.
 The host starts the local Notes process on first use and stops it when the host exits. Manual: `docs/desktop.md`.
-Discovery supports folders, tags, pins, keyword and semantic search, filters and saved sort settings. Manual: `docs/desktop.md`.
+Discovery supports folders, tags, pins, keyword and semantic search, filters and saved sort settings; a segmented control switches Folders, Tags and Pinned. With no note open, the editor column shows pinned items as cards with an Unpin button and the ten most recently modified notes; Recent at the top of the tree returns the current tab to that home. Each note, folder and Recent opened is a step in the desktop's Back and Forward. Pages record such steps with `context.desktop.recordVisit`, and the open handler's second argument marks a history return. Manual: `docs/desktop.md`.
 In the right pane, Add to context attaches the selected passage or the open note. Manual: `docs/desktop.md`.
 Each note's ··· menu switches between Live preview, Edit as Markdown and Reading view, controls gutter changes and opens History. Manual: `docs/desktop.md`.
 Save a note with Cmd+S or Ctrl+S. Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.

@@ -157,7 +157,7 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
         case "pins":
             return db
                 .query(
-                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY title,p.id LIMIT 51 OFFSET ?",
+                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value,coalesce(substr(d.text,1,125),substr(f.introduction,1,125),'') snippet FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY p.rowid LIMIT 51 OFFSET ?",
                 )
                 .all(page);
         case "pin": {

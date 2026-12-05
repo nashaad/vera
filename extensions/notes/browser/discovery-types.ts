@@ -38,6 +38,7 @@ export interface Pin {
     readonly title: string;
     readonly kind: "note" | "folder" | "search";
     readonly value: string;
+    readonly snippet: string;
 }
 
 export type FilterKind = "include" | "exclude" | "after" | "through" | "min" | "max";

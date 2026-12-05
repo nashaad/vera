@@ -81,7 +81,7 @@ test("tree and pinned notes use the note ID rather than the pin ID", async () =>
     const opened: Row[] = [];
     const tree = new Tree(api, document.createElement("div"), {
         view: () => ({ folder: "", selected: undefined, chain: [{ id: "", title: "Notes" }], rows: [folder, note], tags: [] }),
-        open: row => opened.push(row), nav: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], error: error => { throw error; },
+        open: row => opened.push(row), nav: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], home: () => {}, error: error => { throw error; },
     }, desktop);
     await tree.render();
     const line = tree.element.querySelector<HTMLElement>('[data-key="note / 1"]')!;
@@ -89,9 +89,7 @@ test("tree and pinned notes use the note ID rather than the pin ID", async () =>
     assertDrag(line);
     line.click();
     expect(opened).toEqual([note]);
-    const select = tree.element.querySelector<HTMLSelectElement>("select")!;
-    select.value = "pins";
-    select.dispatchEvent(new window.Event("change"));
+    tree.element.querySelector<HTMLButtonElement>('[role="tab"][data-value="pins"]')!.click();
     await tree.render();
     const pin = tree.element.querySelector<HTMLElement>('[data-key="pin-1"]')!;
     assertDrag(pin);

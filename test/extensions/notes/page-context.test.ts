@@ -30,7 +30,7 @@ describe("Notes page draft and context", () => {
         const stop = mount(root, { api: "/notes/", desktop });
         try {
             expect(desktop.provider).toBeUndefined();
-            expect(await desktop.openHandler!({ note: "map" })).toBe(true);
+            expect(await desktop.openHandler!({ note: "map" }, { history: false })).toBe(true);
             const frame = root.querySelector("iframe")!;
             Object.defineProperty(frame, "contentWindow", { value: { noteTab: { dispose() {}, context: () => "Selected text" } } });
             expect(desktop.provider!()).toEqual({ label: "Map", text: "Selected text" });

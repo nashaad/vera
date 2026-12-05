@@ -56,6 +56,29 @@ export function installStyle(): void {
         .notes-notice pre { margin: calc(var(--vera-space) * 1.5) 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: calc(var(--vera-space) * 6) calc(var(--vera-space) * 3); color: var(--vera-text-muted); text-align: center; }
+        .notes-home { flex: 1; min-height: 0; overflow: auto; padding: calc(var(--vera-space) * 5.5) calc(var(--vera-space) * 7); container-type: inline-size; }
+        .notes-home > * { max-width: 880px; }
+        .notes-home-label { margin: 0 0 calc(var(--vera-space) * 2); color: var(--vera-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+        .notes-home-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: calc(var(--vera-space) * 2.5); margin-bottom: calc(var(--vera-space) * 5); }
+        .notes-home-card { position: relative; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-raised); }
+        .notes-home-card:hover { background: var(--vera-surface-hover); }
+        .notes-page .notes-home-open { display: flex; flex-direction: column; gap: calc(var(--vera-space) * 1.25); width: 100%; height: 96px; padding: calc(var(--vera-space) * 2.5); border: 0; background: transparent; color: inherit; text-align: left; overflow: hidden; }
+        .notes-home-card .notes-home-title { box-sizing: border-box; padding-right: calc(var(--vera-space) * 6); font-weight: 600; color: var(--vera-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+        .notes-home-snippet { color: var(--vera-text-muted); font-size: var(--vera-font-size-label); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .notes-page .notes-home-unpin { position: absolute; top: calc(var(--vera-space) * 2); right: calc(var(--vera-space) * 2); width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); line-height: 22px; opacity: 0; }
+        .notes-home-card:is(:hover, :focus-within) .notes-home-unpin { opacity: 1; }
+        .notes-page .notes-home-unpin:hover { background: var(--vera-surface-selected); color: var(--vera-text); }
+        .notes-home-recent { border-top: thin solid var(--vera-border); }
+        .notes-page .notes-home-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6.5em; gap: calc(var(--vera-space) * 2); align-items: baseline; width: 100%; padding: calc(var(--vera-space) * 2) var(--vera-space); border: 0; border-bottom: thin solid var(--vera-border); border-radius: 0; background: transparent; color: inherit; text-align: left; }
+        .notes-page .notes-home-row:hover { background: var(--vera-surface-hover); }
+        .notes-home-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .notes-home-row .notes-home-title { color: var(--vera-text); font-weight: 500; }
+        .notes-home-path { color: var(--vera-text-muted); }
+        .notes-home-date { color: var(--vera-text-dim); font-size: var(--vera-font-size-label); text-align: right; }
+        @container (max-width: 420px) {
+            .notes-page .notes-home-row { grid-template-columns: minmax(0, 1fr) 6.5em; row-gap: 2px; }
+            .notes-home-path { grid-row: 2; font-size: var(--vera-font-size-label); }
+        }
         @media (max-width: 620px) {
             .page:has(.notes-page) { padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 3); }
             .notes-layout:not(.layout-side) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(0, 1fr); }

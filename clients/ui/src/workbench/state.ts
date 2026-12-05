@@ -11,7 +11,7 @@ import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { itemRoute } from "./item-registry.ts";
 import {
     currentRoute, INITIAL_ROUTER, initialRouterState, reduceRouter, sameRoute, serializeSessionRoute,
-    type Route, type RouterAction, type RouterState, type SessionRoute,
+    type ExtensionRoute, type Route, type RouterAction, type RouterState, type SessionRoute,
 } from "../pages/routes.ts";
 
 export type ContentRoute = Route;
@@ -54,9 +54,19 @@ export interface OpenItem {
     readonly index?: number;
 }
 
+export interface PageVisit {
+    readonly type: "pageVisit";
+    readonly tab: string;
+    // The page's annex path with the query that names the place.
+    readonly path: string;
+    readonly title: string;
+    readonly replace: boolean;
+}
+
 export type WorkbenchAction =
     | { readonly type: "layout"; readonly action: LayoutAction }
     | { readonly type: "router"; readonly action: RouterAction }
+    | PageVisit
     | MoveToCenter | MoveToSide | OpenItem;
 
 export function isMovableContent(container: string): boolean {
@@ -84,12 +94,20 @@ function tabRoute(tab: PaneTab, registry: RegistrySnapshot, entries: SessionTabE
         if (tab.restoreSession && legacy !== undefined) return legacy;
         return agentId === undefined ? undefined : { kind: "session", agentId, title: agentId };
     }
-    const path = pageTabs.get(tab.id) ?? pagePathOfKind(tab.container);
+    const path = pageTabs.place(tab.id) ?? pagePathOfKind(tab.container);
     if (path === undefined || !isAnnexPath(path)) return undefined;
-    return { kind: "extension", path, title: registry.containers.find((entry) => entry.id === tab.container)?.title ?? path };
+    return { kind: "extension", path, title: registry.containers.find((entry) => entry.id === tab.container)?.title ?? path, tab: tab.id };
 }
 
 function matchingTab(layout: LayoutState, route: Route, registry: RegistrySnapshot, entries: SessionTabEntries): { area: ContentAreaId; tab: PaneTab } | undefined {
+    if (route.kind === "extension" && route.tab !== undefined) {
+        for (const area of CONTENT_AREAS) {
+            const tab = layout.panes[area].tabs.find((candidate) => candidate.id === route.tab);
+            if (tab === undefined || tab.item !== undefined) continue;
+            const shown = tabRoute(tab, registry, entries);
+            if (shown?.kind === "extension" && pageFramePath(shown.path) === pageFramePath(route.path)) return { area, tab };
+        }
+    }
     for (const area of CONTENT_AREAS) {
         for (const tab of layout.panes[area].tabs) {
             if (tab.item !== undefined) continue;
@@ -194,6 +212,16 @@ function syncCenter(state: WorkbenchState, layout: LayoutState, registry: Regist
     return { ...state, layout, router };
 }
 
+// A page in the center tab moved somewhere inside itself; replace updates the current entry instead.
+function visitPage(state: WorkbenchState, action: PageVisit): WorkbenchState {
+    if (state.layout.panes.center.active !== action.tab || !isAnnexPath(action.path)) return state;
+    const route: ExtensionRoute = { kind: "extension", path: action.path, title: action.title, tab: action.tab };
+    const current = currentRoute(state.router);
+    const replace = action.replace && current.kind === "extension" && pageFramePath(current.path) === pageFramePath(action.path);
+    const router = reduceRouter(state.router, replace || sameRoute(current, route) ? { type: "replace", route } : { type: "navigate", route });
+    return { ...state, router };
+}
+
 export function reduceWorkbench(
     state: WorkbenchState,
     action: WorkbenchAction,
@@ -213,6 +241,7 @@ export function reduceWorkbench(
         if (action.action.type === "activateTab") return { ...next, focus: { tab: action.action.tab } };
         return next;
     }
+    if (action.type === "pageVisit") return visitPage(state, action);
     if (action.type === "router") {
         let router = reduceRouter(state.router, action.action);
         if (action.action.type === "back" || action.action.type === "forward") {

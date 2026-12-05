@@ -7,8 +7,17 @@ export interface VeraAnnexContextItem {
 
 export type VeraAnnexOpenQuery = Readonly<Record<string, string>>;
 
+export interface VeraAnnexOpenRequest {
+    // True when Back or Forward returns to a place the page recorded with recordVisit: show it in the current view.
+    readonly history: boolean;
+}
+
+export interface VeraAnnexVisitOptions {
+    readonly replace?: boolean;
+}
+
 // Answers whether the page showed what the query names.
-export type VeraAnnexOpenHandler = (query: VeraAnnexOpenQuery) => boolean | Promise<boolean>;
+export type VeraAnnexOpenHandler = (query: VeraAnnexOpenQuery, request: VeraAnnexOpenRequest) => boolean | Promise<boolean>;
 
 // Answers whether the page closed one of its own tabs.
 export type VeraAnnexCloseTabHandler = () => boolean | Promise<boolean>;
@@ -41,6 +50,9 @@ export interface VeraAnnexDesktopContext {
     setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void;
     // Close Tab (Cmd+W) while the page has focus asks this first; false lets the desktop close its own tab.
     setCloseTabHandler(handler: VeraAnnexCloseTabHandler | undefined): void;
+    // Adds the place the page now shows, named by the query an open handler takes, to the desktop's Back and Forward.
+    // replace updates the current entry instead, as when the page restores where it was.
+    recordVisit(query: VeraAnnexOpenQuery, options?: VeraAnnexVisitOptions): void;
     // Opens the desktop's search palette on a tab. False when the desktop is not listening.
     openSearch(request: VeraAnnexSearchRequest): boolean;
 }

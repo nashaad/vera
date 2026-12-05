@@ -337,6 +337,8 @@ Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.
 History holds the last 50 pages. Opening a page other than the current one drops
 the forward pages, as a browser does, and opening the current page adds nothing.
+Pages that record their own places add them too: in Notes, each note, folder and
+Recent you open is a step, and Back returns to it in the same Notes tab.
 
 Cmd+N opens New Chat, Cmd+[ goes back, Cmd+] goes forward and Cmd+, opens
 Settings and focuses its search. The Go menu holds New Chat, Back, Forward, Search, Work, Plugins,
@@ -347,7 +349,7 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-Discovery has Folders, Tags and Pinned navigation. A folder has an editable introduction. Include subfolders lists descendant notes. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
+Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
 Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
 The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders ordinary browsing by last modification.
 Search notes by title or text; each search term matches the start of a word,
@@ -355,7 +357,7 @@ and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
 and 16 different words; repeated words count once. If it exceeds either limit,
 the list shows the limit and keeps the search text so you can shorten it.
-Use Next page or First page to browse the results. When a focused paging
+Use Next page or First page to browse the results; the paging buttons hide when every result fits on one page. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
 Choose New note to create a note. Rename it from its Discovery row menu.

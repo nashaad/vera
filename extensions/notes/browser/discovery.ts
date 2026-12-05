@@ -19,12 +19,14 @@ import {
 export interface DiscoveryActions {
     // Each resolves false when the open note could not be saved first, leaving it open.
     open(id: string, newTab?: boolean): Promise<boolean>;
-    showFolder(page: HTMLElement): Promise<boolean>;
+    showFolder(folder: string, page: HTMLElement): Promise<boolean>;
     create(folder: string): Promise<boolean>;
     rename(id: string, title: string): Promise<void>;
     error(error?: unknown): void;
     // Opens the desktop search on the Notes tab. False when no desktop is listening.
     search(query: string, options: Readonly<Record<string, string>>): boolean;
+    pinsChanged(): void;
+    home(): void;
 }
 
 interface State {
@@ -129,6 +131,7 @@ export class Discovery {
             pin: pin => { void this.openPin(pin); },
             menu: (row, node) => this.menu(row, node, "tree"),
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
+            home: () => this.actions.home(),
             error: error => this.actions.error(error),
         }, this.desktop);
         this.body.className = "notes-branchbody";
@@ -152,6 +155,10 @@ export class Discovery {
     }
 
     // Follows a note opened from anywhere, so the list and tree mark it.
+    markHome(shown: boolean): void {
+        this.tree.markHome(shown);
+    }
+
     markSelected(id: string | undefined): void {
         this.state = { ...this.state, selected: id };
         this.folderPage = undefined;
@@ -258,7 +265,7 @@ export class Discovery {
     }
 
     private async openItem(row: Row, newTab = false): Promise<void> {
-        if (row.kind === "folder") return this.nav(row.id);
+        if (row.kind === "folder") { await this.nav(row.id); return; }
         const snapshot = this.snapshot();
         if (!await this.actions.open(row.id, newTab)) return;
         this.remember(snapshot);
@@ -266,22 +273,27 @@ export class Discovery {
         this.crumbs.render(true);
     }
 
-    private async nav(folder: string): Promise<void> {
+    showFolder(folder: string): Promise<boolean> {
+        return this.nav(folder);
+    }
+
+    private async nav(folder: string): Promise<boolean> {
         const snapshot = this.snapshot();
         const page = this.folderPageFor(folder);
-        if (!await this.actions.showFolder(page.element)) return;
+        if (!await this.actions.showFolder(folder, page.element)) return false;
         this.remember(snapshot);
         this.folderPage = page;
         this.state = { folder, selected: undefined, page: 0 };
         this.tree.reset(folder);
         this.change(this.state);
+        return true;
     }
 
     private async back(): Promise<void> {
         const snapshot = this.history.at(-1);
         if (snapshot === undefined) return;
         const page = snapshot.selected === undefined ? this.folderPageFor(snapshot.folder) : undefined;
-        const shown = page !== undefined ? this.actions.showFolder(page.element) : this.actions.open(snapshot.selected!);
+        const shown = page !== undefined ? this.actions.showFolder(snapshot.folder, page.element) : this.actions.open(snapshot.selected!);
         if (!await shown) return;
         this.history.pop();
         this.folderPage = page;
@@ -340,15 +352,17 @@ export class Discovery {
         try {
             await this.api.library("pin", { id: row.id, title: row.title, kind: row.kind, value: row.id });
             this.say(`Pinned “${row.title}”.`);
+            this.actions.pinsChanged();
             await this.tree.render();
         } catch (error) {
             this.actions.error(connectionError(error));
         }
     }
 
-    private async unpin(pin: Pin): Promise<void> {
+    async unpin(pin: Pin): Promise<void> {
         try {
             await this.api.library("unpin", { id: pin.id });
+            this.actions.pinsChanged();
             await this.tree.render();
         } catch (error) {
             this.actions.error(connectionError(error));
@@ -359,8 +373,8 @@ export class Discovery {
         if (!this.actions.search(query, options)) this.say("Search opens in Vera Desktop.");
     }
 
-    private async openPin(pin: Pin): Promise<void> {
-        if (pin.kind === "folder") return this.nav(pin.id);
+    async openPin(pin: Pin): Promise<void> {
+        if (pin.kind === "folder") { await this.nav(pin.id); return; }
         if (pin.kind === "note") return this.openItem({ id: pin.id, title: pin.title, kind: "note", parent: "" });
         let saved: SavedSearch;
         try {

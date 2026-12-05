@@ -415,11 +415,11 @@ test("@core a restored durable center page takes precedence over a stored sessio
     };
     const restored = initialWorkbenchState(layout, session, registry);
     expect(restored.layout.panes).toEqual(saved.panes);
-    expect(currentRoute(restored.router)).toEqual({ kind: "extension", path: "/usage", title: "Usage" });
+    expect(currentRoute(restored.router)).toMatchObject({ kind: "extension", path: "/usage", title: "Usage" });
     expect(storedWorkbenchSession(restored)).toBeUndefined();
     const unavailable = initialWorkbenchState(layout, session);
     expect(unavailable.layout.panes.center).toEqual(saved.panes.center);
-    expect(currentRoute(unavailable.router)).toEqual({ kind: "extension", path: "/usage", title: "/usage" });
+    expect(currentRoute(unavailable.router)).toMatchObject({ kind: "extension", path: "/usage", title: "/usage" });
     const withoutCenter = initialWorkbenchState(parseLayout({ ...layout, panes: { ...layout.panes, center: { tabs: [{ id: "", container: "page:/usage" }] } } })!, session, registry);
     expect(currentRoute(withoutCenter.router)).toEqual(session);
     expect(storedWorkbenchSession(withoutCenter)).toBe(JSON.stringify(session));

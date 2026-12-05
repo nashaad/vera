@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
-import { isVeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
+import { isVeraPageArea, pageTargetQuery } from "../../../../src/sdk/annex-page-open.ts";
+import { pageTabs } from "../pagepane/store.ts";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { openListedPage } from "../pagepane/open.ts";
 import { pageFramePath, resolvePageRequest } from "../pagepane/resolve-request.ts";
@@ -68,7 +69,10 @@ export function useAnnexPaneContext(
     const workbench = useWorkbench();
     const latest = useRef({ workbench, annex });
     latest.current = { workbench, annex };
-    const route = useRouter().route;
+    const router = useRouter();
+    const route = router.route;
+    const recordPageVisit = useRef(router.recordPageVisit);
+    recordPageVisit.current = router.recordPageVisit;
     const right = workbench.layout?.panes.rightPane.activeTab;
     const rightChatId = right?.container.id === CORE_CONTAINERS.chat ? right.id : undefined;
     const rightChat = useSyncExternalStore(chatTabs.subscribe, () => rightChatId === undefined ? undefined : chatTabs.get(rightChatId), () => undefined);
@@ -128,12 +132,12 @@ export function useAnnexPaneContext(
         };
         const listen = (): void => {
             if (stopListening !== undefined) return;
-            stopListening = listenForPageShow(path, (id: string, query: PageShowQuery) => new Promise<boolean>((resolve) => {
+            stopListening = listenForPageShow(path, (id: string, query: PageShowQuery, history: boolean) => new Promise<boolean>((resolve) => {
                 if (!valid() || token === undefined) { resolve(false); return; }
                 const timer = setTimeout(() => { shows.delete(id); resolve(false); }, REQUEST_TIMEOUT_MS);
                 shows.set(id, { timer, resolve });
                 try {
-                    element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query }, origin);
+                    element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query, ...(history ? { history: true } : {}) }, origin);
                 } catch {
                     clearTimeout(timer);
                     shows.delete(id);
@@ -267,6 +271,18 @@ export function useAnnexPaneContext(
                         }
                     } catch { opened = false; }
                     element.contentWindow?.postMessage({ channel: CHANNEL, kind: "open-result", token: expectedToken, id, opened }, origin);
+                });
+            } else if (message.kind === "visit" && scope?.tab !== undefined) {
+                const query = pageTargetQuery(message.query);
+                const tab = scope.tab;
+                const replace = message.replace === true;
+                if (query !== undefined) void verify().then((current) => {
+                    if (!valid() || token !== expectedToken || !sameDocument(expectedIdentity, current)) return;
+                    const page = pageFramePath(path);
+                    const target = query === "" ? page : `${page}?${query}`;
+                    const title = latest.current.annex.pages.find((listed) => listed.path === page)?.label ?? page;
+                    pageTabs.visit(tab, target);
+                    recordPageVisit.current({ tab, path: target, title, replace });
                 });
             } else if (message.kind === "draft" && scope !== undefined && typeof message.text === "string"
                 && message.text.length > 0 && message.text.length <= CONTEXT_ITEM_SIZE_LIMIT

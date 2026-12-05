@@ -22,6 +22,13 @@ function openQuery(value: unknown): VeraAnnexOpenQuery | undefined {
     return query === undefined ? undefined : Object.fromEntries(new URLSearchParams(query));
 }
 
+interface OpenRequest {
+    readonly token: string;
+    readonly id: string;
+    readonly query: VeraAnnexOpenQuery;
+    readonly history: boolean;
+}
+
 interface PendingPage {
     readonly timer: ReturnType<typeof setTimeout>;
     readonly resolve: (opened: boolean) => void;
@@ -52,9 +59,10 @@ export function setupDesktopPageContext(target: Window = window): {
         current.reject(error);
     };
     let openHandler: VeraAnnexOpenHandler | undefined;
+    let waitingVisit: { readonly query: VeraAnnexOpenQuery; readonly replace: boolean } | undefined;
     // One request at most waits for a handler; a newer one replaces it.
-    let waitingOpen: { readonly token: string; readonly id: string; readonly query: VeraAnnexOpenQuery } | undefined;
-    const answerOpen = (request: { readonly token: string; readonly id: string; readonly query: VeraAnnexOpenQuery }): void => {
+    let waitingOpen: OpenRequest | undefined;
+    const answerOpen = (request: OpenRequest): void => {
         const handler = openHandler;
         if (handler === undefined) {
             if (waitingOpen !== undefined) post({ channel: CHANNEL, kind: "show-result", token: waitingOpen.token, id: waitingOpen.id, shown: false });
@@ -63,7 +71,7 @@ export function setupDesktopPageContext(target: Window = window): {
         }
         void Promise.resolve().then(() => {
             if (disposed || token !== request.token) return false;
-            return handler(request.query);
+            return handler(request.query, { history: request.history });
         }).then(
             (shown) => shown === true,
             () => false,
@@ -169,6 +177,10 @@ export function setupDesktopPageContext(target: Window = window): {
             }
             setDraftAvailable(message.draftAvailable === true);
             ready();
+            if (waitingVisit !== undefined) {
+                post({ channel: CHANNEL, kind: "visit", token, ...waitingVisit });
+                waitingVisit = undefined;
+            }
             for (const [id, pending] of pendingPages) sendPage(id, pending);
             return;
         }
@@ -186,7 +198,7 @@ export function setupDesktopPageContext(target: Window = window): {
             && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
             const query = openQuery(message.query);
             if (query === undefined) post({ channel: CHANNEL, kind: "show-result", token, id: message.id, shown: false });
-            else answerOpen({ token, id: message.id, query });
+            else answerOpen({ token, id: message.id, query, history: message.history === true });
             return;
         }
         if (message.kind === "close-tab" && token !== undefined && message.token === token
@@ -330,6 +342,12 @@ export function setupDesktopPageContext(target: Window = window): {
             setCloseTabHandler(handler) {
                 if (!disposed) closeTabHandler = typeof handler === "function" ? handler : undefined;
             },
+            recordVisit(query, options) {
+                if (disposed || openQuery(query) === undefined) return;
+                // Before the desktop connects only the newest visit matters; it replaces the entry the page opened as.
+                if (token === undefined) waitingVisit = { query: { ...query }, replace: true };
+                else post({ channel: CHANNEL, kind: "visit", token, query, replace: options?.replace === true });
+            },
             openSearch(request) {
                 if (disposed || token === undefined || request === null || typeof request !== "object") return false;
                 const query = request.query ?? "";
@@ -358,6 +376,7 @@ export function setupDesktopPageContext(target: Window = window): {
             draftListeners.clear();
             openHandler = undefined;
             waitingOpen = undefined;
+            waitingVisit = undefined;
             closeTabHandler = undefined;
             target.removeEventListener("message", onMessage);
             target.removeEventListener("keydown", onKeyDown, true);
