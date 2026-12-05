@@ -45,6 +45,8 @@ export interface AvailableModel {
     readonly levels: readonly ReasoningLevel[];
     readonly defaultLevel?: ReasoningLevelId;
     readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
 }
 
 export interface PooledModel {
@@ -64,12 +66,19 @@ export interface PooledModel {
     readonly levels: readonly ReasoningLevel[];
     readonly defaultLevel?: ReasoningLevelId;
     readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
 }
 
 function recommendation(
     model: CatalogModel | undefined,
-): Pick<AvailableModel, "recommended"> {
-    return model?.recommended === true ? { recommended: true } : {};
+): Pick<AvailableModel, "recommended" | "recommendedOrder" | "role"> {
+    if (model?.recommended !== true) return {};
+    return {
+        recommended: true,
+        ...(model.recommendedOrder === undefined ? {} : { recommendedOrder: model.recommendedOrder }),
+        ...(model.role === undefined ? {} : { role: model.role }),
+    };
 }
 
 export interface CatalogViewOptions

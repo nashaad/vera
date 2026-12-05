@@ -1348,21 +1348,23 @@ provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
 "GPT-5.6 Luna"; a name you gave the model shows as you wrote it. The tooltip
 has the full name and the provider. It opens a menu:
 
-- A search box at the top. Typing filters your favorites and adds the matching
-  models that are not among them, each with their provider and a pin button
-  that adds it to favorites.
+- A search box at the top searches the catalog, including models the catalog
+  normally hides. A pin beside a model adds it to favorites.
 - `Auto` and `Fast` are shown but disabled, since the host does not serve them.
-- Your favorites, each with its default effort. The current model has a check;
-  the others show the number key that picks them. Keys 1 to 4 pick the first
-  four while the search box is empty, and Up, Down and Enter move through the
-  rows. A favorite its provider no longer offers is left out; a running
-  model the provider dropped stays, marked current.
-- When the session runs a model that is not a favorite, it shows first under
-  `Running, not in favorites`.
+- `Recommended` shows curated picks offered by connected providers. A pick can
+  carry a role such as `Everyday`; otherwise its provider appears below its name.
+- `Favorites` shows your saved models and their default efforts. Keys 1 to 4
+  pick the first four while search is empty. A favorite its provider no longer
+  offers is left out unless it is the running model.
+- `Recent` shows models used in recent sessions in this home, excluding models
+  already in Recommended or Favorites. The section is omitted when empty.
+- `All models` lists the catalog by provider, with Previous and Next when there
+  are more models. Up, Down and Enter move through the visible rows. The current
+  model has a check.
 - `Refresh models` refreshes all enabled providers that support catalog refresh
   in place. The menu reports catalogs that need a refresh or whose latest refresh
   failed; a saved list remains available after a failure.
-- `All models…` opens the Models browser.
+- The `All models` footer opens Settings > Models.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the

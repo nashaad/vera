@@ -47,57 +47,39 @@ const delta = entry("delta", { hidden: true });
 const outside = entry("outside-one");
 
 describe("buildMenuRows", () => {
-    test("lists the shortlist with the current model marked", () => {
+    test("lists favorites with the current model marked", () => {
         const rows = buildMenuRows(settings([alpha, beta], []), { provider: "acme", model: "beta" }, "");
         expect(rows.shortlist.map((row) => [row.entry.model, row.current])).toEqual([
             ["alpha", false],
             ["beta", true],
         ]);
-        expect(rows.running).toBeUndefined();
-        expect(rows.browse).toEqual([]);
     });
 
-    test("shows the running model on its own when it is not shortlisted", () => {
-        const rows = buildMenuRows(settings([alpha], [outside]), { provider: "acme", model: "outside-one" }, "");
-        expect(rows.running?.model).toBe("outside-one");
-    });
-
-    test("searching offers catalog matches that are not shortlisted, capped", () => {
-        const many = Array.from({ length: 12 }, (_, i) => entry(`match-${i}`));
-        const rows = buildMenuRows(settings([alpha], many), undefined, "match");
+    test("search finds favorites, the running model and hidden catalog models", () => {
+        const rows = buildMenuRows(settings([alpha], [alpha, entry("alpha-two"), entry("alpha-hidden", { hidden: true })]),
+            { provider: "acme", model: "alpha-two" }, "alpha");
         expect(rows.searching).toBe(true);
-        expect(rows.browse).toHaveLength(8);
         expect(rows.shortlist).toEqual([]);
-    });
-
-    test("catalog search leaves out shortlisted and running models", () => {
-        const rows = buildMenuRows(settings([alpha], [alpha, entry("alpha-two")]), { provider: "acme", model: "alpha-two" }, "alpha");
-        expect(rows.browse).toEqual([]);
-        expect(rows.shortlist.map((row) => row.entry.model)).toEqual(["alpha"]);
-    });
-
-    test("a plain query hides hidden catalog models only when not searching", () => {
-        const plain = buildMenuRows(settings([], [delta]), undefined, "");
-        expect(plain.browse).toEqual([]);
-        const searched = buildMenuRows(settings([], [delta]), undefined, "delta");
-        expect(searched.browse).toEqual([delta]);
+        expect(rows.groups.flatMap((group) => group.rows).map((row) => [row.entry.model, row.current])).toEqual([
+            ["alpha", false], ["alpha-two", true], ["alpha-hidden", false],
+        ]);
+        expect(buildMenuRows(settings([], [delta]), undefined, "delta").catalogTotal).toBe(1);
     });
 
     test("leaves out a favorite its provider dropped", () => {
         const rows = buildMenuRows(settings([alpha, gamma, beta], []), undefined, "");
         expect(rows.shortlist.map((row) => row.entry.model)).toEqual(["alpha", "beta"]);
-        expect(pickOrder(rows).map((row) => row.model)).toEqual(["alpha", "beta"]);
         expect(numberKeySlot("2", false)).toBe(1);
         expect(rows.shortlist[1]?.entry.model).toBe("beta");
     });
 
-    test("keeps the running model when its provider dropped it", () => {
+    test("keeps the running model when its provider dropped it, but does not allow it as a pick", () => {
         const rows = buildMenuRows(settings([alpha, gamma], []), { provider: "acme", model: "gamma" }, "");
         expect(rows.shortlist.map((row) => [row.entry.model, row.current])).toEqual([
             ["alpha", false],
             ["gamma", true],
         ]);
-        expect(pickOrder(rows).map((row) => row.model)).toEqual(["alpha"]);
+        expect(pickOrder(rows).some((row) => row.entry.model === "gamma")).toBe(false);
     });
 
     test("a dropped favorite returns when its provider offers it again", () => {
@@ -117,9 +99,9 @@ describe("allFavoritesUnavailable", () => {
 });
 
 describe("pickOrder", () => {
-    test("runs running, then available shortlist rows, then search matches", () => {
+    test("runs available favorites followed by the visible catalog", () => {
         const rows = buildMenuRows(settings([alpha, gamma], [outside]), { provider: "acme", model: "outside-one" }, "");
-        expect(pickOrder(rows).map((row) => row.model)).toEqual(["outside-one", "alpha"]);
+        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["alpha", "alpha", "outside-one"]);
     });
 });
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
+import { showTarget } from "../commands/show-target.ts";
 import { PILL_DONE, usePillRequests } from "../composer/slash/pillRequests.ts";
+import { useWorkbench } from "../workbench/context.tsx";
 import { promptShown } from "../overlays/sheetStack.ts";
 import type { ModelControls } from "./controls.ts";
 import { EffortPill } from "./EffortPill.tsx";
@@ -15,6 +17,7 @@ export interface ModelPillsProps {
 
 // The model and effort pills at the end of the composer bar.
 export function ModelPills({ controls }: ModelPillsProps) {
+    const { run } = useWorkbench();
     const root = useRef<HTMLSpanElement>(null);
     const [browsing, setBrowsing] = useState(false);
     const [initialTab, setInitialTab] = useState<BrowserTab>("All models");
@@ -41,7 +44,7 @@ export function ModelPills({ controls }: ModelPillsProps) {
     });
     return (
         <span ref={root} className="model-pills" data-enabled={controls.enabled}>
-            <ModelPill controls={controls} onBrowse={() => { setOnSubagentsChanged(undefined); setInitialTab("All models"); setBrowsing(true); }} />
+            <ModelPill controls={controls} onBrowse={() => { showTarget("settings.models", run); }} />
             <EffortPill controls={controls} />
             {browsing ? <ModelsBrowser controls={controls} initialTab={initialTab} onSubagentsChanged={onSubagentsChanged} onClose={() => { setBrowsing(false); setOnSubagentsChanged(undefined); }} /> : null}
         </span>

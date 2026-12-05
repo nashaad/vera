@@ -81,11 +81,16 @@ export function effectiveCatalog(
             listed.map((model) => model.id),
             curatedKeys(picks),
         );
+        const details = new Map<string, { readonly order: number; readonly role?: string }>();
+        picks.forEach((pick, order) => {
+            const key = curatedKey(pick.model);
+            if (!details.has(key)) details.set(key, { order, ...(pick.role === undefined ? {} : { role: pick.role }) });
+        });
         return {
             schema_version: 2,
             provider,
             models: orderCuratedModels(
-                listed.map((model) => withCuration(model, curated)).sort(compareModels),
+                listed.map((model) => withCuration(model, curated, details)).sort(compareModels),
                 picks,
             ),
         };
@@ -114,8 +119,16 @@ function withSettingsOverlay(
 function withCuration(
     model: CatalogModel,
     curated: ReadonlySet<string>,
+    details: ReadonlyMap<string, { readonly order: number; readonly role?: string }>,
 ): CatalogModel {
-    return curated.has(model.id) ? { ...model, recommended: true } : model;
+    if (!curated.has(model.id)) return model;
+    const pick = details.get(curatedKey(model.id));
+    return {
+        ...model,
+        recommended: true,
+        ...(pick === undefined ? {} : { recommendedOrder: pick.order }),
+        ...(pick?.role === undefined ? {} : { role: pick.role }),
+    };
 }
 
 function orderCuratedModels(

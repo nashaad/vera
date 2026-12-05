@@ -33,7 +33,7 @@
 /* model menu */
 
 .model-picker .model-menu {
-    width: calc(var(--vera-space) * 69);
+    width: calc(var(--vera-space) * 85);
     max-height: min(calc(var(--vera-space) * 110), var(--popover-room));
     overflow-y: auto;
     user-select: text;
@@ -65,7 +65,7 @@
 
 .model-label {
     padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.75);
-    color: var(--vera-text-disabled);
+    color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
 }
 
@@ -110,17 +110,38 @@
 }
 
 .model-row .model-item-text {
-    flex-direction: row;
-    gap: calc(var(--vera-space) * 1.5);
-    align-items: baseline;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 0.5);
 }
 
-.model-row .model-item-name {
-    flex: 0 1 auto;
+.model-provider {
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.5);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
 }
 
-.model-row .model-item-sub {
-    flex: 0 2 auto;
+.model-page-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.model-page-controls button {
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.5);
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.model-page-controls button:disabled {
+    color: var(--vera-text-disabled);
+    cursor: default;
 }
 
 .model-item-text {
@@ -139,7 +160,7 @@
 
 .model-item-sub {
     overflow: hidden;
-    color: var(--vera-text-disabled);
+    color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -150,8 +171,17 @@
     cursor: default;
 }
 
-.model-menu .model-item[aria-disabled="true"] .model-item-name {
+.model-menu .model-item[aria-disabled="true"] .model-item-name,
+.model-menu .model-item[aria-disabled="true"] .model-item-sub {
     color: var(--vera-text-disabled);
+}
+
+.model-menu .model-menu-footer {
+    position: sticky;
+    bottom: calc(var(--vera-space) * -1.5);
+    z-index: 1;
+    background: var(--vera-surface-menu);
+    border-top: thin solid var(--vera-border);
 }
 
 .model-check {

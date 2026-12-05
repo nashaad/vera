@@ -45,8 +45,12 @@ export function shortModelName(settings: ModelSettings, ref: ModelRef): string {
 // Every model either list holds, shortlist first, one row per provider and model.
 export function allModels(settings: ModelSettings): readonly ModelEntry[] {
     const rows = [...settings.shortlist];
+    const seen = new Set(rows.map((entry) => `${entry.provider}/${entry.model}`));
     for (const entry of settings.catalog) {
-        if (!rows.some((row) => row.provider === entry.provider && row.model === entry.model)) rows.push(entry);
+        const key = `${entry.provider}/${entry.model}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push(entry);
     }
     return rows;
 }

@@ -34,6 +34,8 @@ export interface ModelEntry {
     // Left out of the resting catalog list; a search still finds it.
     readonly hidden: boolean;
     readonly recommended: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
     readonly levels: readonly EffortLevel[];
     readonly defaultLevel?: string;
     // False for a shortlisted model its provider no longer offers.
@@ -193,6 +195,9 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
     const waScore = num(raw.waScore);
     const verificationError = str(raw.verificationError);
     const defaultLevel = str(raw.defaultLevel);
+    const role = str(raw.role);
+    const recommendedOrder = Number.isSafeInteger(raw.recommendedOrder) && (raw.recommendedOrder as number) >= 0
+        ? raw.recommendedOrder as number : undefined;
     return {
         provider,
         model,
@@ -209,6 +214,8 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
         ...(verificationError === undefined ? {} : { verificationError }),
         hidden: !pooled && str(raw.hiddenByDefault) !== undefined,
         recommended: raw.recommended === true,
+        ...(role === undefined ? {} : { role }),
+        ...(recommendedOrder === undefined ? {} : { recommendedOrder }),
         levels: levels(raw.levels),
         ...(defaultLevel === undefined ? {} : { defaultLevel }),
         available: pooled ? raw.available !== false : true,

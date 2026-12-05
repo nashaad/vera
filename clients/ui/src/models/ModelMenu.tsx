@@ -5,15 +5,17 @@ import type { ProviderStatus } from "../protocol/bridge.ts";
 import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
 
 import { ChevronRightIcon } from "../components/Icons.tsx";
-import { allModels, NUMBERED_ROWS } from "./catalog.ts";
+import { allModels, NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
 import type { ModelControls } from "./controls.ts";
-import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, shortlistSub } from "./menuRows.ts";
+import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, shortlistSub, type MenuModelRow } from "./menuRows.ts";
 import { ModelMenuRow } from "./ModelMenuRow.tsx";
+import type { RecentModelLoader } from "./recent.ts";
 import type { ModelEntry, ModelSettings } from "./settings.ts";
 
 export interface ModelMenuProps {
     readonly controls: ModelControls;
     readonly settings: ModelSettings;
+    readonly loadRecent: RecentModelLoader;
     readonly onClose: () => void;
     readonly onBrowse: () => void;
     readonly style?: CSSProperties;
@@ -21,21 +23,28 @@ export interface ModelMenuProps {
     readonly initialQuery?: string;
 }
 
-// The quick model picker. Favorites are what it offers; everything else is one search or one browse away.
-export function ModelMenu({ controls, settings, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
+export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
     const [query, setQuery] = useState(initialQuery);
+    const [page, setPage] = useState(0);
+    const [recent, setRecent] = useState<readonly ModelRef[]>([]);
     const [focus, setFocus] = useState<number | undefined>(undefined);
     const [reason, setReason] = useState<string | undefined>(undefined);
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
     const [refreshing, setRefreshing] = useState(false);
     const [refreshStatus, setRefreshStatus] = useState<string | undefined>();
     const refreshLock = useRef(false);
+    useEffect(() => loadRecent((models) => {
+        setRecent(models);
+        setFocus(undefined);
+    }), [loadRecent]);
     useEffect(() => {
         let live = true;
         void controls.catalogBridge.listProviders().then((result) => {
             if (!live) return;
-            if (result.ok) setProviders(result.providers);
-            else setRefreshStatus(result.reason);
+            if (result.ok) {
+                setProviders(result.providers);
+                setFocus(undefined);
+            } else setRefreshStatus(result.reason);
         }).catch(() => { if (live) setRefreshStatus("Could not list providers."); });
         return () => { live = false; };
     }, [controls.catalogBridge, settings.providers, settings.refreshableProviders]);
@@ -52,10 +61,10 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
         setRefreshing(false);
     };
     const choice = controls.choice;
-    const rows = buildMenuRows(settings, choice, query);
+    const connectedProviders = new Set(providers.filter((provider) => provider.connected && provider.enabled).map((provider) => provider.id));
+    const rows = buildMenuRows(settings, choice, query, { connectedProviders, recent, page });
     const order = pickOrder(rows);
     const focused = focus === undefined ? undefined : order[focus];
-    const running = rows.running;
 
     const pick = (entry: ModelEntry): void => {
         controls.actions.pick({ provider: entry.provider, model: entry.model });
@@ -80,10 +89,22 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
         }
         if (event.key === "Enter" && event.target instanceof HTMLInputElement && focused !== undefined) {
             event.preventDefault();
-            pick(focused);
+            pick(focused.entry);
         }
     };
-    const nothingMatches = rows.searching && rows.running === undefined && rows.shortlist.length === 0 && rows.browse.length === 0;
+    const renderRow = (row: MenuModelRow, section: string, sub: string, hint?: number, canPin = false) => (
+        <ModelMenuRow
+            key={`${section}:${row.entry.provider}/${row.entry.model}`}
+            entry={row.entry}
+            sub={sub}
+            title={rowTitle(settings, row.entry)}
+            current={row.current}
+            focused={focused === row}
+            hint={hint}
+            onPick={() => pick(row.entry)}
+            onPin={canPin && !onShortlist(settings, row.entry) ? () => pin(row.entry) : undefined}
+        />
+    );
 
     return (
         <div className="model-menu menu" role="menu" data-popover="above-end" style={style} onKeyDown={onKeyDown}>
@@ -95,6 +116,7 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
                     value={query}
                     onChange={(event) => {
                         setQuery(event.target.value);
+                        setPage(0);
                         setFocus(undefined);
                     }}
                 />
@@ -107,56 +129,44 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
                     <div className="menu-separator" />
                 </>
             )}
-            {running === undefined ? null : (
+            {rows.recommended.length === 0 ? null : (
                 <>
-                    <div className="model-label">Running, not in favorites</div>
-                    <ModelMenuRow
-                        entry={running}
-                        sub={providerLabel(settings, running.provider)}
-                        title={rowTitle(settings, running)}
-                        current
-                        focused={focused === running}
-                        onPick={() => pick(running)}
-                    />
-                    <div className="menu-separator" />
+                    <div className="model-label">Recommended</div>
+                    {rows.recommended.map((row) => renderRow(row, "recommended", row.entry.role ?? providerLabel(settings, row.entry.provider)))}
                 </>
             )}
-            {settings.shortlist.length === 0 ? (
-                <p className="model-empty">You have no favorites. Add some in All models.</p>
-            ) : null}
-            {!rows.searching && allFavoritesUnavailable(settings) ? (
-                <p className="model-empty">None of your favorites is offered now. Manage them in All models.</p>
-            ) : null}
-            {rows.shortlist.map((row, index) => (
-                <ModelMenuRow
-                    key={`${row.entry.provider}/${row.entry.model}`}
-                    entry={row.entry}
-                    sub={shortlistSub(settings, row.entry)}
-                    title={rowTitle(settings, row.entry)}
-                    current={row.current}
-                    focused={focused === row.entry}
-                    hint={rows.searching || index >= NUMBERED_ROWS ? undefined : index + 1}
-                    onPick={() => pick(row.entry)}
-                />
-            ))}
-            {rows.browse.length === 0 ? null : (
+            {rows.searching ? null : (
                 <>
-                    <div className="model-label">Not in favorites</div>
-                    {rows.browse.map((entry) => (
-                        <ModelMenuRow
-                            key={`${entry.provider}/${entry.model}`}
-                            entry={entry}
-                            sub={providerLabel(settings, entry.provider)}
-                            title={rowTitle(settings, entry)}
-                            current={false}
-                            focused={focused === entry}
-                            onPick={() => pick(entry)}
-                            onPin={() => pin(entry)}
-                        />
+                    <div className="model-label">Favorites</div>
+                    {settings.shortlist.length === 0 ? <p className="model-empty">You have no favorites. Add some in All models.</p> : null}
+                    {allFavoritesUnavailable(settings) ? <p className="model-empty">None of your favorites is offered now. Manage them in All models.</p> : null}
+                    {rows.shortlist.map((row, index) => renderRow(row, "favorite", shortlistSub(settings, row.entry), index >= NUMBERED_ROWS ? undefined : index + 1))}
+                </>
+            )}
+            {rows.recent.length === 0 ? null : (
+                <>
+                    <div className="model-label">Recent</div>
+                    {rows.recent.map((row) => renderRow(row, "recent", providerLabel(settings, row.entry.provider)))}
+                </>
+            )}
+            <div className="model-label">{rows.searching ? "Search results" : "All models"}</div>
+            {rows.catalogTotal === 0 ? <p className="model-empty">{rows.searching ? "No model matches" : "No models available"}</p> : (
+                <div className="model-catalog-page" aria-label={rows.searching ? "Search results" : "All models"}>
+                    {rows.groups.map((group) => (
+                        <div key={group.provider}>
+                            <div className="model-provider">{providerLabel(settings, group.provider)}</div>
+                            {group.rows.map((row) => renderRow(row, "catalog", providerLabel(settings, row.entry.provider), undefined, true))}
+                        </div>
                     ))}
-                </>
+                </div>
             )}
-            {nothingMatches ? <p className="model-empty">No model matches</p> : null}
+            {rows.pages <= 1 ? null : (
+                <div className="model-page-controls">
+                    <button type="button" disabled={rows.page === 0} onClick={() => { setPage(rows.page - 1); setFocus(undefined); }}>Previous</button>
+                    <span>{rows.page + 1} / {rows.pages}</span>
+                    <button type="button" disabled={rows.page + 1 === rows.pages} onClick={() => { setPage(rows.page + 1); setFocus(undefined); }}>Next</button>
+                </div>
+            )}
             {reason === undefined ? null : <p className="model-note">{reason}</p>}
             <div className="menu-separator" />
             <button type="button" className="menu-item model-item" aria-disabled="true" title="The host does not serve this">
@@ -176,13 +186,13 @@ export function ModelMenu({ controls, settings, onClose, onBrowse, style, initia
             {refreshStatus === undefined ? null : <p className="model-empty" role="status">{refreshStatus}</p>}
             <button
                 type="button"
-                className="menu-item model-item"
+                className="menu-item model-item model-menu-footer"
                 onClick={() => {
                     onClose();
                     onBrowse();
                 }}
             >
-                <span className="model-item-name">All models…</span>
+                <span className="model-item-name">All models</span>
                 <span className="model-count">{allModels(settings).length}</span>
                 <ChevronRightIcon className="model-chevron" />
             </button>

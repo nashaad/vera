@@ -1,39 +1,77 @@
-import { browseRows, findModel, matchesQuery, NUMBERED_ROWS, onShortlist, sameModel } from "./catalog.ts";
+import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from "./catalog.ts";
+import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
-export const BROWSE_LIMIT = 8;
+export const MENU_PAGE_SIZE = 20;
+const RECENT_LIMIT = 3;
 
-export interface ShortlistRow {
+export interface MenuModelRow {
     readonly entry: ModelEntry;
     readonly current: boolean;
 }
 
-export interface ModelMenuRows {
-    readonly searching: boolean;
-    // The running model, when it is not on the shortlist and matches the search.
-    readonly running: ModelEntry | undefined;
-    readonly shortlist: readonly ShortlistRow[];
-    // Catalog matches for a search, leaving out the shortlist and the running model.
-    readonly browse: readonly ModelEntry[];
+export interface MenuModelGroup {
+    readonly provider: string;
+    readonly rows: readonly MenuModelRow[];
 }
 
-export function buildMenuRows(settings: ModelSettings, choice: ModelChoice | undefined, query: string): ModelMenuRows {
+export interface ModelMenuRows {
+    readonly searching: boolean;
+    readonly recommended: readonly MenuModelRow[];
+    readonly shortlist: readonly MenuModelRow[];
+    readonly recent: readonly MenuModelRow[];
+    readonly groups: readonly MenuModelGroup[];
+    readonly catalogTotal: number;
+    readonly page: number;
+    readonly pages: number;
+}
+
+export interface ModelMenuOptions {
+    readonly recent?: readonly ModelRef[];
+    readonly connectedProviders?: ReadonlySet<string>;
+    readonly page?: number;
+}
+
+export function buildMenuRows(
+    settings: ModelSettings,
+    choice: ModelChoice | undefined,
+    query: string,
+    options: ModelMenuOptions = {},
+): ModelMenuRows {
     const searching = query.trim().length > 0;
-    const found = choice === undefined || onShortlist(settings, choice) ? undefined : findModel(settings, choice);
-    const running = found !== undefined && (!searching || matchesQuery(found, query)) ? found : undefined;
-    const shortlist = browseRows(settings.shortlist, query, "any")
-        // A dropped favorite is not a choice; the one that is running keeps its row.
+    const row = (entry: ModelEntry): MenuModelRow => ({ entry, current: choice !== undefined && sameModel(entry, choice) });
+    const recommended = searching ? [] : recommendedModels(settings.catalog, options.connectedProviders).map(row);
+    const shortlist = searching ? [] : settings.shortlist
         .filter((entry) => entry.available || (choice !== undefined && sameModel(entry, choice)))
-        .map((entry) => ({
-            entry,
-            current: choice !== undefined && sameModel(entry, choice),
-        }));
-    const browse = searching
-        ? browseRows(settings.catalog, query, "any")
-              .filter((entry) => !onShortlist(settings, entry) && (choice === undefined || !sameModel(entry, choice)))
-              .slice(0, BROWSE_LIMIT)
-        : [];
-    return { searching, running, shortlist, browse };
+        .map(row);
+    const excluded = [...recommended, ...shortlist].map((item) => item.entry);
+    const recent: MenuModelRow[] = [];
+    if (!searching) {
+        for (const ref of options.recent ?? []) {
+            const entry = settings.catalog.find((candidate) => sameModel(candidate, ref));
+            if (entry === undefined || !entry.available
+                || (options.connectedProviders !== undefined && !options.connectedProviders.has(entry.provider))
+                || excluded.some((candidate) => sameModel(candidate, entry))
+                || recent.some((candidate) => sameModel(candidate.entry, entry))) continue;
+            recent.push(row(entry));
+            if (recent.length === RECENT_LIMIT) break;
+        }
+    }
+    const catalog = allModels(settings).filter((entry) => matchesQuery(entry, query)
+        && (entry.available || (choice !== undefined && sameModel(entry, choice))));
+    const pages = Math.max(1, Math.ceil(catalog.length / MENU_PAGE_SIZE));
+    const page = Math.max(0, Math.min(options.page ?? 0, pages - 1));
+    const groups = new Map<string, MenuModelRow[]>();
+    for (const entry of catalog.slice(page * MENU_PAGE_SIZE, (page + 1) * MENU_PAGE_SIZE)) {
+        const rows = groups.get(entry.provider) ?? [];
+        rows.push(row(entry));
+        groups.set(entry.provider, rows);
+    }
+    return {
+        searching, recommended, shortlist, recent,
+        groups: [...groups].map(([provider, rows]) => ({ provider, rows })),
+        catalogTotal: catalog.length, page, pages,
+    };
 }
 
 // True when favorites exist and none of them can run, so a bare "no favorites" would lie.
@@ -41,15 +79,9 @@ export function allFavoritesUnavailable(settings: ModelSettings): boolean {
     return settings.shortlist.length > 0 && settings.shortlist.every((entry) => !entry.available);
 }
 
-// The rows the arrow keys step through, top to bottom. Unavailable shortlist rows are skipped.
-export function pickOrder(rows: ModelMenuRows): readonly ModelEntry[] {
-    const picks: ModelEntry[] = [];
-    if (rows.running !== undefined) picks.push(rows.running);
-    for (const row of rows.shortlist) {
-        if (row.entry.available) picks.push(row.entry);
-    }
-    picks.push(...rows.browse);
-    return picks;
+export function pickOrder(rows: ModelMenuRows): readonly MenuModelRow[] {
+    return [...rows.recommended, ...rows.shortlist, ...rows.recent, ...rows.groups.flatMap((group) => group.rows)]
+        .filter((row) => row.entry.available);
 }
 
 // Keys 1 to NUMBERED_ROWS address the shortlist only while the search is empty.

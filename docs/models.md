@@ -58,6 +58,10 @@ the model it started with. From Home, it opens a conversation. The composer foot
 You can also open Switch model from Ctrl+P, or press Ctrl+X, release Ctrl,
 and press M. Escape cancels that shortcut without changing your draft.
 
+In the desktop app, the model pill opens a menu of recommended, favorite,
+recent and other models. Search reaches the catalog, and the All models footer
+opens Settings > Models. See [Desktop app](desktop.md).
+
 ## Browse every model
 
 `/models` opens the browse page: a searchable list of models with Filter and

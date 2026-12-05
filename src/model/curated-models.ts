@@ -18,6 +18,7 @@ export interface CuratedModel {
     readonly make: string;
     readonly model: string;
     readonly note?: string;
+    readonly role?: string;
 }
 
 export interface CuratedList {
@@ -256,10 +257,12 @@ function parseCuratedModel(value: unknown): CuratedModel | undefined {
     ) {
         return undefined;
     }
+    const role = typeof model.role === "string" ? model.role.trim() : "";
     return {
         make: model.make.trim(),
         model: model.model.trim(),
         ...(model.note === undefined ? {} : { note: (model.note as string).trim() }),
+        ...(role.length === 0 ? {} : { role }),
     };
 }
 
