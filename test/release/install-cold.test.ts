@@ -31,6 +31,7 @@ test("an update stops the idle host without a target build instead of handing of
         });
         expect(stops).toHaveLength(1);
         expect(stops[0]!.targetBuildId).toBeUndefined();
+        expect(stops[0]!.update).toBe(true);
         expect(handedOff).toBe(false);
         expect(outcome.kind).toBe("not_moved");
     } finally {

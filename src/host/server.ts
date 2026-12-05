@@ -1759,7 +1759,7 @@ function receiveConnection(
                     () => { if (event.type !== "waiting") socket.end(); },
                     () => { socket.destroy(); },
                 );
-            }, request.target_build_id ?? null, { cutFirst: request.force === true, requester: request.requester });
+            }, request.target_build_id ?? null, { cutFirst: request.force === true, update: request.update === true, requester: request.requester });
             if (!result.accepted) {
                 void send({
                     type: "stop_host_refused",

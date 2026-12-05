@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { offerTurnMessage } from "../../engine/turn-message-slot.ts";
+import { offerInterruptingTurnMessage, offerTurnMessage } from "../../engine/turn-message-slot.ts";
 import { sessionScratchPath } from "../../session-scratch.ts";
 
 import { isStopCause } from "../../model/types.ts";
@@ -252,9 +252,14 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
             if (entry?.worker !== undefined) {
                 return await entry.worker.offerTurnMessage?.({ text, transcript }, 2_000) ?? false;
             }
-            return entry?.inbound === undefined
-                ? false
-                : offerTurnMessage(entry.inbound, { text, transcript });
+            return entry?.inbound === undefined ? false : offerTurnMessage(entry.inbound, { text, transcript });
+        },
+        interruptWrapUp: async (id, text, transcript, deadlineAt) => {
+            const entry = host.registry.agents.get(id);
+            if (entry?.worker !== undefined) {
+                return await entry.worker.interruptTurnMessage?.({ text, transcript, deadlineAt }, 2_000) ?? false;
+            }
+            return entry?.inbound === undefined ? false : offerInterruptingTurnMessage(entry.inbound, { text, transcript }, deadlineAt);
         },
         stopWaitTargets: async () => host.registry.stopWaitTargets(),
         runningSubagents: async (parentId) => [...host.registry.agents.values()].filter((entry) =>

@@ -275,7 +275,7 @@ export async function executeToolHandler(
         try {
             return await tool.execute(toolCall.input, runtime, signal);
         } finally {
-            if (serial) runtime.currentToolCallId = previous;
+            if (serial && runtime.currentToolCallId === toolCall.id) runtime.currentToolCallId = previous;
         }
     } catch (error) {
         return errorOutput(

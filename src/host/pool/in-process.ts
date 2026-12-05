@@ -67,6 +67,7 @@ export interface InProcessWorker {
     recoverCrashedTurns?(options: PoolCrashScanOptions): Promise<PoolCrashScanResult>;
     cutSession(id: string, reason: string, stopCause?: StopCause): Promise<boolean>;
     offerWrapUp(id: string, text: string, transcript: string): Promise<boolean>;
+    interruptWrapUp(id: string, text: string, transcript: string, deadlineAt: number): Promise<boolean>;
     clearProviderSelection(provider: string): Promise<void>;
     notifyModelCatalogChanged(): void;
     notifyToolDescriptionChanged(extensionId: string, name: string, description: string): void;
@@ -203,6 +204,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         isResident: (id) => router.isResident(id),
         cutSession: (id, reason, stopCause) => router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => router.offerWrapUp(id, text, transcript),
+        interruptWrapUp: (id, text, transcript, deadlineAt) => router.interruptWrapUp(id, text, transcript, deadlineAt),
         clearProviderSelection: (provider) => worker.clearProviderSelection(provider),
         notifyModelCatalogChanged: () => worker.registry.notifyModelCatalogChanged(),
         notifyToolDescriptionChanged: (extensionId, name, description) => {

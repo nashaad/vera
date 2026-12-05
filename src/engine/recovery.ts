@@ -4,6 +4,7 @@ import {
 } from "../model/provider-failure.ts";
 import {
     emptyUsage,
+    type AssistantContent,
     type AssistantMessage,
     type ModelAdapter,
     type ModelReasoningEffort,
@@ -126,6 +127,7 @@ export interface ModelRecoveryOptions {
     readonly wait?: WaitForModelRetry;
     readonly random?: () => number;
     readonly idleTimeoutMs?: number;
+    readonly retainPartialOnAbort?: boolean | ((reason: unknown) => boolean);
     readonly now?: () => number;
     readonly onEvent: (event: ModelStreamEvent) => void;
     readonly onRetry: (retry: ModelRetryScheduled) => void;
@@ -193,6 +195,9 @@ export async function requestModelWithRecovery(
     const refusedEfforts = new Set<string>();
 
     while (true) {
+        if (shouldRetainPartial(options.retainPartialOnAbort, request.signal)) {
+            return abortModelRequest(unansweredMessage(activeRequest), request.signal!, options);
+        }
         if (requestAttempt > 0 && options.refresh !== undefined) {
             const refreshed = await options.refresh();
             if (refreshed !== undefined) {
@@ -213,6 +218,9 @@ export async function requestModelWithRecovery(
                 retryAttempt = 0;
                 retryBudgetStartedAt = undefined;
             }
+        }
+        if (shouldRetainPartial(options.retainPartialOnAbort, request.signal)) {
+            return abortModelRequest(unansweredMessage(activeRequest), request.signal!, options);
         }
         if (pendingCutoffSubstitution !== undefined) {
             options.onEffortSubstituted?.(pendingCutoffSubstitution);
@@ -244,12 +252,15 @@ export async function requestModelWithRecovery(
         let fallback: ModelFallbackSelected | undefined;
         let coarsened: ModelEffortCoarsened | undefined;
 
+        const partial = options.retainPartialOnAbort ? new StreamedPartial() : undefined;
         for await (const event of supervisedEvents(
             stream,
             attempt,
             activeRequest,
             request.signal,
             idleTimeoutMs,
+            partial,
+            options.retainPartialOnAbort,
         )) {
             if (event.type === "start" && requestAttempt > 0) {
                 continue;
@@ -377,6 +388,9 @@ export async function requestModelWithRecovery(
                 toolCallStarted = true;
             }
             options.onEvent(event);
+            if (partial !== undefined && shouldRetainPartial(options.retainPartialOnAbort, request.signal)) {
+                return abortModelRequest({ ...unansweredMessage(activeRequest), content: partial.merge([]) }, request.signal!, options);
+            }
             if (event.type === "done") {
                 return event.message;
             }
@@ -410,7 +424,14 @@ export async function requestModelWithRecovery(
         }
 
         if (retry === undefined) {
-            return await stream.result();
+            const result = stream.result();
+            if (partial === undefined || request.signal === undefined) return await result;
+            const signal = request.signal;
+            const aborted = await resultOrAbort(result, signal);
+            if (shouldRetainPartial(options.retainPartialOnAbort, signal)) {
+                return abortModelRequest({ ...unansweredMessage(activeRequest), content: partial.merge([]) }, signal, options);
+            }
+            return aborted.kind === "result" ? aborted.message : await result;
         }
 
         options.onRetry(retry.scheduled);
@@ -456,6 +477,8 @@ async function* supervisedEvents(
     request: ModelRequest,
     turnSignal: AbortSignal | undefined,
     idleTimeoutMs: number,
+    partial: StreamedPartial | undefined,
+    retainPartialOnAbort: ModelRecoveryOptions["retainPartialOnAbort"],
 ): AsyncGenerator<ModelStreamEvent> {
     const iterator = stream[Symbol.asyncIterator]();
     // A read that lost a race is still owed the next event; reuse it.
@@ -463,25 +486,64 @@ async function* supervisedEvents(
     let stopped: "idle" | "aborted" | undefined;
 
     while (true) {
+        if (partial !== undefined && shouldRetainPartial(retainPartialOnAbort, turnSignal)) {
+            yield partialAbortEvent(request, partial, turnSignal);
+            return;
+        }
         pending ??= iterator.next();
-        const next = stopped === undefined
-            ? await nextWithin(pending, idleTimeoutMs, turnSignal)
-            : await nextWithin(pending, ATTEMPT_WIND_DOWN_MS, undefined);
+        let next: SupervisedNext;
+        try {
+            next = stopped === undefined
+                ? await nextWithin(pending, idleTimeoutMs, turnSignal)
+                : await nextWithin(pending, ATTEMPT_WIND_DOWN_MS, undefined);
+        } catch (error) {
+            if (!shouldRetainPartial(retainPartialOnAbort, turnSignal) || partial === undefined) throw error;
+            yield {
+                type: "error",
+                error: toError(turnSignal?.reason ?? error),
+                message: {
+                    ...unansweredMessage(request),
+                    content: partial.merge([]),
+                    stopReason: "aborted",
+                },
+            };
+            return;
+        }
 
+        if (partial !== undefined && shouldRetainPartial(retainPartialOnAbort, turnSignal)) {
+            yield partialAbortEvent(request, partial, turnSignal);
+            return;
+        }
         if (next.kind === "event") {
             pending = undefined;
             if (next.result.done === true) {
                 return;
             }
             const event = next.result.value;
+            if (stopped === undefined && partial !== undefined && shouldRetainPartial(retainPartialOnAbort, turnSignal)) {
+                stopped = "aborted";
+            }
             if (stopped === undefined) {
+                partial?.observe(event);
                 yield event;
                 continue;
             }
             if (event.type === "error" || event.type === "done") {
-                yield stopped === "idle"
-                    ? idleFailure(event.message, idleTimeoutMs)
-                    : event;
+                if (stopped === "aborted" && partial !== undefined && shouldRetainPartial(retainPartialOnAbort, turnSignal)) {
+                    yield {
+                        type: "error",
+                        error: toError(turnSignal?.reason ?? "Model request aborted"),
+                        message: {
+                            ...event.message,
+                            content: partial.merge(event.message.content),
+                            stopReason: "aborted",
+                        },
+                    };
+                } else {
+                    yield stopped === "idle"
+                        ? idleFailure(event.message, idleTimeoutMs)
+                        : event;
+                }
                 return;
             }
             continue;
@@ -489,12 +551,15 @@ async function* supervisedEvents(
 
         if (stopped !== undefined) {
             const message = unansweredMessage(request);
+            const content = stopped === "aborted" && partial !== undefined && shouldRetainPartial(retainPartialOnAbort, turnSignal)
+                ? partial.merge(message.content)
+                : message.content;
             yield stopped === "idle"
                 ? idleFailure(message, idleTimeoutMs)
                 : {
                     type: "error",
                     error: toError(turnSignal?.reason ?? "Model request aborted"),
-                    message: { ...message, stopReason: "aborted" },
+                    message: { ...message, content, stopReason: "aborted" },
                 };
             return;
         }
@@ -503,6 +568,67 @@ async function* supervisedEvents(
         if (next.kind === "idle") {
             attempt.abort(new Error("Model stream went idle"));
         }
+    }
+}
+
+function partialAbortEvent(request: ModelRequest, partial: StreamedPartial, signal: AbortSignal | undefined): ModelStreamEvent {
+    return {
+        type: "error",
+        error: toError(signal?.reason ?? "Model request aborted"),
+        message: { ...unansweredMessage(request), content: partial.merge([]), stopReason: "aborted" },
+    };
+}
+
+function shouldRetainPartial(
+    retain: ModelRecoveryOptions["retainPartialOnAbort"],
+    signal: AbortSignal | undefined,
+): boolean {
+    return signal?.aborted === true && (retain === true || (typeof retain === "function" && retain(signal.reason)));
+}
+
+async function resultOrAbort(
+    result: Promise<AssistantMessage>,
+    signal: AbortSignal,
+): Promise<{ readonly kind: "result"; readonly message: AssistantMessage } | { readonly kind: "aborted" }> {
+    if (signal.aborted) return { kind: "aborted" };
+    let onAbort: (() => void) | undefined;
+    const abort = new Promise<{ readonly kind: "aborted" }>((resolve) => {
+        onAbort = () => resolve({ kind: "aborted" });
+        signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([result.then((message) => ({ kind: "result" as const, message })), abort]);
+    } finally {
+        if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
+    }
+}
+
+class StreamedPartial {
+    private readonly blocks = new Map<number, AssistantContent>();
+
+    observe(event: ModelStreamEvent): void {
+        if (event.type === "text_delta" || event.type === "thinking_delta") {
+            const type = event.type === "text_delta" ? "text" : "thinking";
+            const previous = this.blocks.get(event.contentIndex);
+            this.blocks.set(event.contentIndex, {
+                type,
+                text: (previous?.type === type ? previous.text : "") + event.text,
+            });
+        } else if (event.type === "tool_call_end") {
+            this.blocks.set(event.contentIndex, event.toolCall);
+        }
+    }
+
+    merge(content: readonly AssistantContent[]): AssistantContent[] {
+        const indexes = new Set([...this.blocks.keys(), ...content.keys()]);
+        return [...indexes].sort((left, right) => left - right).flatMap((index) => {
+            const streamed = this.blocks.get(index);
+            const returned = content[index];
+            if (streamed === undefined) return returned === undefined ? [] : [returned];
+            if (returned === undefined || returned.type !== streamed.type) return [streamed];
+            if (streamed.type === "tool_call" || returned.type === "tool_call") return [returned];
+            return [returned.text.startsWith(streamed.text) ? returned : streamed];
+        });
     }
 }
 

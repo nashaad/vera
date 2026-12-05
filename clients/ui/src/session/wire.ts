@@ -231,6 +231,11 @@ export interface AgentFailedMessage {
     readonly detail: string;
 }
 
+export interface TurnMessageSaveFailedMessage {
+    readonly type: "turn_message_save_failed";
+    readonly text: string;
+}
+
 // Sent after `tool_finished`; it names the tool but not the call.
 export interface ToolPresentationMessage {
     readonly type: "tool_presentation";
@@ -270,7 +275,8 @@ export type LiveMessage =
     | ModelRetryMessage
     | TurnFinishedMessage
     | StatusMessage
-    | AgentFailedMessage;
+    | AgentFailedMessage
+    | TurnMessageSaveFailedMessage;
 
 export interface ContextMessage {
     readonly type: "context";
@@ -485,6 +491,10 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             };
         }
         case "notice": {
+            if (value.key === "turn_message_save_failed") {
+                const text = str(value.text);
+                return text === undefined ? undefined : { type: "turn_message_save_failed", text };
+            }
             const requestId = str(value.requestId);
             const key = value.key;
             if (requestId === undefined || (key !== "queue_withdraw_empty" && key !== "queue_withdraw_failed")) return undefined;

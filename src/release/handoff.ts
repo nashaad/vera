@@ -230,6 +230,7 @@ export interface HandOffOptions {
     readonly readLiveHost?: () => Promise<HostLockRecord | undefined>;
     readonly timeoutMs?: number;
     readonly requester?: HostRequester;
+    readonly update?: boolean;
 }
 
 // Asks the running host to move to buildId once it is idle. Never signals it.
@@ -239,6 +240,7 @@ export async function handOffUpdate(options: HandOffOptions): Promise<HandOffOut
     const outcome = await stop({
         requester: options.requester ?? cliHostRequester("update handoff"),
         targetBuildId: options.buildId,
+        update: options.update === true,
         detach: options.insideSession,
         onWaiting: (waiting: readonly StopWaitTarget[]) => {
             if (options.insideSession) return;

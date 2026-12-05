@@ -564,22 +564,39 @@ export function createRemoteHostBoundary(
     };
 }
 
+async function requestHook(
+    pipe: JsonPipe,
+    method: string,
+    payload: unknown,
+    options: { readonly timeoutMs: number; readonly signal?: AbortSignal },
+): Promise<unknown> {
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    const callId = newCallId();
+    let started = false;
+    const cancel = (): void => {
+        if (started) pipe.notify({ method: "call.cancel", callId });
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+        signal?.throwIfAborted();
+        const pending = pipe.request({ method, callId, payload, options: { timeoutMs: options.timeoutMs } }, signal);
+        started = true;
+        if (signal?.aborted) cancel();
+        return await pending;
+    } finally {
+        signal?.removeEventListener("abort", cancel);
+    }
+}
+
 function remoteHooks(pipe: JsonPipe): ToolHooks {
     const hooks = new ToolHooks();
     hooks.runPreToolUse = async (payload, options) => {
-        const reply = await pipe.request({
-            method: "hook.preToolUse",
-            payload,
-            options: { timeoutMs: options.timeoutMs },
-        }) as { readonly outcome: never };
+        const reply = await requestHook(pipe, "hook.preToolUse", payload, options) as { readonly outcome: never };
         return reply.outcome;
     };
     hooks.runPostToolUse = async (payload, options) => {
-        const reply = await pipe.request({
-            method: "hook.postToolUse",
-            payload,
-            options,
-        }) as { readonly result: never };
+        const reply = await requestHook(pipe, "hook.postToolUse", payload, options) as { readonly result: never };
         return reply.result;
     };
     hooks.runSessionStart = async (payload, options) => {
@@ -591,19 +608,11 @@ function remoteHooks(pipe: JsonPipe): ToolHooks {
         return reply.contributions;
     };
     hooks.runPreTurn = async (payload, options) => {
-        const reply = await pipe.request({
-            method: "hook.preTurn",
-            payload,
-            options: { timeoutMs: options.timeoutMs },
-        }) as { readonly outcome: never };
+        const reply = await requestHook(pipe, "hook.preTurn", payload, options) as { readonly outcome: never };
         return reply.outcome;
     };
     hooks.runTurnEnding = async (payload, options) => {
-        const reply = await pipe.request({
-            method: "hook.turnEnding",
-            payload,
-            options,
-        }) as { readonly outcome: never };
+        const reply = await requestHook(pipe, "hook.turnEnding", payload, options) as { readonly outcome: never };
         return reply.outcome;
     };
     hooks.notifySubagentFinished = (payload) => {

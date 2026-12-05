@@ -135,22 +135,22 @@ A rollback never replaces the app: a newer shell runs an older package.
 the app must be replaced, the shell archive, then stops without switching
 anything. `vera update` afterwards switches without downloading again.
 
-When a host is running on another build, `vera update` waits for its running
-sessions to finish before it switches. The command prints `Waiting for <titles>
-to finish before updating (up to 30 minutes). Press Ctrl-C to stop waiting.`
-Ctrl-C, or SIGTERM, while it waits stops the update with nothing changed. If
-sessions are still running at the limit, nothing is changed and the message
-names them: `Vera is still busy after 30 minutes: <titles>. Nothing was changed.
-Run the update again when the sessions have finished.` Once the switch has
-begun, signals are ignored and it finishes.
+After the release is staged and validated, an update asks running sessions to
+wrap up and holds new turns. It switches as soon as they finish, or after a
+shared 30-second grace period. An attached TUI offers `Stop them now` to end
+that grace early. Checking for an update and downloading without switching do
+not interrupt sessions.
 
-In the TUI, the waiting card offers `Keep waiting`, `Ask them to wrap up`, and
-`Stop them now`. The wrap-up request can include optional notes, reaches each
-working session after its current step without cancelling that step, and does
-not end the wait. The card stays open and marks the request as sent when a
-running turn accepts it. If none accepts, the card says so and allows another
-request. `Keep waiting` closes the card but leaves the wait open; `Stop them
-now` cancels running turns and drops queued prompts.
+A host without soft-update support uses the previous behavior: a terminal
+update waits up to 30 minutes for running sessions before switching, and leaves
+the installation unchanged if they remain busy. Ctrl-C or SIGTERM during that
+wait cancels the update. Once the switch has begun, signals are ignored and it
+finishes. A handoff to an older host waits for its turns without the new grace
+period.
+
+For an ordinary host stop, the TUI offers `Keep waiting`, `Ask them to wrap up`,
+and `Stop them now`. A wrap-up request can include notes and does not end the
+wait. `Stop them now` cancels running turns and drops queued prompts.
 
 An interrupted `vera update`, whether the terminal closed, the process was
 killed or the machine lost power, leaves either the whole previous pair of host

@@ -69,6 +69,32 @@ function fakeRuntime(
 }
 
 describe("stop-wait card", () => {
+    for (const [width, height] of [[80, 24], [120, 40]] as const) {
+        test(`soft update offers only immediate stop at ${width}x${height}`, async () => {
+            const wait: TuiStopWait = { kind: "stop", softUpdate: true, waitingOn };
+            const update = stopWaitCardUpdate(wait, nextStopWaitCard(undefined, wait))!;
+            const setup = await createTestRenderer({ width, height });
+            const view = createTuiQuestionView(setup.renderer);
+            setup.renderer.root.add(view.box);
+            view.box.visible = true;
+            view.update(update);
+            try {
+                await setup.flush();
+                const frame = setup.captureCharFrame();
+                expect(frame).toContain("Vera is updating");
+                expect(frame).toContain("Stop them now");
+                const text = frame.replaceAll("┃", "").replace(/\s+/g, " ");
+                expect(text).toContain("Sessions may leave a closing note.");
+                expect(text).toContain("Vera will restart automatically within 30 seconds.");
+                expect(text).toContain("Skip the grace period");
+                expect(frame).not.toContain("Keep waiting");
+                expect(frame).not.toContain("Ask them to wrap up");
+                expect(view.handleKey(update, { name: "enter" }).response?.response).toEqual({
+                    type: "user_question", outcome: "selected", choiceId: STOP_WAIT_STOP_CHOICE,
+                });
+            } finally { setup.renderer.destroy(); }
+        });
+    }
     test("names the stop or update and summarizes the waited sessions", () => {
         const cases: { wait: TuiStopWait; title: string }[] = [
             {

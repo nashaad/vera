@@ -121,7 +121,7 @@ export async function installRelease(
         };
     }
     const handOff = options.handOff ?? handOffUpdate;
-    return handOff({ buildId, insideSession, prefix, report, readLiveHost, requester: cliHostRequester("install") });
+    return handOff({ buildId, insideSession, prefix, report, readLiveHost, update: true, requester: cliHostRequester("install") });
 }
 
 async function installWindowsLive(
@@ -144,7 +144,7 @@ async function installWindowsLive(
     const buildId = packed.manifest.build_id;
     if (options.hotHandOff ?? (insideSession || process.env.VERA_HOT_UPDATE === "1")) {
         const handOff = options.handOff ?? handOffUpdate;
-        return handOff({ buildId, insideSession, prefix, report, readLiveHost, requester: cliHostRequester("install") });
+        return handOff({ buildId, insideSession, prefix, report, readLiveHost, update: true, requester: cliHostRequester("install") });
     }
     const stopped = await stopForColdUpdate(live, options, report);
     if (stopped !== undefined) return stopped;
@@ -166,6 +166,7 @@ async function stopForColdUpdate(
     let announced = false;
     const outcome = await (options.stopHost ?? stopResidentHostWhenIdle)({
         requester: cliHostRequester("install"),
+        update: true,
         onWaiting: (waiting) => {
             if (!announced) {
                 announced = true;

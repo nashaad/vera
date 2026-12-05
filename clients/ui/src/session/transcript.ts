@@ -1,7 +1,7 @@
 import { mergeModelSettingsReply } from "../models/settings.ts";
 import { stopCauseText } from "../../../shared/stop-cause-text.ts";
 import { toolFailed } from "../../../shared/tool-exit.ts";
-import type { AgentRunStatus, Block, NoticeTone, Presentation, SessionWatch, ToolCall, ToolState } from "./model.ts";
+import type { AgentRunStatus, Block, NoticeBlock, NoticeTone, Presentation, SessionWatch, ToolCall, ToolState } from "./model.ts";
 import { MAX_HISTORY_BLOCKS, MAX_IMAGE_REPLIES, MAX_WITHDRAWAL_EVENTS } from "./model.ts";
 import { foldLive, keyFor, retryAfter } from "./live.ts";
 import { EMPTY_TURN_TEXT, compactionNotice, failureText, failureTitle, substitutionText } from "./notices.ts";
@@ -186,6 +186,13 @@ export function initialWatch(agentId: string): SessionWatch {
     };
 }
 
+const TURN_MESSAGE_SAVE_FAILED_KEY = "turn-message-save-failed";
+
+function saveFailure(live: readonly Block[]): NoticeBlock | undefined {
+    const tail = live.at(-1);
+    return tail?.kind === "notice" && tail.key === TURN_MESSAGE_SAVE_FAILED_KEY ? tail : undefined;
+}
+
 export function reduceWatch(state: SessionWatch, message: SessionMessage): SessionWatch {
     switch (message.type) {
         case "attach_failed":
@@ -197,12 +204,13 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                 capabilities: message.capabilities ?? [],
                 ...(message.background === undefined ? {} : { background: message.background }),
             };
-        case "history":
+        case "history": {
+            const failure = state.status === "idle" && message.status === "working" ? undefined : saveFailure(state.live);
             return {
                 ...state,
                 loaded: true,
                 history: entriesToBlocks(message.entries).slice(-MAX_HISTORY_BLOCKS),
-                live: [],
+                live: failure === undefined ? [] : [failure],
                 status: message.status ?? "idle",
                 loadingOlder: false,
                 queue: message.queue ?? [],
@@ -213,6 +221,7 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                 ...(message.context === undefined ? {} : { context: message.context }),
                 ...(message.usage === undefined ? {} : { usage: message.usage }),
             };
+        }
         case "history_page":
             return prependPage(state, entriesToBlocks(message.entries, `p${state.olderBefore ?? ""}:`), message.page);
         case "history_page_failed":
@@ -269,12 +278,23 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
             return { ...state, background: message.background };
         case "host_restarting":
             return state;
+        case "turn_message_save_failed": {
+            const failure = saveFailure(state.live);
+            const live = failure === undefined ? state.live : state.live.slice(0, -1);
+            const notice: NoticeBlock = { kind: "notice", key: TURN_MESSAGE_SAVE_FAILED_KEY, tone: "error", text: message.text };
+            return { ...state, live: [...live, notice] };
+        }
         default: {
             const ended = message.type === "turn_finished" || message.type === "agent_failed";
             const usage = message.type === "turn_finished" ? message.usage : undefined;
+            const failure = saveFailure(state.live);
+            const previous = failure === undefined ? state.live : state.live.slice(0, -1);
+            const next = foldLive(previous, message);
+            const startsTurn = message.type === "user_prompt"
+                || (message.type === "status" && message.state === "working" && state.status === "idle");
             return {
                 ...state,
-                live: foldLive(state.live, message),
+                live: failure !== undefined && !startsTurn ? [...next, failure] : next,
                 status: statusAfter(state.status, message),
                 // A finished turn cannot still be waiting on an answer.
                 requests: ended ? [] : state.requests,
@@ -289,8 +309,10 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
 function withCompaction(state: SessionWatch, compaction: SessionWatch["compaction"] & object): SessionWatch {
     const notice = compactionNotice(compaction);
     if (notice === undefined) return { ...state, compaction };
-    const block: Block = { kind: "notice", key: keyFor(state.live), tone: notice.tone, text: notice.text };
-    return { ...state, compaction, live: [...state.live, block] };
+    const failure = saveFailure(state.live);
+    const live = failure === undefined ? state.live : state.live.slice(0, -1);
+    const block: Block = { kind: "notice", key: keyFor(live), tone: notice.tone, text: notice.text };
+    return { ...state, compaction, live: failure === undefined ? [...live, block] : [...live, block, failure] };
 }
 
 // A page that pushes history past the cap keeps only its newest blocks; at the cap no older page is asked for.

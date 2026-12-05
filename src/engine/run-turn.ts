@@ -114,9 +114,13 @@ import {
 } from "./prompt-history-drift.ts";
 import { projectModelRequest, type ModelRequestSnapshot } from "./model-request.ts";
 import {
+    hasInterruptingTurnMessage,
     recordTurnMessage,
     setTurnMessageAnchorRecorder,
+    takeInterruptingTurnMessage,
     takeTurnMessage,
+    turnStepSignal,
+    TurnMessageInterruptedError,
 } from "./turn-message-slot.ts";
 import { formatScratchTodo, readScratchTodo } from "./scratch-state.ts";
 import { createToolResultSpill } from "./tool-result-spill.ts";
@@ -1126,6 +1130,7 @@ export async function runTurn(
     // The permission classifier is synchronous but the bash parser it uses loads a wasm grammar asynchronously.
     await initBashParser();
     const turn = await state.inbound.startTurn();
+    const stepSignal = turnStepSignal(state.inbound);
     const turnId = randomUUID();
     state.turnStartPending = true;
     const turnClock = state.inbound.beginTurnTiming();
@@ -1140,6 +1145,8 @@ export async function runTurn(
         },
     });
     let assistantMessage!: AssistantMessage;
+    let lastModelRequest: ModelRequest | undefined;
+    let assistantStored = false;
     let turnThrew = false;
     const claimedPrompts = new Map(
         [turn.prompt, ...(turn.additionalPrompts ?? [])].flatMap((prompt) =>
@@ -1254,7 +1261,7 @@ export async function runTurn(
         await drainPendingDeliveries(state);
         await compactDuringTurn(
             state,
-            turn.signal,
+            stepSignal,
             userMessages,
             compactionContextForSettings(turnSettings, activeModel),
         );
@@ -1267,6 +1274,7 @@ export async function runTurn(
                 state.events.emit({ type: "turn_started", message });
             }
             for (const [promptIndex, prompt] of turnPrompts.entries()) {
+                if (stepSignal.aborted) break;
                 const applied = await applyPreTurnHook(
                     state,
                     {
@@ -1284,7 +1292,7 @@ export async function runTurn(
                         arrivedDuringTurn: false,
                         spawned: state.toolRuntime.isSubagent,
                     },
-                    turn.signal,
+                    stepSignal,
                 );
                 if (applied.blocked !== undefined) {
                     assistantMessage = preTurnBlockedMessage(
@@ -1310,10 +1318,10 @@ export async function runTurn(
                 state.toolRuntime.allowedTools = applied.allowedTools;
             }
             // The check above sized the turn for the configured model; a smaller one may not fit.
-            if (activeModel !== turnSettings.model) {
+            if (activeModel !== turnSettings.model && !stepSignal.aborted) {
                 await compactDuringTurn(
                     state,
-                    turn.signal,
+                    stepSignal,
                     [],
                     compactionContextForSettings(turnSettings, activeModel),
                 );
@@ -1335,6 +1343,11 @@ export async function runTurn(
         };
 
         while (true) {
+            if (hasInterruptingTurnMessage(state.inbound)) {
+                assistantMessage = withTurnTiming(haltedMessage(activeModel, "Interrupted"));
+                await commitMessage(state, assistantMessage);
+                break;
+            }
             const haltBeforeRequest = state.haltCheck?.();
             if (haltBeforeRequest !== undefined) {
                 assistantMessage = withTurnTiming(
@@ -1354,7 +1367,7 @@ export async function runTurn(
                 if (modelChanged) {
                     await compactDuringTurn(
                         state,
-                        turn.signal,
+                        stepSignal,
                         [],
                         compactionContextForSettings(turnSettings, activeModel),
                     );
@@ -1514,7 +1527,7 @@ export async function runTurn(
                         || selected.instructions.length === 0
                     ? {}
                     : { agentInstructions: selected.instructions }),
-                signal: turn.signal,
+                signal: stepSignal,
             } satisfies ModelRequestSnapshot);
             const measureTurnRequest = (
                 built: ReturnType<typeof projectModelRequest>,
@@ -1563,7 +1576,7 @@ export async function runTurn(
             let measurement = measureTurnRequest(projection);
             let windowCheck = await enforceWindowDuringTurn(
                 state,
-                turn.signal,
+                stepSignal,
                 compactionContext,
             );
             // A landed compaction changed the context the request is built from, so it is built and checked again.
@@ -1572,13 +1585,13 @@ export async function runTurn(
                 measurement = measureTurnRequest(projection);
                 windowCheck = await enforceWindowDuringTurn(
                     state,
-                    turn.signal,
+                    stepSignal,
                     compactionContext,
                 );
             }
             if (windowCheck !== undefined) {
                 assistantMessage = withTurnTiming(
-                    windowStopMessage(activeModel, windowCheck, turn.signal),
+                    windowStopMessage(activeModel, windowCheck, stepSignal),
                 );
                 await commitMessage(state, assistantMessage);
                 break;
@@ -1672,19 +1685,23 @@ export async function runTurn(
                 state.events.emit({ type: "turn_finished", message: assistantMessage });
                 return assistantMessage;
             }
+            lastModelRequest = modelRequest;
             const modelRequestStarted = performance.now();
             let lastFailure: ProviderFailure | undefined;
             let sawToolCall = false;
+            assistantStored = false;
             assistantMessage = await requestModelWithRecovery(
                 adapter,
                 modelRequest,
                 {
+                    retainPartialOnAbort: (reason) => reason instanceof TurnMessageInterruptedError,
                     onEvent(event): void {
                         if (event.type === "tool_call_start") {
                             sawToolCall = true;
                         }
                         if (event.type === "error") {
-                            if (event.error instanceof TurnSteeredError) {
+                            if (event.error instanceof TurnSteeredError
+                                || event.error instanceof TurnMessageInterruptedError) {
                                 return;
                             }
                             lastFailure = event.error instanceof ProviderFailureError
@@ -1834,7 +1851,7 @@ export async function runTurn(
                             // The retry builds its request here, so this is its hard check.
                             await compactDuringTurn(
                                 state,
-                                turn.signal,
+                                stepSignal,
                                 [],
                                 compactionContextForSettings(turnSettings, activeModel),
                                 true,
@@ -1904,6 +1921,9 @@ export async function runTurn(
                 );
             }
             assistantMessage = sanitizedErrorMessage(assistantMessage);
+            if (hasInterruptingTurnMessage(state.inbound)) {
+                assistantMessage = { ...assistantMessage, stopReason: "aborted" };
+            }
             assistantMessage = requireVisibleTerminalResponse(assistantMessage);
             if (
                 state.offerTools === false
@@ -1965,12 +1985,18 @@ export async function runTurn(
             }
             let preparedToolCalls: readonly PreparedToolCall[] = [];
             if (assistantMessage.stopReason === "tool_use") {
-                const prepared = await prepareAssistantToolCalls(
-                    state,
-                    assistantMessage,
-                );
-                assistantMessage = prepared.message;
-                preparedToolCalls = prepared.toolCalls;
+                try {
+                    const prepared = await prepareAssistantToolCalls(
+                        state,
+                        assistantMessage,
+                        stepSignal,
+                    );
+                    assistantMessage = prepared.message;
+                    preparedToolCalls = prepared.toolCalls;
+                } catch (error) {
+                    if (!hasInterruptingTurnMessage(state.inbound)) throw error;
+                    assistantMessage = { ...assistantMessage, stopReason: "aborted" };
+                }
             }
             // Before the reply is committed, so a continued reply does not carry the turn's timing.
             const endingContext = assistantMessage.stopReason === "stop"
@@ -1984,8 +2010,11 @@ export async function runTurn(
                     reply: replyText(assistantMessage),
                     spawned: state.toolRuntime.isSubagent,
                     continuations: turnContinuations,
-                }, turn.signal)
+                }, stepSignal)
                 : undefined;
+            if (hasInterruptingTurnMessage(state.inbound)) {
+                assistantMessage = { ...assistantMessage, stopReason: "aborted" };
+            }
             if (assistantMessage.stopReason !== "tool_use"
                 && endingContext === undefined
                 && (assistantMessage.stopReason !== "length"
@@ -1994,17 +2023,21 @@ export async function runTurn(
             }
             calibrateContextWatch(state, measurement, assistantMessage, activeModel);
             await commitMessage(state, assistantMessage);
+            assistantStored = true;
+            if (hasInterruptingTurnMessage(state.inbound)) break;
 
             if (endingContext !== undefined) {
                 turnContinuations += 1;
                 await commitHookContexts(state, "turn_ending", [endingContext]);
+                if (stepSignal.aborted) break;
                 const continuationCapacity = capacityForModel(activeModel);
-                await compactDuringTurn(state, turn.signal, [], {
+                await compactDuringTurn(state, stepSignal, [], {
                     model: activeModel,
                     ...(continuationCapacity === undefined
                         ? {}
                         : { capacity: continuationCapacity }),
                 });
+                if (stepSignal.aborted) break;
                 continue;
             }
 
@@ -2030,15 +2063,17 @@ export async function runTurn(
                     internal: true,
                 };
                 await commitMessage(state, continuationMessage);
+                if (stepSignal.aborted) break;
                 maxTokens = continuation.nextMaxTokens;
                 lengthContinuations = continuation.continuation;
                 const continuationCapacity = capacityForModel(activeModel);
-                await compactDuringTurn(state, turn.signal, [], {
+                await compactDuringTurn(state, stepSignal, [], {
                     model: activeModel,
                     ...(continuationCapacity === undefined
                         ? {}
                         : { capacity: continuationCapacity }),
                 });
+                if (stepSignal.aborted) break;
                 continue;
             }
 
@@ -2054,7 +2089,7 @@ export async function runTurn(
             const runToolCall = (
                 prepared: PreparedToolCall,
             ): Promise<CompletedToolCall> => {
-                const haltBeforeTool = state.haltCheck?.();
+                const haltBeforeTool = stepSignal.aborted ? "Interrupted" : state.haltCheck?.();
                 if (haltBeforeTool !== undefined) {
                     return Promise.resolve({
                         result: haltedToolResult(prepared.toolCall, haltBeforeTool),
@@ -2063,7 +2098,7 @@ export async function runTurn(
                 return executePreparedTool(
                     state,
                     prepared,
-                    turn.signal,
+                    stepSignal,
                     {
                         model: activeModel,
                         ...(turnReasoningEffort === undefined
@@ -2075,9 +2110,14 @@ export async function runTurn(
                     reviewBreaker,
                     denialBreaker,
                     toolCapacity,
-                );
+                ).catch((error: unknown) => {
+                    if (stepSignal.reason instanceof TurnMessageInterruptedError) {
+                        return { result: haltedToolResult(prepared.toolCall, "Interrupted") };
+                    }
+                    throw error;
+                });
             };
-            while (toolIndex < preparedToolCalls.length) {
+            while (toolIndex < preparedToolCalls.length && !stepSignal.aborted) {
                 const first = preparedToolCalls[toolIndex]!;
                 if (!toolMayRunInParallel(
                     first.toolCall.name,
@@ -2085,7 +2125,7 @@ export async function runTurn(
                 )) {
                     const finished = await finishToolCalls(state, [
                         runToolCall(first),
-                    ]);
+                    ], stepSignal);
                     batchCompleted.push(...finished.completed);
                     interrupt = finished.interrupt;
                     if (interrupt !== undefined) {
@@ -2109,6 +2149,7 @@ export async function runTurn(
                 const finished = await finishToolCalls(
                     state,
                     parallelCalls.map(runToolCall),
+                    stepSignal,
                 );
                 batchCompleted.push(...finished.completed);
                 interrupt = finished.interrupt;
@@ -2116,7 +2157,17 @@ export async function runTurn(
                     break;
                 }
             }
-            await appendToolImages(state, batchCompleted, turn.signal);
+            if (stepSignal.reason instanceof TurnMessageInterruptedError && toolIndex < preparedToolCalls.length) {
+                await finishToolCalls(state, preparedToolCalls.slice(toolIndex).map((prepared) => Promise.resolve({
+                    result: haltedToolResult(prepared.toolCall, "Interrupted"),
+                })), stepSignal);
+            }
+            if (hasInterruptingTurnMessage(state.inbound)) {
+                assistantMessage = withTurnTiming(haltedMessage(activeModel, "Interrupted"));
+                await commitMessage(state, assistantMessage);
+                break;
+            }
+            await appendToolImages(state, batchCompleted, stepSignal);
             // After this assistant message's tools, not inside each serial finishToolCalls.
             await injectRuleReminders(state, batchCompleted);
             if (interrupt !== undefined) {
@@ -2137,7 +2188,7 @@ export async function runTurn(
                 await commitMessage(state, assistantMessage);
                 break;
             }
-            const turnMessage = turn.signal.aborted
+            const turnMessage = stepSignal.aborted
                 ? undefined
                 : takeTurnMessage(state.inbound);
             if (turnMessage !== undefined) {
@@ -2157,7 +2208,7 @@ export async function runTurn(
                     precedingMessageId,
                 );
             }
-            const joined = turn.signal.aborted
+            const joined = stepSignal.aborted
                 ? []
                 : state.inbound.takeHeldPrompts((prompt) =>
                     (prompt.attachmentIds ?? []).length === 0
@@ -2189,6 +2240,7 @@ export async function runTurn(
             }
             // Same gate as a later prompt in a send-all batch: it may narrow tools or block, never switch the model.
             for (const prompt of joined) {
+                if (stepSignal.aborted) break;
                 const applied = await applyPreTurnHook(
                     state,
                     {
@@ -2206,7 +2258,7 @@ export async function runTurn(
                         arrivedDuringTurn: true,
                         spawned: state.toolRuntime.isSubagent,
                     },
-                    turn.signal,
+                    stepSignal,
                 );
                 if (applied.blocked !== undefined) {
                     assistantMessage = preTurnBlockedMessage(
@@ -2231,18 +2283,35 @@ export async function runTurn(
                 select: (delivery) => delivery.deliverDuringTurn === true
                     || ((delivery.kind ?? "completion") === "completion"
                         && delivery.sourceKind === undefined),
-                canContinue: () => !turn.signal.aborted && state.haltCheck?.() === undefined,
+                canContinue: () => !stepSignal.aborted && state.haltCheck?.() === undefined,
             });
             const capacity = capacityForModel(activeModel);
-            await compactDuringTurn(state, turn.signal, [], {
+            await compactDuringTurn(state, stepSignal, [], {
                 model: activeModel,
                 ...(capacity === undefined ? {} : { capacity }),
             });
         }
     } catch (error) {
-        turnThrew = true;
-        throw error;
+        if (!hasInterruptingTurnMessage(state.inbound)) {
+            turnThrew = true;
+            throw error;
+        }
+        assistantMessage = withTurnTiming(
+            assistantMessage !== undefined && !assistantStored
+                ? { ...assistantMessage, stopReason: "aborted" }
+                : haltedMessage(lastModelRequest?.model ?? model, "Interrupted"),
+        );
+        await commitMessage(state, assistantMessage);
+        assistantStored = true;
     } finally {
+        if (!turnThrew && hasInterruptingTurnMessage(state.inbound)) {
+            if (assistantMessage === undefined || assistantMessage.stopReason !== "aborted") {
+                assistantMessage = withTurnTiming(haltedMessage(lastModelRequest?.model ?? model, "Interrupted"));
+                await commitMessage(state, assistantMessage);
+            }
+            const closed = await runInterruptingTurnMessage(adapter, state, lastModelRequest, assistantMessage);
+            if (closed !== undefined) assistantMessage = closed;
+        }
         state.events.turnEnded();
         state.turnTools = undefined;
         state.turnStartPending = false;
@@ -2252,7 +2321,7 @@ export async function runTurn(
         const outcome: InboundTurnOutcome =
             turnThrew
                 ? "failed"
-                : turn.signal.aborted
+                : turn.signal.aborted || stepSignal.reason instanceof TurnMessageInterruptedError
                 ? "aborted"
                 : assistantMessage === undefined
                 ? "failed"
@@ -2272,6 +2341,81 @@ export async function runTurn(
 
     state.events.emit({ type: "turn_finished", message: assistantMessage });
     return assistantMessage;
+}
+
+async function runInterruptingTurnMessage(
+    adapter: ModelAdapter,
+    state: RunTurnState,
+    previous: ModelRequest | undefined,
+    interrupted: AssistantMessage,
+): Promise<AssistantMessage | undefined> {
+    const offered = takeInterruptingTurnMessage(state.inbound);
+    if (offered === undefined) return undefined;
+    const preceding = state.messages.at(-1);
+    const precedingId = preceding === undefined || !(state.store instanceof SessionStore)
+        ? null
+        : state.store.activeMessageStamps().get(preceding)?.id ?? null;
+    try {
+        if (!await saveTurnMessagePart(state, () => recordTurnMessage(state.inbound, offered.message.transcript, precedingId))) return undefined;
+        if (offered.signal.aborted || previous === undefined) return undefined;
+        const instruction: UserMessage = {
+            role: "user",
+            internal: true,
+            content: [{ type: "text", text: offered.message.text }],
+        };
+        if (!await saveTurnMessagePart(state, () => commitMessage(state, instruction))) return undefined;
+        if (offered.signal.aborted) return undefined;
+        const visible = interrupted.content.filter((block) => block.type === "text");
+        const partial: AssistantMessage = { ...interrupted, content: visible, stopReason: "stop" };
+        const response = await requestModelWithRecovery(adapter, {
+            ...previous,
+            messages: [...previous.messages, ...(visible.length === 0 ? [] : [partial]), instruction],
+            tools: [],
+            maxTokens: Math.min(previous.maxTokens ?? 512, 512),
+            signal: offered.signal,
+        }, {
+            policy: { delaysMs: [] },
+            retainPartialOnAbort: true,
+            onEvent: () => {},
+            onRetry: () => {},
+            onFallback: () => {},
+        });
+        const final = response.stopReason === "tool_use"
+            ? rejectUnavailableToolCalls(response)
+            : response;
+        if (final.content.length === 0) return undefined;
+        if (!await saveTurnMessagePart(state, () => commitMessage(state, final))) return undefined;
+        for (const [contentIndex, block] of final.content.entries()) {
+            if ((block.type === "text" || block.type === "thinking") && block.text.length > 0) {
+                state.events.emit({
+                    type: "model_stream",
+                    event: {
+                        type: block.type === "text" ? "text_delta" : "thinking_delta",
+                        contentIndex,
+                        text: block.text,
+                    },
+                });
+            }
+        }
+        return final;
+    } catch {
+        return undefined;
+    }
+}
+
+async function saveTurnMessagePart(state: RunTurnState, save: () => Promise<void>): Promise<boolean> {
+    try {
+        await save();
+        return true;
+    } catch {
+        state.events.emit({
+            type: "notice",
+            key: "turn_message_save_failed",
+            count: 1,
+            text: "The turn continuation could not be saved.",
+        });
+        return false;
+    }
 }
 
 async function compactDuringTurn(
@@ -2505,6 +2649,7 @@ async function applyPreTurnHook(
     try {
         outcome = await untilAborted(state.hooks.runPreTurn(payload, {
             timeoutMs: PRE_TURN_HOOK_TIMEOUT_MS,
+            signal,
             onFailure: (error) => state.events.emit({
                 type: "turn_hook_failed",
                 phase: "pre_turn",
@@ -2581,6 +2726,7 @@ async function runTurnEndingHook(
     try {
         outcome = await untilAborted(state.hooks.runTurnEnding(payload, {
             timeoutMs: TURN_ENDING_HOOK_TIMEOUT_MS,
+            signal,
         }), signal);
     } catch (error) {
         state.events.emit({
@@ -2768,9 +2914,11 @@ function turnToolExecutionScope(
 async function prepareAssistantToolCalls(
     state: RunTurnState,
     message: AssistantMessage,
+    signal: AbortSignal,
 ): Promise<PreparedAssistantToolCalls> {
     const preparedById = new Map<string, PreparedToolCall>();
     for (const block of message.content) {
+        if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
         if (block.type !== "tool_call") {
             continue;
         }
@@ -2807,6 +2955,7 @@ async function prepareAssistantToolCalls(
                 workspace: state.toolRuntime.workspace,
             }, {
                 timeoutMs: PRE_TOOL_HOOK_TIMEOUT_MS,
+                signal,
                 onFailure: (error) => state.events.emit({
                     type: "tool_hook_failed",
                     phase: "pre_tool_use",
@@ -2815,6 +2964,7 @@ async function prepareAssistantToolCalls(
                 }),
             });
         } catch (error) {
+            if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
             const message = errorMessage(error);
             state.events.emit({
                 type: "tool_hook_failed",
@@ -2881,6 +3031,7 @@ async function executePreparedTool(
     denialBreaker: ToolDenialBreaker,
     capacity?: number,
 ): Promise<CompletedToolCall> {
+    throwIfTurnInterrupted(signal);
     const toolCall = prepared.toolCall;
     const hookCall = hookToolCall(toolCall);
     const autoDenial = (
@@ -2935,7 +3086,7 @@ async function executePreparedTool(
             toolCall: hookCall,
             result: replacement,
         });
-        return finishExecutedTool(state, toolCall, hookCall, replacement, 0);
+        return finishExecutedTool(state, toolCall, hookCall, replacement, 0, undefined, undefined, signal);
     }
 
     const reviewToolCall = canonicalPermissionToolCall(hookCall, state.turnTools);
@@ -2949,6 +3100,7 @@ async function executePreparedTool(
     ));
     let approvalMode = state.approvalMode;
     permissionCheck: while (true) {
+        throwIfTurnInterrupted(signal);
         approvalMode = state.readApprovalMode?.() ?? state.approvalMode;
         const permissionOptions = {
             homeDirectory: homedir(),
@@ -3044,6 +3196,7 @@ async function executePreparedTool(
                         },
                         signal,
                     );
+                throwIfTurnInterrupted(signal);
                 // A cancel outranks a mode change made while the review ran; rechecking would start the tool.
                 if (
                     !signal.aborted
@@ -3157,6 +3310,7 @@ async function executePreparedTool(
             }
         }
         if (permission.behavior === "ask" || askReason !== undefined) {
+            throwIfTurnInterrupted(signal);
             // A permission_rules ask cannot be lifted, so its prompt offers only the two choices that do not persist.
             const ruleAsk = permission.actions.some((decision) =>
                 decision.outcome === "ask" && decision.liftable === false
@@ -3176,6 +3330,7 @@ async function executePreparedTool(
                     ...(state.chatFolder === true ? { chat: true as const } : {}),
                 },
             );
+            throwIfTurnInterrupted(signal);
             if (approval.behavior === "deny") {
                 return {
                     result: deniedToolResult(
@@ -3220,15 +3375,25 @@ async function executePreparedTool(
         break permissionCheck;
     }
 
+    throwIfTurnInterrupted(signal);
     denialBreaker.recordAllowed(toolCall.name);
     state.events.emit({ type: "tool_execution_started", toolCall });
     const startedAt = performance.now();
-    const execution = await executeToolHandler(
-        toolCall,
-        state.toolRuntime,
+    let execution = await toolResultUntilInterrupted(
+        executeToolHandler(toolCall, state.toolRuntime, signal, state.turnTools),
         signal,
-        state.turnTools,
+        state.toolRuntime,
+        toolCall.id,
     );
+    if (signal.reason instanceof TurnMessageInterruptedError) {
+        execution = execution.kind === "output"
+            ? {
+                kind: "output",
+                output: execution.output === "Interrupted" ? execution.output : `Interrupted.\n${execution.output}`,
+                isError: true,
+            }
+            : { kind: "output", output: "Interrupted", isError: true };
+    }
     const applied = execution.kind === "interaction"
         ? { output: await resolveToolInteraction(state, execution.interaction, signal) }
         : await applyToolExecution(
@@ -3273,10 +3438,15 @@ async function executePreparedTool(
         durationMs,
         bound.truncation,
         bound.truncation === undefined ? applied.afterCommit : undefined,
+        signal,
     );
     return !completed.result.isError && sameToolResult(completed.result, bound.result)
         ? { ...completed, ...(applied.output.imagePaths === undefined ? {} : { imagePaths: applied.output.imagePaths }) }
         : completed;
+}
+
+function throwIfTurnInterrupted(signal: AbortSignal): void {
+    if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
 }
 
 function requireVisibleTerminalResponse(
@@ -3326,6 +3496,33 @@ async function resolvePermissionToolCall(
     }
 }
 
+async function toolResultUntilInterrupted(
+    work: Promise<ToolExecutionResult>,
+    signal: AbortSignal,
+    runtime: ToolRuntime,
+    toolCallId: string,
+): Promise<ToolExecutionResult> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const interrupted = new Promise<ToolExecutionResult>((resolve) => {
+        onAbort = () => {
+            if (!(signal.reason instanceof TurnMessageInterruptedError)) return;
+            timer = setTimeout(() => {
+                if (runtime.currentToolCallId === toolCallId) runtime.currentToolCallId = undefined;
+                resolve({ kind: "output", output: "Interrupted", isError: true });
+            }, 0);
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([work, interrupted]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
+    }
+}
+
 async function finishExecutedTool(
     state: RunTurnState,
     toolCall: ToolCallContent,
@@ -3334,8 +3531,13 @@ async function finishExecutedTool(
     durationMs: number,
     truncation?: ToolResultTruncation,
     afterCommit?: CommitEffect,
+    signal?: AbortSignal,
 ): Promise<CompletedToolCall> {
     const truncated = truncation === undefined ? {} : { truncation };
+    if (signal?.reason instanceof TurnMessageInterruptedError) {
+        state.events.emit({ type: "tool_execution_finished", toolCall, result, durationMs, ...truncated });
+        return { result };
+    }
     try {
         const effective = await state.hooks.runPostToolUse({
             type: "post_tool_use",
@@ -3346,7 +3548,7 @@ async function finishExecutedTool(
                 : { sessionId: state.sessionId }),
             workspace: state.toolRuntime.workspace,
             durationMs,
-        }, { timeoutMs: POST_TOOL_HOOK_TIMEOUT_MS });
+        }, { timeoutMs: POST_TOOL_HOOK_TIMEOUT_MS, signal });
         const toolResultChanged = !sameHookToolResult(
             hookResult(result),
             effective,
@@ -3382,6 +3584,10 @@ async function finishExecutedTool(
             ),
         });
     } catch (postHookError) {
+        if (signal?.reason instanceof TurnMessageInterruptedError) {
+            state.events.emit({ type: "tool_execution_finished", toolCall, result, durationMs, ...truncated });
+            return { result };
+        }
         state.events.emit({
             type: "tool_hook_failed",
             phase: "post_tool_use",
@@ -3501,6 +3707,7 @@ async function appendToolImages(
 async function finishToolCalls(
     state: RunTurnState,
     pending: readonly Promise<CompletedToolCall>[],
+    signal: AbortSignal,
 ): Promise<{
     readonly completed: readonly CompletedToolCall[];
     readonly interrupt?: TurnInterrupt;
@@ -3518,7 +3725,8 @@ async function finishToolCalls(
             if (settled.status === "rejected") return undefined;
             try {
                 const entry = await state.store.appendMessage(settled.value.result);
-                if (settled.value.afterCommit !== undefined) {
+                if (settled.value.afterCommit !== undefined
+                    && !(signal.reason instanceof TurnMessageInterruptedError)) {
                     try {
                         if (state.applyCommittedToolEffect === undefined) {
                             throw new Error("No owner can apply the committed tool effect");

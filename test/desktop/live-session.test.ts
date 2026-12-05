@@ -21,6 +21,47 @@ function loaded(): SessionWatch {
     return reduceWatch(attached, line({ type: "history", entries: [], status: "idle" }));
 }
 
+test("@core a turn-message save failure survives checkpoints until the next turn or reset", () => {
+    const text = "The turn continuation could not be saved.";
+    const message = line({ type: "notice", key: "turn_message_save_failed", count: 1, text });
+    const notice = { kind: "notice", key: "turn-message-save-failed", tone: "error", text } as const;
+    let watch = reduceWatch(loaded(), line({ type: "user_prompt", content: "work" }));
+    watch = reduceWatch(watch, line({ type: "assistant_delta", text: "partial" }));
+    watch = reduceWatch(watch, message);
+    watch = reduceWatch(watch, message);
+    expect(watch.live.filter((block) => block.key === notice.key)).toEqual([notice]);
+    watch = reduceWatch(watch, line({ type: "turn_finished", outcome: "aborted" }));
+    expect(watch.live.filter((block) => block.key === notice.key)).toEqual([notice]);
+    const compacted = reduceWatch(watch, line({ type: "compaction", phase: "finished", outcome: "not_needed" }));
+    expect(compacted.live.at(-1)).toEqual(notice);
+    const afterCompaction = reduceWatch(compacted, line({ type: "user_prompt", content: "next" }));
+    expect(afterCompaction.live.some((block) => block.key === notice.key)).toBe(false);
+    expect(new Set(afterCompaction.live.map((block) => block.key)).size).toBe(afterCompaction.live.length);
+    const directNext = reduceWatch(watch, line({ type: "user_prompt", content: "next" }));
+    expect(directNext.live.some((block) => block.key === notice.key)).toBe(false);
+    expect(new Set(directNext.live.map((block) => block.key)).size).toBe(directNext.live.length);
+    const history = line({
+        type: "history", status: "idle", entries: [
+            { kind: "user", text: "work" },
+            { kind: "assistant", text: "partial" },
+            { kind: "error", outcome: "aborted" },
+        ],
+    });
+    for (let count = 0; count < 5; count += 1) {
+        watch = reduceWatch(watch, history);
+        expect(watch.live).toEqual([notice]);
+    }
+    expect(watch.history).toContainEqual({ kind: "text", key: "h1", text: "partial" });
+    const next = reduceWatch(watch, line({ type: "user_prompt", content: "next" }));
+    expect(next.live).toEqual([{ kind: "user", key: "l0", text: "next" }]);
+    expect(reduceWatch(next, history).live).toEqual([]);
+    expect(reduceWatch(watch, line({ type: "status", state: "working" })).live).toEqual([]);
+    expect(reduceWatch(watch, line({ type: "history", status: "working", entries: [] })).live).toEqual([]);
+    expect(reduceWatch(initialWatch("a1"), history).live).toEqual([]);
+    expect(reduceWatch(initialWatch("a2"), history).live).toEqual([]);
+    expect(parseSessionLine(JSON.stringify({ type: "notice", key: "other", text: "ignored" }))).toBeUndefined();
+});
+
 describe("a session the host stopped", () => {
     test("@core a closed watch offers the start and a watch still attaching does not", () => {
         const attaching = initialWatch("a1");

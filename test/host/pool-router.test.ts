@@ -87,6 +87,7 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         suppressCompletion: async () => {},
         cut: async () => false,
         offerWrapUp: async () => false,
+        interruptWrapUp: async () => false,
         stopWaitTargets: async () => [],
         runningSubagents: async () => 0,
         parkFacts: async () => [],
@@ -1210,6 +1211,24 @@ test("wrap-up messages route to the owning host or worker endpoint", async () =>
         ["host", hostSession.id, "Finish", "Asked to wrap up."],
         ["worker", workerSession.id, "Finish", "Asked to wrap up."],
     ]);
+});
+
+test("@core interrupting messages route to each owner without falling back to ordinary offers", async () => {
+    const local = { id: "local", workspace: "/work", sessionPath: "/sessions/local.jsonl" };
+    const remote = { id: "remote", workspace: "/work", sessionPath: "/sessions/remote.jsonl" };
+    const host = endpoint(new Map([[local.id, local]]));
+    const worker = endpoint(new Map([[remote.id, remote]]));
+    const deliveries: Array<[string, string, number]> = [];
+    let ordinaryOffers = 0;
+    host.offerWrapUp = async () => { ordinaryOffers += 1; return true; };
+    worker.offerWrapUp = async () => { ordinaryOffers += 1; return true; };
+    host.interruptWrapUp = async (id, _text, _transcript, deadline) => { deliveries.push(["host", id, deadline]); return true; };
+    worker.interruptWrapUp = async (id, _text, _transcript, deadline) => { deliveries.push(["worker", id, deadline]); return false; };
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    expect(await router.interruptWrapUp(local.id, "Close", "Interrupted", 123)).toBe(true);
+    expect(await router.interruptWrapUp(remote.id, "Close", "Interrupted", 123)).toBe(false);
+    expect(deliveries).toEqual([["host", local.id, 123], ["worker", remote.id, 123]]);
+    expect(ordinaryOffers).toBe(0);
 });
 
 test("the roster prefers each owner and omits stale copies", () => {

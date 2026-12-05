@@ -105,6 +105,7 @@ export interface StopWhenIdleOptions extends ForceStopOptions {
     // Set for an update: the host moves to this build once it stops. An update
     // never signals the host, and never waits for it to exit.
     readonly targetBuildId?: string;
+    readonly update?: boolean;
     // Resolve at the first answer instead of waiting for the stop to finish.
     readonly detach?: boolean;
     // Cut the waited sessions at once. Without an answer, a refusal from an older build, or a stop
@@ -398,7 +399,7 @@ export async function stopResidentHostWhenIdle(
             if (!pool || waiting.length > 0) options.onWaiting?.(waiting);
         },
         {
-            targetBuildId: options.targetBuildId, detach: options.detach === true,
+            targetBuildId: options.targetBuildId, update: options.update === true, detach: options.detach === true,
             ...(options.requester === undefined ? {} : { requester: options.requester }),
         },
     );

@@ -94,6 +94,7 @@ export interface WorkerHandle {
     // Resolves true only when the worker halted and cleared the halt before the timeout.
     cutWait(reason: string, timeoutMs: number, stopCause?: StopCause): Promise<boolean>;
     offerTurnMessage?(message: { readonly text: string; readonly transcript: string }, timeoutMs: number): Promise<boolean>;
+    interruptTurnMessage?(message: { readonly text: string; readonly transcript: string; readonly deadlineAt: number }, timeoutMs: number): Promise<boolean>;
     kill(): void;
 }
 
@@ -222,12 +223,13 @@ export async function startWorker(
         (requestId) => pipe.notify({ method, requestId }),
     );
     const askTurnMessage = (
-        message: { readonly text: string; readonly transcript: string },
+        message: { readonly text: string; readonly transcript: string; readonly deadlineAt?: number },
         timeoutMs: number,
+        interrupt: boolean,
     ): Promise<boolean> => ackWaiters.ask(
         "session.turnMessageAck",
         timeoutMs,
-        (requestId) => pipe.notify({ method: "session.offerTurnMessage", requestId, message }),
+        (requestId) => pipe.notify({ method: interrupt ? "session.interruptTurnMessage" : "session.offerTurnMessage", requestId, message }),
     );
     const askCut = (
         reason: string,
@@ -391,7 +393,8 @@ export async function startWorker(
         releaseBlock: (timeoutMs: number) => askBlock("session.release", timeoutMs),
         cutWait: (reason: string, timeoutMs: number, stopCause?: StopCause) =>
             askCut(reason, timeoutMs, stopCause),
-        offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs),
+        offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, false),
+        interruptTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, true),
         kill(): void {
             supervisor?.killNow();
             if (process.platform === "win32") {
