@@ -540,6 +540,7 @@ async function startHostRuntime(
     }
     let inProcessWorker: InProcessWorker | undefined;
     const restartRecordPath = defaultRestartRecordPath(home);
+    let cutShortDays = options.config.cut_short_max_age_days ?? 3;
     const restartLedger = options.processWorker === true ? new RestartLedger(restartRecordPath) : undefined;
     const clearFailure = (error: unknown): void => {
         hostLog({
@@ -1628,7 +1629,13 @@ async function startHostRuntime(
                     }
                 },
                 restartRecords: {
-                    list: () => restartLedger?.list() ?? listRestartRecords(restartRecordPath),
+                    list: () => {
+                        const days = currentConfig().cut_short_max_age_days ?? 3;
+                        // Retire rows under the previous limit before applying a wider one.
+                        const since = Date.now() - Math.min(cutShortDays, days) * 86_400_000;
+                        cutShortDays = days;
+                        return restartLedger?.list(since) ?? listRestartRecords(restartRecordPath, since);
+                    },
                     dismiss: (sessionId) =>
                         restartLedger?.clear(sessionId) ?? clearRestartRecordsForSession(sessionId, restartRecordPath),
                 },

@@ -230,6 +230,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     });
     const registry: AgentRegistry = new AgentRegistry({
         sandbox,
+        forgetRestartRecords: options.forgetRestartRecords,
         readToolOptions: () => searchToolOptionsOf(currentConfig()),
         processObservations: observationHandlers === undefined ? undefined : {
             ...observationHandlers,

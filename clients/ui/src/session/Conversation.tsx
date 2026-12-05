@@ -111,6 +111,9 @@ export function Conversation({ bridge, agentId, pane, primary = pane === "main",
     };
 
     useEffect(() => {
+        if (visible && watch.agentId === agentId && watch.phase === "attached") bridge.reportCutShortOpened?.(agentId);
+    }, [agentId, bridge, visible, watch.agentId, watch.phase]);
+    useEffect(() => {
         onState?.({ title, folder, chat, watch, send, start });
     }, [onState, title, folder, chat, watch, send, start]);
     useEffect(() => {

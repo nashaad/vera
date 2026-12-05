@@ -106,6 +106,7 @@ export interface ResidentAgentOptions {
     readonly onSessionFactsChanged?: (update: AgentUpdate) => void;
     /** Returns the refusal text while the session is blocked; read at each turn start. */
     readonly turnStartRefusal?: () => string | undefined;
+    readonly onSessionUsed?: () => void;
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -769,7 +770,10 @@ export class ResidentAgent {
             this.startedTurnActive = false;
         }
         if (snapshot.type === "status" && snapshot.state === "working" || snapshot.type === "user_prompt") {
-            this.turnStartedAt ??= Date.now();
+            if (this.turnStartedAt === undefined) {
+                this.turnStartedAt = Date.now();
+                this.options.onSessionUsed?.();
+            }
         }
         if (snapshot.type === "turn_finished" || snapshot.type === "agent_failed"
             || (snapshot.type === "status" && snapshot.state === "idle")) {
@@ -919,6 +923,10 @@ export class ResidentAgent {
 
     get activeTool(): string | undefined {
         return this.currentTool;
+    }
+
+    interactiveOpened(): void {
+        this.options.onSessionUsed?.();
     }
 
     get attached(): boolean {

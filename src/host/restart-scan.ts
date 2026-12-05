@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import {
     appendRestartRecord,
-    listRestartRecords,
+    recordedCrashIds,
 } from "../store/restart-records.ts";
 import { openSessionForRecovery, readSessionTurnState } from "../store/session-store.ts";
 import { inspectHostLockFile } from "./lockfile.ts";
@@ -48,13 +48,7 @@ export async function recoverCrashedTurns(
 
     const since = Date.parse(stale.started_at);
     if (Number.isNaN(since)) return NO_RECOVERY;
-    const alreadyRecorded = new Set(
-        listRestartRecords(options.recordPath)
-            .filter((record) =>
-                record.cause === "crash" && Date.parse(record.at) >= since
-            )
-            .map((record) => record.session_id),
-    );
+    const alreadyRecorded = recordedCrashIds(options.recordPath, since);
     const now = (options.now ?? (() => new Date()))().toISOString();
     const files = await sessionFilesSince(options.sessionDirectory, since);
     const recorded: string[] = [];

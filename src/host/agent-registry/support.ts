@@ -315,6 +315,7 @@ export function importedSessionSummary(
 }
 
 export interface AgentRegistryOptions {
+    readonly forgetRestartRecords?: (id: string) => void | Promise<void>;
     readonly hostLog?: HostLog;
     readonly sandbox?: CommandSandbox & SandboxInspector;
     readonly processObservations?: ManagedProcessObservationHandlers;

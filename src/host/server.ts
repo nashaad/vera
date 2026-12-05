@@ -197,7 +197,7 @@ export interface AnnexExtensionCalls {
 
 export interface RestartRecordsPort {
     list(): readonly RestartRecordWire[] | Promise<readonly RestartRecordWire[]>;
-    dismiss(sessionId: string): number | Promise<number>;
+    dismiss(sessionId: string | null): number | Promise<number>;
 }
 
 type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" }>;
@@ -1832,13 +1832,9 @@ function receiveConnection(
         if (request?.type === "restart_records") {
             clearDeadline();
             finished = true;
-            const records = restartRecords.list();
-            if (records instanceof Promise) {
-                void records.then((value) => send({ type: "restart_records_list", records: value }))
-                    .then(() => socket.end(), () => socket.destroy());
-            } else {
-                void send({ type: "restart_records_list", records }).then(() => socket.end(), () => socket.destroy());
-            }
+            void Promise.resolve().then(() => restartRecords.list())
+                .then((records) => send({ type: "restart_records_list", records }))
+                .then(() => socket.end(), () => socket.destroy());
             return;
         }
         if (request?.type === "restart_record_dismiss") {
@@ -2849,6 +2845,7 @@ function receiveConnection(
             }).then(() => socket.end(), () => socket.destroy());
             return;
         }
+        if (request.attachment_kind === "interactive") agent.interactiveOpened();
         attachment = attached;
         attachedAgent = agent;
         attachedAgentId = agent.id;

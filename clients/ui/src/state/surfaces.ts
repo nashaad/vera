@@ -10,6 +10,7 @@ import { FLAG_KEYS, type DesktopFlags, type FlagKey } from "./desktopFlags.ts";
 export interface SurfaceEvidence {
     // The most sessions the host has listed.
     readonly sessions: number;
+    readonly cutShort: boolean;
     // The host has attached, so Plugins can read what a new chat loads.
     readonly hostReady: boolean;
     readonly arcAvailable: boolean;
@@ -27,6 +28,7 @@ export interface SurfaceEvidence {
 
 export const NO_EVIDENCE: SurfaceEvidence = {
     sessions: 0,
+    cutShort: false,
     hostReady: false,
     arcAvailable: false,
     review: false,
@@ -45,7 +47,7 @@ export const ALL_VISIBLE: Visibility = Object.fromEntries(FLAG_KEYS.map((key) =>
 // The condition an Auto flag waits for. A part with no entry here offers no Auto.
 const AUTO_CONDITIONS: Readonly<Partial<Record<FlagKey, (evidence: SurfaceEvidence) => boolean>>> = {
     search: (evidence) => evidence.sessions >= 1,
-    work: (evidence) => evidence.sessions >= 2,
+    work: (evidence) => evidence.sessions >= 2 || evidence.cutShort,
     customize: (evidence) => evidence.hostReady,
     arc: (evidence) => evidence.arcAvailable,
     review: (evidence) => evidence.review,

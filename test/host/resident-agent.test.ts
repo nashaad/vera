@@ -13,6 +13,23 @@ import { createProtocolEncoder } from "../../src/engine/protocol.ts";
 import type { HistoryUpdate } from "../../src/engine/protocol.ts";
 import { historyPageFromEntries } from "../../src/host/history-page.ts";
 
+test("@core opening interactively or starting a turn acknowledges a cut, passive reads do not", () => {
+    let acknowledgments = 0;
+    const agent = new ResidentAgent("crow", "/work", { onSessionUsed: () => { acknowledgments++; } });
+    try {
+        agent.attach().detach();
+        expect(acknowledgments).toBe(0);
+        agent.interactiveOpened();
+        expect(acknowledgments).toBe(1);
+        agent.engine.send({ type: "status", state: "working", seq: 1 });
+        expect(acknowledgments).toBe(2);
+        agent.engine.send({ type: "status", state: "working", seq: 2 });
+        expect(acknowledgments).toBe(2);
+    } finally {
+        agent.close();
+    }
+});
+
 test("@core a slow attachment skips superseded histories and keeps other updates", async () => {
     const agent = new ResidentAgent("agent-1", "/work/one");
     const client = agent.attach();
