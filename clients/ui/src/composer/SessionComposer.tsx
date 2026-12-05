@@ -78,7 +78,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     const history = usePromptHistory(watch);
     const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
     const [notice, setNotice] = useState<string | undefined>(undefined);
-    const { connection, listAgents } = useViewEnvironment();
+    const { connection, listAgents, refreshApprovalDefault } = useViewEnvironment();
     // Set when a New Chat prompt waits for its images before it goes out.
     const [autoSend, setAutoSend] = useState(false);
     const [preparing, setPreparing] = useState(false);
@@ -595,7 +595,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
                 onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
                 attachEnabled={attachEnabled}
                 barStart={
-                    <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} />
+                    <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} onDefaultSaved={refreshApprovalDefault} />
                 }
                 barEnd={<ModelPills controls={models} />}
             />

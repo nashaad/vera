@@ -1,6 +1,8 @@
 import { useState } from "react";
 
 import { offerFullAccess, useFullAccessOffered } from "../../session/fullAccess.ts";
+import { approvalDefaultLabel } from "../../state/approvalDefault.ts";
+import { useViewEnvironment } from "../../views/env.tsx";
 import { SettingRow } from "./SettingRow.tsx";
 
 // Turning Full access on asks first; turning it off does not.
@@ -51,8 +53,8 @@ function FullAccessRow() {
     );
 }
 
-// The host reads and writes the mode and permissions only through a running session, so those rows say where to change them.
 export function ApprovalsSection() {
+    const { connection } = useViewEnvironment();
     return (
         <>
             <h1>Approvals</h1>
@@ -61,13 +63,15 @@ export function ApprovalsSection() {
                 id="approvals.default-mode"
                 name="Default approval mode"
                 description="The mode new sessions start in. Set it from a session: open the approval pill under the composer and choose Make this the default for new sessions."
-            />
+            >
+                <span>{approvalDefaultLabel(connection)}</span>
+            </SettingRow>
             <SettingRow
                 id="approvals.standing-permissions"
                 name="Standing permissions"
                 description="What Always allow has allowed in every session, and what Allow for this chat has allowed in one. Each session's approval pill lists them with a button to remove each."
             />
-            <p className="settings-note">This window cannot read the default mode or standing permissions without a session.</p>
+            <p className="settings-note">Standing permissions are listed in a session's approval menu.</p>
         </>
     );
 }

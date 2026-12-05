@@ -89,6 +89,7 @@ export interface HostIdentity {
 
 export interface HostIdentityRequest {
     readonly type: "host_identity";
+    readonly include_approval_default?: boolean;
 }
 
 export type MessageSessionsOrigin =
@@ -619,6 +620,7 @@ export interface HostIdentityResponse {
     readonly worker_index?: number;
     readonly worker_count?: number;
     readonly workers_ready?: number;
+    readonly approval_default?: string;
 }
 
 export interface AgentLocationResponse {
@@ -1502,7 +1504,10 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(typeof value.workspace === "string" ? { workspace: value.workspace } : {}) };
     }
     if (value?.type === "host_identity") {
-        return { type: "host_identity" };
+        return {
+            type: "host_identity",
+            ...(value.include_approval_default === true ? { include_approval_default: true } : {}),
+        };
     }
     if (value?.type === "model_settings") {
         const workspace = value.workspace;

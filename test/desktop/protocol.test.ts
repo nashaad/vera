@@ -11,10 +11,40 @@ function connected(): { client: HostProtocolClient; frames: string[] } {
 test("@core the client sends host_identity and reads a split reply", async () => {
     const { client, frames } = connected();
     const identity = client.hostIdentity();
-    expect(JSON.parse(frames[0]!)).toEqual({ type: "host_identity" });
+    expect(JSON.parse(frames[0]!)).toEqual({ type: "host_identity", include_approval_default: true });
     client.feed("{\"type\":\"host_");
     client.feed("identity\",\"pid\":42,\"protocol_version\":7,\"build_id\":\"abc\"}\n");
     expect(await identity).toMatchObject({ pid: 42, protocol_version: 7 });
+});
+
+test("@core overlapping identity reads share an untimed request", async () => {
+    const { client, frames } = connected();
+    const first = client.hostIdentity();
+    const overlap = client.hostIdentity();
+    const pending = (client as unknown as { pending: Map<string, { timer: unknown }> }).pending;
+    expect(pending.get("host_identity")?.timer).toBeUndefined();
+    expect(frames).toHaveLength(1);
+    client.feed('{"type":"host_identity","pid":42,"protocol_version":7,"build_id":"old","approval_default":"auto"}\n');
+    expect((await first).approval_default).toBe("auto");
+    expect((await overlap).approval_default).toBe("auto");
+
+    const next = client.hostIdentity();
+    expect(frames).toHaveLength(2);
+    client.feed('{"type":"host_identity","pid":43,"protocol_version":7,"build_id":"new","approval_default":"readonly"}\n');
+    expect(await next).toMatchObject({ pid: 43, build_id: "new", approval_default: "readonly" });
+});
+
+test("@core malformed optional approval data does not discard host identity facts", async () => {
+    for (const invalid of [null, 1, "", "Invalid mode", { mode: "auto" }]) {
+        const { client } = connected();
+        const response = client.hostIdentity();
+        client.feed(`${JSON.stringify({ type: "host_identity", pid: 42, protocol_version: 7, build_id: "abc", capabilities: ["health"], approval_default: invalid })}\n`);
+        expect(await response).toMatchObject({ pid: 42, build_id: "abc", capabilities: ["health"], approval_default: undefined });
+    }
+    const { client } = connected();
+    const custom = client.hostIdentity();
+    client.feed('{"type":"host_identity","pid":42,"protocol_version":7,"approval_default":"my-mode_1"}\n');
+    expect((await custom).approval_default).toBe("my-mode_1");
 });
 
 test("@core list_agents sends the optional query without changing default polling", async () => {

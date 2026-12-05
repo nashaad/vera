@@ -17,6 +17,7 @@ export interface HostConnection {
     answer(id: string, yes: boolean): void;
     // Reads the session list now rather than at the next poll.
     refreshSessions(): void;
+    refreshApprovalDefault(): void;
     showMoreSessions(): void;
     listAgents(options?: ListAgentsOptions): Promise<AgentListFacts>;
     getWorkRows(ids: readonly string[], signal?: AbortSignal): Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>;
@@ -67,7 +68,9 @@ export function useHostConnection(log: OutputLog): HostConnection {
                 return;
             }
             dispatch({ type: "identity", identity });
-        }).catch(() => {});
+        }).catch(() => {
+            if (current()) dispatch({ type: "identity-failed" });
+        });
         const options = sessionPageOptions();
         if (restoreTailLength > 0) {
             void pagerRef.current.restoreTail(
@@ -105,6 +108,15 @@ export function useHostConnection(log: OutputLog): HostConnection {
     const refreshSessions = useCallback((): void => {
         const client = clientRef.current;
         if (client !== undefined) refresh(client, generationRef.current);
+    }, []);
+
+    const refreshApprovalDefault = useCallback((): void => {
+        const client = clientRef.current;
+        if (client === undefined) return;
+        const generation = generationRef.current;
+        void client.hostIdentity().catch(() => undefined).then(() => {
+            if (generation === generationRef.current && clientRef.current === client) refresh(client, generation);
+        });
     }, []);
 
     const showMoreSessions = useCallback((): void => {
@@ -219,6 +231,7 @@ export function useHostConnection(log: OutputLog): HostConnection {
         state,
         listAgents,
         refreshSessions,
+        refreshApprovalDefault,
         showMoreSessions,
         getWorkRows,
         backgroundCommands,

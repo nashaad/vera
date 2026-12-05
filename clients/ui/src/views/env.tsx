@@ -10,6 +10,7 @@ export interface ViewEnvironment {
     readonly log: OutputLog;
     // Reads the session list now rather than at the next poll.
     readonly refreshSessions: () => void;
+    readonly refreshApprovalDefault?: () => void;
     readonly showMoreSessions: () => void;
     readonly listAgents: (options?: ListAgentsOptions) => Promise<AgentListFacts>;
     readonly getWorkRows: (ids: readonly string[], signal?: AbortSignal) => Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>;

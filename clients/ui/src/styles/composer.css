@@ -537,6 +537,14 @@
     display: none;
 }
 
+.approval-picker[data-inherited="true"] .approval-default-compact {
+    display: none;
+}
+
+.composer-bar[data-fit="compact"] .approval-picker[data-inherited="true"] .pill-label.approval-default-compact {
+    display: inline;
+}
+
 .approval-picker .approval-menu {
     width: calc(var(--vera-space) * 80);
     max-height: min(calc(var(--vera-space) * 110), var(--popover-room));

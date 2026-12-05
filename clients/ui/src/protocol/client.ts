@@ -7,6 +7,7 @@ export interface HostIdentityFacts {
     readonly protocol_version: number;
     readonly build_id?: string | null;
     readonly capabilities?: readonly string[];
+    readonly approval_default?: string;
 }
 
 export interface AgentListFacts {
@@ -74,12 +75,16 @@ export class HostProtocolClient {
 
     hostIdentity(): Promise<HostIdentityFacts> {
         return this.request<HostIdentityFacts>(
-            { type: "host_identity" },
+            { type: "host_identity", include_approval_default: true },
             "host_identity",
             isHostIdentity,
             "host_identity",
             null,
-        );
+        ).then((identity) => {
+            const mode = identity.approval_default;
+            if (typeof mode === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(mode)) return identity;
+            return { ...identity, approval_default: undefined };
+        });
     }
 
     pollAgents(options: ListAgentsOptions = {}): Promise<AgentListFacts> | undefined {

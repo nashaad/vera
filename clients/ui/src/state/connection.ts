@@ -26,6 +26,7 @@ export interface UiState {
     readonly phase: UiPhase;
     readonly ready?: ReadyFacts;
     readonly identity?: HostIdentityFacts;
+    readonly identityFailed?: boolean;
     readonly sessions?: number;
     // The first page of the host's listing; `sessions` is the size of the whole listing.
     readonly sessionRows?: readonly SessionRow[];
@@ -42,6 +43,7 @@ export interface UiState {
 export type UiAction =
     | { readonly type: "event"; readonly event: DesktopEvent }
     | { readonly type: "identity"; readonly identity: HostIdentityFacts }
+    | { readonly type: "identity-failed" }
     | {
         readonly type: "sessions";
         readonly count: number | undefined;
@@ -62,7 +64,9 @@ export function reduceConnection(state: UiState, action: UiAction): UiState {
         case "event":
             return reduceEvent(state, action.event);
         case "identity":
-            return { ...state, identity: action.identity, notice: undefined };
+            return { ...state, identity: action.identity, identityFailed: false, notice: undefined };
+        case "identity-failed":
+            return { ...state, identityFailed: true };
         case "sessions":
             return {
                 ...state,

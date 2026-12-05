@@ -12,12 +12,13 @@ import { useMenuDismiss } from "./useMenuDismiss.ts";
 export interface NewApprovalPillProps {
     // The mode picked for the new session; undefined leaves the host default in place.
     readonly mode: string | undefined;
+    readonly defaultLabel: string;
     readonly onPick: (mode: string | undefined) => void;
     readonly disabled: boolean;
 }
 
 // The approval pill before a session exists. The choice goes to the host when the session is created.
-export function NewApprovalPill({ mode, onPick, disabled }: NewApprovalPillProps) {
+export function NewApprovalPill({ mode, defaultLabel, onPick, disabled }: NewApprovalPillProps) {
     const [open, setOpen] = useState(false);
     const root = useRef<HTMLDivElement>(null);
     const close = useCallback(() => setOpen(false), []);
@@ -46,7 +47,7 @@ export function NewApprovalPill({ mode, onPick, disabled }: NewApprovalPillProps
             key: "default",
             Icon: HandIcon,
             label: "Use the default",
-            description: "The mode Vera starts new sessions in",
+            description: `The mode Vera starts new sessions in: ${defaultLabel}`,
             warn: false,
             selected: mode === undefined,
             onSelect: () => pick(undefined),
@@ -54,21 +55,27 @@ export function NewApprovalPill({ mode, onPick, disabled }: NewApprovalPillProps
         ...modeChoices(offeredModeOptions([], fullAccess, mode), mode, (picked) => pick(picked)),
     ];
 
-    const label = mode === undefined ? "Default approvals" : modeLabel(mode);
+    const label = mode === undefined ? `Default approvals (${defaultLabel})` : modeLabel(mode);
     return (
-        <div className="approval-picker" ref={root}>
+        <div className="approval-picker" data-inherited={mode === undefined ? "true" : undefined} ref={root}>
             <button
                 type="button"
                 className="pill-button"
                 data-mode={mode}
                 aria-haspopup="menu"
                 aria-expanded={open}
+                aria-label={mode === undefined ? label : undefined}
                 title={`${label}\nChoose how tool calls are approved`}
                 disabled={disabled}
                 onClick={() => setOpen(!open)}
             >
                 <HandIcon className="pill-icon" />
-                <span className="pill-label">{label}</span>
+                {mode === undefined ? (
+                    <>
+                        <span className="pill-label" aria-hidden="true">{label}</span>
+                        <span className="pill-label approval-default-compact" aria-hidden="true">{defaultLabel}</span>
+                    </>
+                ) : <span className="pill-label">{label}</span>}
             </button>
             {open ? <ApprovalMenu choices={choices} style={placed} /> : null}
         </div>

@@ -285,6 +285,7 @@ export interface StartHostServerOptions {
     readonly locateAgent?: (agentId: string) => Promise<AgentLocationResponse | AgentLocationFailedResponse>;
     readonly readyLocation?: (agentId: string) => Promise<AgentLocationResponse | undefined>;
     readonly readWorkersReady?: () => number;
+    readonly readApprovalDefault?: () => string | undefined;
     readonly readUnavailableWorkers?: () => readonly string[];
     readonly readWorkerHealth?: () => readonly { readonly id: string; readonly reason?: string }[];
     readonly forwardHostRequest?: (
@@ -656,6 +657,7 @@ async function startListener(
             options.locateAgent,
             options.readyLocation,
             options.readWorkersReady,
+            options.readApprovalDefault,
             options.readUnavailableWorkers,
             options.readWorkerHealth,
             options.forwardHostRequest,
@@ -964,6 +966,7 @@ function receiveConnection(
     locateAgent: StartHostServerOptions["locateAgent"],
     readyLocation: StartHostServerOptions["readyLocation"],
     readWorkersReady: StartHostServerOptions["readWorkersReady"],
+    readApprovalDefault: StartHostServerOptions["readApprovalDefault"],
     readUnavailableWorkers: StartHostServerOptions["readUnavailableWorkers"],
     readWorkerHealth: StartHostServerOptions["readWorkerHealth"],
     forwardHostRequest: StartHostServerOptions["forwardHostRequest"],
@@ -1702,6 +1705,12 @@ function receiveConnection(
         if (request?.type === "host_identity") {
             clearDeadline();
             finished = true;
+            let approvalDefault: string | undefined;
+            if (request.include_approval_default === true) {
+                try {
+                    approvalDefault = readApprovalDefault?.();
+                } catch {}
+            }
             void send({
                 type: "host_identity",
                 pid: identity.pid,
@@ -1716,6 +1725,7 @@ function receiveConnection(
                 ...(identity.worker_index === undefined ? {} : { worker_index: identity.worker_index }),
                 ...(identity.worker_count === undefined ? {} : { worker_count: identity.worker_count }),
                 ...(readWorkersReady === undefined ? {} : { workers_ready: readWorkersReady() }),
+                ...(approvalDefault === undefined ? {} : { approval_default: approvalDefault }),
                 capabilities,
             }).then(() => socket.end(), () => socket.destroy());
             return;

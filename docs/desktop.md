@@ -1251,17 +1251,18 @@ and opens a menu:
   `Every session allows` lists what `Always allow` has allowed, each with an
   `x` that removes it.
 
-When Vera refuses a change, the pill's menu says so. On New Chat the pill says
-`Default approvals` and starts the new session in the home's default mode until
-you pick another; the pick applies to that session only.
+When Vera refuses a change, the pill's menu says so. On New Chat the pill shows
+the home's current default approval mode, and `Use the default` returns to it.
+Picking another mode applies to the session about to start, not the saved default.
+The default can show as loading or unavailable until the host reports it.
 
 Settings > Approvals has the `Offer Full access` switch, off at first. Turning
 it on asks you to confirm, then lists `Full access` in both approval pills and
 lets `/permissions full_access` choose it; while it is off, `/permissions`
 says to turn it on first. Turning it off does not ask. The switch is kept in the
-window's storage under the home. The page also names the default mode and the
-standing permissions and says where to change them: the window reads both only
-through a session's pill.
+window's storage under the home. The page shows the home's default approval mode
+even without an open session, and says where to change it. Standing permissions
+are listed and removed through a session's approval pill.
 
 ## Chat tabs
 

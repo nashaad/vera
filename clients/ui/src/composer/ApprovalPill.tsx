@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { HandIcon, WarningIcon } from "../components/Icons.tsx";
 import { sandboxInspectionLine } from "../../../../src/sandbox/inspection.ts";
@@ -29,16 +29,28 @@ export interface ApprovalPillProps {
     readonly send: (line: string) => void;
     readonly enabled: boolean;
     readonly running: boolean;
+    readonly onDefaultSaved?: () => void;
 }
 
 const REFUSED = "Vera refused that change.";
 const PENDING = "The change applies when the running turn ends.";
 
 // The approval mode of one session, with the menu that changes it and what it has allowed.
-export function ApprovalPill({ approval, refused, send, enabled, running }: ApprovalPillProps) {
+export function ApprovalPill({ approval, refused, send, enabled, running, onDefaultSaved }: ApprovalPillProps) {
     const [open, setOpen] = useState(false);
     const [sentId, setSentId] = useState<string | undefined>(undefined);
     const root = useRef<HTMLDivElement>(null);
+    const saveRequest = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        const requestId = saveRequest.current;
+        if (requestId === undefined) return;
+        if (refused === requestId) {
+            saveRequest.current = undefined;
+        } else if (approval?.requestId === requestId) {
+            saveRequest.current = undefined;
+            onDefaultSaved?.();
+        }
+    }, [approval?.requestId, refused, onDefaultSaved]);
     const close = useCallback(() => setOpen(false), []);
     useMenuDismiss(open, root, close);
     const placed = usePopoverPlacement(open, root);
@@ -48,8 +60,9 @@ export function ApprovalPill({ approval, refused, send, enabled, running }: Appr
     const disabled = !enabled || approval === undefined;
 
     // A mode change closes the menu; removing a permission leaves it open so several can be removed.
-    const dispatch = (kind: string, line: (requestId: string) => string, closeMenu: boolean): void => {
+    const dispatch = (kind: string, line: (requestId: string) => string, closeMenu: boolean, savesDefault = false): void => {
         const requestId = freshRequestId(kind);
+        if (savesDefault) saveRequest.current = requestId;
         setSentId(requestId);
         send(line(requestId));
         if (closeMenu) setOpen(false);
@@ -66,7 +79,7 @@ export function ApprovalPill({ approval, refused, send, enabled, running }: Appr
         const resolved = resolveModeArgument(approval.modes, argument, fullAccess);
         if (resolved.kind === "off") return { done: false, message: FULL_ACCESS_OFF };
         if (resolved.kind === "unknown") return { done: false, message: `Permission modes: ${resolved.modes.join(", ")}` };
-        dispatch("mode", (id) => defaultModeCommand(id, resolved.mode), false);
+        dispatch("mode", (id) => defaultModeCommand(id, resolved.mode), false, true);
         return PILL_DONE;
     });
 
@@ -104,7 +117,7 @@ export function ApprovalPill({ approval, refused, send, enabled, running }: Appr
                                 type="button"
                                 role="menuitem"
                                 className="menu-item approval-item"
-                                onClick={() => dispatch("mode", (id) => defaultModeCommand(id, approval.mode), true)}
+                                onClick={() => dispatch("mode", (id) => defaultModeCommand(id, approval.mode), true, true)}
                             >
                                 <span className="menu-check" />
                                 <span className="approval-item-body">

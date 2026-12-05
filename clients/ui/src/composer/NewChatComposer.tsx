@@ -5,6 +5,7 @@ import { useDraftModels } from "../models/useDraftModels.ts";
 import { useRouter } from "../pages/router.tsx";
 import { MAX_FOLDER_CHECKS, type CreateSessionResult, type DesktopBridge } from "../protocol/bridge.ts";
 import { readNotesOffer } from "../state/notesOffer.ts";
+import { approvalDefaultLabel } from "../state/approvalDefault.ts";
 import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
@@ -324,7 +325,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 autoFocus={active}
                 barStart={(
                     <>
-                        <NewApprovalPill mode={approvalMode} onPick={setApprovalMode} disabled={busy} />
+                        <NewApprovalPill mode={approvalMode} defaultLabel={approvalDefaultLabel(connection)} onPick={setApprovalMode} disabled={busy} />
                         {listing === undefined ? null : <NewAgentPill agent={shownAgent(pick, listing)} disabled={busy} />}
                     </>
                 )}

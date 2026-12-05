@@ -244,6 +244,8 @@ Manual: `docs/sessions.md`.
 ## Tools, permissions, and agents
 The selected agent definition supplies instructions and an exact tool allow-list. An omitted tool list means all available tools; an empty list means no tools.
 The session permission posture is the outer ceiling. An agent may narrow it but cannot widen it.
+Desktop New Chat and Settings > Approvals show the home's current default approval mode without an open conversation. Manual: `docs/desktop.md`.
+A New Chat approval choice applies only to that conversation; use a session's approval menu to save a new default. Manual: `docs/desktop.md`.
 Automatic approval uses deterministic rules first and a classifier only when needed. The classifier does not see tool results.
 When the classifier allows an extension's operation, the rest of the conversation runs that operation without asking it again; Vera's own operations are classified each time the rules send them to the classifier.
 Clicking a turn's auto-approved count, or pressing Ctrl+T, lists the actions the classifier allowed and why. Manual: `docs/permission-classifier.md`.

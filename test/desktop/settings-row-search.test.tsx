@@ -180,7 +180,7 @@ describe("settings rows and their rendering", () => {
         appearance: (rowId) => withHighlight(rowId, createElement(AppearanceSection)),
         browser: (rowId) => withHighlight(rowId, createElement(BrowserSection)),
         agents: (rowId) => withEnvironment(highlight(rowId, createElement(AgentsSection))),
-        approvals: (rowId) => withHighlight(rowId, createElement(ApprovalsSection)),
+        approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
         models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),
         search: (rowId) => withHighlight(rowId, createElement(SearchProvidersSection)),

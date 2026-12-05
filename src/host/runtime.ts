@@ -1557,6 +1557,7 @@ async function startHostRuntime(
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                readApprovalDefault: () => currentConfig().approval_mode,
                 annexExtensionCalls: {
                     credential: annexCredential,
                     handle: (callerId, extensionId, name, payload, signal) =>
