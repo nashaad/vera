@@ -223,7 +223,7 @@ import {
 } from "./sidecar-runtime.ts";
 import { StartupFindings } from "./startup-findings.ts";
 import { StopWhenIdle, stopWaitWrapUpMessage, type CompletedHostStop, type StopWaitTarget } from "./stop-when-idle.ts";
-import { offerTurnMessage } from "../engine/turn-message-slot.ts";
+import { offerInterruptingTurnMessage, offerTurnMessage } from "../engine/turn-message-slot.ts";
 import { subagentPoolPolicy } from "./subagent-policy.ts";
 
 import { startSessionHost, type SessionHost, type StartSessionHostOptions } from "./session-host.ts";
@@ -812,9 +812,9 @@ async function startHostRuntime(
         ...(workerSocket === undefined ? {} : {
             waitingOnAsync: () => inProcessWorker?.waitingOn() ?? Promise.resolve(registry.stopWaitTargets()),
         }),
-        onStopped: async (cause) => {
+        onStopped: async (cause, bypass) => {
             if (!await hostStarted.promise) return;
-            if (options.processWorker === true) await stopWaitNotifications;
+            if (options.processWorker === true && !bypass) await stopWaitNotifications;
             await closeHost(cause);
         },
         targetProblem: updateTargetProblem,
@@ -830,6 +830,20 @@ async function startHostRuntime(
                 return await entry.worker.offerTurnMessage?.(message, 2_000) ?? false;
             }
             return entry?.inbound === undefined ? false : offerTurnMessage(entry.inbound, message);
+        },
+        interruptWrapUp: async (sessionId, deadlineAt) => {
+            const message = {
+                text: "Vera is restarting for an update. Your current work has ended. You may leave one short note of what you completed and what remains, or finish silently. Start nothing new.",
+                transcript: "Asked to close for an update.",
+            };
+            if (inProcessWorker?.interruptWrapUp !== undefined) {
+                return await inProcessWorker.interruptWrapUp(sessionId, message.text, message.transcript, deadlineAt);
+            }
+            const entry = registry.agents.get(sessionId);
+            if (entry?.worker !== undefined) {
+                return await entry.worker.interruptTurnMessage?.({ ...message, deadlineAt }, 2_000) ?? false;
+            }
+            return entry?.inbound === undefined ? false : offerInterruptingTurnMessage(entry.inbound, message, deadlineAt);
         },
         cutSession: (sessionId, reason, stopCause) => inProcessWorker === undefined
             ? registry.cutSessionForStop(sessionId, reason, stopCause)

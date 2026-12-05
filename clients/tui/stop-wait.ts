@@ -5,10 +5,11 @@ import type { CutStopWaitOutcome } from "../../src/host/stop-wait-cut-client.ts"
 import type { StopWaitTarget } from "../../src/host/stop-when-idle.ts";
 
 export type TuiStopWait =
-    | { readonly kind: "stop"; readonly waitingOn: readonly StopWaitTarget[] }
+    | { readonly kind: "stop"; readonly softUpdate?: true; readonly waitingOn: readonly StopWaitTarget[] }
     | {
         readonly kind: "update";
         readonly targetBuildId: string;
+        readonly softUpdate?: true;
         readonly waitingOn: readonly StopWaitTarget[];
     };
 
@@ -19,11 +20,12 @@ export function applyStopWaitEvent(
 ): TuiStopWait | undefined {
     if (event === undefined) return current;
     if (event.type === "host_stop_wait") {
-        if (event.kind === "stop") return { kind: "stop", waitingOn: event.waiting_on };
+        if (event.kind === "stop") return { kind: "stop", ...(event.soft_update === true ? { softUpdate: true as const } : {}), waitingOn: event.waiting_on };
         if (event.target_build_id === undefined) return current;
         return {
             kind: "update",
             targetBuildId: event.target_build_id,
+            ...(event.soft_update === true ? { softUpdate: true as const } : {}),
             waitingOn: event.waiting_on,
         };
     }
@@ -83,11 +85,14 @@ function stopWaitCardTitle(wait: TuiStopWait): string {
     const more = count - 1;
     const action = wait.kind === "update"
         ? `Vera is updating to ${wait.targetBuildId}`
-        : "Vera is shutting down (an update, install or vera host stop asked it to)";
+        : wait.softUpdate === true ? "Vera is updating" : "Vera is shutting down (an update, install or vera host stop asked it to)";
     const conversations = first === undefined
         ? "."
         : `, but ${count} ${count === 1 ? "conversation is" : "conversations are"} still working: ${first.name ?? first.session_id}${more > 0 ? ` and ${more} more` : ""}.`;
-    return `${action}${conversations} Nothing new can start until it stops.`;
+    const wrapUp = wait.softUpdate === true
+        ? " Sessions may leave a closing note. Vera will restart automatically within 30 seconds."
+        : "";
+    return `${action}${conversations} Nothing new can start until it stops.${wrapUp}`;
 }
 
 export function stopWaitCardUpdate(
@@ -107,9 +112,9 @@ export function stopWaitCardUpdate(
             type: "user_question",
             question: stopWaitCardTitle(wait),
             allowCustom: false,
-            allowNotes: true,
+            allowNotes: wait.softUpdate !== true,
             choices: [
-                {
+                ...(wait.softUpdate === true ? [] : [{
                     id: STOP_WAIT_KEEP_CHOICE,
                     label: "Keep waiting",
                     description: "It stops when they finish.",
@@ -118,11 +123,13 @@ export function stopWaitCardUpdate(
                     id: STOP_WAIT_WRAP_UP_CHOICE,
                     label: card.wrapUpSent ? "Asked them to wrap up" : "Ask them to wrap up",
                     description: `${card.wrapUpMessage === undefined ? "" : `${card.wrapUpMessage}. `}${card.wrapUpSent ? "Sent. " : ""}Each one finishes its current step, says what is left, and ends its turn.`,
-                },
+                }]),
                 {
                     id: STOP_WAIT_STOP_CHOICE,
                     label: "Stop them now",
-                    description: "Cancels their running turns and drops queued prompts.",
+                    description: wait.softUpdate === true
+                        ? "Skip the grace period, cancel running turns and drop queued prompts."
+                        : "Cancels their running turns and drops queued prompts.",
                 },
             ],
         },
@@ -154,7 +161,7 @@ export function stopWaitNoticeText(wait: TuiStopWait | undefined): string | unde
         : `waiting for ${firstName} and ${more} more`;
     const head = wait.kind === "update"
         ? `Updating to ${wait.targetBuildId}`
-        : "Stopping";
+        : wait.softUpdate === true ? "Updating" : "Stopping";
     return `${head} · ${waiting}`;
 }
 

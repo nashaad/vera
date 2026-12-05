@@ -14,11 +14,12 @@ export type StopRefusalReason = "identity_mismatch" | "unavailable" | "stop_pend
 
 // Host-wide facts about a wait, sent to every attached client.
 export type StopWaitEvent =
-    | { readonly type: "wait"; readonly kind: "stop"; readonly waiting_on: readonly StopWaitTarget[] }
+    | { readonly type: "wait"; readonly kind: "stop"; readonly soft_update?: true; readonly waiting_on: readonly StopWaitTarget[] }
     | {
         readonly type: "wait";
         readonly kind: "update";
         readonly target_build_id: string;
+        readonly soft_update?: true;
         readonly waiting_on: readonly StopWaitTarget[];
     }
     | { readonly type: "wait_cleared"; readonly reason: "abandoned" | "stopped"; readonly message?: string }
@@ -44,6 +45,7 @@ export type StopRequestResult =
 export interface StopRequestOptions {
     // Cuts the waited sessions as soon as the wait opens.
     readonly cutFirst?: boolean;
+    readonly update?: boolean;
     readonly requester?: HostRequester;
 }
 
@@ -110,13 +112,15 @@ export interface StopWhenIdleOptions {
     readonly waitingOnAsync?: () => Promise<readonly StopWaitTarget[]>;
     readonly setTurnsHeld?: (held: boolean) => Promise<void>;
     readonly replyBeforeWorkerCheck?: boolean;
-    readonly onStopped: (cause: CompletedHostStop) => void | Promise<void>;
+    readonly onStopped: (cause: CompletedHostStop, bypass: boolean) => void | Promise<void>;
     readonly pollIntervalMs?: number;
     // Checked when a request names a build. A message refuses the request.
     readonly targetProblem?: (buildId: string) => string | undefined;
     // Runs once nothing waits, before "stopped" is sent. A message abandons the stop and turns resume.
     readonly prepare?: (buildId: string | null) => string | undefined;
     readonly offerWrapUp?: (sessionId: string, kind: StopCause, notes: string | undefined) => Promise<boolean>;
+    readonly interruptWrapUp?: (sessionId: string, deadlineAt: number) => Promise<boolean>;
+    readonly updateGraceMs?: number;
     // Halts one session and clears the halt again. False when the session did not confirm.
     readonly cutSession?: (
         sessionId: string,
@@ -155,6 +159,8 @@ export class StopWhenIdle implements StopWhenIdleControl {
     private cutsInFlight = 0;
     private checks: Promise<void> = Promise.resolve();
     private holdChange: Promise<void> = Promise.resolve();
+    private updateDeadline: number | undefined;
+    private updateTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(private readonly options: StopWhenIdleOptions) {}
 
@@ -191,9 +197,19 @@ export class StopWhenIdle implements StopWhenIdleControl {
             this.requester = requestOptions.requester;
             this.offeredWrapUpThisWait.clear();
             this.waitGeneration += 1;
+            if (requestOptions.update === true && requestOptions.cutFirst !== true) {
+                const grace = this.options.updateGraceMs ?? 30_000;
+                this.updateDeadline = Date.now() + grace;
+                this.updateTimer = setTimeout(() => { void this.finish(true); }, grace);
+            }
         }
         else if (requestOptions.cutFirst === true) this.forcedBy = requestOptions.requester;
         if (requestOptions.cutFirst === true) this.forced = true;
+        if (!newWait && requestOptions.cutFirst === true && this.updateDeadline !== undefined) {
+            this.listeners.add(listener);
+            void this.finish(true);
+            return { accepted: true, unsubscribe: () => { this.listeners.delete(listener); } };
+        }
         if (newWait && this.options.setTurnsHeld !== undefined) {
             this.holdChange = Promise.resolve().then(() => this.options.setTurnsHeld!(true));
         }
@@ -207,7 +223,8 @@ export class StopWhenIdle implements StopWhenIdleControl {
             return { accepted: true, unsubscribe: () => { this.listeners.delete(listener); } };
         }
         const waiting = this.options.waitingOn();
-        if (waiting.length === 0) {
+        this.interruptWaiting(waiting);
+        if (this.nothingToWaitFor(waiting)) {
             void this.finish();
         } else {
             this.lastKey = keyOf(waiting);
@@ -245,6 +262,7 @@ export class StopWhenIdle implements StopWhenIdleControl {
         }
         this.forced = true;
         if (requester !== undefined) this.forcedBy = requester;
+        if (this.updateDeadline !== undefined) void this.finish(true);
         const cause: StopCause = this.pending === null ? "stop" : "update";
         await this.holdChange;
         const reason = this.pending === null
@@ -308,6 +326,16 @@ export class StopWhenIdle implements StopWhenIdleControl {
         return { status: "done", offered };
     }
 
+    private interruptWaiting(waiting: readonly StopWaitTarget[]): void {
+        const deadline = this.updateDeadline;
+        if (deadline === undefined || this.finished) return;
+        for (const target of waiting) {
+            if (target.status === "queued" || this.offeredWrapUpThisWait.has(target.session_id)) continue;
+            this.offeredWrapUpThisWait.add(target.session_id);
+            void this.options.interruptWrapUp?.(target.session_id, deadline).catch(() => {});
+        }
+    }
+
     private isCurrentWait(generation: number, pending: string | null | undefined): boolean {
         return !this.finished && this.waitGeneration === generation && this.pending === pending;
     }
@@ -359,7 +387,8 @@ export class StopWhenIdle implements StopWhenIdleControl {
             return;
         }
         const waiting = this.options.waitingOn();
-        if (waiting.length === 0) {
+        this.interruptWaiting(waiting);
+        if (this.nothingToWaitFor(waiting)) {
             void this.finish();
             return;
         }
@@ -377,7 +406,8 @@ export class StopWhenIdle implements StopWhenIdleControl {
             if (this.finished || this.pending === undefined) return;
             const waiting = await this.options.waitingOnAsync!();
             if (this.finished || this.pending === undefined) return;
-            if (waiting.length === 0) {
+            this.interruptWaiting(waiting);
+            if (this.nothingToWaitFor(waiting)) {
                 await this.finish();
                 return;
             }
@@ -393,23 +423,30 @@ export class StopWhenIdle implements StopWhenIdleControl {
                 this.announce(waiting);
             }
         }).catch(async () => {
-            if (!this.finished && this.pending !== undefined) await this.abandon("The host could not check running sessions.");
+            if (!this.finished && this.pending !== undefined && this.updateDeadline === undefined) {
+                await this.abandon("The host could not check running sessions.");
+            }
         });
+    }
+
+    private nothingToWaitFor(waiting: readonly StopWaitTarget[]): boolean {
+        return waiting.length === 0 || (this.updateDeadline !== undefined && waiting.every((target) => target.status === "queued"));
     }
 
     // Starts or updates the announced wait for every observer.
     private announce(waiting: readonly StopWaitTarget[]): void {
         const pending = this.pending ?? null;
+        const soft = this.updateDeadline === undefined ? {} : { soft_update: true as const };
         const event: Extract<StopWaitEvent, { type: "wait" }> = pending === null
-            ? { type: "wait", kind: "stop", waiting_on: waiting }
-            : { type: "wait", kind: "update", target_build_id: pending, waiting_on: waiting };
+            ? { type: "wait", kind: "stop", ...soft, waiting_on: waiting }
+            : { type: "wait", kind: "update", target_build_id: pending, ...soft, waiting_on: waiting };
         this.announced = event;
         for (const observer of [...this.observers]) safelyObserve(observer, event);
     }
 
-    private async finish(): Promise<void> {
+    private async finish(bypass = false): Promise<void> {
         // A worker can become idle before its cut acknowledgment or ledger append settles.
-        if (this.finished || this.cutsInFlight > 0) return;
+        if (this.finished || (!bypass && this.cutsInFlight > 0)) return;
         const problem = this.prepareStop();
         if (problem !== undefined) {
             await this.abandon(problem);
@@ -420,23 +457,40 @@ export class StopWhenIdle implements StopWhenIdleControl {
         this.recordedThisWait.clear();
         this.offeredWrapUpThisWait.clear();
         this.clearTimer();
+        if (this.updateTimer !== undefined) clearTimeout(this.updateTimer);
+        this.updateTimer = undefined;
         const announced = this.announced !== undefined;
         this.announced = undefined;
-        if (announced || this.pending === null) {
-            await this.emit({ type: "wait_cleared", reason: "stopped" });
-        }
-        if (this.pending !== null && this.pending !== undefined) {
-            await this.emit({ type: "restarting", build_id: this.pending });
-        }
-        await this.broadcast({ type: "stopped" });
+        const notify = async (): Promise<void> => {
+            if (announced || this.pending === null) {
+                await this.emit({ type: "wait_cleared", reason: "stopped" });
+            }
+            if (this.pending !== null && this.pending !== undefined) {
+                await this.emit({ type: "restarting", build_id: this.pending });
+            }
+            await this.broadcast({ type: "stopped" });
+        };
+        const bounded = bypass || this.updateDeadline !== undefined;
+        if (bounded) {
+            if (announced || this.pending === null) void this.emit({ type: "wait_cleared", reason: "stopped" });
+            if (this.pending !== null && this.pending !== undefined) void this.emit({ type: "restarting", build_id: this.pending });
+            let ackTimer: ReturnType<typeof setTimeout> | undefined;
+            await Promise.race([
+                this.broadcast({ type: "stopped" }),
+                new Promise<void>((resolve) => { ackTimer = setTimeout(resolve, 100); }),
+            ]);
+            clearTimeout(ackTimer);
+        } else await notify();
         const details = {
             ...(this.requester === undefined ? {} : { requester: this.requester }),
             ...(this.forcedBy === undefined ? {} : { forced_by: this.forcedBy }),
         };
         const cause: CompletedHostStop = typeof this.pending === "string"
             ? { reason: "update", target_build_id: this.pending, ...details }
+            : this.updateDeadline !== undefined
+            ? { reason: "update", ...details }
             : { reason: this.forced ? "host_stop_force" : "host_stop", ...details };
-        await this.options.onStopped(cause);
+        await this.options.onStopped(cause, bounded);
     }
 
     private prepareStop(): string | undefined {
@@ -452,6 +506,9 @@ export class StopWhenIdle implements StopWhenIdleControl {
         this.recordedThisWait.clear();
         this.offeredWrapUpThisWait.clear();
         this.clearTimer();
+        if (this.updateTimer !== undefined) clearTimeout(this.updateTimer);
+        this.updateTimer = undefined;
+        this.updateDeadline = undefined;
         try {
             await this.options.setTurnsHeld?.(false);
         } catch {

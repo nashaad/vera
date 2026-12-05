@@ -406,6 +406,7 @@ export interface StopHostRequest {
     readonly started_at: string;
     // Set for an update: the host moves to this build once it is idle.
     readonly target_build_id?: string;
+    readonly update?: boolean;
     // Cuts the waited sessions as soon as the wait opens.
     readonly force?: boolean;
     readonly requester?: HostRequester;
@@ -1087,6 +1088,7 @@ export interface HostStopWaitResponse {
     readonly type: "host_stop_wait";
     readonly kind: "stop" | "update";
     readonly target_build_id?: string;
+    readonly soft_update?: true;
     readonly waiting_on: readonly StopWaitTarget[];
 }
 
@@ -1695,6 +1697,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && !Number.isNaN(Date.parse(value.started_at))
         && (value.target_build_id === undefined || isBuildIdText(value.target_build_id))
         && (value.force === undefined || typeof value.force === "boolean")
+        && (value.update === undefined || typeof value.update === "boolean")
     ) {
         return {
             type: "stop_host",
@@ -1704,6 +1707,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
                 ? { target_build_id: value.target_build_id }
                 : {}),
             ...(value.force === true ? { force: true } : {}),
+            ...(value.update === true ? { update: true } : {}),
             ...(requester === undefined ? {} : { requester }),
         };
     }
@@ -2064,6 +2068,7 @@ export function parseHostStopWaitEvent(value: unknown): HostStopWaitEvent | unde
             (kind !== "stop" && kind !== "update")
             || !Array.isArray(waiting)
             || !waiting.every(isStopWaitTargetRecord)
+            || (record.soft_update !== undefined && record.soft_update !== true)
         ) {
             return undefined;
         }
@@ -2073,10 +2078,11 @@ export function parseHostStopWaitEvent(value: unknown): HostStopWaitEvent | unde
                 type: "host_stop_wait",
                 kind,
                 target_build_id: record.target_build_id,
+                ...(record.soft_update === true ? { soft_update: true as const } : {}),
                 waiting_on: waiting,
             };
         }
-        return { type: "host_stop_wait", kind, waiting_on: waiting };
+        return { type: "host_stop_wait", kind, ...(record.soft_update === true ? { soft_update: true as const } : {}), waiting_on: waiting };
     }
     if (record.type === "host_stop_wait_cleared") {
         if (record.reason !== "abandoned" && record.reason !== "stopped") return undefined;
@@ -2098,9 +2104,10 @@ export function stopWaitWireMessage(event: StopWaitEvent): HostStopWaitEvent {
                 type: "host_stop_wait",
                 kind: "update",
                 target_build_id: event.target_build_id,
+                ...(event.soft_update === true ? { soft_update: true as const } : {}),
                 waiting_on: event.waiting_on,
             }
-            : { type: "host_stop_wait", kind: "stop", waiting_on: event.waiting_on };
+            : { type: "host_stop_wait", kind: "stop", ...(event.soft_update === true ? { soft_update: true as const } : {}), waiting_on: event.waiting_on };
     }
     if (event.type === "wait_cleared") {
         return event.message === undefined
@@ -2381,6 +2388,7 @@ export type HostStopResult =
 export interface HostStopOptions {
     readonly requester?: HostRequester;
     readonly targetBuildId?: string;
+    readonly update?: boolean;
     // Resolve at the first answer instead of waiting for the stop to finish.
     readonly detach?: boolean;
     readonly force?: boolean;
@@ -2429,6 +2437,7 @@ export function requestHostStop(
                     ? {}
                     : { target_build_id: options.targetBuildId }),
                 ...(options.force === true ? { force: true } : {}),
+                ...(options.update === true ? { update: true } : {}),
                 ...(options.requester === undefined ? {} : { requester: options.requester }),
             })}\n`);
         });

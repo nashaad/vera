@@ -1,4 +1,6 @@
 import { listAgentPageThroughHost } from "../host/agent-list-client.ts";
+import { HOST_CAPABILITY_SOFT_UPDATE } from "../host/capabilities.ts";
+import { requestHostIdentity } from "../host/protocol.ts";
 import type { HostLockRecord } from "../host/lockfile.ts";
 import { defaultReadLiveHost } from "./handoff.ts";
 import { updateStopsHost } from "./install.ts";
@@ -21,6 +23,7 @@ export interface BusySession {
 export interface IdleWaitOptions {
     readonly readLiveHost?: () => Promise<HostLockRecord | undefined>;
     readonly listBusy?: (host: HostLockRecord) => Promise<readonly BusySession[]>;
+    readonly supportsSoftUpdate?: (host: HostLockRecord) => Promise<boolean>;
     readonly limitMs?: number;
     readonly pollMs?: number;
     readonly now?: () => number;
@@ -57,6 +60,12 @@ export async function waitForIdleHost(options: {
     const idle = options.idle ?? {};
     const live = await (idle.readLiveHost ?? defaultReadLiveHost)();
     if (!updateStopsHost(live, options.buildId)) return;
+    const supportsSoftUpdate = idle.supportsSoftUpdate ?? (async (host: HostLockRecord) => {
+        const identity = await requestHostIdentity(host.socket_path);
+        return identity?.pid === host.pid && identity.started_at === host.started_at
+            && identity.capabilities?.includes(HOST_CAPABILITY_SOFT_UPDATE) === true;
+    });
+    if (await supportsSoftUpdate(live)) return;
     const pollMs = idle.pollMs ?? DEFAULT_POLL_MS;
     const now = idle.now ?? Date.now;
     const configuredMs = idle.limitMs ?? busyLimitFromEnvironment() ?? DEFAULT_BUSY_LIMIT_MS;
