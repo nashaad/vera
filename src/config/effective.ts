@@ -46,7 +46,12 @@ export interface EffectiveVeraConfig {
 }
 
 function setupConfig(): VeraConfig {
-    return { ...startingVeraConfig(), model: "", approval_mode: "ask" };
+    return {
+        ...startingVeraConfig(),
+        model: "",
+        approval_mode: "ask",
+        permission_rules: [{ name: "config_unavailable", when: {}, then: "deny" }],
+    };
 }
 
 export function unavailableVeraConfig(reason: "invalid_json" | "unreadable"): EffectiveVeraConfig {
@@ -170,8 +175,12 @@ export function loadEffectiveVeraConfig(options: LoadVeraConfigOptions = {}): Ef
 
 export function loadOptionalEffectiveVeraConfig(options: LoadVeraConfigOptions = {}): VeraConfig | undefined {
     const effective = loadEffectiveVeraConfig(options);
-    if (effective === undefined) return undefined;
-    return effective.setupRequired ? loadOptionalVeraConfig(options) : effective.config;
+    if (effective?.setupRequired === true) return loadOptionalVeraConfig(options);
+    return effective?.config;
+}
+
+export function loadOptionalSetupAwareVeraConfig(options: LoadVeraConfigOptions = {}): VeraConfig | undefined {
+    return loadEffectiveVeraConfig(options)?.config;
 }
 
 function recoverSearch(config: VeraConfig, source: Record<string, unknown>): { config: VeraConfig; diagnostics: ConfigRecoveryDiagnostic[] } {
@@ -273,7 +282,15 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
             };
             const search = recoverSearch(withRestrictions, root);
             return {
-                config: setupRequired ? { ...search.config, model: "", approval_mode: "ask" } : search.config,
+                config: setupRequired ? {
+                    ...search.config,
+                    model: "",
+                    approval_mode: "ask",
+                    permission_rules: [
+                        { name: "config_unavailable", when: {}, then: "deny" },
+                        ...search.config.permission_rules ?? [],
+                    ],
+                } : search.config,
                 diagnostics: [...diagnostics, ...search.diagnostics],
                 setupRequired,
             };

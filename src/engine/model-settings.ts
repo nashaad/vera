@@ -23,6 +23,7 @@ import {
 export interface ModelTurnSettings {
     readonly provider?: string;
     readonly model: string;
+    readonly selectionCleared?: boolean;
     readonly reasoningEffort?: ModelReasoningEffort;
     readonly requestedReasoningEffort?: ModelReasoningEffort;
     readonly availableReasoningEfforts?: readonly ModelReasoningEffort[];
@@ -157,7 +158,9 @@ export function isModelTurnSettings(value: unknown): value is ModelTurnSettings 
             || (typeof settings.provider === "string"
                 && settings.provider.trim().length > 0))
         && typeof settings.model === "string"
-        && settings.model.trim().length > 0
+        && (settings.model.trim().length > 0
+            || (settings.model === "" && settings.selectionCleared === true))
+        && (settings.selectionCleared === undefined || typeof settings.selectionCleared === "boolean")
         && (settings.reasoningEffort === undefined
             || isModelReasoningEffort(settings.reasoningEffort))
         && (settings.requestedReasoningEffort === undefined

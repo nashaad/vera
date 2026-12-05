@@ -387,6 +387,7 @@ export async function resume(reg: AgentRegistry, options: ResumeRegisteredAgentO
                 && storedProvider !== undefined
                 && !(storedProvider === "unknown" && reg.defaultProvider === "unknown")
                 && !modelSelectionCleared(store.modelSettings())
+                && reg.options.turnStartRefusal?.(store.header.id) === undefined
                 && !reg.isKnownProvider(storedProvider)
             ) throw new ProviderUnavailableError(storedProvider);
             const parentId = store.header.delegation?.parentId ?? store.header.parentId;

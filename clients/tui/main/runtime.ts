@@ -619,7 +619,7 @@ export interface TuiRuntime {
     /** The catalog refresh the model step has out, so its answer is told apart from every other one. */
     onboardingCatalogRefresh: string | undefined;
     /** The one real request that decides whether the last gate is clear. */
-    onboardingVerification: { readonly requestId: string; readonly provider: string; readonly model: string; } | undefined;
+    onboardingVerification: { readonly requestId: string; readonly provider: string; readonly model: string; readonly controller?: AbortController; } | undefined;
     /** The install or start the wizard has out, held so a key can stop it. */
     onboardingRuntimeCommand: RuntimeCommand | undefined;
     /** What the local runtime was last seen doing. Read when the provider screen opens and after anything Vera asks of it. */

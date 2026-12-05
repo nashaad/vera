@@ -76,7 +76,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
         escape: () => {
             if (busy) {
                 requestVersion.current += 1;
-                if (selected?.methods.includes("browser")) bridge?.cancelProviderSignIn();
+                bridge?.cancelProviderSignIn();
                 setBusy(false);
             }
             if (step === "provider") onClose();
@@ -149,7 +149,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
     function goTo(target: ProviderWizardStep): void {
         if (busy) {
             requestVersion.current += 1;
-            if (selected?.methods.includes("browser")) bridge?.cancelProviderSignIn();
+            bridge?.cancelProviderSignIn();
             setBusy(false);
         }
         setError(undefined);

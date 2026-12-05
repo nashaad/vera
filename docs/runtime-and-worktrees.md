@@ -252,10 +252,14 @@ invalid restriction cannot safely be omitted, it restricts the affected tools
 or commands. Startup leaves the file unchanged. See
 [config.json has invalid settings](troubleshooting.md#configjson-has-invalid-settings).
 
+When the whole `config.json` cannot be used, Vera starts in setup mode and
+reports the reason. Conversations remain available, but turns wait until the
+config is repaired or provider setup succeeds.
+
 A fault that none of these steps can fix is reported in the box and stops the
-check: a `config.json` that cannot be read as a config, a home or runtime folder
-that is a file, or a home whose `runtime/host.sock` path is longer than a Unix
-socket allows. Each names its cause and the way out; see
+check: a home or runtime folder that is a file, or a home whose
+`runtime/host.sock` path is longer than a Unix socket allows. Each names its
+cause and the way out; see
 [Vera does not start](troubleshooting.md#vera-does-not-start).
 
 Each step prints a line in a box on stderr. When every check passes, `vera`

@@ -353,6 +353,7 @@ export function settingsForClient(
     );
     return {
         ...rest,
+        ...(settings.model === "" ? { selectionCleared: true } : {}),
         ...(served ? { reasoningEffort } : {}),
         ...(served
                 && requestedReasoningEffort !== undefined

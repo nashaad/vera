@@ -5,7 +5,7 @@ import { credentialRefusal, holdsCredential, providerMessage } from "../../../sr
 import { findConfiguredProvider } from "../../../src/providers/registry.ts";
 import { isRefreshableProvider } from "../../../src/model/refreshable-providers.ts";
 import { startingVeraConfig } from "../../../src/config.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadEffectiveVeraConfig, loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import {
     adoptedModelSettingsPatch,
     shouldAdoptWizardModel,
@@ -147,6 +147,8 @@ export function enterWizardInstallStep(
 }
 
 export function closeOnboardingWizard(rt: TuiRuntime): void {
+    rt.onboardingVerification?.controller?.abort();
+    rt.onboardingVerification = undefined;
     stopWizardSpinner(rt);
     clearRuntimeCommand(rt);
     rt.onboardingWizard = undefined;
@@ -587,8 +589,10 @@ function beginWizardVerification(
     provider: string,
     model: string,
 ): void {
-    const requestId = requestPoolAdmission(rt, provider, model, true);
-    rt.onboardingVerification = { requestId, provider, model };
+    const setupRequired = loadEffectiveVeraConfig()?.setupRequired === true;
+    const requestId = setupRequired ? randomUUID() : requestPoolAdmission(rt, provider, model, true);
+    const controller = setupRequired ? new AbortController() : undefined;
+    rt.onboardingVerification = { requestId, provider, model, ...(controller === undefined ? {} : { controller }) };
     updateWizardSession(rt, {
         ...session,
         verifying: {
@@ -599,6 +603,25 @@ function beginWizardVerification(
         },
     });
     startWizardSpinner(rt);
+    if (setupRequired) {
+        const select = rt.dependencies.selectProviderModel;
+        void (select === undefined
+            ? Promise.reject(new Error("This host does not support provider setup."))
+            : select(provider, model, controller?.signal)).then(() => {
+            const adopts = rt.onboardingWizard?.adopts === true;
+            if (!settleWizardVerification(rt, { type: "pool_admission_result", requestId, provider, model, verdict: "added" })) return;
+            if (!adopts && rt.onboardingPromptWaiting) {
+                const settingsRequest = randomUUID();
+                rt.onboardingPromptRequest = settingsRequest;
+                requestAgentSettings(rt, focusedAgentClient(rt), settingsRequest);
+            }
+        }).catch((error: unknown) => {
+            settleWizardVerification(rt, {
+                type: "pool_admission_result", requestId, provider, model, verdict: "unavailable",
+                reason: error instanceof Error ? error.message : String(error),
+            });
+        });
+    }
 }
 
 /** One step back, and the answer that step held is dropped so it is asked again. */
@@ -671,6 +694,7 @@ export function runOnboardingWizardAction(
     if (session.verifying !== undefined) {
         // The only key the verify screen offers is the one that abandons it.
         stopWizardSpinner(rt);
+        rt.onboardingVerification?.controller?.abort();
         rt.onboardingVerification = undefined;
         const { verifying: _dropped, alert: _stale, ...rest } = session;
         updateWizardSession(rt, rest);
@@ -752,7 +776,7 @@ export async function recordLocalCatalog(
 
 export function settleWizardVerification(
     rt: TuiRuntime,
-    update: Extract<AgentUpdate, { type: "pool_admission_result" }>,
+    update: Omit<Extract<AgentUpdate, { type: "pool_admission_result" }>, "seq">,
 ): boolean {
     const session = rt.onboardingWizard;
     const pending = rt.onboardingVerification;

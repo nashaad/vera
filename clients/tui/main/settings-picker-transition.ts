@@ -31,7 +31,7 @@ import { localRuntimeProvider, runLocalRuntimeAction, switchLocalRuntimeProfile 
 import { randomUUID } from "node:crypto";
 import { eligibleForDefault } from "../../../src/model/model-operations.ts";
 import { VeraConfigError } from "../../../src/config.ts";
-import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
+import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { loadPoolFile } from "../../../src/model/pool-file-loader.ts";
 import { applyModelSwitch, openModelSwitcher } from "../main/model-switcher-ops.ts";
 

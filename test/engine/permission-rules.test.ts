@@ -4,6 +4,9 @@ import { initBashParser } from "../../src/tools/bash-parser.ts";
 import {
     decideToolPermission,
     inspectPermissions,
+    isPermissionGrant,
+    isPermissionInspection,
+    isPermissionPredicate,
     permissionRulesDenial,
     type ApprovalMode,
     type PermissionGrant,
@@ -164,6 +167,20 @@ test("inspection includes the home's permission rules", () => {
         selected: { name: "ask" },
         userRules: rules,
     });
+});
+
+test("@core catch-all deny inspections decode without widening grants or other rules", () => {
+    const deny = rule(0, {}, "deny");
+    const inspection = inspectPermissions("full_access", {}, [], [], [deny]);
+    expect(isPermissionInspection(JSON.parse(JSON.stringify(inspection)))).toBe(true);
+    expect(decide("full_access", toolCall("read", { path: `${workspace}/note.md` }), [deny]).behavior).toBe("deny");
+    expect(decide("full_access", toolCall("write", { path: `${workspace}/note.md`, content: "crow" }), [deny]).behavior).toBe("deny");
+    for (const outcome of ["allow", "ask", "review"] as const) {
+        const candidate = inspectPermissions("ask", {}, [], [], [rule(0, {}, outcome)]);
+        expect(isPermissionInspection(candidate)).toBe(false);
+    }
+    expect(isPermissionPredicate({})).toBe(false);
+    expect(isPermissionGrant({ id: "grant", kind: "action", when: {}, scope: "session", lifetime: "session" })).toBe(false);
 });
 
 // /tmp is a symlink to /private/tmp only on macOS.

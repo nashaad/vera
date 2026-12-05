@@ -41,8 +41,16 @@ test("/models and Assign model defaults keep the last good config and say so whe
         session.sendKey("Enter");
         const defaults = await session.waitForVisiblePane("unset, inherits its intent");
         expect(defaults).toMatch(/subagents\s+openrouter\/one\/model/);
-        expect(defaults).toContain('config.json could not be read: provider "deepseek" is built into Vera');
-        expect(defaults).toContain("Showing the last settings that loaded.");
+        expect(defaults).not.toContain("Showing the last settings that loaded.");
+        session.sendKey("Escape"); await waitForComposer();
+
+        writeFileSync(configPath, "{");
+        session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
+        session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
+        session.sendKey("Enter");
+        const afterDamage = await session.waitForVisiblePane("Showing the last settings that loaded.");
+        expect(afterDamage).toMatch(/subagents\s+openrouter\/one\/model/);
+        expect(afterDamage).toContain("config.json could not be read: it is not valid JSON");
         session.sendKey("Escape"); await waitForComposer();
 
         session.sendText("/models"); session.sendKey("Enter");
@@ -77,7 +85,6 @@ test("Assign model defaults keeps the config the TUI started with when it breaks
         const defaults = await session.waitForVisiblePane("unset, inherits its intent");
         expect(defaults).toMatch(/subagents\s+openrouter\/one\/model/);
         expect(defaults).toContain("config.json could not be read: it is not valid JSON");
-        expect(defaults).toContain("Showing the last settings that loaded.");
     } finally { await session.close(); }
 }, 20_000);
 

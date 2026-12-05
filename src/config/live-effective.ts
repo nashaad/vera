@@ -1,6 +1,6 @@
 import { defaultVeraConfigPath, type LoadVeraConfigOptions, type VeraConfig } from "../config.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
-import { loadEffectiveVeraConfig } from "./effective.ts";
+import { loadEffectiveVeraConfig, unavailableVeraConfig } from "./effective.ts";
 
 export function createLiveEffectiveVeraConfigReader(
     initial: VeraConfig,
@@ -14,9 +14,9 @@ export function createLiveEffectiveVeraConfigReader(
         if (next === undefined || next === stamp) return current;
         try {
             const read = loadEffectiveVeraConfig(options);
-            if (read !== undefined && !read.setupRequired) current = read.config;
+            if (read !== undefined) current = read.config;
         } catch {
-            return current;
+            current = unavailableVeraConfig("unreadable").config;
         }
         stamp = next;
         return current;

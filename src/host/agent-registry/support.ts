@@ -323,6 +323,7 @@ export interface AgentRegistryOptions {
     readonly sessionBlockDirectory?: string;
     /** True while a host stop holds new turns. */
     readonly turnsHeld?: () => boolean;
+    readonly turnStartRefusal?: (sessionId: string) => string | undefined;
     readonly onTurnFinished?: (payload: TurnFinishedHookPayload) => void;
     readonly onSessionUpdated?: (payload: SessionUpdatedHookPayload) => void;
     readonly onPreCompact?: (payload: PreCompactHookPayload) => void;
@@ -845,6 +846,7 @@ export interface RegisteredAgentEntry {
     readonly eventLogPath?: string;
     readonly parentId?: string;
     modelSettings: HostModelCatalogSettings;
+    setupFallback?: { readonly provider: boolean; readonly model: boolean };
     /** The level the last settings change asked for when it had to be coerced. Held beside the settings rather than inside them because it describes the request, not the choice, and mu… */
     requestedReasoningEffort?: ModelReasoningEffort;
     approvalMode: ApprovalMode;

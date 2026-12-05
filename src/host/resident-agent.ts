@@ -455,6 +455,14 @@ export class ResidentAgent {
         }
     }
 
+    requestModelSettings(): void {
+        if (this.isClosed || this.terminalFailure !== undefined) return;
+        this.inbound.push({
+            command: { type: "get_model_settings", requestId: randomUUID() },
+            countsTowardLimit: false,
+        });
+    }
+
     // Persisted by the engine, which then pushes history to attached clients.
     appendHarnessMessage(text: string, tone: "primary" | "soft" | "error"): void {
         if (this.isClosed || this.terminalFailure !== undefined) return;
@@ -645,7 +653,11 @@ export class ResidentAgent {
 
     private broadcast(update: AgentUpdate): void {
         if (update.type === "model_settings" && this.options.modelCatalogFacts !== undefined) {
-            update = { ...update, settings: { ...update.settings, ...this.options.modelCatalogFacts() } };
+            update = { ...update, settings: {
+                ...update.settings,
+                ...this.options.modelCatalogFacts(),
+                ...(update.settings.model === "" ? { selectionCleared: true } : {}),
+            } };
         }
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();

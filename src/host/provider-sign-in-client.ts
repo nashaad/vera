@@ -73,16 +73,20 @@ export async function saveKnownProviderKeyThroughHost(socketPath: string, provid
         declaration: { credential: "api_key", protocol: entry.protocol, base_url: entry.endpoint } });
 }
 
-export async function selectProviderModelThroughHost(socketPath: string, provider: string, model: string): Promise<void> {
-    const connection = await connectHost({ socketPath });
+export async function selectProviderModelThroughHost(socketPath: string, provider: string, model: string, signal?: AbortSignal): Promise<void> {
+    const connection = await connectHost({ socketPath, signal });
+    const abort = () => connection.close();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
     try {
+        signal?.throwIfAborted();
         const requestId = randomUUID();
         await connection.send({ type: "provider_select_model", request_id: requestId, provider, model });
         const response = await connection.receiveWithin(180_000, "The model did not answer in time") as Record<string, unknown>;
         if (response.request_id !== requestId) throw new Error("Invalid model response");
         if (response.type === "provider_request_failed") throw new Error(String(response.reason));
         if (response.type !== "provider_select_model_result") throw new Error("Invalid model response");
-    } finally { connection.close(); }
+    } finally { signal?.removeEventListener("abort", abort); connection.close(); }
 }
 
 export function parseProviderSignInStatus(value: unknown): ProviderSignInStatus | undefined {
