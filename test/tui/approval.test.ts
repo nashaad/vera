@@ -4,6 +4,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 
 import {
     applyTuiApprovalUpdate,
+    approvalRows,
     createTuiApprovalView,
     renderTuiApproval,
     selectableApprovalKeys,
@@ -45,6 +46,39 @@ const request: ToolApprovalUiRequestUpdate = {
     },
     seq: 1,
 };
+
+test.each([
+    { name: "145x60 link-skills", width: 145, height: 60, command: "link-skills", changes: {}, session: ask },
+    { name: "100x20 link-skills", width: 100, height: 20, command: "link-skills", changes: {}, session: ask },
+    { name: "80x18 warning", width: 80, height: 18, command: "printf crow", changes: { warning: "This is outside the project folder." }, session: ask },
+    { name: "80x12 wrapped with reason", width: 80, height: 12, command: `printf '${"sail ".repeat(120)}'`, changes: { reason: "This command may need permission." }, session: ask },
+    { name: "80x8 no grant", width: 80, height: 8, command: "printf crow", changes: { permissionGrants: undefined }, session: ask },
+    { name: "80x6 restricted", width: 80, height: 6, command: "link-skills", changes: { restrictedChoices: true as const }, session: ask },
+    { name: "80x8 subagent", width: 80, height: 8, command: "printf crow", changes: { sourceAgentId: "scout", sourceTask: "Check the chart" }, session: ask },
+    { name: "100x20 auto mode", width: 100, height: 20, command: "link-skills", changes: {}, session: { mode: "auto", modes: ask.modes } },
+])("@core offered approval choices are visible: $name", async ({ name, width, height, command, changes, session }) => {
+    const setup = await createTestRenderer({ width, height });
+    const view = createTuiApprovalView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    const base = requestWithCommand(command, name);
+    const update: ToolApprovalUiRequestUpdate = {
+        ...base,
+        request: {
+            ...base.request,
+            reason: "Permission mode ask requires ask: bash:unknown (ask.default).",
+            ...changes,
+        },
+    };
+
+    try {
+        view.update(update, session);
+        await setup.flush();
+        expectVisibleApprovalRows(setup.captureCharFrame(), update, session, view.actions.width, name);
+    } finally {
+        setup.renderer.destroy();
+    }
+});
 
 test("TUI approval shows the exact command and the ask answers in order", () => {
     expect(renderTuiApproval(request, ask)).toBe([
@@ -390,16 +424,18 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
     const view = createTuiApprovalView(setup.renderer);
     setup.renderer.root.add(view.box);
     view.box.visible = true;
-    view.update(longRequest(), ask);
+    const update = longRequest();
+    view.update(update, ask);
     view.focus();
 
     try {
         await setup.flush();
         let frame = setup.captureCharFrame();
-        expect(frame).toContain("Run curl?");
+        expectVisibleApprovalRows(frame, update, ask, view.actions.width, "80x18 before resize");
+        expect(frame).toContain("Run grep?");
         expect(frame).toContain("$ grep");
         const lines = frame.split("\n");
-        const headerLine = lines.find((line) => line.includes("Run curl?"));
+        const headerLine = lines.find((line) => line.includes("Run grep?"));
         const commandLine = lines.find((line) => line.includes("$ grep"));
         expect(headerLine?.indexOf("Run"))
             .toBe(commandLine?.indexOf("$"));
@@ -420,13 +456,14 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
 
         setup.resize(42, 12);
         // Geometry is re-read on update, so the resize goes through one.
-        view.update(longRequest(), ask);
+        view.update(update, ask);
         await setup.flush();
         frame = setup.captureCharFrame();
+        expectVisibleApprovalRows(frame, update, ask, view.actions.width, "42x12 after resize");
         expect(view.box.bottom).toBe(0);
         expect(view.box.width).toBe(42);
         expect(view.box.left).toBe(0);
-        expect(frame).toContain("Run curl?");
+        expect(frame).toContain("Run grep?");
         expect(frame).toContain("$ grep");
         expect(frame).toContain("1 Allow once");
         expect(frame).toContain("2 Allow for this chat");
@@ -440,7 +477,7 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         await setup.flush();
         expect(view.details.scrollTop).toBeGreaterThan(0);
         expect(view.actions.screenY).toBe(actionsY);
-        expect(setup.captureCharFrame()).toContain("1 Allow once");
+        expectVisibleApprovalRows(setup.captureCharFrame(), update, ask, view.actions.width, "42x12 after scroll");
 
         setup.resize(30, 8);
         view.update(requestWithCommand("pwd", "short-terminal"), ask);
@@ -457,7 +494,7 @@ test("TUI approval pins its actions in short and narrow terminals", async () => 
         view.update(requestWithCommand("pwd", "very-short-terminal"), ask);
         await setup.flush();
         frame = setup.captureCharFrame();
-        expect(frame).not.toContain("Run curl?");
+        expect(frame).not.toContain("Run pwd?");
         expect(frame).toContain("1 Allow once");
         expect(frame).toContain("2 Allow for");
         expect(frame).toContain("3 Always allow");
@@ -549,6 +586,26 @@ test("TUI approval grows with content before details begin scrolling", async () 
     }
 });
 
+function expectVisibleApprovalRows(
+    frame: string,
+    update: ToolApprovalUiRequestUpdate,
+    session: TuiApprovalSession,
+    width: number,
+    context: string,
+): void {
+    expect(width).toBeGreaterThan(1);
+    const lines = frame.split("\n");
+    let previous = -1;
+    for (const row of approvalRows(update, session)) {
+        const text = `${row.key} ${row.answer.label}`.slice(0, width - 1);
+        const line = lines.findIndex((value) => value.includes(text));
+        if (line <= previous) {
+            throw new Error(`${context}: expected visible, ordered row ${JSON.stringify(text)}\n${frame}`);
+        }
+        previous = line;
+    }
+}
+
 function longRequest(): ToolApprovalUiRequestUpdate {
     return requestWithCommand(
         `grep -rli -i "${"prompt.assembly|".repeat(20)}" /a/very/long/project/path --include="*.md"`,
@@ -569,6 +626,12 @@ function requestWithCommand(
                 ...request.request.toolCall,
                 input: { command },
             },
+            permissionGrants: [{
+                kind: "command",
+                when: { tool: "bash", executable: command.split(/\s+/, 1)[0] },
+                scope: "session",
+                lifetime: "session",
+            }],
         },
     };
 }

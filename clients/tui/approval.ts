@@ -161,6 +161,8 @@ export function createTuiApprovalView(
         viewportCulling: true,
         contentOptions: {
             flexDirection: "column",
+            // The default 100% minimum cycles with an auto-height scrollbox.
+            minHeight: 0,
         },
     });
     details.add(detailsText);
