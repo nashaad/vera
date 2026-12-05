@@ -73,7 +73,7 @@ async function withWorkbench(run: (fixture: FillFixture) => Promise<void>): Prom
     function Harness() {
         controller = useLayout(hidden, kinds);
         return <WorkbenchProvider layout={controller.layout} dispatch={controller.dispatch} run={controller.run} hidden={hidden}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+            <RouterProvider commands={controller.commands} loaded={controller.loaded}
                 workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
                 dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
                 <ViewEnvContext.Provider value={environment}><Observe />{controller.loaded ? <Workbench platform="darwin" /> : null}</ViewEnvContext.Provider>
@@ -271,7 +271,7 @@ test("@core Files and Changes offer fill only in their own active right-pane tab
 
         await withWorkbench(async ({ window, controller }) => {
             await act(async () => controller().dispatch({ type: "moveView", view: `core.${kind}`, to: { location: "rightPane" } }));
-            const view = window.document.querySelector(`[data-location="rightPane"] [data-view="core.${kind}"]`);
+            const view = window.document.querySelector(`[data-placement="rightPane"] [data-view="core.${kind}"]`);
             expect(view?.querySelector(`.${kind}-view`)).not.toBeNull();
             expect(view?.querySelector('[aria-label="Fill window"]')).toBeNull();
             expect(controller().layout.locations.rightPane.activeTab?.container.generated).toBe(true);
@@ -280,8 +280,8 @@ test("@core Files and Changes offer fill only in their own active right-pane tab
 
     await withWorkbench(async ({ window, controller }) => {
         await act(async () => controller().dispatch({ type: "moveView", view: "core.files", to: { container: "core.changes" } }));
-        const files = window.document.querySelector('[data-location="rightPane"] [data-view="core.files"]');
-        const changes = window.document.querySelector('[data-location="rightPane"] [data-view="core.changes"]');
+        const files = window.document.querySelector('[data-placement="rightPane"] [data-view="core.files"]');
+        const changes = window.document.querySelector('[data-placement="rightPane"] [data-view="core.changes"]');
         expect(files?.querySelector(".files-view")).not.toBeNull();
         expect(files?.querySelector('[aria-label="Fill window"]')).toBeNull();
         expect(changes?.querySelector('[aria-label="Fill window"]')).not.toBeNull();

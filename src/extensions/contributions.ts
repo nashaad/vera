@@ -44,6 +44,7 @@ export interface PageContribution {
     readonly browser: string;
     readonly pane?: true;
     readonly editor_for?: string;
+    readonly preferred_area?: "center" | "rightPane";
 }
 
 export interface ExtensionContributions {
@@ -138,7 +139,7 @@ function parsePageContributions(
                 "a page contribution must be an object",
             );
         }
-        const { id, label, server, browser, pane, editor_for: editorFor } = entry;
+        const { id, label, server, browser, pane, editor_for: editorFor, preferred_area: preferredArea } = entry;
         if (typeof id !== "string" || !PAGE_ID_PATTERN.test(id)) {
             throw new ExtensionContributionError(
                 extensionId,
@@ -173,6 +174,9 @@ function parsePageContributions(
                 `page "${id}" editor_for must be an extension id`,
             );
         }
+        if (preferredArea !== undefined && preferredArea !== "center" && preferredArea !== "rightPane") {
+            throw new ExtensionContributionError(extensionId, `page "${id}" preferred_area must be center or rightPane`);
+        }
         pages.push(Object.freeze({
             id,
             label: label.trim(),
@@ -180,6 +184,7 @@ function parsePageContributions(
             browser: pageModulePath(browser, id, "browser", extensionId),
             ...(pane === true ? { pane: true as const } : {}),
             ...(editorFor === undefined ? {} : { editor_for: editorFor }),
+            ...(preferredArea === undefined ? {} : { preferred_area: preferredArea }),
         }));
     }
     return Object.freeze(pages);

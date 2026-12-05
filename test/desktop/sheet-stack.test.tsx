@@ -19,7 +19,7 @@ function TestRouter({ commands, children }: { readonly commands: CommandRegistry
     const current = useRef(state);
     const propose = (action: WorkbenchAction) => reduceWorkbench(current.current, action, { containers: [], views: [] });
     const dispatch = (action: WorkbenchAction) => { current.current = propose(action); setState(current.current); };
-    return <RouterProvider commands={commands} layoutDispatch={(action) => dispatch({ type: "layout", action })}
+    return <RouterProvider commands={commands}
         loaded workbench={state} restoredSessionId={undefined} dispatchWorkbench={dispatch}
         getWorkbench={() => current.current} proposeWorkbench={propose}>{children}</RouterProvider>;
 }

@@ -5,12 +5,13 @@ import { arcDraftIsSaving, subscribeArcDraft } from "./draft-guard.ts";
 
 export interface ArcDraftWarningProps {
     readonly title: string;
+    readonly tabs?: ReadonlySet<string>;
     readonly onCancel: () => void;
     readonly onDiscard: () => void;
 }
 
-export function ArcDraftWarning({ title, onCancel, onDiscard }: ArcDraftWarningProps) {
-    const saving = useSyncExternalStore(subscribeArcDraft, arcDraftIsSaving, arcDraftIsSaving);
+export function ArcDraftWarning({ title, tabs, onCancel, onDiscard }: ArcDraftWarningProps) {
+    const saving = useSyncExternalStore(subscribeArcDraft, () => arcDraftIsSaving(tabs), () => arcDraftIsSaving(tabs));
     const wrapper = useRef<HTMLDivElement>(null);
     const keepButton = useRef<HTMLButtonElement>(null);
     const opener = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.activeElement as HTMLElement | null);

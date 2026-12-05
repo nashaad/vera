@@ -4,7 +4,8 @@ import { BROWSER_CONTAINER, openAddressInTab } from "../browser/open.ts";
 import { openAnnexAddress } from "../browser/annex-address.ts";
 import { useRecents, type RecentPage } from "../browser/recents.ts";
 import { typedAddress } from "../browser/url.ts";
-import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
+import type { ContentAreaId } from "../layout/model.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { canOpenTab } from "../layout/resolve.ts";
@@ -14,8 +15,7 @@ import { useWorkbench } from "./context.tsx";
 import { containerShortcutKeys } from "./hints.ts";
 import { moveRecentSelection, recentKey, selectedRecent } from "./pane-search.ts";
 
-// What the right pane shows while it has no tab: one tile per kind of tab. A tile opens a new tab.
-export function PaneTiles() {
+export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { readonly area?: ContentAreaId; readonly platform?: string }) {
     const workbench = useWorkbench();
     const { layout, run, dispatch } = workbench;
     const { annex } = usePageLinks();
@@ -23,14 +23,14 @@ export function PaneTiles() {
     const [query, setQuery] = useState("");
     const [focused, setFocused] = useState(false);
     const [selected, setSelected] = useState<string | undefined>(undefined);
-    const platform = window.veraDesktop?.platform ?? "";
+    const platform = suppliedPlatform ?? window.veraDesktop?.platform ?? "";
     const needle = query.trim().toLowerCase();
     const matches = recents.filter((item) => (item.title.toLowerCase().includes(needle) || item.target.toLowerCase().includes(needle))
-        && (item.kind === "browser" ? canOpenTab(layout, BROWSER_CONTAINER) : pageAt(item.target, annex?.pages ?? []) !== undefined));
-    const address = canOpenTab(layout, BROWSER_CONTAINER) ? typedAddress(query) : undefined;
+        && (item.kind === "browser" ? canOpenTab(layout, BROWSER_CONTAINER, area) : pageAt(item.target, annex?.pages ?? []) !== undefined));
+    const address = canOpenTab(layout, BROWSER_CONTAINER, area) ? typedAddress(query) : undefined;
     const pick = (item: RecentPage): void => {
-        if (openAnnexAddress(workbench, annex, item.target)) return;
-        if (item.kind === "browser") void openAddressInTab(dispatch, item.target);
+        if (openAnnexAddress(workbench, annex, item.target, area)) return;
+        if (item.kind === "browser") void openAddressInTab(dispatch, item.target, area);
     };
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
         if (event.key === "Escape") {
@@ -46,7 +46,7 @@ export function PaneTiles() {
             if (item !== undefined) { event.preventDefault(); pick(item); }
             else if (address !== undefined) {
                 event.preventDefault();
-                if (!openAnnexAddress(workbench, annex, query)) void openAddressInTab(dispatch, address);
+                if (!openAnnexAddress(workbench, annex, query, area)) void openAddressInTab(dispatch, address, area);
             }
         }
     };
@@ -90,7 +90,7 @@ export function PaneTiles() {
                 </div>
                 <h3>New</h3>
                 <div className="pane-tiles-grid">
-                    {layout.locations.rightPane.containers.filter((container) => container.id !== GENERIC_PAGE_KIND && paneEntry(container.id, container).title.toLowerCase().includes(needle)).map((container) => {
+                    {layout.locations.rightPane.containers.filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND && paneEntry(container.id, container).title.toLowerCase().includes(needle)).map((container) => {
                         const keys = containerShortcutKeys(container.id, platform);
                         const entry = paneEntry(container.id, container);
                         return (
@@ -99,8 +99,8 @@ export function PaneTiles() {
                                 type="button"
                                 className="pane-tile"
                                 data-pane-tile={container.id}
-                                disabled={!canOpenTab(layout, container.id)}
-                                onClick={() => (entry.command === undefined ? run(LAYOUT_COMMANDS.tabOpen, { container: container.id }) : run(entry.command))}
+                                disabled={!canOpenTab(layout, container.id, area)}
+                                onClick={() => (entry.command === undefined ? dispatch({ type: "openTab", container: container.id, area }) : run(entry.command, { area }))}
                             >
                                 <ContainerIcon name={entry.icon} className="pane-tile-icon" />
                                 <span className="pane-tile-title">{entry.title}</span>

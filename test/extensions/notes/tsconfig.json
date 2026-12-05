@@ -37,6 +37,7 @@
         "page-navigation-backlinks.test.ts",
         "pager-focus.test.ts",
         "page-discovery.test.ts",
+        "note-drag.test.ts",
         "link-notice.test.ts",
         "history-scroll.test.ts",
         "revision-display.test.ts",

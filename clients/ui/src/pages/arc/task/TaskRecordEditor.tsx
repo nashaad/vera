@@ -4,10 +4,12 @@ import { ArcTaskCreateView, taskDueTimestamp, type RecordFields } from "../NewTa
 import { prepareArcTaskCreate } from "../create-validation.ts";
 import { notifyArcDraft, registerArcDraft } from "../draft-guard.ts";
 import { useArcSources } from "../sources.tsx";
+import { usePaneTab } from "../../../workbench/tab-context.tsx";
 import { taskErrorMessage, type TaskActions } from "./task-actions.ts";
 
 export function TaskRecordEditor({ task, actions, finish, description }: { task: Task; actions: TaskActions; finish: (saved?: boolean) => void; description: boolean }) {
     const { arc } = useArcSources();
+    const tab = usePaneTab();
     const [base] = useState(task);
     const [draft, setDraft] = useState(task);
     const [busy, setBusy] = useState(false);
@@ -23,7 +25,7 @@ export function TaskRecordEditor({ task, actions, finish, description }: { task:
         if (base[key] !== draft[key]) Object.assign(patch, { [key]: draft[key] });
     }
     dirty.current = Object.keys(patch).length > 0;
-    useEffect(() => registerArcDraft({ isDirty: () => dirty.current, isSaving: () => active.current, discard: () => finishRef.current() }), []);
+    useEffect(() => registerArcDraft({ tab, isDirty: () => dirty.current, isSaving: () => active.current, discard: () => finishRef.current() }), [tab]);
     useEffect(() => { if (description) root.current?.querySelector("textarea")?.focus(); }, [description]);
     function change(update: Partial<Task>) {
         setDraft((current) => ({ ...current, ...update }));

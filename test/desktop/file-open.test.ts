@@ -46,7 +46,7 @@ describe("file open requests", () => {
         registerCoreContributions(registry);
         const contributions = registry.snapshot();
         let state = reduceLayout(defaultLayout(), { type: "openTab", container: CORE_CONTAINERS.files }, contributions);
-        const filesTab = state.tabs[0]?.id;
+        const filesTab = state.panes.rightPane.tabs[0]?.id;
         state = reduceLayout(state, { type: "openTab", container: CORE_CONTAINERS.review }, contributions);
         const actions: LayoutAction[] = [];
         const received: Array<[string, number | undefined]> = [];
@@ -61,8 +61,8 @@ describe("file open requests", () => {
         }, "session-a", "/repo/file.ts", 17);
 
         expect(received).toEqual([["/repo/file.ts", 17]]);
-        expect(state.tabs.filter((tab) => tab.container === CORE_CONTAINERS.files)).toHaveLength(1);
-        expect(state.locations.rightPane.active).toBe(filesTab);
+        expect(state.panes.rightPane.tabs.filter((tab) => tab.container === CORE_CONTAINERS.files)).toHaveLength(1);
+        expect(state.panes.rightPane.active).toBe(filesTab);
         expect(actions.at(-1)).toEqual({ type: "activateContainer", container: CORE_CONTAINERS.files });
         unsubscribe();
     });

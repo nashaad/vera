@@ -23,12 +23,19 @@ export interface VeraAnnexSearchRequest {
 
 export type VeraAnnexContextProvider = () => VeraAnnexContextItem | undefined | Promise<VeraAnnexContextItem | undefined>;
 
+export interface VeraAnnexDraggedItem {
+    readonly type: string;
+    readonly id: string;
+}
+
 export interface VeraAnnexDesktopContext {
     setContextProvider(provider: VeraAnnexContextProvider | undefined): void;
     subscribeDraftAvailability(listener: (available: boolean) => void): () => void;
     offerDraft(text: string): void;
     saveFile(suggestedName: string, prepare: () => Promise<string>): Promise<"saved" | "cancelled">;
     openPage(target: VeraAnnexPageTarget): Promise<boolean>;
+    startItemDrag(event: DragEvent, item: VeraAnnexDraggedItem): boolean;
+    endItemDrag(event: DragEvent): void;
     // The desktop asks the page to show something, with the same query a page link would carry.
     // A request that arrives before a handler is set waits for one.
     setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void;

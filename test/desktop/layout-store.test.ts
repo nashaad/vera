@@ -50,7 +50,7 @@ test("@core a saved layout reads back unchanged from a real file", () => {
     expect(store.load()).toBeUndefined();
     const layout = moved();
     expect(store.save(layout)).toBe(true);
-    expect(JSON.parse(readFileSync(layoutPath(home), "utf8")).version).toBe(1);
+    expect(JSON.parse(readFileSync(layoutPath(home), "utf8")).version).toBe(2);
     expect(new LayoutStore(layoutPath(home)).load()).toEqual(layout);
 });
 
@@ -103,7 +103,7 @@ test("@core a corrupt file is kept aside as layout.json.bad and defaults are use
 });
 
 test("a layout of another version or shape is kept aside", () => {
-    for (const text of ["[]", "null", JSON.stringify({ version: 2 }), JSON.stringify({ locations: {} })]) {
+    for (const text of ["[]", "null", JSON.stringify({ version: 3 }), JSON.stringify({ locations: {} })]) {
         const home = trialHome();
         const path = layoutPath(home);
         mkdirSync(join(home, "machine", "desktop"), { recursive: true });
@@ -240,14 +240,14 @@ test("@core the pane's tabs are saved and read back from a real file, duplicates
     const home = trialHome();
     const store = new LayoutStore(layoutPath(home));
     const layout = reduceLayout(withTabs("core.plan", "core.files", "core.plan"), { type: "activateTab", tab: "tab.2" }, PANE_REGISTRY);
-    expect(layout.tabs.map((tab) => tab.container)).toEqual(["core.plan", "core.files", "core.plan"]);
+    expect(layout.panes.rightPane.tabs.map((tab) => tab.container)).toEqual(["core.plan", "core.files", "core.plan"]);
     expect(store.save(layout)).toBe(true);
-    expect(JSON.parse(readFileSync(layoutPath(home), "utf8")).tabs).toEqual(layout.tabs);
+    expect(JSON.parse(readFileSync(layoutPath(home), "utf8")).panes.rightPane.tabs).toEqual(layout.panes.rightPane.tabs);
     const loaded = new LayoutStore(layoutPath(home)).load()!;
     expect(loaded).toEqual(layout);
     expect(resolveLayout(loaded, PANE_REGISTRY).locations.rightPane.activeTab?.id).toBe("tab.2");
     expect(store.save(defaultLayout())).toBe(true);
-    expect(new LayoutStore(layoutPath(home)).load()?.tabs).toEqual([]);
+    expect(new LayoutStore(layoutPath(home)).load()?.panes.rightPane.tabs).toEqual([]);
 });
 
 test("@core Browser tabs are not written, and the saved active tab moves to a neighbour", () => {
@@ -259,7 +259,7 @@ test("@core Browser tabs are not written, and the saved active tab moves to a ne
     const text = readFileSync(layoutPath(home), "utf8");
     expect(text).not.toContain("core.browser");
     const loaded = new LayoutStore(layoutPath(home)).load()!;
-    expect(loaded.tabs.map((tab) => tab.container)).toEqual(["core.files", "core.plan"]);
+    expect(loaded.panes.rightPane.tabs.map((tab) => tab.container)).toEqual(["core.files", "core.plan"]);
     const right = resolveLayout(loaded, PANE_REGISTRY).locations.rightPane;
     expect(right.activeTab?.container.id).toBe("core.plan");
     expect(forSave(layout, () => false)).toBe(layout);
@@ -268,8 +268,9 @@ test("@core Browser tabs are not written, and the saved active tab moves to a ne
 test("@core a layout saved before tabs loads with one tab for its active right-pane container", () => {
     const home = trialHome();
     const loaded = new LayoutStore(writeSaved(home, SAVED_BEFORE_TABS)).load()!;
-    expect(loaded.tabs).toEqual([{ id: "tab.1", container: "core.plan" }]);
-    expect(loaded.locations.rightPane).toEqual({ visible: true, size: 440, active: "tab.1" });
+    expect(loaded.panes.rightPane.tabs).toEqual([{ id: "tab.1", container: "core.plan" }]);
+    expect(loaded.locations.rightPane).toEqual({ visible: true, size: 440 });
+    expect(loaded.panes.rightPane.active).toBe("tab.1");
     expect(loaded.containerOrder.rightPane).toEqual(["core.files", "core.plan"]);
     const right = resolveLayout(loaded, PANE_REGISTRY).locations.rightPane;
     expect(right.containers.map((container) => container.id)).toEqual(["core.files", "core.plan", "core.browser"]);
@@ -277,35 +278,35 @@ test("@core a layout saved before tabs loads with one tab for its active right-p
     expect(right.activeTab?.container.id).toBe("core.plan");
     expect(right.active?.id).toBe("core.plan");
     const next = reduceLayout(loaded, { type: "openTab", container: "core.plan" }, PANE_REGISTRY);
-    expect(next.tabs.map((tab) => tab.id)).toEqual(["tab.1", "tab.2"]);
+    expect(next.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["tab.1", "tab.2"]);
 });
 
 test("a layout saved before tabs, with no active right-pane container, loads with no tab", () => {
     const home = trialHome();
     const withoutActive = { ...SAVED_BEFORE_TABS, locations: { ...SAVED_BEFORE_TABS.locations, rightPane: { visible: true, size: 440 } } };
     const loaded = new LayoutStore(writeSaved(home, withoutActive)).load()!;
-    expect(loaded.tabs).toEqual([]);
-    expect(loaded.locations.rightPane.active).toBeUndefined();
+    expect(loaded.panes.rightPane.tabs).toEqual([]);
+    expect(loaded.panes.rightPane.active).toBeUndefined();
 });
 
 test("a saved empty tab list stays empty even when an active id is recorded", () => {
     const home = trialHome();
     const loaded = new LayoutStore(writeSaved(home, { ...SAVED_BEFORE_TABS, tabs: [] })).load()!;
-    expect(loaded.tabs).toEqual([]);
-    expect(loaded.locations.rightPane.active).toBeUndefined();
+    expect(loaded.panes.rightPane.tabs).toEqual([]);
+    expect(loaded.panes.rightPane.active).toBeUndefined();
 });
 
 test("a damaged tab list falls back to no tabs, bad entries are skipped and a long list is cut", () => {
-    expect(parseLayout({ version: 1, tabs: "tab.1" })!.tabs).toEqual([]);
+    expect(parseLayout({ version: 1, tabs: "tab.1" })!.panes.rightPane.tabs).toEqual([]);
     const parsed = parseLayout({
         version: 1,
         tabs: [{ id: "tab.4", container: "a" }, 3, { id: "tab.4", container: "b" }, { id: "", container: "c" }, { id: "tab.9", container: "d" }],
         tabSeq: 2,
     })!;
-    expect(parsed.tabs).toEqual([{ id: "tab.4", container: "a" }, { id: "tab.9", container: "d" }]);
+    expect(parsed.panes.rightPane.tabs).toEqual([{ id: "tab.4", container: "a" }, { id: "tab.9", container: "d" }]);
     expect(parsed.tabSeq).toBe(9);
     const many = Array.from({ length: 5000 }, (_, index) => ({ id: `tab.${index + 1}`, container: "c" }));
-    expect(parseLayout({ version: 1, tabs: many })!.tabs.length).toBeLessThanOrEqual(MAX_TABS);
+    expect(parseLayout({ version: 1, tabs: many })!.panes.rightPane.tabs.length).toBeLessThanOrEqual(MAX_TABS);
 });
 
 const transientKinds = new Set([...PANE_KINDS, ...pageKinds([])].filter((kind) => kind.transientTabs).map((kind) => kind.id));
@@ -316,31 +317,30 @@ test("@core durable center and right placements round-trip through the real layo
     const path = layoutPath(home);
     const layout: LayoutState = {
         ...withTabs("core.files", "core.plan"),
-        center: { id: "tab.40", container: "page:/x/crow/notes" },
+        panes: { ...withTabs("core.files", "core.plan").panes, center: { tabs: [{ id: "tab.40", container: "page:/x/crow/notes" }], active: "tab.40" } },
         tabSeq: 40,
         containerOrder: { sidebar: [], rightPane: ["core.plan", "core.files"], panel: [] },
     };
     expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
     const written = JSON.parse(readFileSync(path, "utf8"));
-    expect(written.center).toEqual(layout.center);
-    expect(written.tabs).toEqual(layout.tabs);
+    expect(written.panes).toEqual(layout.panes);
     const loaded = new LayoutStore(path).load()!;
     expect(loaded).toEqual(layout);
     expect(loaded.containerOrder.rightPane).toEqual(["core.plan", "core.files"]);
 });
 
 test("@core transient center placements are omitted from real saved layouts", () => {
-    for (const container of ["core.chat", "core.browser", "core.subagents", "page.generic", "unknown.kind"]) {
+    for (const container of ["core.chat", "core.browser", "core.subagents", "page.generic"]) {
         const path = layoutPath(trialHome());
         const layout: LayoutState = {
             ...withTabs("core.files"),
-            center: { id: "tab.20", container, ...(container === "core.chat" ? { restoreSession: true as const } : {}) },
+            panes: { ...withTabs("core.files").panes, center: { tabs: [{ id: "tab.20", container, ...(container === "core.chat" ? { restoreSession: true as const } : {}) }], active: "tab.20" } },
         };
         expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
         const text = readFileSync(path, "utf8");
-        expect(JSON.parse(text).center).toBeUndefined();
-        expect(new LayoutStore(path).load()!.center).toBeUndefined();
-        expect(new LayoutStore(path).load()!.tabs).toEqual(layout.tabs);
+        expect(JSON.parse(text).panes.center.tabs).toEqual([]);
+        expect(new LayoutStore(path).load()!.panes.center.tabs).toEqual([]);
+        expect(new LayoutStore(path).load()!.panes.rightPane.tabs).toEqual(layout.panes.rightPane.tabs);
     }
 });
 
@@ -348,62 +348,64 @@ test("transient right tabs are stripped and the active durable neighbor survives
     const path = layoutPath(trialHome());
     const layout: LayoutState = {
         ...defaultLayout(),
-        center: { id: "center", container: "page:/usage" },
-        tabs: [
+        panes: { center: { tabs: [{ id: "center", container: "page:/usage" }], active: "center" }, rightPane: { active: "page", tabs: [
             { id: "files", container: "core.files" },
             { id: "help", container: "core.chat" },
             { id: "page", container: "page.generic" },
             { id: "plan", container: "core.plan" },
-        ],
+        ] } },
         recentTabs: ["page", "help", "plan", "files"],
-        locations: { ...defaultLayout().locations, rightPane: { visible: true, size: 440, active: "page" } },
+        locations: { ...defaultLayout().locations, rightPane: { visible: true, size: 440 } },
     };
     expect(new LayoutStore(path).save(forSave(layout, isTransient))).toBe(true);
     const loaded = new LayoutStore(path).load()!;
-    expect(loaded.center).toEqual(layout.center);
-    expect(loaded.tabs.map((tab) => tab.id)).toEqual(["files", "plan"]);
-    expect(loaded.locations.rightPane.active).toBe("plan");
+    expect(loaded.panes.center).toEqual(layout.panes.center);
+    expect(loaded.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["files", "plan"]);
+    expect(loaded.panes.rightPane.active).toBe("plan");
     expect(loaded.recentTabs).toEqual(["plan", "files"]);
 });
 
-test("@core a damaged center field drops only itself, including duplicate ids", () => {
+test("@core a damaged center field drops only itself", () => {
     const right = [{ id: "tab.8", container: "core.files" }];
     const badCenters: unknown[] = [
         null, 3, [], {}, { id: "", container: "page:/usage" },
         { id: "x".repeat(257), container: "page:/usage" },
-        { id: "tab.9", container: "page:usage" },
-        { id: "tab.9", container: "page://outside" },
-        { id: "tab.9", container: "page:/usage?query=1" },
-        { id: "tab.9", container: "page:/usage#fragment" },
-        { id: "tab.9", container: "core.chat" },
-        { id: "tab.9", container: "page.generic" },
-        { id: "tab.8", container: "page:/usage" },
+        { id: "tab.9", container: "" },
     ];
     for (const center of badCenters) {
-        const path = writeSaved(trialHome(), { ...defaultLayout(), tabs: right, center });
+        const path = writeSaved(trialHome(), { version: 1, tabs: right, center });
         const loaded = new LayoutStore(path).load()!;
-        expect(loaded.center).toBeUndefined();
-        expect(loaded.tabs).toEqual(right);
+        expect(loaded.panes.center.tabs).toEqual([]);
+        expect(loaded.panes.rightPane.tabs).toEqual(right);
         expect(existsSync(`${path}.bad`)).toBe(false);
     }
+    for (const container of ["page:usage", "page://outside", "page:/usage?query=1", "page:/usage#fragment", "core.chat", "page.generic", "unknown.kind"]) {
+        const loaded = new LayoutStore(writeSaved(trialHome(), { version: 1, tabs: right, center: { id: "tab.9", container } })).load()!;
+        expect(loaded.panes.center.tabs).toEqual([{ id: "tab.9", container }]);
+        expect(loaded.panes.rightPane.tabs).toEqual(right);
+    }
+    const duplicate = new LayoutStore(writeSaved(trialHome(), { version: 1, tabs: right, center: { id: "tab.8", container: "page:/usage" } })).load()!;
+    expect(duplicate.panes.center.tabs).toEqual([{ id: "tab.8", container: "page:/usage" }]);
+    expect(duplicate.panes.rightPane.tabs).toEqual([]);
 });
 
 test("a missing center keeps v1 and pre-tab layouts unchanged and centers reserve their ids", () => {
     const old = new LayoutStore(writeSaved(trialHome(), SAVED_BEFORE_TABS)).load()!;
-    expect(old.center).toBeUndefined();
-    expect(old.tabs).toEqual([{ id: "tab.1", container: "core.plan" }]);
-    const tabbed = new LayoutStore(writeSaved(trialHome(), { ...defaultLayout(), tabs: [{ id: "tab.2", container: "core.files" }] })).load()!;
-    expect(tabbed.center).toBeUndefined();
-    expect(tabbed.tabs).toEqual([{ id: "tab.2", container: "core.files" }]);
-    const center = parseLayout({ ...defaultLayout(), center: { id: "tab.40", container: "page:/usage" }, tabSeq: 2 })!;
+    expect(old.panes.center.tabs).toEqual([]);
+    expect(old.panes.rightPane.tabs).toEqual([{ id: "tab.1", container: "core.plan" }]);
+    const tabbed = new LayoutStore(writeSaved(trialHome(), { version: 1, tabs: [{ id: "tab.2", container: "core.files" }] })).load()!;
+    expect(tabbed.panes.center.tabs).toEqual([]);
+    expect(tabbed.panes.rightPane.tabs).toEqual([{ id: "tab.2", container: "core.files" }]);
+    const center = parseLayout({ version: 1, center: { id: "tab.40", container: "page:/usage" }, tabSeq: 2 })!;
     expect(center.tabSeq).toBe(40);
-    const huge = parseLayout({ ...defaultLayout(), center: { id: `tab.${"9".repeat(250)}`, container: "page:/usage" } })!;
+    const huge = parseLayout({ version: 1, center: { id: `tab.${"9".repeat(250)}`, container: "page:/usage" } })!;
     expect(Number.isSafeInteger(huge.tabSeq)).toBe(true);
 });
 
 test("@core a restored durable center page takes precedence over a stored session route", () => {
     const path = layoutPath(trialHome());
-    const saved: LayoutState = { ...withTabs("core.files"), center: { id: "tab.10", container: "page:/usage" }, tabSeq: 10 };
+    const base = withTabs("core.files");
+    const saved: LayoutState = { ...base, panes: { ...base.panes, center: { tabs: [{ id: "tab.10", container: "page:/usage" }], active: "tab.10" } }, tabSeq: 10 };
     expect(new LayoutStore(path).save(forSave(saved, isTransient))).toBe(true);
     const layout = new LayoutStore(path).load()!;
     const session = parseSessionRoute(JSON.stringify({ kind: "session", agentId: "crow", title: "Crow map" }))!;
@@ -412,14 +414,13 @@ test("@core a restored durable center page takes precedence over a stored sessio
         views: [{ id: "page:/usage", title: "Usage", container: "page:/usage" }],
     };
     const restored = initialWorkbenchState(layout, session, registry);
-    expect(restored.layout.center).toEqual(saved.center);
-    expect(restored.layout.tabs).toEqual(saved.tabs);
+    expect(restored.layout.panes).toEqual(saved.panes);
     expect(currentRoute(restored.router)).toEqual({ kind: "extension", path: "/usage", title: "Usage" });
     expect(storedWorkbenchSession(restored)).toBeUndefined();
     const unavailable = initialWorkbenchState(layout, session);
-    expect(unavailable.layout.center).toEqual(saved.center);
+    expect(unavailable.layout.panes.center).toEqual(saved.panes.center);
     expect(currentRoute(unavailable.router)).toEqual({ kind: "extension", path: "/usage", title: "/usage" });
-    const withoutCenter = initialWorkbenchState(parseLayout({ ...layout, center: { id: "", container: "page:/usage" } })!, session, registry);
+    const withoutCenter = initialWorkbenchState(parseLayout({ ...layout, panes: { ...layout.panes, center: { tabs: [{ id: "", container: "page:/usage" }] } } })!, session, registry);
     expect(currentRoute(withoutCenter.router)).toEqual(session);
     expect(storedWorkbenchSession(withoutCenter)).toBe(JSON.stringify(session));
 });

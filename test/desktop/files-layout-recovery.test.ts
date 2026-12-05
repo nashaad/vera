@@ -66,7 +66,7 @@ test("@core recorded Files sidebar layout round trips and preserves unrelated pl
         const before = resolveLayout(restored, snapshot);
         expect(before.locations.sidebar.active?.id).toBe(CORE_CONTAINERS.files);
         expect(before.locations.rightPane.visible).toBe(false);
-        expect(restored.tabs).toEqual([]);
+        expect(restored.panes.rightPane.tabs).toEqual([]);
         expect(restored.containerLocation["generated.page:/usage.2"]).toBe("rightPane");
         expect(restored.viewContainer["page:/usage"]).toBe("generated.page:/usage.2");
         expect(restored.generated["generated.page:/usage.2"]).toEqual({ title: "Usage", icon: "page" });

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../../src/attachments/file-limits.ts";
+import { isVeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { openListedPage } from "../pagepane/open.ts";
 import { pageFramePath, resolvePageRequest } from "../pagepane/resolve-request.ts";
@@ -12,6 +13,10 @@ import { searchKindOf } from "../overlays/search-kinds.ts";
 import { openSearchOn, searchOptionsOf } from "../overlays/search-start.ts";
 import { listenForPageShow, type PageShowQuery } from "./page-show.ts";
 import { registerFocusedTabClose } from "../commands/focused-tab-close.ts";
+import { frameDragItem, nextFrameDragSequence, useOptionalDrag } from "../workbench/drag.tsx";
+import { chatTabs } from "../chat/store.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
+import { paneDraftAvailable } from "../workbench/pane-draft.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -55,15 +60,25 @@ export function useAnnexPaneContext(
     annex: AnnexPagesAnswer,
 ): AnnexPaneContext {
     const scope = usePaneContextScope();
+    const drag = useOptionalDrag();
+    const startFrameItem = drag?.startFrameItem;
+    const endFrameItem = drag?.endFrameItem;
     const workbench = useWorkbench();
     const latest = useRef({ workbench, annex });
     latest.current = { workbench, annex };
     const route = useRouter().route;
-    const draftAvailable = route.kind === "session" || route.kind === "home";
+    const right = workbench.layout?.panes.rightPane.activeTab;
+    const rightChatId = right?.container.id === CORE_CONTAINERS.chat ? right.id : undefined;
+    const rightChat = useSyncExternalStore(chatTabs.subscribe, () => rightChatId === undefined ? undefined : chatTabs.get(rightChatId), () => undefined);
+    const area = scope?.tab !== undefined && workbench.layout?.panes.center.activeTab?.id === scope.tab ? "center" : "rightPane";
+    const draftAvailable = paneDraftAvailable(area, route.kind, workbench.layout?.locations.rightPane.visible === true, rightChat !== undefined);
     const [name] = useState(() => `pane-context-${crypto.randomUUID()}`);
     const [ready, setReady] = useState(false);
     const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
     const loaded = useRef<() => void>(() => {});
+    const currentDraftAvailable = useRef(draftAvailable);
+    currentDraftAvailable.current = draftAvailable;
+    const updateDraft = useRef<() => void>(() => {});
     usePaneContextProvider(ready ? () => request.current?.() : undefined);
 
     useEffect(() => {
@@ -79,12 +94,17 @@ export function useAnnexPaneContext(
         let alive = true;
         let serial = 0;
         let token: string | undefined;
+        let sentDraftAvailable: boolean | undefined;
         let identity: FrameIdentity | undefined;
         let pending: PendingRequest | undefined;
         let stopListening: (() => void) | undefined;
         const shows = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly resolve: (shown: boolean) => void }>();
         const closes = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly resolve: (closed: boolean) => void }>();
         let stopClosing: (() => void) | undefined;
+        let dragSerial = 0;
+        let dragNonce: string | undefined;
+        let dragPublished = false;
+        let lastDragSequence = 0;
         const endShows = (): void => {
             stopListening?.();
             stopListening = undefined;
@@ -107,8 +127,14 @@ export function useAnnexPaneContext(
                 if (!valid() || token === undefined) { resolve(false); return; }
                 const timer = setTimeout(() => { shows.delete(id); resolve(false); }, REQUEST_TIMEOUT_MS);
                 shows.set(id, { timer, resolve });
-                element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query }, origin);
-            }));
+                try {
+                    element.contentWindow?.postMessage({ channel: CHANNEL, kind: "show", token, id, query }, origin);
+                } catch {
+                    clearTimeout(timer);
+                    shows.delete(id);
+                    resolve(false);
+                }
+            }), scope?.tab);
             stopClosing = registerFocusedTabClose(element, () => new Promise<boolean>((resolve) => {
                 if (!valid() || token === undefined) { resolve(false); return; }
                 const id = crypto.randomUUID();
@@ -132,11 +158,17 @@ export function useAnnexPaneContext(
             return valid() ? result : undefined;
         };
         const disconnect = (): void => {
+            dragSerial += 1;
+            dragNonce = undefined;
+            dragPublished = false;
+            lastDragSequence = 0;
+            endFrameItem?.(element);
             endShows();
             if (token !== undefined) {
                 element.contentWindow?.postMessage({ channel: CHANNEL, kind: "disconnect", token }, origin);
             }
             token = undefined;
+            sentDraftAvailable = undefined;
             identity = undefined;
         };
         const begin = async (): Promise<void> => {
@@ -148,7 +180,8 @@ export function useAnnexPaneContext(
             if (current !== serial || verified === undefined || !valid()) return;
             identity = verified;
             token = crypto.randomUUID();
-            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token, draftAvailable }, origin);
+            sentDraftAvailable = currentDraftAvailable.current;
+            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token, draftAvailable: sentDraftAvailable }, origin);
         };
         const receive = (event: MessageEvent): void => {
             if (!valid() || event.source !== element.contentWindow || event.origin !== origin) return;
@@ -162,7 +195,29 @@ export function useAnnexPaneContext(
             if (typeof token !== "string" || message.token !== token) return;
             const expectedToken = token;
             const expectedIdentity = identity;
-            if (message.kind === "ready" && typeof message.hasContext === "boolean") {
+            if (message.kind === "item-drag-start") {
+                const item = frameDragItem(message);
+                const sequence = nextFrameDragSequence(message.sequence, lastDragSequence);
+                if (item === undefined || startFrameItem === undefined || expectedIdentity === undefined || sequence === undefined) return;
+                lastDragSequence = sequence;
+                const currentSerial = ++dragSerial;
+                dragNonce = item.nonce;
+                dragPublished = false;
+                endFrameItem?.(element);
+                void verify().then((current) => {
+                    if (!valid() || token !== expectedToken || currentSerial !== dragSerial || !sameFrame(expectedIdentity, current)) return;
+                    dragPublished = true;
+                    startFrameItem(element, item, async () => {
+                        const verified = await verify();
+                        return valid() && token === expectedToken && currentSerial === dragSerial && sameFrame(expectedIdentity, verified);
+                    });
+                });
+            } else if (message.kind === "item-drag-end" && typeof message.nonce === "string" && message.nonce === dragNonce) {
+                const dropping = endFrameItem?.(element, message.nonce) === true;
+                if (!dropping) dragSerial += 1;
+                dragNonce = undefined;
+                dragPublished = false;
+            } else if (message.kind === "ready" && typeof message.hasContext === "boolean") {
                 void verify().then((current) => {
                     if (!valid() || token !== expectedToken) return;
                     if (!sameDocument(expectedIdentity, current)) { void begin(); return; }
@@ -196,12 +251,15 @@ export function useAnnexPaneContext(
                 const extensionId = message.extensionId;
                 const pageId = message.pageId;
                 const query = message.query;
+                const preferredArea = message.preferredArea;
                 void verify().then((current) => {
                     if (!valid() || token !== expectedToken || !sameFrame(expectedIdentity, current)) return;
                     let opened = false;
                     try {
-                        const resolved = resolvePageRequest(latest.current.annex.pages, extensionId, pageId, query);
-                        if (resolved !== undefined) opened = openListedPage(latest.current.workbench, resolved.page, resolved.path, scope?.tab);
+                        if (preferredArea === undefined || isVeraPageArea(preferredArea)) {
+                            const resolved = resolvePageRequest(latest.current.annex.pages, extensionId, pageId, query);
+                            if (resolved !== undefined) opened = openListedPage(latest.current.workbench, resolved.page, resolved.path, scope?.tab, preferredArea);
+                        }
                     } catch { opened = false; }
                     element.contentWindow?.postMessage({ channel: CHANNEL, kind: "open-result", token: expectedToken, id, opened }, origin);
                 });
@@ -248,8 +306,26 @@ export function useAnnexPaneContext(
                 });
             }
         };
+        const cancelPendingDrag = (event: Event): void => {
+            if (event instanceof KeyboardEvent) {
+                if (event.key === "Escape") void begin();
+                return;
+            }
+            if (dragNonce !== undefined && !dragPublished) {
+                dragSerial += 1;
+                dragNonce = undefined;
+            }
+        };
         window.addEventListener("message", receive);
+        window.addEventListener("drop", cancelPendingDrag, true);
+        window.addEventListener("dragend", cancelPendingDrag, true);
+        window.addEventListener("keydown", cancelPendingDrag, true);
         loaded.current = () => { void begin(); };
+        updateDraft.current = () => {
+            if (!valid() || token === undefined || sentDraftAvailable === currentDraftAvailable.current) return;
+            sentDraftAvailable = currentDraftAvailable.current;
+            element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token, draftAvailable: sentDraftAvailable }, origin);
+        };
         request.current = async () => {
             const current = await verify();
             if (!valid() || token === undefined || !sameDocument(identity, current) || current === undefined) {
@@ -276,9 +352,14 @@ export function useAnnexPaneContext(
             cancel("This page is no longer visible.");
             request.current = undefined;
             loaded.current = () => {};
+            updateDraft.current = () => {};
             window.removeEventListener("message", receive);
+            window.removeEventListener("drop", cancelPendingDrag, true);
+            window.removeEventListener("dragend", cancelPendingDrag, true);
+            window.removeEventListener("keydown", cancelPendingDrag, true);
         };
-    }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view, draftAvailable]);
+    }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view, startFrameItem, endFrameItem]);
+    useEffect(() => { updateDraft.current(); }, [draftAvailable]);
 
     return { name, loaded: () => loaded.current() };
 }

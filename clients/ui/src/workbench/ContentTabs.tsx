@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from "react";
+
+import { visibleBrowserTab } from "../browser/visibility.ts";
+import { MOVE_TAB_TO_CENTER, MOVE_TAB_TO_SIDE, tabMenu } from "../commands/menus.ts";
+import { XIcon } from "../components/Icons.tsx";
+import type { ContentAreaId } from "../layout/model.ts";
+import type { ResolvedTab } from "../layout/resolve.ts";
+import { routeTitle } from "../pages/routes.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
+import { useRouter } from "../pages/router.tsx";
+import { ContainerIcon } from "./ContainerIcon.tsx";
+import { contentElementId } from "./content-id.ts";
+import { useIsShown, useWorkbench } from "./context.tsx";
+import { canDropInLocation, draggedContainer, dropIndex, useDrag, useDropTarget } from "./drag.tsx";
+import { rightPaneAllowed } from "./state.ts";
+import { useTabTitle } from "./tab-context.tsx";
+import { useTabDot } from "./tabDots.ts";
+
+interface Marker {
+    readonly id: string;
+    readonly side: "before" | "after";
+}
+
+export function ContentTabs({ area }: { readonly area: ContentAreaId }) {
+    const { layout, dispatch } = useWorkbench();
+    const router = useRouter();
+    const rightShown = useIsShown("rightPane") && rightPaneAllowed(router.workbench);
+    const { payload } = useDrag();
+    const ref = useRef<HTMLDivElement>(null);
+    const [marker, setMarker] = useState<Marker>();
+    useEffect(() => { if (payload === undefined) setMarker(undefined); }, [payload]);
+    const remaining = (): HTMLElement[] => [...(ref.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])]
+        .filter((element) => !(payload?.kind === "item" && payload.type === "pane.tab" && element.dataset.tab === payload.id));
+    const indexAt = (x: number): number => dropIndex(remaining().map((element) => {
+        const box = element.getBoundingClientRect();
+        return { start: box.left, size: box.width };
+    }), x);
+    const drop = useDropTarget({
+        id: `content-tabs.${area}`,
+        accepts: (dragged) => dragged.kind === "item"
+            ? Array.from({ length: layout.panes[area].tabs.length + 1 }, (_, index) => index)
+                .some((index) => router.canDropItem(dragged, area, index))
+            : area === "rightPane" && canDropInLocation(dragged, area),
+        onOver: (event) => {
+            const items = remaining();
+            const index = indexAt(event.clientX);
+            const before = items[index];
+            const last = items.at(-1);
+            setMarker(before !== undefined ? { id: before.dataset.tab!, side: "before" }
+                : last !== undefined ? { id: last.dataset.tab!, side: "after" } : undefined);
+        },
+        onDrop: (dragged, event) => {
+            setMarker(undefined);
+            const index = indexAt(event.clientX);
+            if (dragged.kind === "item") {
+                router.dropItem(dragged, area, index);
+                return;
+            }
+            const container = draggedContainer(dragged);
+            if (container !== undefined) dispatch({ type: "moveContainer", container, location: "rightPane" });
+            else if (dragged.kind === "view") dispatch({ type: "moveView", view: dragged.id, to: { location: "rightPane", index } });
+        },
+    });
+    const pane = layout.panes[area];
+    const browserTab = visibleBrowserTab(layout, rightShown);
+    return <div ref={ref} className="switcher" data-variant="pills" data-switcher={area}
+        data-drop={drop.over ? "over" : drop.active ? "available" : undefined}
+        role="tablist" aria-orientation="horizontal" aria-label={area === "center" ? "Main tabs" : "Pane tabs"}
+        onDragOver={drop.props.onDragOver} onDrop={drop.props.onDrop}
+        onDragLeave={(event) => {
+            drop.props.onDragLeave?.(event);
+            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setMarker(undefined);
+        }}>
+        {pane.tabs.map((tab) => <ContentTab key={tab.id} tab={tab} area={area}
+            active={pane.activeTab?.id === tab.id && (tab.container.id !== CORE_CONTAINERS.browser || browserTab === tab.id)} marker={marker?.id === tab.id ? marker.side : undefined} />)}
+    </div>;
+}
+
+function ContentTab({ tab, area, active, marker }: {
+    readonly tab: ResolvedTab;
+    readonly area: ContentAreaId;
+    readonly active: boolean;
+    readonly marker: Marker["side"] | undefined;
+}) {
+    const { layout, openMenu } = useWorkbench();
+    const router = useRouter();
+    const { start } = useDrag();
+    const title = useTabTitle(tab.id) ?? (tab.route === undefined ? tab.container.title : routeTitle(tab.route));
+    const changed = useTabDot(tab.container.id) && !active;
+    const destination = area === "center" ? "rightPane" : "center";
+    const canMove = router.canDropItem({ type: "pane.tab", id: tab.id }, destination);
+    return <span className="switcher-pill" role="presentation" data-active={active} data-changed={changed}>
+        <button type="button" className="switcher-item" role="tab" aria-selected={active}
+            aria-controls={contentElementId(tab.id)} aria-label={title} title={title} draggable
+            data-tab={tab.id} data-container={tab.container.id} data-active={active} data-marker={marker}
+            onClick={() => router.dispatchLayout({ type: "activateTab", tab: tab.id })}
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const move = { kind: "item" as const, label: area === "center" ? "Move to side pane" : "Move to center",
+                    command: area === "center" ? MOVE_TAB_TO_SIDE : MOVE_TAB_TO_CENTER, args: { tab: tab.id }, disabled: !canMove };
+                const rest = tabMenu(layout, tab.id, title, undefined, area);
+                openMenu([move, { kind: "separator" }, ...rest], { x: event.clientX, y: event.clientY });
+            }}
+            onDragStart={(event) => start({ kind: "item", type: "pane.tab", id: tab.id }, event)}>
+            <ContainerIcon name={tab.container.icon} />
+            <span className="switcher-title">{title}</span>
+        </button>
+        {changed ? <span className="change-dot" role="img" aria-label="Updated" /> : null}
+        <button type="button" className="icon-button switcher-close" aria-label={`Close ${title}`}
+            title={`Close ${title}`} data-close={tab.id} draggable={false}
+            onClick={() => router.dispatchLayout({ type: "closeTab", tab: tab.id })}><XIcon /></button>
+    </span>;
+}

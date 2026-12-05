@@ -1,4 +1,5 @@
 export interface ArcDraftGuard {
+    readonly tab?: string;
     isDirty(): boolean;
     isSaving(): boolean;
     discard(): void;
@@ -25,12 +26,12 @@ export function registerArcDraft(guard: ArcDraftGuard): () => void {
     };
 }
 
-export function arcDraftIsDirty(): boolean {
-    return [...guards].some((guard) => guard.isDirty());
+export function arcDraftIsDirty(tabs?: ReadonlySet<string>): boolean {
+    return [...guards].some((guard) => (tabs === undefined || (guard.tab !== undefined && tabs.has(guard.tab))) && guard.isDirty());
 }
 
-export function arcDraftIsSaving(): boolean {
-    return [...guards].some((guard) => guard.isSaving());
+export function arcDraftIsSaving(tabs?: ReadonlySet<string>): boolean {
+    return [...guards].some((guard) => (tabs === undefined || (guard.tab !== undefined && tabs.has(guard.tab))) && guard.isSaving());
 }
 
 export function guardArcUnload(event: BeforeUnloadEvent): boolean {
@@ -40,9 +41,11 @@ export function guardArcUnload(event: BeforeUnloadEvent): boolean {
     return true;
 }
 
-export function discardArcDraft(): boolean {
-    if (arcDraftIsSaving()) return false;
-    for (const guard of guards) guard.discard();
+export function discardArcDraft(tabs?: ReadonlySet<string>): boolean {
+    if (arcDraftIsSaving(tabs)) return false;
+    for (const guard of guards) {
+        if (tabs === undefined || (guard.tab !== undefined && tabs.has(guard.tab))) guard.discard();
+    }
     notifyArcDraft();
     return true;
 }

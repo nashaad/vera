@@ -1,5 +1,5 @@
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
-import { pageTargetQuery, type VeraAnnexPageTarget } from "../../src/sdk/annex-page-open.ts";
+import { isVeraPageArea, pageTargetQuery, type VeraAnnexPageTarget } from "../../src/sdk/annex-page-open.ts";
 import type {
     VeraAnnexCloseTabHandler,
     VeraAnnexContextProvider,
@@ -13,6 +13,8 @@ const MAX_OUTSTANDING = 8;
 const SAVE_CHANNEL = "vera-pane-save-v1";
 const SAVE_TIMEOUT_MS = 120_000;
 const MAX_SEARCH_CHARS = 1000;
+const MAX_ITEM_TYPE_CHARS = 200;
+const MAX_ITEM_ID_CHARS = 2048;
 const encoder = new TextEncoder();
 
 function openQuery(value: unknown): VeraAnnexOpenQuery | undefined {
@@ -33,6 +35,8 @@ export function setupDesktopPageContext(target: Window = window): {
 } {
     let provider: VeraAnnexContextProvider | undefined;
     let token: string | undefined;
+    let drag: { readonly nonce: string } | undefined;
+    let dragSequence = 0;
     let generation = 0;
     let draftAvailable = false;
     const draftListeners = new Set<(available: boolean) => void>();
@@ -57,7 +61,10 @@ export function setupDesktopPageContext(target: Window = window): {
             waitingOpen = request;
             return;
         }
-        void Promise.resolve().then(() => handler(request.query)).then(
+        void Promise.resolve().then(() => {
+            if (disposed || token !== request.token) return false;
+            return handler(request.query);
+        }).then(
             (shown) => shown === true,
             () => false,
         ).then((shown) => {
@@ -90,6 +97,13 @@ export function setupDesktopPageContext(target: Window = window): {
     };
     const post = (message: object): void => {
         target.parent.postMessage(message, "file://");
+    };
+    const endCurrentItemDrag = (): void => {
+        const current = drag;
+        drag = undefined;
+        if (!disposed && token !== undefined && current !== undefined) {
+            post({ channel: CHANNEL, kind: "item-drag-end", token, nonce: current.nonce });
+        }
     };
     const ready = (): void => {
         if (token !== undefined) post({ channel: CHANNEL, kind: "ready", token, hasContext: provider !== undefined });
@@ -144,7 +158,10 @@ export function setupDesktopPageContext(target: Window = window): {
         }
         if (message.channel !== CHANNEL) return;
         if (message.kind === "hello" && typeof message.token === "string" && message.token.length > 0 && message.token.length <= 128) {
+            endCurrentItemDrag();
             if (token !== message.token) {
+                waitingOpen = undefined;
+                dragSequence = 0;
                 if (token !== undefined) cancelPages();
                 token = message.token;
                 generation++;
@@ -156,7 +173,9 @@ export function setupDesktopPageContext(target: Window = window): {
             return;
         }
         if (message.kind === "disconnect" && token !== undefined && message.token === token) {
+            endCurrentItemDrag();
             token = undefined;
+            waitingOpen = undefined;
             generation++;
             outstanding.clear();
             cancelPages();
@@ -215,7 +234,11 @@ export function setupDesktopPageContext(target: Window = window): {
             if (outstanding.get(id) === requestToken) outstanding.delete(id);
         });
     };
+    const onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") endCurrentItemDrag();
+    };
     target.addEventListener("message", onMessage);
+    target.addEventListener("keydown", onKeyDown, true);
     if (target.parent !== target) target.parent.postMessage({ channel: CHANNEL, kind: "available" }, "*");
     return {
         desktop: {
@@ -254,11 +277,13 @@ export function setupDesktopPageContext(target: Window = window): {
                 try {
                     if (disposed || pendingPages.size >= MAX_OUTSTANDING || targetPage === null || typeof targetPage !== "object") return Promise.resolve(false);
                     const query = pageTargetQuery(targetPage.query);
-                    if (typeof targetPage.extensionId !== "string" || targetPage.extensionId.length === 0 || targetPage.extensionId.length > 200 || typeof targetPage.pageId !== "string" || targetPage.pageId.length === 0 || targetPage.pageId.length > 200 || query === undefined) return Promise.resolve(false);
+                    const preferredArea = targetPage.preferredArea;
+                    if (typeof targetPage.extensionId !== "string" || targetPage.extensionId.length === 0 || targetPage.extensionId.length > 200 || typeof targetPage.pageId !== "string" || targetPage.pageId.length === 0 || targetPage.pageId.length > 200 || query === undefined || (preferredArea !== undefined && !isVeraPageArea(preferredArea))) return Promise.resolve(false);
                     const target: VeraAnnexPageTarget = {
                         extensionId: targetPage.extensionId,
                         pageId: targetPage.pageId,
                         ...(targetPage.query === undefined ? {} : { query: Object.fromEntries(new URLSearchParams(query)) }),
+                        ...(preferredArea === undefined ? {} : { preferredArea }),
                     };
                     const id = crypto.randomUUID();
                     return new Promise<boolean>((resolve) => {
@@ -270,6 +295,29 @@ export function setupDesktopPageContext(target: Window = window): {
                 } catch {
                     return Promise.resolve(false);
                 }
+            },
+            startItemDrag(event, item) {
+                if (disposed || token === undefined || event?.type !== "dragstart" || !event.dataTransfer
+                    || item === null || typeof item !== "object"
+                    || typeof item.type !== "string" || item.type.length === 0 || item.type.length > MAX_ITEM_TYPE_CHARS
+                    || typeof item.id !== "string" || item.id.length === 0 || item.id.length > MAX_ITEM_ID_CHARS
+                    || dragSequence >= Number.MAX_SAFE_INTEGER) return false;
+                const nonce = crypto.randomUUID();
+                try {
+                    event.dataTransfer.setData("application/x-vera-item", JSON.stringify({ type: item.type, id: item.id, nonce }));
+                    event.dataTransfer.setData(`application/x-vera-item-${nonce}`, "");
+                    event.dataTransfer.effectAllowed = "move";
+                } catch {
+                    return false;
+                }
+                endCurrentItemDrag();
+                drag = { nonce };
+                post({ channel: CHANNEL, kind: "item-drag-start", token, type: item.type, id: item.id, nonce, sequence: ++dragSequence });
+                return true;
+            },
+            endItemDrag(event) {
+                if (event?.type === "dragend" && drag !== undefined
+                    && event.dataTransfer?.types.includes(`application/x-vera-item-${drag.nonce}`)) endCurrentItemDrag();
             },
             setOpenHandler(handler) {
                 if (disposed) return;
@@ -298,6 +346,7 @@ export function setupDesktopPageContext(target: Window = window): {
             },
         },
         dispose() {
+            endCurrentItemDrag();
             cancelSave(new Error("This page was disposed."));
             disposed = true;
             generation++;
@@ -311,6 +360,7 @@ export function setupDesktopPageContext(target: Window = window): {
             waitingOpen = undefined;
             closeTabHandler = undefined;
             target.removeEventListener("message", onMessage);
+            target.removeEventListener("keydown", onKeyDown, true);
         },
     };
 }

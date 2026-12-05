@@ -7,6 +7,7 @@ import { ComposerBox } from "../../clients/ui/src/composer/ComposerBox.tsx";
 import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
 import { pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
+import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 import { DragProvider, useDrag, type DragPayload } from "../../clients/ui/src/workbench/drag.tsx";
 import { LiveContent } from "../../clients/ui/src/workbench/LiveContent.tsx";
@@ -38,6 +39,7 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
     Object.defineProperty(right, "getBoundingClientRect", { configurable: true, value: () => rect(650, 70, 300, 500) });
     const kinds = pageKinds([]);
     const hidden = new Set<string>();
+    const environment = { connection: { phase: "disconnected", sessionRows: [] }, refreshSessions: () => {} } as unknown as ViewEnvironment;
     let controller!: LayoutController;
     let start: (payload: DragPayload, event: unknown) => void = () => {};
     let payload: DragPayload | undefined;
@@ -48,20 +50,20 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
         payload = drag.payload;
         return <>
             <LiveContent root={rootNode as unknown as HTMLElement} center={center as unknown as HTMLElement}
-                rightPane={right as unknown as HTMLElement} rightVisible />
-            <ComposerBox text="" onText={() => {}} placeholder="" disabled={false} onKeyDown={() => {}}
+                rightPane={right as unknown as HTMLElement} rightVisible platform="darwin" />
+            <div data-test-composer><ComposerBox text="" onText={() => {}} placeholder="" disabled={false} onKeyDown={() => {}}
                 buttonMode="send" buttonEnabled={false} onPress={() => {}} attachEnabled autoFocus={false}
-                onFiles={(files) => { dropped = files; }} />
+                onFiles={(files) => { dropped = files; }} /></div>
         </>;
     }
     function Fixture() {
         controller = useLayout(hidden, kinds);
         const workbench: WorkbenchApi = { layout: controller.layout, dispatch: controller.dispatch, run: controller.run, hidden, openMenu: () => {} };
         return <WorkbenchContext.Provider value={workbench}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+            <RouterProvider commands={controller.commands} loaded={controller.loaded}
                 workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
                 dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
-                <DragProvider><Contents /></DragProvider>
+                <ViewEnvContext.Provider value={environment}><DragProvider><Contents /></DragProvider></ViewEnvContext.Provider>
             </RouterProvider>
         </WorkbenchContext.Provider>;
     }
@@ -74,7 +76,7 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
     };
     try {
         await act(async () => { root.render(<Fixture />); await Promise.resolve(); await Promise.resolve(); });
-        await begin({ kind: "tab", id: "missing", container: "core.chat" });
+        await begin({ kind: "item", type: "pane.tab", id: "missing" });
         const shieldNode = rootNode.querySelector('[data-content-shield="center"]')!;
         const shield = shieldNode as unknown as HTMLElement;
         expect(shieldNode).not.toBeNull();
@@ -96,11 +98,11 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
         });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         expect(payload).toBeUndefined();
-        await begin({ kind: "tab", id: "old", container: "core.chat" });
+        await begin({ kind: "item", type: "pane.tab", id: "old" });
         const oldShield = rootNode.querySelector('[data-content-shield="center"]')!;
         await act(async () => {
             oldShield.dispatchEvent(new window.PointerEvent("pointermove", { bubbles: true, buttons: 0 }));
-            start({ kind: "tab", id: "new", container: "core.chat" },
+            start({ kind: "item", type: "pane.tab", id: "new" },
                 { currentTarget: source, dataTransfer: { setData() {}, clearData() {}, effectAllowed: "none" } });
             await new Promise((resolve) => setTimeout(resolve, 5));
         });
@@ -114,7 +116,7 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
         });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         expect(payload).toBeUndefined();
-        await begin({ kind: "tab", id: "mouse", container: "core.chat" });
+        await begin({ kind: "item", type: "pane.tab", id: "mouse" });
         await act(async () => {
             rootNode.querySelector('[data-content-shield="center"]')!.dispatchEvent(
                 new window.MouseEvent("mousemove", { bubbles: true, buttons: 1 }),
@@ -130,7 +132,7 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
         });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         expect(payload).toBeUndefined();
-        const composer = rootNode.querySelector(".composer")!;
+        const composer = rootNode.querySelector("[data-test-composer] .composer")!;
         const send = async (type: string, transfer: unknown): Promise<boolean> => {
             const event = new window.Event(type, { bubbles: true, cancelable: true });
             Object.defineProperty(event, "dataTransfer", { value: transfer });
@@ -152,21 +154,21 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         await begin({ kind: "view", id: "core.chat" });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
-        await begin({ kind: "tab", id: "missing", container: "core.browser" });
+        await begin({ kind: "container", id: "core.browser" });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         Object.defineProperty(center, "getBoundingClientRect", { configurable: true, value: () => rect(30, 70, 0, 0) });
         await act(async () => window.dispatchEvent(new window.Event("resize")));
-        await begin({ kind: "tab", id: "missing", container: "core.chat" });
+        await begin({ kind: "item", type: "pane.tab", id: "missing" });
         expect(rootNode.querySelector("[data-content-shield]")).toBeNull();
         await act(async () => {
             controller.dispatch({ type: "toggleLocation", location: "rightPane" });
             controller.dispatch({ type: "openTab", container: "core.browser", tab: "browser" });
         });
-        expect(controller.layout.locations.rightPane.activeTab?.container.id).toBe("core.browser");
-        await begin({ kind: "center", id: "missing" });
+        expect(controller.layout.panes.rightPane.activeTab?.container.id).toBe("core.browser");
+        await begin({ kind: "item", type: "pane.tab", id: "missing" });
         expect(rootNode.querySelector('[data-content-shield="rightPane"]')).toBeNull();
         await act(async () => controller.dispatch({ type: "openTab", container: "core.chat", tab: "chat" }));
-        expect(controller.layout.locations.rightPane.activeTab?.container.id).toBe("core.chat");
+        expect(controller.layout.panes.rightPane.activeTab?.container.id).toBe("core.chat");
         const rightShield = rootNode.querySelector('[data-content-shield="rightPane"]') as unknown as HTMLElement;
         expect(rightShield).not.toBeNull();
         expect(rightShield.style.left).toBe("640px");

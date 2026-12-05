@@ -1,7 +1,14 @@
+export type VeraPageArea = "center" | "rightPane";
+
+export function isVeraPageArea(value: unknown): value is VeraPageArea {
+    return value === "center" || value === "rightPane";
+}
+
 export interface VeraAnnexPageTarget {
     readonly extensionId: string;
     readonly pageId: string;
     readonly query?: Readonly<Record<string, string>>;
+    readonly preferredArea?: VeraPageArea;
 }
 
 const encoder = new TextEncoder();

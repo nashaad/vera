@@ -141,22 +141,23 @@ describe("the Chat kind", () => {
         expect(tab).toBeDefined();
         expect(chatTabs.get(tab ?? "")?.agentId).toBe("crow-1");
         expect(state().locations.rightPane.visible).toBe(true);
-        expect(state().tabs.map((candidate) => candidate.id)).toEqual([tab ?? ""]);
+        expect(state().panes.rightPane.tabs.map((candidate) => candidate.id)).toEqual([tab ?? ""]);
     });
 
     test("@core showing or closing a centered Chat uses its center rather than opening a right tab", () => {
         const { host, actions } = fakeHost();
         let focused = 0;
-        let closed = 0;
-        const centered: ChatTabHost = { ...host, centerTab: "tab.center", focusCenter: () => { focused += 1; }, closeCenter: () => { closed += 1; } };
+        const centered: ChatTabHost = { ...host, centerTab: "tab.center", focusCenter: () => { focused += 1; } };
         showChatTab(centered, "tab.center");
         closeChatTab(centered, "tab.center");
         expect(focused).toBe(1);
-        expect(closed).toBe(1);
-        expect(actions).toEqual([]);
+        expect(actions).toEqual([{ type: "activateTab", tab: "tab.center" }, { type: "closeTab", tab: "tab.center" }]);
         showChatTab(centered, "tab.right");
         closeChatTab(centered, "tab.right");
-        expect(actions).toEqual([{ type: "activateTab", tab: "tab.right" }, { type: "closeTab", tab: "tab.right" }]);
+        expect(actions).toEqual([
+            { type: "activateTab", tab: "tab.center" }, { type: "closeTab", tab: "tab.center" },
+            { type: "activateTab", tab: "tab.right" }, { type: "closeTab", tab: "tab.right" },
+        ]);
     });
 
     test("@core a Chat tab that does not fit opens nothing and leaves nothing in the store", () => {
@@ -186,7 +187,7 @@ describe("Help", () => {
         expect(entries.map((entry) => entry.agentId)).toEqual(["crow-1", "crow-2"]);
         expect(entries.every((entry) => entry.kind === "help" && entry.title === HELP_TITLE && entry.chat)).toBe(true);
         expect(new Set(entries.map((entry) => entry.pane)).size).toBe(2);
-        expect(state().tabs).toHaveLength(2);
+        expect(state().panes.rightPane.tabs).toHaveLength(2);
         expect(state().locations.rightPane.visible).toBe(true);
         expect(takePendingAgent("crow-1")).toBe(HELP_AGENT);
         expect(takePendingAgent("crow-1")).toBeUndefined();

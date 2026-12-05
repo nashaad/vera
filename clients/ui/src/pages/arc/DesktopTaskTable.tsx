@@ -5,6 +5,7 @@ import { ExpandIcon, XIcon } from "../../components/Icons.tsx";
 import type { TaskInput, TaskStatus } from "../../../../../packages/arc/src/types.ts";
 import { formatTaskDay, taskStatuses } from "./NewTaskForm.tsx";
 import { ViewEnvContext } from "../../views/env.tsx";
+import { useOptionalDrag } from "../../workbench/drag.tsx";
 import { ArcChoice } from "./ArcChoice.tsx";
 import { agentLabel, AgentPicker, AssignedAgent } from "./AgentPicker.tsx";
 import { arcAge } from "./ArcList.tsx";
@@ -88,6 +89,7 @@ export function Inspector({ row, openTask, closeInspector, refresh }: Pick<Table
 }
 
 export function DesktopTaskTable({ rows, display, now, selected, inspecting, closeInspector, refresh, showSessions, alwaysShowPlace, openTask, createInGroup }: TableProps) {
+    const drag = useOptionalDrag();
     const sessions = useContext(ViewEnvContext)?.connection.sessionRows ?? [];
     const [collapsed, setCollapsed] = useState<readonly string[]>([]);
     const active = rows.find((row) => row.id === selected) ?? rows[0];
@@ -148,7 +150,8 @@ export function DesktopTaskTable({ rows, display, now, selected, inspecting, clo
                             const open = () => openTask(row.id);
                             return <tr key={row.id} className="arc-table-record" data-status={row.status} data-active={inspecting && row.id === active?.id}
                                 onClick={(event) => { if (!(event.target as HTMLElement).closest("button")) open(); }}>
-                                <td><button type="button" className="arc-table-task" data-arc-task={row.id} title={row.title} aria-pressed={inspecting && row.id === active?.id} onClick={open}>
+                                <td><button type="button" className="arc-table-task" data-arc-task={row.id} title={row.title} aria-pressed={inspecting && row.id === active?.id}
+                                    draggable onDragStart={(event) => drag?.start({ kind: "item", type: "arc.task", id: row.id }, event)} onClick={open}>
                                     <StatusMark status={row.status} /><code aria-hidden={!showId || undefined}>{showId ? row.shortId : ""}</code><strong>{row.title}</strong>
                                 </button></td>{columns.map((col) => <td key={col.key} data-column={col.key}>{col.render(row) || "–"}</td>)}
                             </tr>;
