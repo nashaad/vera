@@ -24,15 +24,15 @@ describe("notes image links migration", () => {
             try {
                 expect(migrated.read(note.id)?.text).toBe("Ahoy");
                 expect(migrated.conflicts(note.id, { state: "open" }).conflicts[0]).toMatchObject({ at: 4, blockId: "block" });
-                expect(migrated.sourcePath(note.id)).toBeNull();
-                expect(migrated.imageVersion(note.id)).toBe(0);
-                expect(migrated.imageLinks(note.id)).toEqual([]);
+                expect(migrated.headState(note.id).image_version).toBe(0);
+                expect(migrated.linkedImage(note.id, "map.png")).toBeUndefined();
             } finally {
                 migrated.close();
             }
             const raw = new Database(path);
             try {
                 expect(raw.query("PRAGMA user_version").get()).toEqual({ user_version: NOTES_SCHEMA_VERSION });
+                expect(raw.query("SELECT source_path FROM documents WHERE id = ?").get(note.id)).toEqual({ source_path: null });
             } finally {
                 raw.close();
             }

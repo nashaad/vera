@@ -12,11 +12,11 @@ test("@core saves later words after store restart", () => {
         const note = store.create({ title: "Crow", text: "crow", author: "person" });
         const committed = "crow sails north";
         const later = "crow sails north toward harbor";
-        store.save({ id: note.id, baseRev: note.headRev, text: committed, editor: { id: "editor", seq: 1 }, author: "person" });
+        store.save({ id: note.id, baseRev: note.headRev, text: committed, author: "person" });
         store.close();
         store = NotesStore.open(path);
         expect(store.read(note.id)!.text).toBe(committed);
-        store.save({ id: note.id, baseRev: store.read(note.id)!.headRev, text: later, editor: { id: "editor", seq: 2 }, author: "person" });
+        store.save({ id: note.id, baseRev: store.read(note.id)!.headRev, text: later, author: "person" });
         expect(store.read(note.id)!.text).toBe(later);
         expect(store.conflicts(note.id, { state: "open" }).conflicts).toHaveLength(0);
     } finally {

@@ -15,7 +15,6 @@ interface ImageStatements {
     unlinkItems?: Statement<null, [number, string]>;
     relinkItems?: Statement<null, [string]>;
     unlinkPaths?: Statement<null, [number, string]>;
-    upsertPath?: Statement<null, [string, string, string]>;
     relinkPath?: Statement<null, [string, string]>;
 }
 
@@ -87,22 +86,6 @@ function updateItemRetention(database: Database, doc: string, now: number): void
         AND NOT EXISTS (SELECT 1 FROM links WHERE links.doc = image_items.doc AND links.item = image_items.id AND links.unlinked_at IS NULL)`)).run(now, doc);
     (statements.relinkItems ??= database.prepare<null, [string]>(`UPDATE image_items SET unlinked_at = NULL WHERE doc = ? AND unlinked_at IS NOT NULL
         AND EXISTS (SELECT 1 FROM links WHERE links.doc = image_items.doc AND links.item = image_items.id AND links.unlinked_at IS NULL)`)).run(doc);
-}
-
-export function replaceImageLinks(database: Database, doc: string, links: readonly ImageLink[], now: number): void {
-    const previous = activeLinks(database, doc);
-    const next = new Set(links.map(link => link.path));
-    if (next.size !== links.length) throw new NotesRefusal("duplicate image path", 400);
-    const statements = imageStatements(database);
-    (statements.unlinkPaths ??= database.prepare<null, [number, string]>("UPDATE links SET unlinked_at = ? WHERE doc = ? AND unlinked_at IS NULL")).run(now, doc);
-    const upsert = statements.upsertPath ??= database.prepare<null, [string, string, string]>(
-        `INSERT INTO links (doc, path, item, unlinked_at) VALUES (?, ?, ?, NULL)
-         ON CONFLICT (doc, path) DO UPDATE SET item = excluded.item, unlinked_at = NULL`,
-    );
-    for (const link of links) upsert.run(doc, link.path, link.item);
-    validateLinks(database, doc);
-    updateItemRetention(database, doc, now);
-    bumpIfChanged(database, doc, previous);
 }
 
 export function syncImageLinks(database: Database, doc: string, text: string, now: number): void {

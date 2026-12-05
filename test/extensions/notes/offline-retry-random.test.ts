@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NotesStore, SupersededSaveError } from "../../../extensions/notes/store.ts";
+import { NotesStore } from "../../../extensions/notes/store.ts";
 
 function random(seed: number): () => number {
     let state = seed;
@@ -26,11 +26,11 @@ for (const firstSeed of [1, 101, 201]) test(`@core seeded stale saves preserve i
                 const b = (a + 1 + next() % (paragraphs.length - 1)) % paragraphs.length;
                 const markerA = `marker${seed}Aend`;
                 const markerB = `marker${seed}Bend`;
-                const first = { id: note.id, baseRev: note.headRev, text: base.replace(paragraphs[a]!, markerA), editor: { id: "A", seq: 1 }, author: "A" };
+                const first = { id: note.id, baseRev: note.headRev, text: base.replace(paragraphs[a]!, markerA), author: "A" };
                 store.save(first);
-                store.save({ id: note.id, baseRev: note.headRev, text: base.replace(paragraphs[b]!, markerB), editor: { id: "B", seq: 1 }, author: "B" });
+                store.save({ id: note.id, baseRev: note.headRev, text: base.replace(paragraphs[b]!, markerB), author: "B" });
                 const before = store.read(note.id);
-                expect(() => store.save(first)).toThrow(SupersededSaveError);
+                store.save(first);
                 expect(store.read(note.id)).toEqual(before);
                 const durable = [before!.text, ...store.conflicts(note.id, { state: "open" }).conflicts.map(row => row.mine)].join("\n");
                 expect(durable).toContain(markerA);

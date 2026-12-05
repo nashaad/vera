@@ -99,18 +99,22 @@ export function checkReachability(root: string, allowlist: Record<string, string
         scanRegistrations(path, ast, specifier => addRoot(path, specifier));
     }
     const visited = new Set<string>();
-    const queue = [...roots];
+    const runtime = new Set<string>();
+    const queue = [...roots].map(path => ({ path, runtime: true }));
     while (queue.length) {
-        const path = queue.pop()!;
-        if (visited.has(path) || !existsSync(path) || !sourcePattern.test(path)) continue;
+        const current = queue.pop()!;
+        const { path } = current;
+        if ((current.runtime ? runtime : visited).has(path) || !existsSync(path) || !sourcePattern.test(path)) continue;
         visited.add(path);
+        if (current.runtime) runtime.add(path);
         const text = readFileSync(path, "utf8");
-        const add = (specifier: string) => {
+        const add = (specifier: string, typeOnly = false) => {
             const found = resolvePath(path, specifier);
+            const isRuntime = current.runtime && !typeOnly;
             if (found) {
-                queue.push(found);
+                queue.push({ path: found, runtime: isRuntime });
                 const typed = ts.resolveModuleName(specifier, path, options, host).resolvedModule?.resolvedFileName;
-                if (typed && !typed.includes("/node_modules/") && resolve(typed) !== found) queue.push(resolve(typed));
+                if (typed && !typed.includes("/node_modules/") && resolve(typed) !== found) queue.push({ path: resolve(typed), runtime: false });
             } else if (specifier.startsWith(".") && (!extname(specifier) || sourcePattern.test(specifier))) errors.push(`${relative(root, path)}: unresolved dependency ${specifier}`);
         };
         if (path.endsWith(".css")) {
@@ -120,16 +124,42 @@ export function checkReachability(root: string, allowlist: Record<string, string
         const ast = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
         scanRegistrations(path, ast, specifier => add(specifier.startsWith(".") ? specifier : `./${specifier}`));
         const visit = (node: ts.Node) => {
-            if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) add(node.moduleSpecifier.text);
-            if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && node.moduleReference.expression && ts.isStringLiteral(node.moduleReference.expression)) add(node.moduleReference.expression.text);
+            if (ts.isImportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+                const clause = node.importClause;
+                const bindings = clause?.namedBindings;
+                const onlyTypes = clause?.isTypeOnly === true || (clause !== undefined && !clause.name && bindings !== undefined
+                    && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every(element => element.isTypeOnly));
+                add(node.moduleSpecifier.text, onlyTypes);
+            }
+            if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+                const bindings = node.exportClause;
+                const onlyTypes = node.isTypeOnly || (bindings !== undefined && ts.isNamedExports(bindings)
+                    && bindings.elements.length > 0 && bindings.elements.every(element => element.isTypeOnly));
+                add(node.moduleSpecifier.text, onlyTypes);
+            }
+            if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && node.moduleReference.expression && ts.isStringLiteral(node.moduleReference.expression)) add(node.moduleReference.expression.text, node.isTypeOnly);
             if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(ast) === "require") && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) add(node.arguments[0].text);
-            if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) add(node.argument.literal.text);
+            if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) add(node.argument.literal.text, true);
             if (ts.isNewExpression(node) && node.expression.getText(ast) === "URL" && node.arguments?.[0] && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text.startsWith(".") && sourcePattern.test(node.arguments[0].text)) add(node.arguments[0].text);
             ts.forEachChild(node, visit);
         };
         visit(ast);
     }
-    const unreachable = sources.filter(path => !visited.has(path)).map(path => relative(root, path)).sort();
+    const hasRuntimeCode = (path: string): boolean => {
+        if (/\.d\.[cm]?ts$/.test(path)) return false;
+        if (path.endsWith(".css")) return true;
+        const emitted = ts.transpileModule(readFileSync(path, "utf8"), {
+            fileName: path,
+            compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
+        }).outputText;
+        const ast = ts.createSourceFile(path, emitted, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        return ast.statements.some(statement => !ts.isEmptyStatement(statement)
+            && !(ts.isExportDeclaration(statement) && !statement.moduleSpecifier
+                && statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)
+                && statement.exportClause.elements.length === 0));
+    };
+    const unreachable = sources.filter(path => !visited.has(path) || (!runtime.has(path) && hasRuntimeCode(path)))
+        .map(path => relative(root, path)).sort();
     const staleAllowlist = Object.keys(allowlist).filter(path => !unreachable.includes(path) || !allowlist[path]!.trim()).sort();
     return { roots: [...roots].map(path => relative(root, path)).sort(), unreachable: unreachable.filter(path => !(path in allowlist)), staleAllowlist, errors: [...new Set(errors)].sort() };
 }

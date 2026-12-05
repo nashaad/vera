@@ -31,14 +31,8 @@ export function openNotes(profile: string): NotesRuntime {
     }
     const handlers = new Map<NotesRequestName, VeraExtensionRequestHandler>();
     const register = (name: NotesRequestName, handler: VeraExtensionRequestHandler): void => { handlers.set(name, handler); };
-    register("image-upload-start", (payload) => images.start(payload) as JsonValue);
-    register("image-upload-image", async (payload) => await images.image(payload) as JsonValue);
-    register("image-upload-abort", (payload) => images.abort(payload) as JsonValue);
-    register("image-upload-finish", async (payload, context) => await images.upload(payload, saveAuthor(context)) as JsonValue);
-    register("image-upload-result", (payload) => images.result(payload) as JsonValue);
     register("image-lookup", (payload) => images.lookup(payload) as JsonValue);
     register("export-meta", (payload) => images.meta(payload) as JsonValue);
-    register("export-links", (payload) => images.links(payload) as JsonValue);
     register("export-chunk", (payload) => images.chunk(payload) as JsonValue);
     register("export-close", (payload) => images.closeExport(payload) as JsonValue);
     let stopped = false;
@@ -88,26 +82,10 @@ export function openNotes(profile: string): NotesRuntime {
         const input = record(payload);
         if (typeof input.base_rev !== "number") throw new NotesRefusal("invalid base revision", 400);
         const conflictUpdates = input.conflict_updates === undefined ? undefined : parseConflictUpdates(input.conflict_updates);
-        const author = saveAuthor(context);
-        const editor = input.editor === undefined ? undefined : parseEditor(input.editor);
-        const common = { id: stringField(input, "id"), baseRev: input.base_rev, author, conflictUpdates, editor };
-        if ((input.text === undefined) === (input.change === undefined)) throw new NotesRefusal("expected text or change", 400);
-        if (input.text !== undefined) {
-            if (input.base !== undefined || input.in_flight !== undefined) throw new NotesRefusal("invalid save fields", 400);
-            return store.save({ ...common, text: stringField(input, "text") }) as unknown as JsonValue;
-        }
-        const base = record(input.base);
-        if (!Number.isSafeInteger(base.length) || (base.length as number) < 0 || typeof base.hash !== "string" || !/^[0-9a-f]{8}$/.test(base.hash)) {
-            throw new NotesRefusal("invalid base fingerprint", 400);
-        }
-        let inFlight: { seq: number; change: ReturnType<typeof parseTextChange> } | undefined;
-        if (input.in_flight !== undefined) {
-            const flight = record(input.in_flight);
-            const seq = positiveInteger(flight, "seq");
-            if (!editor || seq >= editor.seq) throw new NotesRefusal("invalid in_flight", 400);
-            inFlight = { seq, change: parseTextChange(flight.change) };
-        }
-        return store.save({ ...common, change: parseTextChange(input.change), base: { length: base.length as number, hash: base.hash }, inFlight }) as unknown as JsonValue;
+        return store.save({
+            id: stringField(input, "id"), baseRev: input.base_rev, text: stringField(input, "text"),
+            author: saveAuthor(context), conflictUpdates,
+        }) as unknown as JsonValue;
     });
     register("create", (payload, context) => {
         const input = record(payload);
@@ -245,9 +223,7 @@ export function openNotes(profile: string): NotesRuntime {
         if (stopped || cleanupScheduled) return;
         cleanupScheduled = true;
         timer = setTimeout(() => {
-            try { images.cleanupStaging(); } catch (error) { console.error("Notes staging cleanup failed:", error); }
             try { images.cleanupOrphans(); } catch (error) { console.error("Notes image cleanup failed:", error); }
-            try { images.cleanupResults(); } catch (error) { console.error("Notes result cleanup failed:", error); }
             purge();
         }, 0);
         timer.unref();
@@ -267,7 +243,7 @@ export function openNotes(profile: string): NotesRuntime {
         dispose() {
             stopped = true;
             if (timer !== undefined) clearTimeout(timer);
-            try { images.dispose(); } catch (error) { console.error("Notes result cleanup failed:", error); }
+            try { images.dispose(); } catch (error) { console.error("Notes snapshot cleanup failed:", error); }
             store.close();
         },
     };
@@ -280,21 +256,6 @@ function handleRefusal(error: unknown, context: VeraExtensionRequestContext | un
         return pageRefusal(error);
     }
     throw error;
-}
-
-function parseEditor(value: unknown): { id: string; seq: number } {
-    const input = record(value);
-    const id = stringField(input, "id");
-    if (id.length === 0 || id.length > 256) throw new NotesRefusal("invalid editor id", 400);
-    return { id, seq: positiveInteger(input, "seq") };
-}
-
-function parseTextChange(value: unknown): { from: number; to: number; insert: string } {
-    const input = record(value);
-    if (!Number.isSafeInteger(input.from) || !Number.isSafeInteger(input.to) || (input.from as number) < 0 || (input.to as number) < (input.from as number)) {
-        throw new NotesRefusal("invalid text change", 400);
-    }
-    return { from: input.from as number, to: input.to as number, insert: stringField(input, "insert") };
 }
 
 function parseConflictUpdates(value: unknown) {

@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
-import { singleTextChange, textFingerprint } from "../../../extensions/notes/save-change.ts";
 import type { VeraExtensionRequestContext } from "../../../src/sdk/extensions.ts";
 
 const context: VeraExtensionRequestContext = {
@@ -11,21 +10,17 @@ const context: VeraExtensionRequestContext = {
     origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
 };
 
-test("save wire validates changes and reports superseded", async () => {
+test("save wire merges full text and validates revisions and text", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-save-wire-"));
     const runtime = openNotes(root);
     try {
-        const created = await runtime.handle("create", { title: "Note", text: "base", }, context) as { id: string };
+        const created = await runtime.handle("create", { title: "Note", text: "one\n\ntwo\n" }, context) as { id: string };
         const common = { id: created.id, base_rev: 1 };
-        const first = { ...common, text: "base first", editor: { id: "editor", seq: 1 } };
-        await runtime.handle("save", first, context);
-        const change = { ...common, change: { ...singleTextChange("base", "base first second") }, base: textFingerprint("base"), in_flight: { seq: 1, change: { ...singleTextChange("base", "base first") } }, editor: { id: "editor", seq: 2 } };
-        await runtime.handle("save", change, context);
-        expect(await runtime.handle("read", { id: created.id }, context)).toMatchObject({ text: "base first second" });
-        expect(await runtime.handle("save", first, context)).toEqual({ notes_refusal: { status: 409, message: "superseded" } });
-        expect(await runtime.handle("save", { ...change, editor: { id: "another", seq: 2 }, base: textFingerprint("wrong") }, context)).toEqual({ notes_refusal: { status: 409, message: "base text mismatch" } });
-        expect(await runtime.handle("save", { ...common, text: "x", change: { ...singleTextChange("base", "x") } }, context)).toMatchObject({ notes_refusal: { status: 400 } });
-        expect(await runtime.handle("save", { ...change, editor: { id: "another", seq: 2 }, change: { from: 0, to: 99, insert: "x" } }, context)).toMatchObject({ notes_refusal: { status: 400 } });
+        await runtime.handle("save", { ...common, text: "ONE\n\ntwo\n" }, context);
+        expect(await runtime.handle("save", { ...common, text: "one\n\ntwo changed\n" }, context)).toMatchObject({ merged: true, conflicts: [] });
+        expect(await runtime.handle("read", { id: created.id }, context)).toMatchObject({ text: "ONE\n\ntwo changed\n" });
+        expect(await runtime.handle("save", { id: created.id, base_rev: 99, text: "x" }, context)).toMatchObject({ notes_refusal: { status: 409 } });
+        expect(await runtime.handle("save", { ...common }, context)).toMatchObject({ notes_refusal: { status: 400 } });
     } finally {
         runtime.dispose();
         rmSync(root, { recursive: true, force: true });

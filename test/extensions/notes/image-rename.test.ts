@@ -1,55 +1,49 @@
 import { expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
+import { openNotes } from "../../../extensions/notes/runtime.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
-import type { JsonValue } from "../../../src/sdk/hooks.ts";
-import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
+import { LEGACY_PNG, seedLegacyImages } from "./legacy-images.ts";
+import { fakeNotesHost } from "./notes-process-fake.ts";
 
 const pageContext = { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" } };
 
-test("renaming a note without an imported source leaves its image export valid", async () => {
+test("@core renaming a note without an imported source preserves its text and image", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-rename-images-"));
-    const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
-    let dispose: (() => void | Promise<void>) | undefined;
-    activate({
-        storage: { profile: root },
-        onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
-    } as never);
-    activatePage({
-        storage: { profile: root },
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-        host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, pageContext) },
-    } as never);
+    let disposeRuntime: (() => void) | undefined;
+    let disposeHost: (() => void) | undefined;
+    let disposePage: (() => Promise<void>) | undefined;
     try {
-        const created = await handlers.get("create")!({ title: "Map", text: "![map](assets/map.png)" }, pageContext) as { id: string };
-        const item = "img_01ARZ3NDEKTSV4RRFFQ69G5FAV";
-        const database = new Database(join(root, "notes.db"));
-        try {
-            database.query("INSERT INTO image_items (id, doc, hash, mime, size) VALUES (?, ?, ?, ?, ?)")
-                .run(item, created.id, "f".repeat(64), "image/png", 3);
-            database.query("INSERT INTO links (doc, path, item) VALUES (?, ?, ?)")
-                .run(created.id, "assets/map.png", item);
-        } finally {
-            database.close();
-        }
-        mkdirSync(join(root, "images"), { recursive: true });
-        writeFileSync(join(root, "images", item), "png");
-        await handlers.get("rename")!({ id: created.id, title: "assets" }, pageContext);
-        const url = new URL(`http://localhost/export?doc=${encodeURIComponent(created.id)}`);
-        const response = await routes.get("export")!(new Request(url.toString()), url);
-        expect(response.status).toBe(200);
-        const zip = Buffer.from(await response.arrayBuffer());
-        expect(zip.subarray(0, 4).toString("hex")).toBe("504b0304");
-        expect(zip.includes(Buffer.from("assets.md"))).toBe(true);
-        expect(zip.includes(Buffer.from("assets/map.png"))).toBe(true);
+        const runtime = openNotes(root);
+        disposeRuntime = () => runtime.dispose();
+        const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
+        disposeHost = () => host.dispose();
+        disposePage = activatePage({ storage: { profile: root, machine: root }, host,
+            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler) } as never);
+        const text = "![map](assets/map.png)";
+        const created = await runtime.handle("create", { title: "Map", text }, pageContext) as { id: string };
+        seedLegacyImages(root, created.id, [{ id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", bytes: LEGACY_PNG, mime: "image/png", paths: ["assets/map.png"] }]);
+        const post = async (name: string, body: unknown) => {
+            const url = new URL(`http://localhost/${name}`);
+            return await routes.get(name)!(new Request(url.href, { method: "POST", body: JSON.stringify(body) }), url);
+        };
+        expect(await (await post("read", { id: created.id })).json()).toEqual({ rev: 1, title: "Map", text });
+        expect((await post("rename", { id: created.id, title: "assets" })).status).toBe(200);
+        const read = await post("read", { id: created.id });
+        expect(read.status).toBe(200);
+        expect(await read.json()).toEqual({ rev: 1, title: "assets", text });
+        const url = new URL(`http://localhost/image?${new URLSearchParams({ doc: created.id, path: "assets/map.png" })}`);
+        const image = await routes.get("image")!(new Request(url.href), url);
+        expect(image.status).toBe(200);
+        expect(image.headers.get("content-type")).toBe("image/png");
+        expect(Buffer.from(await image.arrayBuffer())).toEqual(LEGACY_PNG);
     } finally {
-        await dispose?.();
+        await disposePage?.();
+        disposeHost?.();
+        disposeRuntime?.();
         rmSync(root, { recursive: true, force: true });
     }
 });

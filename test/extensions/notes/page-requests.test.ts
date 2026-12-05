@@ -7,37 +7,45 @@ import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { activate } from "../../../extensions/notes/extension.ts";
 import { escapeWikiTitle } from "../../../extensions/notes/link-target.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
+import { openNotes } from "../../../extensions/notes/runtime.ts";
+import { fakeNotesHost, useFakeNotesProcess } from "./notes-process-fake.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
-test("image uploads attribute creates and text changes to authenticated origins", async () => {
+test("normal saves attribute creates and text changes to authenticated origins", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-image-author-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
+    let stopRuntime: (() => void) | undefined;
+    let stopHost: (() => void) | undefined;
+    let restoreProcess: (() => void) | undefined;
     let dispose: (() => void | Promise<void>) | undefined;
-    activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
     try {
+        const runtime = openNotes(root);
+        stopRuntime = () => runtime.dispose();
+        const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
+        stopHost = () => host.dispose();
+        restoreProcess = useFakeNotesProcess(host);
+        activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
         const signal = AbortSignal.timeout(10_000);
         const page = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });
         const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" });
-        const upload = async (call: typeof page, text: string, doc?: string, baseRev?: number) => {
-            const manifest = { name: "map.md", sourcePath: "map.md", textSize: Buffer.byteLength(text), images: [], ...(doc === undefined ? {} : { doc, baseRev }) };
-            const start = await call("image-upload-start", { manifest }) as { uploadId: string };
-            return await call("image-upload-finish", { uploadId: start.uploadId, text, author: "spoofed", caller: "spoofed" }) as { note: { id: string } };
-        };
-        const person = await upload(page, "person one");
-        await upload(editor, "editor two", person.note.id, 1);
-        const external = await upload(editor, "editor one");
-        await upload(page, "person two", external.note.id, 1);
+        const person = await page("create", { title: "Person", text: "person one", author: "spoofed" }) as { id: string };
+        await editor("save", { id: person.id, base_rev: 1, text: "editor two", author: "spoofed" });
+        const external = await editor("create", { title: "Editor", text: "editor one", author: "spoofed" }) as { id: string };
+        await page("save", { id: external.id, base_rev: 1, text: "person two", author: "spoofed" });
         const db = new Database(join(root, "notes.db"), { readonly: true });
         try {
             const authors = (id: string) => db.query<{ author: string }, [string]>("SELECT author FROM revisions WHERE doc = ? ORDER BY rev").all(id).map(row => row.author);
-            expect(authors(person.note.id)).toEqual(["person", "editor:acme.editor"]);
-            expect(authors(external.note.id)).toEqual(["editor:acme.editor", "person"]);
+            expect(authors(person.id)).toEqual(["person", "editor:acme.editor"]);
+            expect(authors(external.id)).toEqual(["editor:acme.editor", "person"]);
         } finally { db.close(); }
     } finally {
         await dispose?.();
+        restoreProcess?.();
+        stopHost?.();
+        stopRuntime?.();
         rmSync(root, { recursive: true, force: true });
     }
 });
@@ -46,31 +54,41 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
     const routes = new Map<string, VeraAnnexRouteHandler>();
+    let stopRuntime: (() => void) | undefined;
+    let stopHost: (() => void) | undefined;
+    let restoreProcess: (() => void) | undefined;
     let dispose: (() => void | Promise<void>) | undefined;
+    let disposePage: (() => Promise<void>) | undefined;
     try {
+        const runtime = openNotes(root);
+        stopRuntime = () => runtime.dispose();
+        const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
+        stopHost = () => host.dispose();
+        restoreProcess = useFakeNotesProcess(host);
         activate({
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         } as never);
-        activatePage({
+        disposePage = activatePage({
             storage: { profile: root, machine: root },
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
-            host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) },
+            host: { request: async (name: string, payload: JsonValue, signal: AbortSignal) => handlers.get(name)!(payload, {
+                signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
+            }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
             "history", "revision", "restore", "conflicts", "resolve",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
-            "image-upload-start", "image-upload-image", "image-upload-abort", "image-upload-finish",
-            "image-upload-result", "image-lookup", "export-meta", "export-links", "export-chunk", "export-close",
+            "image-lookup", "export-meta", "export-chunk", "export-close",
             "library", "discover", "endpoint",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "create", "rename", "delete",
-            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default",
+            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "editor",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
-            "upload-start", "upload-image", "upload-abort", "upload-finish", "image", "export",
+            "image",
             "library", "discover",
         ].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {
@@ -99,12 +117,15 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
             const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
             const url = new URL(request.url);
+            if (url.origin !== "http://localhost") return fetchBefore(request);
             const route = routes.get(url.pathname.slice(1));
             if (route === undefined) throw new Error("unknown notes route");
             return route(request, url);
         }) as typeof fetch;
         try {
             const api = new NotesApi("http://localhost/");
+            const resolveLink = (target: string) => post("resolve-link", { target });
+            const backlinks = (id: string) => post("backlinks", { id });
             const copied = await post("create", { title: "Copy", text: "one\ntwo\n" });
             await api.save(copied.id, 1, "one ^id\ntwo\n");
             const stripped = await api.save(copied.id, 1, "one\ntwo ^id\n");
@@ -132,18 +153,18 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
                 const special = await post("create", { title, text: "treasure\n" });
                 const escaped = escapeWikiTitle(title);
                 const reference = await post("create", { title: `Reference ${title}`, text: `[[${escaped}]]\n` });
-                expect(await api.resolveLink(escaped)).toMatchObject({ status: "resolved", id: special.id, title });
-                expect((await api.backlinks(special.id, null)).backlinks.map((item) => item.id)).toEqual([reference.id]);
+                expect(await resolveLink(escaped)).toMatchObject({ status: "resolved", id: special.id, title });
+                expect((await backlinks(special.id)).backlinks.map((item: { id: string }) => item.id)).toEqual([reference.id]);
             }
             const numbered = await post("create", { title: "1", text: "number\n" });
             await post("create", { title: "Markdown link", text: "[[1]](http://x)\n" });
-            expect((await api.backlinks(numbered.id, null)).backlinks).toEqual([]);
+            expect((await backlinks(numbered.id)).backlinks).toEqual([]);
 
             const longText = "x".repeat(260);
             const longTarget = await post("create", { title: "Long", text: `${longText} ^long\n` });
             const longSource = await post("create", { title: "Long source", text: `${longText} [[Long#^long]] ^source\n` });
-            expect(await api.resolveLink("Long#^long")).toMatchObject({ rev: 1, block_id: "long", text: `${longText} ^long` });
-            const longBacklink = (await api.backlinks(longTarget.id, null)).backlinks.find(item => item.id === longSource.id)!;
+            expect(await resolveLink("Long#^long")).toMatchObject({ rev: 1, block_id: "long", text: `${longText} ^long` });
+            const longBacklink = (await backlinks(longTarget.id)).backlinks.find((item: { id: string }) => item.id === longSource.id)!;
             expect(longBacklink).toMatchObject({ rev: 1, block_id: "source" });
             expect(longBacklink.text).toBe(`${longText} [[Long#^long]] ^source`.slice(0, 200));
 
@@ -157,17 +178,17 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             const source = await post("create", { title: "Route", text: `Follow [[${link}]]\n` });
             const sourceSummary = (await post("list", { query: "Route" })).notes.find((note: { id: string }) => note.id === source.id);
             expect(sourceSummary).toBeDefined();
-            expect(await api.resolveLink(link)).toEqual({
+            expect(await resolveLink(link)).toEqual({
                 status: "resolved", id: target.id, title: "Lantern", rev: 2, block_id: assigned.block_id, paragraph: 0,
                 text: `north ^${assigned.block_id}`,
             });
-            expect(await api.backlinks(target.id, null)).toEqual({
+            expect(await backlinks(target.id)).toEqual({
                 backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: sourceSummary.updatedAt }],
                 next_cursor: null,
             });
             await post("create", { title: "Lantern", text: "another\n" });
-            expect(await api.resolveLink("Lantern")).toEqual({ status: "ambiguous" });
-            expect((await api.resolveLink(link)).status).toBe("resolved");
+            expect(await resolveLink("Lantern")).toEqual({ status: "ambiguous" });
+            expect((await resolveLink(link)).status).toBe("resolved");
 
             const broken = await api.save(target.id, 2, "star\n");
             expect(broken.broken_links).toEqual([{
@@ -175,7 +196,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             }]);
             expect(broken.broken_links_total).toBe(1);
             expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: broken.broken_links, next_cursor: null });
-            expect(await api.resolveLink(link)).toEqual({
+            expect(await resolveLink(link)).toEqual({
                 status: "deleted", id: target.id, title: "Lantern", block_id: assigned.block_id, rev: 3,
             });
             const recovered = await api.restoreBlock(target.id, assigned.block_id, 3);
@@ -183,7 +204,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             expect((await post("history", { id: target.id })).revisions[0]).toMatchObject({ rev: 4, author: "person" });
             expect(recovered.patch).toEqual([{ from: 0, to: 0, insert: `north ^${assigned.block_id}\n\n` }]);
             expect(await api.brokenLinks(target.id, null)).toEqual({ broken_links: [], next_cursor: null });
-            expect((await api.resolveLink(link)).status).toBe("resolved");
+            expect((await resolveLink(link)).status).toBe("resolved");
             await api.save(target.id, 4, "changed\nstar\n");
             const stale = new Request("http://localhost/block-id", {
                 method: "POST", body: JSON.stringify({ id: target.id, base_rev: 4, paragraph: 0 }),
@@ -245,7 +266,11 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             database.close();
         }
     } finally {
+        await disposePage?.();
         if (dispose !== undefined) await dispose();
+        restoreProcess?.();
+        stopHost?.();
+        stopRuntime?.();
         rmSync(root, { recursive: true, force: true });
     }
 });

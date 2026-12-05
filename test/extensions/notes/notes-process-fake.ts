@@ -1,13 +1,17 @@
 import { randomBytes } from "node:crypto";
 
+import { NotesProcess } from "../../../extensions/notes/notes-process.ts";
 import { answerNotesRequest } from "../../../extensions/notes/process-server.ts";
-import { NOTES_PROCESS_MAX_BODY_BYTES, signCaller } from "../../../extensions/notes/process-wire.ts";
+import { callNotesProcess, callerOf, NOTES_PROCESS_MAX_BODY_BYTES, signCaller, type NotesEndpoint } from "../../../extensions/notes/process-wire.ts";
+import type { VeraExtensionRequestContext } from "../../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 
-export type FakeNotesAnswer = (name: string, payload: any, signal: AbortSignal) => unknown;
+export type FakeNotesAnswer = (name: string, payload: any, signal: AbortSignal, context: VeraExtensionRequestContext) => unknown;
 
 export interface FakeNotesHost {
     request(name: string, payload: JsonValue | undefined, signal?: AbortSignal): Promise<JsonValue>;
+    endpoint(context?: VeraExtensionRequestContext): NotesEndpoint;
+    dispose(): void;
 }
 
 const PAGE_ORIGIN = { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } as const;
@@ -21,15 +25,35 @@ export function fakeNotesHost(answer: FakeNotesAnswer): FakeNotesHost {
         idleTimeout: 0,
         maxRequestBodySize: NOTES_PROCESS_MAX_BODY_BYTES,
         fetch: (request) => answerNotesRequest(request, secret, {
-            handle: async (name, payload, context) => await answer(name, payload, context.signal) as JsonValue,
+            handle: async (name, payload, context) => await answer(name, payload, context.signal, context) as JsonValue,
         }, () => {}),
     });
-    server.unref();
-    const endpoint = { url: `http://127.0.0.1:${server.port}`, token: signCaller(secret, { origin: PAGE_ORIGIN }) };
+    const endpoint = (context?: VeraExtensionRequestContext): NotesEndpoint => ({
+        url: `http://127.0.0.1:${server.port}`, token: signCaller(secret, context ? callerOf(context) : { origin: PAGE_ORIGIN }),
+    });
     return {
         async request(name, payload, signal) {
-            if (name === "endpoint") return endpoint;
-            return await answer(name, payload, signal ?? new AbortController().signal) as JsonValue;
+            if (name === "endpoint") {
+                const address = endpoint();
+                return { url: address.url, token: address.token };
+            }
+            const requestSignal = signal ?? new AbortController().signal;
+            return await answer(name, payload, requestSignal, { signal: requestSignal, origin: PAGE_ORIGIN }) as JsonValue;
         },
+        endpoint,
+        dispose() { server.stop(true); },
+    };
+}
+
+export function useFakeNotesProcess(host: FakeNotesHost): () => void {
+    const originalEndpoint = NotesProcess.prototype.endpoint;
+    const originalRequest = NotesProcess.prototype.request;
+    NotesProcess.prototype.endpoint = async (context) => host.endpoint(context);
+    NotesProcess.prototype.request = async (name, payload, context) => callNotesProcess(
+        host.endpoint(context), name, payload, context?.signal ?? new AbortController().signal,
+    );
+    return () => {
+        NotesProcess.prototype.endpoint = originalEndpoint;
+        NotesProcess.prototype.request = originalRequest;
     };
 }
