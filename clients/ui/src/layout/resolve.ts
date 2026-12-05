@@ -199,6 +199,14 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
     return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: paneTotals.rightPane, recentTabs: state.recentTabs };
 }
 
+export function recentVisibleTab(layout: ResolvedLayout): { area: ContentAreaId; id: string } | undefined {
+    const center = layout.panes.center.activeTab?.id;
+    const right = layout.locations.rightPane.visible ? layout.panes.rightPane.activeTab?.id : undefined;
+    const id = layout.recentTabs.find((candidate) => candidate === center || candidate === right) ?? center ?? right;
+    if (id === undefined) return undefined;
+    return { area: id === center ? "center" : "rightPane", id };
+}
+
 export function findView(layout: ResolvedLayout, viewId: string): ResolvedView | undefined {
     for (const container of layout.containers) {
         const view = container.views.find((candidate) => candidate.id === viewId);

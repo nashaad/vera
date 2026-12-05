@@ -541,11 +541,25 @@ address, such as `example.com/docs`, `localhost:3000` or one that starts with
 `https://`, the first row opens it in a new Browser tab; a bare word such as `files`
 only filters. Up/Down move through the rows, Enter opens the focused row and Escape
 closes the launcher. A view's own empty state shows inside its tab as before.
-Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab;
-with the right pane hidden or no tab open it does nothing, so it never closes the
-window. When focus is in a view with its own tabs, it closes that view's active
-tab instead: a file tab in Files, or a note tab in Notes. Notes with only an
-empty tab left passes it on to the right pane. Closing the last tab brings the tiles back.
+Cmd+W (Ctrl+W on other platforms), or View > Close Tab, closes the shown tab in
+the focused center or right pane. Clicking a tab or its contents selects the pane,
+including a click on the transcript. Repeated closes started in a pane stay in
+that pane. When focus and the last click are outside both panes, the command
+closes the most recently active shown tab in a visible pane. With no visible tab,
+no tab in a selected pane, or the selected right pane hidden, it does nothing and
+never closes the window. A view with its own tabs gets the command first: Files
+closes its active file tab, and Notes closes its active note tab. Notes with only
+an empty tab left passes the command to its pane. Closing a conversation tab keeps
+its history. Closing the last tab brings the tiles back.
+
+Cmd+Shift+[ and Cmd+Shift+] select the previous or next top-level tab in the
+same pane, wrapping at either end. Cmd+Shift+T reopens the most recently closed
+top-level tab in that pane at its former position. When focus is outside both
+panes, these shortcuts use the most recently active visible pane. Reopen keeps
+up to 16 closed tabs per pane for the current window and does not carry them
+across restarts. Tab and kind limits still apply. Use Ctrl instead of Cmd on
+Windows and Linux. These shortcuts do not cycle or reopen tabs within Files or
+Notes.
 
 When a tool in the open session returns a notice with a link to a page that has
 its own pane, as `artifact_write` does, the window makes sure that page has a tab
@@ -724,7 +738,8 @@ You can:
   visibility back to its default.
 
 Each of these is a command. The commands are `layout.toggleSidebar`,
-`layout.toggleRightPane`, `layout.togglePanel`, `layout.closeTab`, `layout.reset`, `view.moveTo`,
+`layout.toggleRightPane`, `layout.togglePanel`, `layout.closeTab`, `layout.previousTab`,
+`layout.nextTab`, `layout.reopenTab`, `layout.reset`, `view.moveTo`,
 `view.hide`, `view.show`, `view.collapse`, `view.expand`, `view.reset`,
 `container.moveTo`, `container.hide`, `container.show`, `container.activate`,
 `container.reset`, `tab.open`, `tab.activate`, `tab.close`, `chat.help`, `theme.<name>` (one per built-in theme, with `theme.highContrast` for High contrast),

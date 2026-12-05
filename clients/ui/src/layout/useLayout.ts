@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { chatTabs, restoreChatTabs } from "../chat/store.ts";
+import { visibleBrowserTab } from "../browser/visibility.ts";
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
@@ -170,8 +171,15 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     useEffect(() => window.veraDesktop?.onEvent((event) => {
         if (event.type !== "command") return;
         if (event.id === "page.reload.native") commands.execute("page.reload", "native");
-        else if (!commands.isHidden(event.id)) commands.execute(event.id, event.findTarget);
-    }), [commands]);
+        else if (event.id === "layout.previousTab.native" || event.id === "layout.nextTab.native" || event.id === "layout.reopenTab.native") {
+            const id = event.id.slice(0, -".native".length);
+            if (commands.isHidden(id)) return;
+            const current = resolveLayout(stateRef.current.layout, contributions.snapshot());
+            const tab = visibleBrowserTab(current, current.locations.rightPane.visible);
+            const area = tab === undefined ? undefined : (["center", "rightPane"] as const).find((candidate) => current.panes[candidate].activeTab?.id === tab);
+            if (area !== undefined) commands.execute(id, { area });
+        } else if (!commands.isHidden(event.id)) commands.execute(event.id, event.findTarget);
+    }), [commands, contributions]);
 
     const run = useCallback((command: string, args?: unknown): void => {
         commands.execute(command, args);

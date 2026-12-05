@@ -21,6 +21,9 @@ export const LAYOUT_SHORTCUTS = [
     { command: "layout.toggleRightPane", label: "Toggle Right Pane", accelerator: "CmdOrCtrl+Alt+B", code: "KeyB", alt: true, shift: false },
     { command: "layout.togglePanel", label: "Toggle Panel", accelerator: "CmdOrCtrl+J", code: "KeyJ", alt: false, shift: false },
     { command: "layout.closeTab", label: "Close Tab", accelerator: "CmdOrCtrl+W", code: "KeyW", alt: false, shift: false },
+    { command: "layout.previousTab", label: "Previous Tab", accelerator: "CmdOrCtrl+Shift+[", code: "BracketLeft", alt: false, shift: true },
+    { command: "layout.nextTab", label: "Next Tab", accelerator: "CmdOrCtrl+Shift+]", code: "BracketRight", alt: false, shift: true },
+    { command: "layout.reopenTab", label: "Reopen Closed Tab", accelerator: "CmdOrCtrl+Shift+T", code: "KeyT", alt: false, shift: true },
     { command: BROWSER_HISTORY_COMMAND, label: "Show Browser History", accelerator: "CmdOrCtrl+Shift+Delete", code: "Delete", alt: false, shift: true },
 ] as const satisfies readonly NativeShortcut[];
 

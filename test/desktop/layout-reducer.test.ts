@@ -348,8 +348,8 @@ test("@core activating a container shows its most recently active tab, and opens
     expect(onPanes(none, activate("c.c"))).toBe(none);
 });
 
-test("@core closing the shown tab closes only the active tab of a visible right pane", () => {
-    const closeShown: LayoutAction = { type: "closeActiveTab" };
+test("@core an explicit area closes only the shown tab of a visible right pane", () => {
+    const closeShown: LayoutAction = { type: "closeActiveTab", area: "rightPane" };
     const two = onPanes(defaultLayout(), open("c.a"), open("c.b"));
     const closed = onPanes(two, closeShown);
     expect(strip(closed)).toEqual(["tab.1:c.a"]);
@@ -359,6 +359,50 @@ test("@core closing the shown tab closes only the active tab of a visible right 
     expect(onPanes(empty, closeShown)).toBe(empty);
     const hidden = onPanes(two, { type: "setLocationVisible", location: "rightPane", visible: false });
     expect(onPanes(hidden, closeShown)).toBe(hidden);
+});
+
+test("@core ambient close selects the most recent visible active tab", () => {
+    const closeShown: LayoutAction = { type: "closeActiveTab" };
+    const both = onPanes(defaultLayout(),
+        { type: "openTab", area: "center", container: "c.a", tab: "center-old" },
+        { type: "openTab", area: "rightPane", container: "c.b", tab: "right" },
+        { type: "openTab", area: "center", container: "c.a", tab: "center-active" },
+    );
+    const centerClosed = onPanes(both, closeShown);
+    expect(centerClosed.panes.center.tabs.map((tab) => tab.id)).toEqual(["center-old"]);
+    expect(centerClosed.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["right"]);
+    const rightClosedNext = onPanes(centerClosed, closeShown);
+    expect(rightClosedNext.panes.rightPane.tabs).toEqual([]);
+    expect(rightClosedNext.panes.center.tabs.map((tab) => tab.id)).toEqual(["center-old"]);
+
+    const inactiveFirst = { ...both, recentTabs: ["center-old", "right", "center-active"] };
+    const rightClosed = onPanes(inactiveFirst, closeShown);
+    expect(rightClosed.panes.rightPane.tabs).toEqual([]);
+    expect(rightClosed.panes.center.tabs).toEqual(both.panes.center.tabs);
+    const explicitCenter = onPanes(inactiveFirst, { type: "closeActiveTab", area: "center" });
+    expect(explicitCenter.panes.center.tabs.map((tab) => tab.id)).toEqual(["center-old"]);
+    expect(explicitCenter.panes.rightPane.tabs).toEqual(both.panes.rightPane.tabs);
+
+    const hiddenRight = onPanes(inactiveFirst, { type: "setLocationVisible", location: "rightPane", visible: false });
+    const visibleClosed = onPanes(hiddenRight, closeShown);
+    expect(visibleClosed.panes.center.tabs.map((tab) => tab.id)).toEqual(["center-old"]);
+    expect(visibleClosed.panes.rightPane.tabs).toEqual(hiddenRight.panes.rightPane.tabs);
+    expect(onPanes(hiddenRight, { type: "closeActiveTab", area: "rightPane" })).toBe(hiddenRight);
+});
+
+test("@core ambient close falls back in pane order without recency or visible tabs", () => {
+    const closeShown: LayoutAction = { type: "closeActiveTab" };
+    const both = onPanes(defaultLayout(),
+        { type: "openTab", area: "center", container: "c.a", tab: "center" },
+        { type: "openTab", area: "rightPane", container: "c.b", tab: "right" },
+    );
+    const legacy = { ...both, recentTabs: [] };
+    const closed = onPanes(legacy, closeShown);
+    expect(closed.panes.center.tabs).toEqual([]);
+    expect(closed.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["right"]);
+    expect(onPanes(closed, closeShown).panes.rightPane.tabs).toEqual([]);
+    const empty = defaultLayout();
+    expect(onPanes(empty, closeShown)).toBe(empty);
 });
 
 test("activating a tab switches to it and changes nothing for an unknown or shown tab", () => {

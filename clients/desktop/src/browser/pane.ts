@@ -23,7 +23,8 @@ export class BrowserPane {
     constructor(
         private readonly window: BrowserWindow,
         private readonly loaded: (url: string, title: string) => void = () => {},
-        private readonly shortcut: (command: "page.reload.native" | typeof BROWSER_HISTORY_COMMAND | "window.find" | "go.search", source: Electron.WebContents) => void = () => {},
+        private readonly shortcut: (command: "page.reload.native" | typeof BROWSER_HISTORY_COMMAND | "window.find" | "go.search"
+            | "layout.previousTab.native" | "layout.nextTab.native" | "layout.reopenTab.native", source: Electron.WebContents) => void = () => {},
         private readonly targetChanged: (contents: Electron.WebContents | undefined) => void = () => {},
     ) {}
 
@@ -78,10 +79,14 @@ export class BrowserPane {
         if (opener !== undefined) this.openers.set(id, opener);
         view.webContents.on("before-input-event", (event, input) => {
             const command = shortcutCommand(input, process.platform);
-            if (command !== "page.reload" && command !== BROWSER_HISTORY_COMMAND && command !== "window.find" && command !== "go.search") return;
+            if (command !== "page.reload" && command !== BROWSER_HISTORY_COMMAND && command !== "window.find" && command !== "go.search"
+                && command !== "layout.previousTab" && command !== "layout.nextTab" && command !== "layout.reopenTab") return;
             event.preventDefault();
             if (this.active === id && this.bounds !== undefined && this.bounds.width > 0 && this.bounds.height > 0) {
-                this.shortcut(command === "page.reload" ? "page.reload.native" : command, view.webContents);
+                const forwarded = command === "page.reload" ? "page.reload.native"
+                    : command === "layout.previousTab" || command === "layout.nextTab" || command === "layout.reopenTab" ? `${command}.native` as const
+                        : command;
+                this.shortcut(forwarded, view.webContents);
             }
         });
         const record = (): void => {

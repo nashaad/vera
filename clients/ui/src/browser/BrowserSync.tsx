@@ -62,7 +62,7 @@ export function BrowserSync() {
             if (plan.closeSlots.length > 0) {
                 for (const key of plan.closeSlots) {
                     if (key === CONTAINER_SLOT) browserSlots.unbind(key);
-                    else flushSync(() => latest.current.dispatch({ type: "closeTab", tab: key }));
+                    else flushSync(() => latest.current.dispatch({ type: "closeTab", tab: key, automatic: true }));
                 }
                 browserSlots.drop(plan.dropSlots.filter((key) => key !== CONTAINER_SLOT || !live.includes(CONTAINER_SLOT)));
                 return;

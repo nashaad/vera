@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
 
 import { LAYOUT_COMMANDS, registerLayoutCommands } from "../../clients/ui/src/commands/layout-commands.ts";
 import { containerMenu, MOVE_TAB_TO_CENTER, switcherMenu, tabMenu, viewMenu, type MenuEntry } from "../../clients/ui/src/commands/menus.ts";
@@ -259,42 +260,197 @@ test("@core a hidden command leaves the list the palette reads but still runs", 
     expect(registry.list().map((command) => command.id)).toEqual(["a.shown", "a.hidden"]);
 });
 
-function node(parent?: HTMLElement): HTMLElement {
-    const element = { parent, contains: (other: unknown): boolean => {
-        for (let at = other as { parent?: unknown } | undefined; at !== undefined; at = at.parent as { parent?: unknown } | undefined) if (at === element) return true;
-        return false;
-    } };
-    return element as unknown as HTMLElement;
-}
-
-test("@core Close Tab asks the innermost focused view first and falls back to the right pane", async () => {
-    const outer = node();
-    const inner = node(outer);
-    const leaf = node(inner);
-    const calls: string[] = [];
-    const stopOuter = registerFocusedTabClose(outer, () => { calls.push("outer"); return true; });
-    const stopInner = registerFocusedTabClose(inner, () => { calls.push("inner"); return false; });
-    expect(focusedTabClose(node())).toBeUndefined();
-    expect(focusedTabClose(null)).toBeUndefined();
-    await focusedTabClose(leaf)!();
-    expect(calls).toEqual(["inner"]);
-
-    const { registry, actions } = wired();
+async function withCloseDocument(run: (window: Window, registry: CommandRegistry, actions: LayoutAction[]) => Promise<void>): Promise<void> {
+    const window = new Window({ url: "https://example.test/" });
     const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", { value: window.document, configurable: true });
+    const registry = new CommandRegistry();
+    const actions: LayoutAction[] = [];
+    const dispose = registerLayoutCommands(registry, (action) => actions.push(action));
     try {
-        Object.defineProperty(globalThis, "document", { value: { activeElement: leaf }, configurable: true });
-        registry.execute(LAYOUT_COMMANDS.closeTab);
-        await Promise.resolve();
-        for (let index = 0; index < 4; index++) await Promise.resolve();
-        expect(actions).toEqual([{ type: "closeActiveTab" }]);
-        stopInner();
-        registry.execute(LAYOUT_COMMANDS.closeTab);
-        for (let index = 0; index < 4; index++) await Promise.resolve();
-        expect(actions).toEqual([{ type: "closeActiveTab" }]);
-        expect(calls).toEqual(["inner", "inner", "outer"]);
+        await run(window, registry, actions);
     } finally {
+        dispose();
+        await window.happyDOM.close();
         if (saved === undefined) delete (globalThis as { document?: unknown }).document;
         else Object.defineProperty(globalThis, "document", saved);
-        stopOuter();
     }
+}
+
+async function settleClose(): Promise<void> {
+    for (let index = 0; index < 6; index++) await Promise.resolve();
+}
+
+test("@core Close Tab asks the innermost focused view first and falls back to the active tab", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const outer = window.document.createElement("div");
+        const inner = window.document.createElement("div");
+        const leaf = window.document.createElement("button");
+        inner.append(leaf);
+        outer.append(inner);
+        window.document.body.append(outer);
+        const calls: string[] = [];
+        const stopOuter = registerFocusedTabClose(outer as unknown as HTMLElement, () => { calls.push("outer"); return true; });
+        const stopInner = registerFocusedTabClose(inner as unknown as HTMLElement, () => { calls.push("inner"); return false; });
+        try {
+            expect(focusedTabClose(window.document.createElement("div") as unknown as Element)).toBeUndefined();
+            expect(focusedTabClose(null)).toBeUndefined();
+            await focusedTabClose(leaf as unknown as Element)!();
+            expect(calls).toEqual(["inner"]);
+            leaf.focus();
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            await settleClose();
+            expect(actions).toEqual([{ type: "closeActiveTab" }]);
+            stopInner();
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            await settleClose();
+            expect(actions).toEqual([{ type: "closeActiveTab" }]);
+            expect(calls).toEqual(["inner", "inner", "outer"]);
+        } finally {
+            stopInner();
+            stopOuter();
+        }
+    });
+});
+
+test("@core Close Tab targets either pane header or portaled content", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const center = window.document.createElement("section");
+        center.setAttribute("data-content-area", "center");
+        const centerTab = window.document.createElement("button");
+        center.append(centerTab);
+        const centerContent = window.document.createElement("div");
+        centerContent.setAttribute("data-placement", "center");
+        const composer = window.document.createElement("textarea");
+        centerContent.append(composer);
+        const right = window.document.createElement("section");
+        right.setAttribute("data-content-area", "rightPane");
+        const rightTab = window.document.createElement("button");
+        right.append(rightTab);
+        const rightContent = window.document.createElement("div");
+        rightContent.setAttribute("data-placement", "rightPane");
+        const rightInput = window.document.createElement("input");
+        rightContent.append(rightInput);
+        const outside = window.document.createElement("button");
+        window.document.body.append(center, centerContent, right, rightContent, outside);
+
+        for (const element of [centerTab, composer, rightTab, rightInput, outside]) {
+            element.focus();
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+        }
+        expect(actions).toEqual([
+            { type: "closeActiveTab", area: "center" },
+            { type: "closeActiveTab", area: "center" },
+            { type: "closeActiveTab", area: "rightPane" },
+            { type: "closeActiveTab", area: "rightPane" },
+            { type: "closeActiveTab" },
+        ]);
+    });
+});
+
+test("@core Close Tab remembers nonfocusable clicks in either pane", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const center = window.document.createElement("div");
+        center.setAttribute("data-placement", "center");
+        const composer = window.document.createElement("textarea");
+        const transcript = window.document.createElement("div");
+        center.append(composer, transcript);
+        const right = window.document.createElement("div");
+        right.setAttribute("data-placement", "rightPane");
+        const rightBody = window.document.createElement("div");
+        right.append(rightBody);
+        const outside = window.document.createElement("div");
+        window.document.body.append(center, right, outside);
+
+        composer.focus();
+        transcript.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+        composer.blur();
+        expect(window.document.activeElement).toBe(window.document.body);
+        registry.execute(LAYOUT_COMMANDS.closeTab);
+        rightBody.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+        registry.execute(LAYOUT_COMMANDS.closeTab);
+        outside.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+        registry.execute(LAYOUT_COMMANDS.closeTab);
+        expect(actions).toEqual([
+            { type: "closeActiveTab", area: "center" },
+            { type: "closeActiveTab", area: "rightPane" },
+            { type: "closeActiveTab" },
+        ]);
+    });
+});
+
+test("@core Close Tab keeps the pane after removal without reusing stale nested closers", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const pane = window.document.createElement("div");
+        pane.setAttribute("data-placement", "center");
+        const editor = window.document.createElement("div");
+        const input = window.document.createElement("input");
+        editor.append(input);
+        pane.append(editor);
+        window.document.body.append(pane);
+        let calls = 0;
+        const stop = registerFocusedTabClose(editor as unknown as HTMLElement, () => { calls++; return false; });
+        try {
+            input.focus();
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            await settleClose();
+            expect(calls).toBe(1);
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            input.blur();
+            pane.remove();
+            await settleClose();
+            expect(calls).toBe(1);
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            await settleClose();
+            expect(calls).toBe(1);
+            expect(actions).toEqual([
+                { type: "closeActiveTab", area: "center" },
+                { type: "closeActiveTab", area: "center" },
+                { type: "closeActiveTab", area: "center" },
+            ]);
+        } finally {
+            stop();
+        }
+    });
+});
+
+test("@core Close Tab preserves nested handling and captures each pane before an async fallback", async () => {
+    await withCloseDocument(async (window, registry, actions) => {
+        const outside = window.document.createElement("button");
+        window.document.body.append(outside);
+        for (const area of ["center", "rightPane"] as const) {
+            const pane = window.document.createElement("div");
+            pane.setAttribute("data-placement", area);
+            const editor = window.document.createElement("div");
+            const input = window.document.createElement("input");
+            const nonfocusable = window.document.createElement("div");
+            editor.append(input, nonfocusable);
+            pane.append(editor);
+            window.document.body.append(pane);
+            let calls = 0;
+            const stopHandled = registerFocusedTabClose(editor as unknown as HTMLElement, () => { calls++; return true; });
+            input.focus();
+            nonfocusable.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+            input.blur();
+            registry.execute(LAYOUT_COMMANDS.closeTab);
+            await settleClose();
+            expect(calls).toBe(1);
+            expect(actions).toHaveLength(area === "center" ? 0 : 1);
+            stopHandled();
+
+            let finish: ((closed: boolean) => void) | undefined;
+            const stopPending = registerFocusedTabClose(editor as unknown as HTMLElement, () => new Promise((resolve) => { finish = resolve; }));
+            try {
+                input.focus();
+                registry.execute(LAYOUT_COMMANDS.closeTab);
+                await Promise.resolve();
+                outside.focus();
+                finish!(false);
+                await settleClose();
+                expect(actions.at(-1)).toEqual({ type: "closeActiveTab", area });
+            } finally {
+                stopPending();
+            }
+        }
+    });
 });

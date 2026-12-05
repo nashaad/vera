@@ -1,4 +1,4 @@
-import { isLocationId, type LocationId } from "../layout/model.ts";
+import { isLocationId, type ContentAreaId, type LocationId } from "../layout/model.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import { PANE_KINDS, paneKindCommand, type PaneKind } from "../registry/core.ts";
 import type { CommandRegistry } from "./registry.ts";
@@ -9,6 +9,9 @@ export const LAYOUT_COMMANDS = {
     toggleRightPane: "layout.toggleRightPane",
     togglePanel: "layout.togglePanel",
     closeTab: "layout.closeTab",
+    previousTab: "layout.previousTab",
+    nextTab: "layout.nextTab",
+    reopenTab: "layout.reopenTab",
     reset: "layout.reset",
     viewMoveTo: "view.moveTo",
     viewHide: "view.hide",
@@ -47,12 +50,43 @@ function locationArg(args: unknown): LocationId {
     return value;
 }
 
+function contentArea(element: Element | null): ContentAreaId | undefined {
+    const owner = element?.closest("[data-placement], [data-content-area]");
+    const area = owner?.getAttribute("data-placement") ?? owner?.getAttribute("data-content-area");
+    return area === "center" || area === "rightPane" ? area : undefined;
+}
+
 export function registerLayoutCommands(
     registry: CommandRegistry,
     dispatch: (action: LayoutAction) => void,
     kinds: readonly PaneKind[] = PANE_KINDS,
     canToggleRightPane: () => boolean = () => true,
+    reopenTab: (area: ContentAreaId | undefined) => void = () => {},
 ): () => void {
+    const document = globalThis.document;
+    let lastPaneArea: ContentAreaId | undefined;
+    let lastPaneTarget: WeakRef<Element> | undefined;
+    const rememberTarget = (event: Event): void => {
+        const target = event.target as Element | null;
+        if (event.type === "focusin" && (target === document?.body || target === document?.documentElement)) return;
+        const area = target !== null && typeof target.closest === "function" ? contentArea(target) : undefined;
+        lastPaneArea = area;
+        lastPaneTarget = area === undefined || target === null ? undefined : new WeakRef(target);
+    };
+    document?.addEventListener("pointerdown", rememberTarget, true);
+    document?.addEventListener("focusin", rememberTarget, true);
+    const targetPane = (args?: unknown): { target: Element | null; area: ContentAreaId | undefined } => {
+        const active = document?.activeElement ?? null;
+        const remembered = lastPaneTarget?.deref();
+        const bodyFocused = active === null || active === document?.body || active === document?.documentElement;
+        const target = bodyFocused
+            ? remembered?.isConnected && remembered.closest("[hidden]") === null ? remembered : null
+            : active;
+        const explicit = field(args, "area");
+        const area = explicit === "center" || explicit === "rightPane"
+            ? explicit : contentArea(target) ?? (bodyFocused ? lastPaneArea : undefined);
+        return { target, area };
+    };
     const toggles: ReadonlyArray<readonly [string, string, LocationId]> = [
         [LAYOUT_COMMANDS.toggleSidebar, "Toggle Sidebar", "sidebar"],
         [LAYOUT_COMMANDS.toggleRightPane, "Toggle Right Pane", "rightPane"],
@@ -70,12 +104,31 @@ export function registerLayoutCommands(
             id: LAYOUT_COMMANDS.closeTab,
             title: "Close Tab",
             run: () => {
-                const close = focusedTabClose();
-                if (close === undefined) { dispatch({ type: "closeActiveTab" }); return; }
-                void Promise.resolve().then(close).then((closed) => closed === true, () => false).then((closed) => {
-                    if (!closed) dispatch({ type: "closeActiveTab" });
-                });
+                const { target, area } = targetPane();
+                const action: LayoutAction = area === undefined ? { type: "closeActiveTab" } : { type: "closeActiveTab", area };
+                const close = focusedTabClose(target);
+                if (close === undefined) { dispatch(action); return; }
+                void Promise.resolve().then(() => target !== null && target.isConnected
+                    && target.closest("[hidden]") === null && focusedTabClose(target) === close ? close() : false)
+                    .then((closed) => closed === true, () => false).then((closed) => {
+                        if (!closed) dispatch(action);
+                    });
             },
+        }),
+        ...([
+            [LAYOUT_COMMANDS.previousTab, "Previous Tab", -1],
+            [LAYOUT_COMMANDS.nextTab, "Next Tab", 1],
+        ] as const).map(([id, title, direction]) => registry.register({
+            id, title,
+            run: (args) => {
+                const { area } = targetPane(args);
+                dispatch({ type: "cycleTab", direction, ...(area === undefined ? {} : { area }) });
+            },
+        })),
+        registry.register({
+            id: LAYOUT_COMMANDS.reopenTab,
+            title: "Reopen Closed Tab",
+            run: (args) => reopenTab(targetPane(args).area),
         }),
         registry.register({
             id: LAYOUT_COMMANDS.reset,
@@ -191,5 +244,9 @@ export function registerLayoutCommands(
             run: (args) => dispatch({ type: "resetContainer", container: textArg(args, "container") }),
         }),
     ];
-    return () => disposers.forEach((dispose) => dispose());
+    return () => {
+        disposers.forEach((dispose) => dispose());
+        document?.removeEventListener("pointerdown", rememberTarget, true);
+        document?.removeEventListener("focusin", rememberTarget, true);
+    };
 }

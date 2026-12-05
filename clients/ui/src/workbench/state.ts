@@ -239,6 +239,8 @@ export function reduceWorkbench(
         }
         const next = syncCenter(state, layout, registry, entries);
         if (action.action.type === "activateTab") return { ...next, focus: { tab: action.action.tab } };
+        if (action.action.type === "restoreTab") return { ...next, focus: { tab: action.action.tab.id, ...(action.action.tab.item === undefined ? {} : { item: true as const }) } };
+        if (action.action.type === "cycleTab" && layout.recentTabs[0] !== undefined) return { ...next, focus: { tab: layout.recentTabs[0] } };
         return next;
     }
     if (action.type === "pageVisit") return visitPage(state, action);

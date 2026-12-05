@@ -36,9 +36,7 @@ for (const area of ["center", "rightPane"] as const) {
             const releaseB = registerArcDraft({ tab: "b", isDirty: () => dirtyB, isSaving: () => false, discard: () => { dirtyB = false; } });
             try {
                 const next = reduceWorkbench(current, { type: "layout", action: { type: "closeActiveTab", area } }, currentRegistry);
-                if (area === "rightPane") {
-                    expect(reduceWorkbench(current, { type: "layout", action: { type: "closeActiveTab" } }, currentRegistry)).toEqual(next);
-                }
+                expect(reduceWorkbench(current, { type: "layout", action: { type: "closeActiveTab" } }, currentRegistry)).toEqual(next);
                 expect(next.layout.panes[area].tabs.map((tab) => tab.id)).toEqual(["a"]);
                 expect(next.layout.panes[area].active).toBe("a");
                 expect(next.layout.recentTabs).toEqual(["a"]);
@@ -66,9 +64,11 @@ test("close active ignores an invisible right pane and panes without visible tab
         if (area === "rightPane") {
             const hiddenPane = reduceLayout(layout, { type: "setLocationVisible", location: "rightPane", visible: false }, registry);
             expect(reduceLayout(hiddenPane, { type: "closeActiveTab" }, registry)).toBe(hiddenPane);
+            expect(reduceLayout(hiddenPane, { type: "closeActiveTab", area }, registry)).toBe(hiddenPane);
         }
         const missing = { containers: [], views: [] };
         expect(reduceLayout(layout, { type: "closeActiveTab", area }, missing)).toBe(layout);
+        expect(reduceLayout(layout, { type: "closeActiveTab" }, missing)).toBe(layout);
         layout = reduceLayout(layout, { type: "setViewHidden", view: "crow.view", hidden: true }, registry);
         expect(resolveLayout(layout, registry).panes[area].activeTab).toBeUndefined();
         expect(reduceLayout(layout, { type: "closeActiveTab", area }, registry)).toBe(layout);

@@ -10,7 +10,7 @@ import {
     type PaneTab,
     type RegistrySnapshot,
 } from "./model.ts";
-import { findContainer, findView, resolveLayout, type ResolvedLayout } from "./resolve.ts";
+import { findContainer, findView, recentVisibleTab, resolveLayout, type ResolvedLayout } from "./resolve.ts";
 import { canOpenContent, moveContentTab } from "./content.ts";
 import { dropTabs, nextTabId } from "./tabs.ts";
 import { pageAreaKey } from "./page-areas.ts";
@@ -31,8 +31,10 @@ export type LayoutAction =
     // `background` adds the tab behind the shown one and leaves a hidden pane hidden; a pane showing no tab shows it.
     | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
     | { readonly type: "activateTab"; readonly tab: string }
-    | { readonly type: "closeTab"; readonly tab: string }
-    // Closes the area's shown tab; a hidden right pane or one with no shown tab is left alone.
+    | { readonly type: "cycleTab"; readonly direction: -1 | 1; readonly area?: ContentAreaId }
+    | { readonly type: "restoreTab"; readonly area: ContentAreaId; readonly tab: PaneTab; readonly index: number }
+    | { readonly type: "closeTab"; readonly tab: string; readonly automatic?: true }
+    // Closes the area's shown tab, or the most recently active visible tab when no area is named.
     | { readonly type: "closeActiveTab"; readonly area?: ContentAreaId }
     // `index` counts the pane's other shown tabs.
     | { readonly type: "moveTab"; readonly tab: string; readonly index: number }
@@ -73,12 +75,34 @@ export function reduceLayout(
             return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", action.pagePath);
         case "activateTab":
             return activateTab(state, registry, action.tab);
+        case "cycleTab": {
+            if (action.area === "rightPane" && !state.locations.rightPane.visible) return state;
+            const layout = resolveLayout(state, registry);
+            const area = action.area ?? recentVisibleTab(layout)?.area;
+            if (area === undefined) return state;
+            const pane = layout.panes[area];
+            if (pane.tabs.length < 2) return state;
+            const index = pane.tabs.findIndex((tab) => tab.id === pane.activeTab?.id);
+            const tab = pane.tabs[(index + action.direction + pane.tabs.length) % pane.tabs.length];
+            return tab === undefined ? state : activateTab(state, registry, tab.id);
+        }
+        case "restoreTab": {
+            const item = action.tab.item;
+            if (item !== undefined && CONTENT_AREAS.some((area) => state.panes[area].tabs.some((tab) =>
+                tab.container === action.tab.container && tab.item?.type === item.type && tab.item.id === item.id))) return state;
+            const opened = openTab(state, registry, action.tab.container, action.tab.id, false, action.area, action.tab.pagePath);
+            if (opened === state) return state;
+            const pane = opened.panes[action.area];
+            const tabs = pane.tabs.filter((tab) => tab.id !== action.tab.id);
+            tabs.splice(Math.max(0, Math.min(tabs.length, action.index)), 0, action.tab);
+            return { ...opened, panes: { ...opened.panes, [action.area]: { ...pane, tabs } } };
+        }
         case "closeTab":
             return dropTabs(state, (tab) => tab.id === action.tab);
         case "closeActiveTab": {
-            const area = action.area ?? "rightPane";
-            if (area === "rightPane" && !state.locations.rightPane.visible) return state;
-            const active = resolveLayout(state, registry).panes[area].activeTab?.id;
+            if (action.area === "rightPane" && !state.locations.rightPane.visible) return state;
+            const layout = resolveLayout(state, registry);
+            const active = action.area === undefined ? recentVisibleTab(layout)?.id : layout.panes[action.area].activeTab?.id;
             return active === undefined ? state : dropTabs(state, (tab) => tab.id === active);
         }
         case "moveTab":
