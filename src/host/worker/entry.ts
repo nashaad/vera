@@ -9,7 +9,7 @@ import { clearCutHaltWhenIdle } from "../cut-release.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
 import type { EngineCommand } from "../../engine/timeline-control.ts";
 import { isStopCause, type ModelAdapter } from "../../model/types.ts";
-import { offerTurnMessage } from "../../engine/turn-message-slot.ts";
+import { offerInterruptingTurnMessage, offerTurnMessage } from "../../engine/turn-message-slot.ts";
 import { createJsonPipe, type JsonPipe } from "./pipe.ts";
 import { startWorkerExtensions } from "./extensions.ts";
 import {
@@ -87,6 +87,8 @@ export async function runWorker(
                 message.method === "session.confirmBlock"
                 || message.method === "session.release"
                 || message.method === "session.cut"
+                || message.method === "session.offerTurnMessage"
+                || message.method === "session.interruptTurnMessage"
             ) {
                 blockControl(body);
                 return;
@@ -231,14 +233,17 @@ export async function runWorker(
                         readonly requestId: string;
                         readonly reason?: unknown;
                         readonly stopCause?: unknown;
-                        readonly message?: { readonly text?: unknown; readonly transcript?: unknown };
+                        readonly message?: { readonly text?: unknown; readonly transcript?: unknown; readonly deadlineAt?: unknown };
                     };
-                    if (message.method === "session.offerTurnMessage") {
+                    if (message.method === "session.offerTurnMessage" || message.method === "session.interruptTurnMessage") {
                         const value = message.message;
                         const accepted = inbound !== undefined
                             && typeof value?.text === "string"
                             && typeof value.transcript === "string"
-                            && offerTurnMessage(inbound, { text: value.text, transcript: value.transcript });
+                            && (message.method === "session.offerTurnMessage"
+                                ? offerTurnMessage(inbound, { text: value.text, transcript: value.transcript })
+                                : typeof value.deadlineAt === "number"
+                                    && offerInterruptingTurnMessage(inbound, { text: value.text, transcript: value.transcript }, value.deadlineAt));
                         pipe.notify({ method: "session.turnMessageAck", requestId: message.requestId, accepted });
                         return;
                     }

@@ -40,6 +40,7 @@ export interface SessionStartHookFailure {
 
 export interface HookCallOptions {
     readonly timeoutMs: number;
+    readonly signal?: AbortSignal;
 }
 
 interface HookFailureCallOptions extends HookCallOptions {
@@ -186,6 +187,7 @@ export class ToolHooks {
                     remainingTime(deadline, options.timeoutMs, payload.type),
                     options.timeoutMs,
                     payload.type,
+                    options.signal,
                 );
                 assertPreToolUseHookResult(result);
                 remainingTime(deadline, options.timeoutMs, payload.type);
@@ -239,6 +241,7 @@ export class ToolHooks {
                 remainingTime(deadline, options.timeoutMs, payload.type),
                 options.timeoutMs,
                 payload.type,
+                options.signal,
             );
             assertPostToolUseHookResult(result);
             remainingTime(deadline, options.timeoutMs, payload.type);
@@ -289,6 +292,7 @@ export class ToolHooks {
                     remainingTime(deadline, options.timeoutMs, payload.type),
                     options.timeoutMs,
                     payload.type,
+                    options.signal,
                 );
                 assertPreTurnHookResult(result);
                 remainingTime(deadline, options.timeoutMs, payload.type);
@@ -343,6 +347,7 @@ export class ToolHooks {
                 remainingTime(deadline, options.timeoutMs, payload.type),
                 options.timeoutMs,
                 payload.type,
+                options.signal,
             );
             assertTurnEndingHookResult(result);
             remainingTime(deadline, options.timeoutMs, payload.type);
@@ -632,21 +637,37 @@ async function callHook<Result>(
     timeoutMs: number,
     budgetMs: number,
     type: string,
+    signal?: AbortSignal,
 ): Promise<Result> {
+    signal?.throwIfAborted();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
             reject(new HookDeadlineError(`${type} hooks timed out after ${budgetMs}ms`));
         }, timeoutMs);
     });
+    const aborted = new Promise<never>((_resolve, reject) => {
+        if (signal === undefined) return;
+        onAbort = () => reject(signal.reason);
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+    });
 
     try {
-        return await Promise.race([
-            Promise.resolve().then(call),
+        const result = await Promise.race([
+            Promise.resolve().then(() => {
+                signal?.throwIfAborted();
+                return call();
+            }),
             timeout,
+            aborted,
         ]);
+        signal?.throwIfAborted();
+        return result;
     } finally {
         clearTimeout(timer);
+        if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
     }
 }
 

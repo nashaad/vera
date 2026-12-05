@@ -1187,6 +1187,10 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.extensionOperation(id, async (endpoint) => await endpoint.offerWrapUp?.(id, text, transcript) ?? false);
     }
 
+    interruptWrapUp(id: string, text: string, transcript: string, deadlineAt: number): Promise<boolean> {
+        return this.extensionOperation(id, async (endpoint) => await endpoint.interruptWrapUp?.(id, text, transcript, deadlineAt) ?? false);
+    }
+
     async stopWaitTargets(): Promise<readonly StopWaitTarget[]> {
         return (await Promise.all([...this.endpoints.values()].map((endpoint) => endpoint.stopWaitTargets()))).flat();
     }

@@ -52,9 +52,39 @@ export function createWorkerBoundaryServer(
 ): WorkerBoundaryServer {
     const { pipe, services } = options;
     const cancellers = new Map<string, AbortController>();
+    let pipeClosed = false;
     void pipe.closed.then(() => {
+        pipeClosed = true;
         for (const controller of cancellers.values()) controller.abort();
     });
+    async function runHookCall<T>(
+        callId: string | undefined,
+        run: (signal: AbortSignal) => Promise<T>,
+    ): Promise<T> {
+        const controller = new AbortController();
+        if (callId !== undefined) {
+            if (typeof callId !== "string" || callId.length === 0) throw new Error("Invalid worker call ID");
+            if (cancellers.has(callId)) throw new Error("Duplicate worker call ID");
+            cancellers.set(callId, controller);
+        }
+        if (pipeClosed) controller.abort();
+        let onAbort: (() => void) | undefined;
+        const cancelled = new Promise<never>((_resolve, reject) => {
+            onAbort = () => reject(controller.signal.reason);
+            if (controller.signal.aborted) onAbort();
+            else controller.signal.addEventListener("abort", onAbort, { once: true });
+        });
+        try {
+            const work = Promise.resolve().then(() => {
+                controller.signal.throwIfAborted();
+                return run(controller.signal);
+            });
+            return await Promise.race([work, cancelled]);
+        } finally {
+            if (onAbort !== undefined) controller.signal.removeEventListener("abort", onAbort);
+            if (callId !== undefined && cancellers.get(callId) === controller) cancellers.delete(callId);
+        }
+    }
     const toolsByName = new Map(
         (options.extensionTools ?? []).map((tool) => [tool.definition.name, tool]),
     );
@@ -381,13 +411,15 @@ export function createWorkerBoundaryServer(
                 }
                 case "hook.preToolUse": {
                     const request = body as {
+                        readonly callId?: string;
                         readonly payload: import("../../sdk/hooks.ts").PreToolUseHookPayload;
-                        readonly options: { readonly timeoutMs: number };
+                        readonly options?: { readonly timeoutMs?: number };
                     };
-                    const outcome = await services.hooks?.runPreToolUse(
+                    const outcome = await runHookCall(request.callId, async (signal) => await services.hooks?.runPreToolUse(
                         request.payload,
                         {
-                            ...request.options,
+                            timeoutMs: request.options?.timeoutMs ?? 60_000,
+                            signal,
                             onFailure: (error) => reportHookFailure({
                                 type: "tool_hook_failed",
                                 phase: "pre_tool_use",
@@ -395,18 +427,19 @@ export function createWorkerBoundaryServer(
                                 error,
                             }),
                         },
-                    ) ?? { power: "observe" };
+                    ) ?? { power: "observe" });
                     return { outcome };
                 }
                 case "hook.postToolUse": {
                     const request = body as {
+                        readonly callId?: string;
                         readonly payload: never;
-                        readonly options: never;
+                        readonly options?: { readonly timeoutMs?: number };
                     };
-                    const result = await services.hooks?.runPostToolUse(
+                    const result = await runHookCall(request.callId, async (signal) => await services.hooks?.runPostToolUse(
                         request.payload,
-                        request.options,
-                    );
+                        { timeoutMs: request.options?.timeoutMs ?? 5_000, signal },
+                    ));
                     return { result };
                 }
                 case "hook.sessionStart": {
@@ -422,13 +455,15 @@ export function createWorkerBoundaryServer(
                 }
                 case "hook.preTurn": {
                     const request = body as {
+                        readonly callId?: string;
                         readonly payload: import("../../sdk/hooks.ts").PreTurnHookPayload;
-                        readonly options: { readonly timeoutMs: number };
+                        readonly options?: { readonly timeoutMs?: number };
                     };
-                    const outcome = await services.hooks?.runPreTurn(
+                    const outcome = await runHookCall(request.callId, async (signal) => await services.hooks?.runPreTurn(
                         request.payload,
                         {
-                            ...request.options,
+                            timeoutMs: request.options?.timeoutMs ?? 60_000,
+                            signal,
                             onFailure: (error) => reportHookFailure({
                                 type: "turn_hook_failed",
                                 phase: "pre_turn",
@@ -439,18 +474,19 @@ export function createWorkerBoundaryServer(
                         payload: request.payload,
                         result: { power: "observe" },
                         contexts: [],
-                    };
+                    });
                     return { outcome };
                 }
                 case "hook.turnEnding": {
                     const request = body as {
+                        readonly callId?: string;
                         readonly payload: never;
-                        readonly options: never;
+                        readonly options?: { readonly timeoutMs?: number };
                     };
-                    const outcome = await services.hooks?.runTurnEnding(
+                    const outcome = await runHookCall(request.callId, async (signal) => await services.hooks?.runTurnEnding(
                         request.payload,
-                        request.options,
-                    ) ?? {};
+                        { timeoutMs: request.options?.timeoutMs ?? 60_000, signal },
+                    ) ?? {});
                     return { outcome };
                 }
                 case "compaction.complete": {
