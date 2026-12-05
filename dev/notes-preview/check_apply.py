@@ -8,6 +8,7 @@ with tempfile.TemporaryDirectory() as folder:
             browser=w.chromium.launch(channel="chrome")
             page=browser.new_page(viewport={"width":460,"height":650})
             page.set_default_timeout(5000)
+            page.add_init_script("localStorage.setItem('notes.autosave','0')")
             page.goto(url)
             def save(text):
                 state=page.request.get(url+"state").json()

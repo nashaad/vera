@@ -49,8 +49,10 @@ Returning to Notes in the center reopens its active note, including after restar
 The host starts the local Notes process on first use and stops it when the host exits. Manual: `docs/desktop.md`.
 Discovery supports folders, tags, pins, keyword and semantic search, filters and saved sort settings. Manual: `docs/desktop.md`.
 In the right pane, Add to context attaches the selected passage or the open note. Manual: `docs/desktop.md`.
-Each note's ··· menu switches between Live preview, Edit as Markdown and Reading view, controls gutter changes and opens History. Manual: `docs/desktop.md`.
-Save a note with Cmd+S or Ctrl+S. Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.
+Each note's ··· menu switches between Live preview, Edit as Markdown and Reading view, controls automatic saving and gutter changes, and opens History. Manual: `docs/desktop.md`.
+Notes save automatically by default; turn off Save automatically in the note menu to save with Cmd+S or Ctrl+S instead. Manual: `docs/desktop.md`.
+Cmd+S or Ctrl+S also works with automatic saving on or History open, and opens review when a conflict is waiting. Manual: `docs/desktop.md`.
+Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.
 Choose View change to review incoming edits, apply changes to your draft or resolve a save conflict. Manual: `docs/desktop.md`.
 The Browser pane's pointer button selects an element or draws on a website, then Add to chat includes a screenshot and selection details with the next message, including on New Chat before a session exists, while the tools stay open for more captures. Vera's pages do not have annotation. Close or Escape keeps the page's draft for reopening until navigation or reload. See `docs/browser-annotation.md`.
 When a site needs a human check, Vera can ask you to complete it in the Browser pane and choose Done or Skip; see `docs/browser-use.md`.

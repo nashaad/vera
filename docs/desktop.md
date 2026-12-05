@@ -377,9 +377,20 @@ desktop theme. In the right pane, Add to context offers the selected text or
 the whole draft. The host starts the local Notes process on first use and
 stops it on exit.
 
-Press Cmd+S (Ctrl+S on Windows and Linux) or click Save to write the draft.
-Switching away from a note or closing its tab saves pending edits first.
-If saving fails, the editor shows the error and keeps the note open.
+Notes save automatically by default. To turn this off, open the note's ··· menu
+and switch off Save automatically. Open Notes editors share this setting. The
+status says Unsaved changes while the draft differs from the last save, and
+Saved after it is written. You can keep typing while a save is in progress.
+Press Cmd+S (Ctrl+S on Windows and Linux) to save in either mode, including
+while History or a change review is open. If a conflict is waiting, the shortcut
+opens its review. When saved changes merge into a draft, the editor keeps the
+cursor or selection and undo history.
+
+Automatic saving pauses while a change review or History is open, or a conflict
+is waiting. If saving fails, the status shows the error; make another edit or
+press the save shortcut to retry. Switching away from a note or closing its tab
+saves pending edits first. If that save fails, the editor keeps the note open.
+A tab with no unsaved edits can be left even when a conflict is waiting.
 
 When another writer changes the note, choose View change to compare the saved
 text with your draft. Apply to draft accepts a change where it fits. Show gutter

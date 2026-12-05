@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         url = server.stdout.readline().strip()
         browser = driver.chromium.launch(channel="chrome")
         page = browser.new_page()
+        page.add_init_script("localStorage.setItem('notes.autosave', '0')")
         for width in (460, 1080):
             page.set_viewport_size({"width": width, "height": 700})
             state = page.request.get(url+"state").json()
@@ -35,7 +36,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
             assert table.is_visible()
             page.keyboard.press("ArrowUp")
             assert active.count() == 1
-            page.get_by_role("button",name="Save",exact=True).click()
+            page.keyboard.press("Meta+s")
             page.get_by_text("Saved",exact=True).wait_for()
             actual=page.request.get(url+"state").json()["text"]
             assert actual == source.replace("|  |  |","|Watch  |Bearing  |",1).replace("|  |  |","|  |045  |"), repr(actual)

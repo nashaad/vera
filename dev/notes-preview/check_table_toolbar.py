@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         url = server.stdout.readline().strip()
         browser = driver.chromium.launch(channel="chrome")
         page = browser.new_page()
+        page.add_init_script("localStorage.setItem('notes.autosave', '0')")
         page.set_viewport_size({"width": 1080, "height": 700})
         state = page.request.get(url + "state").json()
         assert page.request.post(url + "save", headers={"Origin": url.rstrip("/")},
@@ -100,7 +101,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         open_cell("c")
         press("Add row")
         page.keyboard.press("Escape")
-        page.get_by_role("button", name="Save", exact=True).click()
+        page.keyboard.press("Meta+s")
         expected = source.replace("| c | d |", "| c | d |\n|  |  |")
         for _ in range(50):
             if page.request.get(url + "state").json()["text"] == expected:

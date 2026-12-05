@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         url=srv.stdout.readline().strip()
         browser=pw.chromium.launch(channel="chrome")
         page=browser.new_page()
+        page.add_init_script("localStorage.setItem('notes.autosave', '0')")
         page.context.grant_permissions(["clipboard-read","clipboard-write"],origin=url.rstrip("/"))
         def state():return page.request.get(url+"state").json()
         for name,body in cases.items():
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     page.keyboard.press("Meta+v")
                     page.keyboard.press("Meta+z")
                     page.keyboard.press("Meta+Shift+z")
-                    page.get_by_role("button",name="Save",exact=True).click()
+                    page.keyboard.press("Meta+s")
                     page.get_by_text("Saved",exact=True).wait_for()
                     results.append("paste+redo pass" if state()["text"]==src.replace("Crow","Raven") else "paste+redo gap")
                     continue
@@ -42,13 +43,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     copied=page.evaluate("navigator.clipboard.readText()")
                     page.keyboard.type("Rook")
                     page.keyboard.press("Meta+z")
-                    page.get_by_role("button",name="Save",exact=True).click()
+                    page.keyboard.press("Meta+s")
                     page.get_by_text("Saved",exact=True).wait_for()
                     results.append("copy+replace+undo pass" if copied=="Crow" and state()["text"]==src else "clipboard/undo gap")
                     continue
                 page.keyboard.press("Meta+"+key)
                 selection=page.evaluate("""()=>document.activeElement.tagName==='INPUT'?document.activeElement.value.slice(document.activeElement.selectionStart,document.activeElement.selectionEnd):getSelection().toString()""")
-                page.get_by_role("button",name="Save",exact=True).click()
+                page.keyboard.press("Meta+s")
                 page.get_by_text("Saved",exact=True).wait_for()
                 actual=state()["text"]
                 if name in ("inline code","code block") and actual==src:result="literal"

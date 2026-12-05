@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         url = server.stdout.readline().strip()
         browser = driver.chromium.launch(channel="chrome")
         page = browser.new_page()
+        page.add_init_script("localStorage.setItem('notes.autosave', '0')")
         def state():
             return page.request.get(url+"state").json()
         assert page.request.post(url+"save", headers={"Origin":url.rstrip("/")}, data={"baseRev":state()["headRev"],"text":source}).ok
@@ -40,7 +41,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         table=page.locator(".notes-table")
         table.locator("xpath=following-sibling::*[contains(@class,'cm-line')][1]").click(position={"x":4,"y":5})
         page.keyboard.press("Backspace")
-        page.get_by_role("button",name="Save",exact=True).click()
+        page.keyboard.press("Meta+s")
         page.get_by_text("Saved",exact=True).wait_for()
         assert state()["text"]==source.replace("045° |\n\n","045° |\n")
         assert table.is_visible()
@@ -60,7 +61,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
                 actual=page.evaluate("getSelection().toString()")
                 passed=actual=="I" if expected else "Intro" in actual and "Formatted table cells" in actual
             else:
-                page.get_by_role("button",name="Save",exact=True).click()
+                page.keyboard.press("Meta+s")
                 page.get_by_text("Saved",exact=True).wait_for()
                 passed=state()["text"].splitlines()[0]==expected
             assert passed,shortcut
