@@ -71,7 +71,7 @@ test("npm package contains only the curated runtime and release metadata", async
         const sourceRoot = resolve(import.meta.dir, "..");
         const stagedSource = join(root, "source");
         for (const entry of [
-            "dev/notes-preview", "clients", "config", "extensions", "src", "go", "packages/arc", "packages/notes", "packages/markdown-editor", "scripts/npm-launcher.sh",
+            "dev/notes-preview", "clients", "config", "extensions", "src", "go", "packages/arc", "packages/markdown-editor", "scripts/npm-launcher.sh",
             "index.ts", "tsconfig.json", "bunfig.toml", "package.json", "bun.lock",
         ]) {
             cpSync(join(sourceRoot, entry), join(stagedSource, entry), {
@@ -110,23 +110,13 @@ test("npm package contains only the curated runtime and release metadata", async
         expect(entries).toContain("package/packages/arc/src/due.ts");
         expect(entries.some((entry) => entry.startsWith("package/packages/arc/test/"))).toBe(false);
         expect(entries.filter((entry) => entry.startsWith("package/packages/"))
-            .every((entry) => entry === "package/packages/arc/package.json" || entry.startsWith("package/packages/arc/src/")
-                || entry === "package/packages/notes/package.json" || entry === "package/packages/notes/LICENSE"
-                || entry.startsWith("package/packages/notes/src/")))
+            .every((entry) => entry === "package/packages/arc/package.json" || entry.startsWith("package/packages/arc/src/")))
             .toBe(true);
         expect(entries).toContain("package/extensions/mcp/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/extension.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/search.ts");
         expect(entries).toContain("package/src/core-extensions/web-search/vera.extension.json");
         expect(entries).toContain("package/config/tui-themes.json");
-        expect(entries).toContain("package/packages/notes/src/index.ts");
-        expect(entries).toContain("package/packages/notes/package.json");
-        expect(entries).toContain("package/packages/notes/LICENSE");
-        expect(entries.filter((entry) => entry.startsWith("package/packages/notes/")).every(
-            (entry) => entry.startsWith("package/packages/notes/src/")
-                || entry === "package/packages/notes/package.json"
-                || entry === "package/packages/notes/LICENSE",
-        )).toBe(true);
         const editor = "package/node_modules/@corvines/markdown-editor/";
         expect(entries).toContain(`${editor}src/index.ts`);
         expect(entries).toContain(`${editor}package.json`);
@@ -206,14 +196,15 @@ test("npm package contains only the curated runtime and release metadata", async
         expect(JSON.parse(validated.stdout?.toString() ?? "{}").name)
             .toBe("@nashaad/vera");
 
-        mkdirSync(join(packageRoot, "packages", "notes", "test"));
-        writeFileSync(join(packageRoot, "packages", "notes", "test", "extra.ts"), "");
+        const extraArcDirectory = join(packageRoot, "packages", "arc", "test");
+        mkdirSync(extraArcDirectory);
+        writeFileSync(join(extraArcDirectory, "extra.ts"), "");
         const extraArchive = join(root, "extra.tgz");
         expect(run(["tar", "-czf", extraArchive, "-C", root, "package"]).exitCode).toBe(0);
         const rejected = run(["bun", validator, extraArchive, "1.2.3"]);
         expect(rejected.exitCode).not.toBe(0);
-        expect(rejected.stderr?.toString()).toContain("unexpected Notes package entry: packages/notes/test");
-        rmSync(join(packageRoot, "packages", "notes", "test"), { recursive: true });
+        expect(rejected.stderr?.toString()).toContain("unexpected Arc package entry: packages/arc/test");
+        rmSync(extraArcDirectory, { recursive: true });
 
         const otherPackage = join(packageRoot, "packages", "other");
         mkdirSync(otherPackage);

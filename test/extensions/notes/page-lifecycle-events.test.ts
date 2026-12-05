@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mount } from "../../../extensions/notes/browser/main.ts";
-import { installDOM } from "../../../packages/notes/test/dom.ts";
+import { installDOM } from "../../dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
 test("@core switching and closing wait for the active note to save", async () => {

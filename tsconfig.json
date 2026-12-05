@@ -2,6 +2,7 @@
   "compilerOptions": {
     // Environment setup & latest features
     "lib": ["ESNext"],
+    "types": ["bun", "react", "react-dom"],
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",
@@ -44,25 +45,14 @@
   ],
   "exclude": [
     "python/vera/_bun",
-    "packages/notes",
     "packages/markdown-editor",
+    "test/dom.ts",
     "test/desktop",
     "test/annex/syntax-palette.test.ts",
     "test/extensions/notes/syntax-colors.test.ts",
-    "test/extensions/notes/inline-text.test.ts",
     "test/extensions/notes/highlighting-store.test.ts",
-    "test/extensions/notes/conflict-boxes.test.ts",
     "test/extensions/notes/conflict-boundary-store.test.ts",
-    "test/extensions/notes/typing-overhead.test.ts",
-    "test/extensions/notes/save-mapping.test.ts",
-    "test/extensions/notes/source-mapping.test.ts",
-    "test/extensions/notes/remote-marks.test.ts",
     "test/extensions/notes/page-context.test.ts",
-    "test/extensions/notes/page-editor.test.ts",
-    "test/extensions/notes/page-links.test.ts",
-    "test/extensions/notes/page-table.test.ts",
-    "test/extensions/notes/page-table-marks.test.ts",
-    "test/extensions/notes/table-conflict-span.test.ts",
     "test/extensions/notes/page-open-with.test.ts",
     "test/extensions/notes/page-lifecycle-events.test.ts",
     "test/extensions/notes/offline-retry-duplicate.test.ts",
@@ -76,13 +66,8 @@
     "test/extensions/notes/page-navigation-backlinks.test.ts",
     "test/extensions/notes/pager-focus.test.ts",
     "test/extensions/notes/page-discovery.test.ts",
-    "test/extensions/notes/link-notice.test.ts",
-    "test/extensions/notes/history-scroll.test.ts",
-    "test/extensions/notes/revision-display.test.ts",
     "test/extensions/notes/editor-page-url.test.ts",
     "test/fixtures/notes/editor/page.ts",
-    "test/extensions/notes/editor-conformance.test.ts",
-    "test/extensions/notes/editor-conformance-adapter.ts",
     "test/extensions/notes/page-upload-warnings.test.ts"
   ]
 }

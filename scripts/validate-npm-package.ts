@@ -100,20 +100,12 @@ for (const entry of entries) {
     }
     if (root === "packages") {
         const parts = relative.split("/").filter(Boolean);
-        if (parts.length > 1 && parts[1] !== "arc" && parts[1] !== "notes") fail(`unexpected package entry: ${relative}`);
+        if (parts.length > 1 && parts[1] !== "arc") fail(`unexpected package entry: ${relative}`);
         if (parts[1] === "arc") {
             if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json") {
                 fail(`unexpected Arc package entry: ${relative}`);
             }
             if (parts[2] === "package.json" && parts.length > 3) fail(`unexpected Arc package entry: ${relative}`);
-        }
-        if (parts[1] === "notes") {
-            if (parts.length > 2 && parts[2] !== "src" && parts[2] !== "package.json" && parts[2] !== "LICENSE") {
-                fail(`unexpected Notes package entry: ${relative}`);
-            }
-            if ((parts[2] === "package.json" || parts[2] === "LICENSE") && parts.length > 3) {
-                fail(`unexpected Notes package entry: ${relative}`);
-            }
         }
     }
 }

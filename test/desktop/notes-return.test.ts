@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JSDOM } from "../../packages/notes/test/dom.ts";
+import { JSDOM } from "../dom.ts";
 
 import { LayoutStore, layoutPath } from "../../clients/desktop/src/layout-store.ts";
 import { defaultLayout } from "../../clients/ui/src/layout/model.ts";

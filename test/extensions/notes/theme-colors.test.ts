@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../../..");
-const directories = ["extensions/notes/browser", "packages/notes/src"];
+const directories = ["extensions/notes/browser"];
 const colorNames = new Set(`
     aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
     burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
@@ -67,9 +67,9 @@ function files(directory: string): string[] {
     });
 }
 
-test("Notes styling contains no literal colors outside package token fallbacks", () => {
+test("Notes browser styling contains no literal colors", () => {
     const violations = directories.flatMap(directory => files(join(root, directory)).flatMap(path => {
-        const found = literals(readFileSync(path, "utf8"), directory === "packages/notes/src");
+        const found = literals(readFileSync(path, "utf8"), false);
         return found.map(color => `${relative(root, path)}: ${color}`);
     }));
     expect(violations).toEqual([]);

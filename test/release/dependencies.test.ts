@@ -52,22 +52,22 @@ function fixture(root: string, layout: Layout): { source: string; release: strin
     const source = join(root, "source");
     const release = join(root, "release");
     const modules = join(source, "node_modules");
-    const workspace = join(source, "packages", "notes");
-    for (const directory of ["clients", "config", "docs", "extensions", "src", "packages/notes/src", "packages/markdown-editor/src"]) {
+    const workspace = join(source, "packages", "markdown-editor");
+    for (const directory of ["clients", "config", "docs", "extensions", "src", "packages/markdown-editor/src"]) {
         mkdirSync(join(source, directory), { recursive: true });
     }
     mkdirSync(join(release, "annex"), { recursive: true });
-    for (const file of ["index.ts", "tsconfig.json", "bunfig.toml", "packages/notes/LICENSE", "packages/markdown-editor/LICENSE"]) {
+    for (const file of ["index.ts", "tsconfig.json", "bunfig.toml", "packages/markdown-editor/LICENSE"]) {
         write(join(source, file), "");
     }
     write(join(source, "scripts/release-role-entry.ts"), "console.log('release fixture');\n");
     writePackage(source, {
         name: "release-fixture",
-        dependencies: { "prod-main": "*", "@scope/runtime": "*", notes: "*", "@opentui/core": "*" },
+        dependencies: { "prod-main": "*", "@scope/runtime": "*", "@corvines/markdown-editor": "*", "@opentui/core": "*" },
         devDependencies: { "root-dev": "*" },
     });
     writePackage(workspace, {
-        name: "notes",
+        name: "@corvines/markdown-editor",
         dependencies: { "prod-main": "*", "@scope/runtime": "*" },
         optionalDependencies: { "optional-keep": "*", "optional-missing": "*" },
         peerDependencies: { "peer-keep": "*", "peer-missing": "*" },
@@ -81,8 +81,7 @@ function fixture(root: string, layout: Layout): { source: string; release: strin
             "peer-transitive": "*",
         },
     });
-    link(workspace, join(modules, "notes"));
-    writePackage(join(source, "packages", "markdown-editor"), { name: "@corvines/markdown-editor" });
+    link(workspace, join(modules, "@corvines/markdown-editor"));
 
     const paths = new Map<string, string>();
     const packages: FixturePackage[] = [
@@ -187,7 +186,7 @@ for (const layout of ["hoisted", "isolated"] as const) {
             expect(readFileSync(resolution("nested-keep"), "utf8")).toBe("nested-keep@1.0.0");
             expect(readFileSync(packageFile("root-shared"), "utf8")).toContain("root-shared");
             expect(readFileSync(packageFile("root-transitive"), "utf8")).toContain("root-transitive");
-            expect(realpathSync(join(modules, "notes"))).toBe(realpathSync(join(release, "packages/notes")));
+            expect(realpathSync(join(modules, "@corvines/markdown-editor"))).toBe(realpathSync(join(release, "packages/markdown-editor")));
         } finally {
             rmSync(scratch, { recursive: true, force: true });
         }

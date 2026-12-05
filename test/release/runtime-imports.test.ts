@@ -132,8 +132,8 @@ test("relative import checks cover each entry and reject paths outside the runti
 });
 
 for (const layout of [
-    { name: "npm", builder: "scripts/build-npm-package.ts", excludeDesktop: false, packages: ["arc", "notes"] },
-    { name: "release", builder: "src/release/assemble.ts", excludeDesktop: true, packages: ["arc", "markdown-editor", "notes"] },
+    { name: "npm", builder: "scripts/build-npm-package.ts", excludeDesktop: false, packages: ["arc"] },
+    { name: "release", builder: "src/release/assemble.ts", excludeDesktop: true, packages: ["arc", "markdown-editor"] },
 ]) {
     test(`@core ${layout.name} runtime contains its relative import closure`, () => {
         const root = mkdtempSync(join(tmpdir(), `vera-${layout.name}-imports-`));

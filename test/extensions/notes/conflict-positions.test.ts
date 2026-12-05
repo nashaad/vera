@@ -1,14 +1,8 @@
 import { expect, test } from "bun:test";
-import { ConflictBuffer } from "../../../extensions/notes/browser/conflict-buffer.ts";
 import { merge3 } from "../../../extensions/notes/core/merge3.ts";
 
 function expectClean(base: string, mine: string, head: string, expected: string): void {
-    const buffer = new ConflictBuffer();
-    const result = buffer.prepare(base, mine, head);
-    buffer.replace(result.conflicts);
-    expect(result.text).toBe(expected);
-    expect(result.conflicts).toHaveLength(0);
-    expect(buffer.project(result.text)).toBe(expected);
+    expect(merge3(base, mine, head)).toMatchObject({ ok: true, text: expected, conflicts: [] });
 }
 
 test("@core applies a remote edit to a moved paragraph after repeated lines", () => {
@@ -19,13 +13,8 @@ test("@core protects a local replacement when the remote position is ambiguous",
     const base = "same\nsame\nA\nB\n";
     const mine = "same\nsame\nX\nA\n";
     const head = "same\nsame\nA edited\nB\n";
-    const buffer = new ConflictBuffer();
-    const result = buffer.prepare(base, mine, head);
-    buffer.replace(result.conflicts);
-    expect(result.text).toBe(mine);
-    expect(buffer.list(result.text)).toHaveLength(1);
-    expect(buffer.list(result.text)[0]).toMatchObject({ from: 0, mine, kept: head });
-    expect(buffer.project(result.text)).toBe(head);
+    const result = merge3(base, mine, head);
+    expect(result).toMatchObject({ ok: true, text: head, conflicts: [{ mine: mine.trimEnd(), kept: head.trimEnd() }] });
 });
 
 test("@core merges a local replacement before an identified remote edit", () => {
@@ -65,11 +54,4 @@ test("@core keeps an insertion immediately before an edited paragraph outside th
         text: "Start\nAdded\nTarget head ^id\nEnd\n",
         conflicts: [{ at: 2, id: "id", mine: "Target mine ^id", kept: "Target head ^id" }],
     });
-    const buffer = new ConflictBuffer();
-    const result = buffer.prepare(base, mine, head);
-    buffer.replace(result.conflicts);
-    expect(result.text).toBe(mine);
-    expect(buffer.list(result.text)).toHaveLength(1);
-    expect(buffer.list(result.text)[0]!.mine).toBe("Target mine ^id\n");
-    expect(buffer.project(result.text)).toBe("Start\nAdded\nTarget head ^id\nEnd\n");
 });
