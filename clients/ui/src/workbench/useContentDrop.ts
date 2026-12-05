@@ -1,12 +1,8 @@
 import { useCallback } from "react";
 
 import { useRouter } from "../pages/router.tsx";
-import { CORE_CONTAINERS } from "../registry/core.ts";
 import { contentDropIntent, type ContentDropDestination, type ContentMove } from "./content-drop.ts";
-import { moveToCenter, moveToSide } from "./content-moves.ts";
-import { useWorkbench } from "./context.tsx";
 import { useDropTarget, type DragPayload, type DropTarget } from "./drag.tsx";
-import { rightPaneAllowed } from "./state.ts";
 
 interface ContentDropActions {
     readonly decide: (payload: DragPayload) => ContentMove | undefined;
@@ -15,28 +11,14 @@ interface ContentDropActions {
 
 export function useContentDropActions(destination: ContentDropDestination, visible: boolean): ContentDropActions {
     const router = useRouter();
-    const { layout } = useWorkbench();
     const decide = useCallback((payload: DragPayload): ContentMove | undefined => {
-        const current = router.getWorkbench();
-        if (current.layout !== router.workbench.layout) return undefined;
-        const source = payload.kind === "tab" ? current.layout.tabs.find((tab) => tab.id === payload.id) : undefined;
-        if (payload.kind === "tab" && source?.container !== payload.container) return undefined;
-        const candidate = payload.kind === "center" ? moveToSide(current, layout)
-            : payload.kind === "tab" ? moveToCenter(current, layout, payload.id)
-                : undefined;
-        const right = layout.locations.rightPane;
-        const browserShown = right.visible && rightPaneAllowed(current) && right.activeTab?.container.id === CORE_CONTAINERS.browser;
-        return contentDropIntent(payload, {
-            destination,
-            visible,
-            browserShown,
-            candidate,
-            accepted: candidate !== undefined && router.canMoveContent(candidate),
-        });
-    }, [destination, visible, router, layout]);
+        if (payload.kind !== "item") return undefined;
+        const area = destination === "center" ? "center" : "rightPane";
+        return contentDropIntent(payload, { destination, visible, accepted: router.canDropItem(payload, area) });
+    }, [destination, visible, router]);
     const move = useCallback((payload: DragPayload): void => {
         const action = decide(payload);
-        if (action !== undefined) router.moveContent(action);
+        if (action !== undefined) router.dropItem({ type: action.itemType, id: action.id }, action.area);
     }, [decide, router]);
     return { decide, move };
 }

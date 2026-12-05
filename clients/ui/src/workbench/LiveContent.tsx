@@ -2,20 +2,27 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 
 import { sessionRouteOf } from "../chat/route.ts";
 import { chatTabs } from "../chat/store.ts";
-import type { PaneTab } from "../layout/model.ts";
+import { CONTENT_AREAS, type PaneTab } from "../layout/model.ts";
+import type { ResolvedContainer } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND, pagePathOfKind } from "../pagepane/kinds.ts";
 import { pageTabs, usePageTabPath } from "../pagepane/store.ts";
 import { pageAt } from "../browser/address.ts";
+import { visibleBrowserTab } from "../browser/visibility.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { currentRoute } from "../pages/routes.ts";
+import { MainPage } from "../pages/MainPage.tsx";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { useRouter } from "../pages/router.tsx";
 import { SessionPage } from "../pages/SessionPage.tsx";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { PageFrame } from "../views/PageFrame.tsx";
+import { keepPageShowing, showKeptPage } from "../views/page-show.ts";
 import { contentElementId } from "./content-id.ts";
+import { itemRoute } from "./item-registry.ts";
+import { PaneContextScopeContext } from "./pane-context.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
-import { isMovableContent } from "./state.ts";
 import { useDrag, type DropTarget } from "./drag.tsx";
+import { ViewStack } from "./ViewStack.tsx";
 import { PaneTabContext, usePublishTabTitle } from "./tab-context.tsx";
 
 interface Box {
@@ -42,6 +49,7 @@ interface LiveContentProps {
     readonly rightFrame?: HTMLElement | null;
     readonly centerDrop?: DropTarget;
     readonly rightDrop?: DropTarget;
+    readonly platform: string;
 }
 
 function boxOf(root: DOMRect, target: HTMLElement | null): Box | undefined {
@@ -109,6 +117,7 @@ function useBoxes(root: HTMLElement | null, center: HTMLElement | null, rightPan
 
 interface LiveItem {
     readonly tab: PaneTab;
+    readonly container: ResolvedContainer;
     readonly placement: "center" | "rightPane";
     readonly visible: boolean;
 }
@@ -123,29 +132,33 @@ function boxStyle(box: Box | undefined): CSSProperties | undefined {
     return box === undefined ? undefined : { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
-export function LiveContent({ root, center, rightPane, rightVisible, titlebar = null, rightFrame = null, centerDrop, rightDrop }: LiveContentProps) {
+export function LiveContent({ root, center, rightPane, rightVisible, titlebar = null, rightFrame = null, centerDrop, rightDrop, platform }: LiveContentProps) {
     const router = useRouter();
     const { layout } = useWorkbench();
     const shown = useIsShown("rightPane");
     const boxes = useBoxes(root, center, rightPane, titlebar, rightFrame);
     const current = currentRoute(router.workbench.router);
-    const centerTab = router.workbench.layout.center;
-    const right = layout.locations.rightPane;
-    const { payload } = useDrag();
+    const centerPane = router.workbench.layout.panes.center;
+    const centerTab = centerPane.tabs.find((tab) => tab.id === centerPane.active);
+    const right = layout.panes.rightPane;
+    const { payload, sourceArea } = useDrag();
     const centerVisible = boxes.center !== undefined && boxes.center.width > 0 && boxes.center.height > 0;
     const rightBodyVisible = shown && rightVisible && boxes.rightPane !== undefined && boxes.rightPane.width > 0 && boxes.rightPane.height > 0
         && right.activeTab?.container.id !== CORE_CONTAINERS.browser;
-    const shieldCenter = centerVisible && payload?.kind === "tab" && isMovableContent(payload.container);
-    const shieldRight = rightBodyVisible && payload?.kind === "center";
+    const shieldCenter = centerVisible && payload?.kind === "item" && sourceArea !== "center"
+        && layout.panes.center.activeTab?.container.id !== CORE_CONTAINERS.browser;
+    const shieldRight = rightBodyVisible && payload?.kind === "item" && sourceArea !== "rightPane";
     const rightTarget = right.activeTab?.container.id === CORE_CONTAINERS.browser ? boxes.rightHeader : boxes.rightTarget;
+    const browserTab = visibleBrowserTab(layout, shown && rightVisible);
     const items: LiveItem[] = [];
-    if (centerTab !== undefined && isMovableContent(centerTab.container)) {
-        items.push({ tab: centerTab, placement: "center", visible: true });
-    }
-    if (shown) {
-        for (const tab of right.tabs) {
-            if (!isMovableContent(tab.container.id)) continue;
-            items.push({ tab: { id: tab.id, container: tab.container.id }, placement: "rightPane", visible: rightVisible && tab.id === right.activeTab?.id });
+    for (const area of CONTENT_AREAS) {
+        const pane = layout.panes[area];
+        const stored = router.workbench.layout.panes[area];
+        for (const resolved of pane.tabs) {
+            const tab = stored.tabs.find((candidate) => candidate.id === resolved.id);
+            if (tab === undefined) continue;
+            items.push({ tab, container: resolved.container, placement: area,
+                visible: resolved.id === pane.activeTab?.id && (area === "center" || (shown && rightVisible)) });
         }
     }
 
@@ -153,7 +166,9 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
     const order = useRef<string[]>([]);
     order.current = [...order.current.filter((id) => byId.has(id)), ...items.map((item) => item.tab.id).filter((id) => !order.current.includes(id))];
     const primary = useRef<string | undefined>(undefined);
-    if (centerTab?.container === CORE_CONTAINERS.chat && current.kind === "session") primary.current = centerTab.id;
+    const focusedTab = router.workbench.focus === undefined ? undefined : byId.get(router.workbench.focus.tab)?.tab;
+    if (focusedTab?.container === CORE_CONTAINERS.chat) primary.current = focusedTab.id;
+    else if (centerTab?.container === CORE_CONTAINERS.chat && current.kind === "session") primary.current = centerTab.id;
     else if (primary.current !== undefined && !byId.has(primary.current)) primary.current = undefined;
 
     const nodes = useRef(new Map<string, HTMLDivElement>());
@@ -211,18 +226,25 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
                 if (item === undefined) return null;
                 const box = boxes[item.placement];
                 const visible = item.visible && box !== undefined;
+                const placeholder = visible && item.tab.container === CORE_CONTAINERS.browser && item.tab.id !== browserTab;
                 return (
                     <div key={id} id={contentElementId(id)} ref={(node) => { if (node === null) nodes.current.delete(id); else nodes.current.set(id, node); }}
                         className="live-content" data-live-content={id} data-placement={item.placement}
-                        data-tab-body={item.placement === "rightPane" ? id : undefined}
-                        data-container-body={item.placement === "rightPane" ? item.tab.container : undefined}
-                        data-view={item.placement === "rightPane" ? item.tab.container : undefined}
+                        data-tab-body={id}
+                        data-container-body={item.tab.container}
+                        data-view={item.tab.container}
                         tabIndex={-1} hidden={!visible} style={boxStyle(box)}>
                         <PaneTabContext.Provider value={id}>
                             {item.tab.container === CORE_CONTAINERS.chat
                                 ? <SessionContent tab={item.tab} primary={primary.current === id} center={item.placement === "center"} visible={visible} />
-                                : <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />}
+                                : item.tab.container === GENERIC_PAGE_KIND || pagePathOfKind(item.tab.container) !== undefined
+                                    ? <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />
+                                    : item.tab.container === ROUTE_PANE_KIND || item.tab.container === SETTINGS_PANE_KIND
+                                        ? item.tab.route === undefined ? null : <MainPage route={item.tab.route} platform={platform} standaloneTask visible={visible} />
+                                        : <ViewStack container={item.container} tab={id} active={visible && !placeholder} />}
                         </PaneTabContext.Provider>
+                        {placeholder ? <button type="button" className="view-empty" data-browser-placeholder={id}
+                            onClick={() => router.dispatchLayout({ type: "activateTab", tab: id })}>Select Browser tab</button> : null}
                     </div>
                 );
             })}
@@ -248,19 +270,23 @@ function SessionContent({ tab, primary, center, visible }: { readonly tab: PaneT
     const { getWorkbench } = router;
     useLayoutEffect(() => () => {
         const layout = getWorkbench().layout;
-        if (layout.center?.id === tab.id || layout.tabs.some((candidate) => candidate.id === tab.id)) return;
+        if (CONTENT_AREAS.some((area) => layout.panes[area].tabs.some((candidate) => candidate.id === tab.id))) return;
         chatTabs.drop([tab.id]);
     }, [tab.id, getWorkbench]);
     useLayoutEffect(() => {
-        if (!center || route.kind !== "session" || entry !== undefined) return;
+        if (entry !== undefined) return;
         const layout = getWorkbench().layout;
-        if (layout.center?.id !== tab.id) return;
-        const placed = new Set(layout.tabs.map((candidate) => candidate.id));
-        placed.add(tab.id);
-        chatTabs.addCenter(tab.id, {
-            kind: "session", agentId: route.agentId, title: route.title,
-            folder: route.workspace, chat: route.chat === true,
-        }, placed);
+        const area = CONTENT_AREAS.find((candidate) => layout.panes[candidate].tabs.some((item) => item.id === tab.id));
+        if (area === undefined) return;
+        const saved = tab.session;
+        const legacy = center && layout.panes.center.active === tab.id && route.kind === "session" ? route : undefined;
+        if (saved === undefined && legacy === undefined) return;
+        const seed = saved !== undefined
+            ? { ...saved, folder: saved.folder, ...(saved.kind === "help" ? { helpConfirmed: true as const } : {}) }
+            : { kind: "session" as const, agentId: legacy!.agentId, title: legacy!.title, folder: legacy!.workspace, chat: legacy!.chat === true };
+        const placed = new Set(CONTENT_AREAS.flatMap((candidate) => layout.panes[candidate].tabs.map((item) => item.id)));
+        if (area === "center") chatTabs.addCenter(tab.id, seed, placed);
+        else chatTabs.add(tab.id, seed);
     }, [tab.id, center, route, entry, entries, getWorkbench]);
     if (entry === undefined) return null;
     const session = sessionRouteOf(entry);
@@ -271,19 +297,38 @@ function SessionContent({ tab, primary, center, visible }: { readonly tab: PaneT
 
 function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly center: boolean; readonly visible: boolean }) {
     const { annex } = usePageLinks();
-    const route = currentRoute(useRouter().workbench.router);
+    const workbench = useRouter().workbench;
+    const route = currentRoute(workbench.router);
     const stored = usePageTabPath(tab.id);
-    const initial = center && route.kind === "extension" ? route.path : undefined;
+    const initial = center && workbench.layout.panes.center.active === tab.id && route.kind === "extension" ? route.path : undefined;
     const kindPath = pagePathOfKind(tab.container);
     const shown = stored ?? initial ?? kindPath;
     const page = shown === undefined ? undefined : pageAt(shown, annex?.pages ?? []);
     const path = kindPath ?? page?.path ?? shown?.replace(/[?#].*$/, "");
     const generic = tab.container === GENERIC_PAGE_KIND;
     const title = shown === undefined ? undefined : page?.label ?? (generic ? shown : undefined);
+    const previous = useRef({ visible, path, type: tab.item?.type, id: tab.item?.id, focus: workbench.focus });
     usePublishTabTitle(title);
     useLayoutEffect(() => {
         if (stored === undefined && initial !== undefined) pageTabs.show(tab.id, initial);
     }, [tab.id, stored, initial]);
+    useEffect(() => {
+        if (!visible || path === undefined || tab.item === undefined) return;
+        const target = itemRoute(tab.item.type, tab.item.id);
+        if (target?.kind !== "annexItem" || target.path !== path) return;
+        return keepPageShowing(path, target.query, tab.id);
+    }, [visible, path, tab.id, tab.item?.type, tab.item?.id]);
+    useEffect(() => {
+        const before = previous.current;
+        const focus = workbench.focus;
+        previous.current = { visible, path, type: tab.item?.type, id: tab.item?.id, focus };
+        if (!visible || !before.visible || path === undefined || path !== before.path
+            || tab.item?.type !== before.type || tab.item?.id !== before.id
+            || focus === before.focus || focus?.tab !== tab.id || focus.item !== true) return;
+        showKeptPage(path, tab.id);
+    }, [visible, path, tab.id, tab.item?.type, tab.item?.id, workbench.focus]);
     if (path === undefined) return null;
-    return <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} />;
+    return <PaneContextScopeContext.Provider value={{ tab: tab.id, view: tab.container }}>
+        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} />
+    </PaneContextScopeContext.Provider>;
 }

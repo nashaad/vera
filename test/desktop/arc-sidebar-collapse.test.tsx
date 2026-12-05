@@ -42,7 +42,7 @@ function Shell({ source }: { readonly source: ArcSavedFilterSource }) {
     const [formOpen, setFormOpen] = useState(true);
     if (!loaded) return null;
     return <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden, openMenu: () => {} }}>
-        <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
+        <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
             dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={{ connection: { phase: "starting" } } as ViewEnvironment}>
                 <SidebarNav savedFilterSource={source} />

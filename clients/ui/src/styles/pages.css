@@ -154,6 +154,26 @@
 
 /* work */
 
+.cut-short {
+    margin-bottom: calc(var(--vera-space) * 4);
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-lg);
+}
+
+.cut-short-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.cut-short-head h2 { margin: 0; font-size: var(--vera-font-size); font-weight: 500; }
+.cut-short-list { max-height: calc(var(--vera-space) * 32); overflow-y: auto; }
+.cut-short-row { display: flex; width: 100%; padding: var(--vera-space) 0; color: var(--vera-text); font: inherit; text-align: left; background: transparent; border: 0; cursor: pointer; }
+.cut-short-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cut-short-row span:last-child { color: var(--vera-text-dim); margin-left: calc(var(--vera-space) * 2); }
+.cut-short-row:focus-visible { outline: thin solid var(--vera-focus); }
+
 .section-title {
     margin: calc(var(--vera-space) * 6.5) 0 calc(var(--vera-space) * 3);
     color: var(--vera-text);

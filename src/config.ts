@@ -365,6 +365,7 @@ export interface VeraConfig {
     readonly log_max_age_days?: number;
     /** Whole days an idle session's scratch directory is kept. Absent means four days. */
     readonly scratch_max_age_days?: number;
+    readonly cut_short_max_age_days?: number;
     /** Source families this user has allowed to start delivery turns. */
     readonly inbox?: VeraInboxConfig;
 }
@@ -1586,6 +1587,10 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
             ),
         );
     }
+    const cutShortDays = parsePositiveWholeCount(config.cut_short_max_age_days);
+    if (config.cut_short_max_age_days !== undefined && cutShortDays === undefined) {
+        return configProblem("cut_short_max_age_days", expectedValue("a whole number of days, 1 or more", config.cut_short_max_age_days));
+    }
     const scratchMaxAgeDays = parsePositiveWholeCount(config.scratch_max_age_days);
     if (config.scratch_max_age_days !== undefined && scratchMaxAgeDays === undefined) {
         return configProblem(
@@ -1721,6 +1726,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         ...(logMaxAgeDays === undefined
             ? {}
             : { log_max_age_days: logMaxAgeDays }),
+        ...(cutShortDays === undefined ? {} : { cut_short_max_age_days: cutShortDays }),
         ...(scratchMaxAgeDays === undefined
             ? {}
             : { scratch_max_age_days: scratchMaxAgeDays }),

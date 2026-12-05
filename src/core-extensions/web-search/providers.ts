@@ -1,4 +1,6 @@
-import type { VeraSearchProvider, VeraSearchResult } from "../../sdk/extensions.ts";
+import type { VeraSearchProvider, VeraSearchProviderInfo, VeraSearchResult } from "../../sdk/extensions.ts";
+import type { JsonValue } from "../../sdk/hooks.ts";
+import type { SearchKeySource } from "./store.ts";
 
 export type SearchResult = VeraSearchResult;
 export type SearchFetch = (input: URL, init: RequestInit) => Promise<Response>;
@@ -13,6 +15,31 @@ export function builtInProviders(fetcher: SearchFetch = (input, init) => fetch(i
         { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY",
             search: ({ query, count, key, signal }) => searchBuiltIn("exa", query, count, key, signal, fetcher) },
     ];
+}
+
+// A host that predates the key source omits it; the client then shows saved keys and asks for an env key it cannot see.
+export interface SearchProviderInfo extends VeraSearchProviderInfo {
+    readonly keySource?: SearchKeySource;
+}
+
+const KEY_SOURCES: readonly SearchKeySource[] = ["saved", "environment", "missing", "none"];
+
+/** The host's `providers` answer, read by every client that configures search. */
+export function parseProviderInfo(value: JsonValue): readonly SearchProviderInfo[] {
+    if (!Array.isArray(value)) throw new Error("The host returned an invalid search provider list.");
+    return value.flatMap((entry): SearchProviderInfo[] => {
+        if (entry === null || typeof entry !== "object") return [];
+        const { id, label, requiresKey, keyEnv, keySource } = entry as Record<string, unknown>;
+        if (typeof id !== "string" || typeof label !== "string" || typeof requiresKey !== "boolean") return [];
+        const source = KEY_SOURCES.find((candidate) => candidate === keySource);
+        return [{
+            id,
+            label,
+            requiresKey,
+            ...(typeof keyEnv === "string" ? { keyEnv } : {}),
+            ...(source === undefined ? {} : { keySource: source }),
+        }];
+    });
 }
 
 type BuiltIn = typeof BUILT_IN_PROVIDERS[number];

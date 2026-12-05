@@ -34,7 +34,7 @@ export function sessionPlace(workspace: string, chat: boolean): Pick<SessionRout
     return workspace.length > 0 ? { workspace } : {};
 }
 
-// A page an extension declared with its own pane, shown in the main area from the sidebar.
+// A page an extension declared with its own pane.
 export interface ExtensionRoute {
     readonly kind: "extension";
     // The page's annex path, such as /x/<extension>/<page>.

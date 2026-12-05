@@ -589,7 +589,7 @@ Declare it in the manifest:
     "capabilities": ["requests.handle"],
     "contributes": {
         "pages": [
-            { "id": "loot", "label": "Loot", "server": "page-server.ts", "browser": "page.ts" }
+            { "id": "loot", "label": "Loot", "server": "page-server.ts", "browser": "page.ts", "preferred_area": "center" }
         ]
     }
 }
@@ -601,15 +601,24 @@ The page appears in the annex sidebar under its label, at
 The address stays the same across host restarts, so a link you send out
 keeps working.
 
-Add `"pane": true` to a page's entry to give it a place of its own in the
-desktop. The window lists it by its label as a sidebar entry and a right pane
-kind, with up to three tabs. Links to the page in a reply or tool notice open
-in that pane, reusing a tab that already shows the same address. A page without a
-pane opens in a generic framed page tab in the right pane, including when its
-address is typed in the Browser address field. These generic page tabs are
-temporary and are not restored from the saved layout. Open in your browser opens
-it in the system browser. If the right pane cannot take another page, Vera shows
-a notice instead.
+Add `"pane": true` to a page's entry to give it a tab kind of its own in the
+desktop. The window lists it by its label as a sidebar entry and a content tab
+kind, with up to three tabs across the window. A page without a pane opens in a
+generic framed page tab, including when its address is typed in the Browser
+address field. A person can move either kind of tab between the center and right
+pane. Generic page tabs are temporary and are not restored from the saved
+layout. Open in your browser opens the page in the system browser.
+
+A page may declare `"preferred_area": "center"` or `"rightPane"`, whether or
+not it has its own pane. An invalid value is rejected. When the sidebar, a page
+link or an `openPage` request opens a page, a matching open tab is focused where
+it is. Otherwise, the desktop uses the person's last explicit cross-pane move
+of that page kind, then the call's `preferredArea`, then the manifest's
+`preferred_area`, then the right pane. The preference is for the extension and
+page ID, not a query. If the chosen pane cannot accept a new tab, the other pane
+is tried. If neither can accept it, the request fails. Reset Layout clears the
+saved page preferences. The tile and New tab launcher still create a new tab in
+the pane where they are used.
 
 Pages can use the shell's `--vera-*` CSS variables to follow the desktop's
 chosen or previewed theme and Appearance settings without a page API. Outside
@@ -710,14 +719,13 @@ export function mount(root, context) {
 ```
 
 The provider can return `{label, text}`, `undefined`, or a promise of either.
-It runs when the user chooses `Add to context` for the active, visible right
-pane. The label and text together must fit 64 KiB. Returning `undefined` adds
-nothing. A failed, invalid, oversized or late result is not attached; the
-window can report the reason. Pass `undefined` to unregister the provider.
-`offerDraft(text)` appends text to the main conversation's draft, or New Chat
-when no main conversation is open. It does not send a message. Offers from
-pages outside the active visible right pane are ignored. These APIs do not
-send to a composer when the page is open outside the desktop right pane.
+It runs when the user chooses `Add to context` for the active, visible page in
+either content pane. The label and text together must fit 64 KiB. Returning
+`undefined` adds nothing. A failed, invalid, oversized or late result is not
+attached; the window can report the reason. Pass `undefined` to unregister the
+provider. `offerDraft(text)` appends text to the conversation in the other pane,
+or New Chat when there is no conversation there. It does not send a message.
+Offers from pages that are not active and visible are ignored.
 
 To save a file, call `context.desktop.saveFile(suggestedName, prepare)` directly
 from a user click. The desktop opens a native save dialog first. If the user
@@ -738,25 +746,32 @@ button.addEventListener("click", () => {
 });
 ```
 
-`subscribeDraftAvailability(listener)` immediately reports whether the page is
-in the active right pane and a conversation or New Chat composer is already
-open. It reports changes as the page or composer becomes available or
+`subscribeDraftAvailability(listener)` immediately reports whether the active
+page has a conversation or New Chat composer available in the other content
+pane. It reports changes as the page or composer becomes available or
 unavailable, and returns an unsubscribe function. This read-only signal lets a
 page hide draft controls when a draft cannot be added without opening New Chat.
 It does not change `offerDraft` behavior; availability can change before an
 offer is handled.
 
-`await context.desktop.openPage({ extensionId, pageId, query })` opens a
-listed extension page in a right-pane tab, leaving this page open. The optional
-query is a string-to-string object with up to 32 entries, keys up to 128 UTF-8
-bytes, values up to 4096 UTF-8 bytes, and 8192 encoded bytes in total. It
-returns `false` when the page is unavailable, the query is invalid, the tab
-limit would close an existing tab, or the desktop does not answer. It waits for
-the desktop connection if necessary, then returns `true` when the page opens or
-an existing tab for that page is reused with the new query. It does not navigate
-the requesting tab. An older desktop without this API does not answer; update
-and restart the desktop to use it.
+`await context.desktop.openPage({ extensionId, pageId, query, preferredArea })`
+opens a listed extension page, or reuses an existing tab for that page in either
+content pane. `preferredArea` is optional and accepts `"center"` or `"rightPane"`;
+the placement order above applies. The optional query is a string-to-string object
+with up to 32 entries, keys up to 128 UTF-8 bytes, values up to 4096 UTF-8
+bytes, and 8192 encoded bytes in total. It returns `false` when the page is
+unavailable, the query or area is invalid, neither pane has room, or the desktop
+does not answer. It waits for the desktop connection if necessary, then returns
+`true` when the page opens or an existing tab is reused with the new query. An
+older desktop without this API does not answer; update and restart the desktop
+to use it.
 The discovery and Notes request handlers also require a host that has them.
+
+For an item type registered with the desktop, a page can call
+`context.desktop.startItemDrag(event, { type, id })` from the item's native
+`dragstart` handler. It returns `false` when the drag cannot start. Call
+`context.desktop.endItemDrag(event)` from the matching `dragend` handler. Dropping a
+registered item opens or moves its tab in the target content pane.
 
 `context.desktop.setCloseTabHandler(handler)` lets a page that keeps its own
 tabs answer Close Tab (Cmd+W, or Ctrl+W on other platforms) while the page has
@@ -926,7 +941,7 @@ Notes host, not the editor.
 
 A tool can return a notice that the transcript shows under its run, even when
 the run is collapsed. Give the notice a `link` and the desktop draws a card
-with the page's icon and your title, which opens the page in the right pane
+with the page's icon and your title, which opens the page in a content pane
 when you click it. The text of the notice is still what the
 terminal shows. The `link` and the notice never reach the model.
 

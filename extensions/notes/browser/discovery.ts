@@ -10,6 +10,7 @@ import { moveRequest, pickMove, type MoveSubject } from "./discovery-move.ts";
 import { DiscoveryParts } from "./discovery-parts.ts";
 import { renameInline } from "./discovery-rename.ts";
 import { Tree } from "./discovery-tree.ts";
+import type { NoteDragDesktop } from "./note-drag.ts";
 import {
     connectionError, PAGE_SIZE, ROOT_TITLE,
     type Entry, type FolderRecord, type FolderStep, type Pin, type Row, type SavedSearch,
@@ -75,7 +76,7 @@ export class Discovery {
     private ticket = 0;
     private stopped = false;
 
-    constructor(private readonly api: NotesApi, private readonly actions: DiscoveryActions, layout: HTMLElement) {
+    constructor(private readonly api: NotesApi, private readonly actions: DiscoveryActions, layout: HTMLElement, private readonly desktop: NoteDragDesktop) {
         this.element.className = "notes-discovery";
         this.element.id = "notes-discovery";
         this.parts = new DiscoveryParts(layout, this.element);
@@ -102,7 +103,7 @@ export class Discovery {
             open: (row, newTab) => void this.openItem(row, newTab),
             menu: (row, node) => this.menu(row, node, "list"),
             page: (step, pressed) => void this.turn(step, pressed),
-        });
+        }, this.desktop);
         for (const [value, label] of Object.entries(sortLabels)) {
             if (value !== "relevance") this.sort.add(Object.assign(document.createElement("option"), { value, textContent: label }));
         }
@@ -129,7 +130,7 @@ export class Discovery {
             menu: (row, node) => this.menu(row, node, "tree"),
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
             error: error => this.actions.error(error),
-        });
+        }, this.desktop);
         this.body.className = "notes-branchbody";
         this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 45, 18, 65), this.list.element);
         this.element.append(head, this.body, this.list.paging);
@@ -296,7 +297,7 @@ export class Discovery {
             intro: value => void this.api.library("intro", { folder, value }).catch((error: unknown) => this.actions.error(connectionError(error))),
             open: row => void this.openItem(row),
             move: () => this.move({ id: folder, title: this.chain.at(-1)?.title ?? "", kind: "folder", parent: this.chain.at(-2)?.id ?? "" }),
-        });
+        }, this.desktop);
         return page;
     }
 

@@ -1,6 +1,7 @@
 import { LOCATION_TITLES, LOCATIONS, type LocationId } from "../layout/model.ts";
 import { findContainer, findView, type ResolvedLayout } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { LAYOUT_COMMANDS } from "./layout-commands.ts";
 
@@ -15,6 +16,10 @@ export type MenuEntry =
         readonly disabled?: boolean;
         // A right-hand note, such as a setting's current value.
         readonly hint?: string;
+        // Longer wording a pointer can reveal without widening the menu.
+        readonly title?: string;
+        // The same wording for assistive technology when a tooltip is not enough.
+        readonly description?: string;
         readonly swatch?: string;
     };
 
@@ -54,7 +59,7 @@ export function viewMenu(layout: ResolvedLayout, viewId: string): readonly MenuE
     if (container.views.length > 1) {
         entries.push(item("Move to New Container", LAYOUT_COMMANDS.viewMoveTo, { view: view.id, location: container.location }));
     }
-    const targets = layout.containers.filter((other) => other.shown && other.id !== container.id && other.id !== GENERIC_PAGE_KIND);
+    const targets = layout.containers.filter((other) => other.shown && other.id !== container.id && other.id !== GENERIC_PAGE_KIND && other.id !== ROUTE_PANE_KIND && other.id !== SETTINGS_PANE_KIND);
     if (targets.length > 0) entries.push(SEPARATOR);
     for (const target of targets) {
         entries.push(item(
@@ -89,11 +94,11 @@ export function containerMenu(layout: ResolvedLayout, containerId: string): read
 export const MOVE_TAB_TO_CENTER = "content.moveToCenter";
 export const MOVE_TAB_TO_SIDE = "content.moveToSide";
 
-export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, moveToCenter?: boolean): readonly MenuEntry[] {
-    const tab = layout.locations.rightPane.tabs.find((candidate) => candidate.id === tabId);
+export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, moveToCenter?: boolean, area: "center" | "rightPane" = "rightPane"): readonly MenuEntry[] {
+    const tab = layout.panes[area].tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) return [];
     const move = moveToCenter === undefined ? [] : [item("Move to center", MOVE_TAB_TO_CENTER, { tab: tab.id }, { disabled: !moveToCenter }), SEPARATOR];
-    if (tab.container.id === GENERIC_PAGE_KIND) return [...move, item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id })];
+    if (tab.container.id === GENERIC_PAGE_KIND || tab.route !== undefined) return [...move, item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id })];
     return [
         ...move,
         item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id }),
@@ -104,7 +109,7 @@ export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, m
 
 // The menu on a switcher's empty area: every container placed there. A check means the container is shown.
 export function switcherMenu(layout: ResolvedLayout, location: LocationId): readonly MenuEntry[] {
-    return layout.locations[location].all.filter((container) => container.id !== GENERIC_PAGE_KIND).map((container) => item(
+    return layout.locations[location].all.filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND).map((container) => item(
         container.title,
         container.shown ? LAYOUT_COMMANDS.containerHide : LAYOUT_COMMANDS.containerShow,
         { container: container.id },

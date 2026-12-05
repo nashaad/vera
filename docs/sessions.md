@@ -225,6 +225,18 @@ from the desktop moves those files into the folder. One host owns the home's
 runtime directory at a time. Replacing that host preserves conversation
 identity; **Reconnect host** (Ctrl+P) returns to the same conversation.
 
+## Find a session that was cut short
+
+Open **Cut short** on the desktop Work page or TUI Home, or run `vera cut-short`.
+The command shows the session name beside its ID when available.
+Use `vera cut-short --json` for session IDs, causes and timestamps. Nothing
+restarts automatically. Open a session to continue it when you are ready.
+Opening it or starting a new turn clears its row. **Dismiss all** on Work
+clears the whole list without changing any transcript.
+
+Vera keeps the last three days by default. Set `cut_short_max_age_days` to a
+positive whole number in the home config to change the limit.
+
 `VERA_HOME` relocates the whole home for tests and development. There is no
 separate runtime-directory selector or daily profile flag. See
 [Vera's home directory](config-reference.md) and

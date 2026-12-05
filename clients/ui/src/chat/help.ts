@@ -1,3 +1,4 @@
+import type { ContentAreaId } from "../layout/model.ts";
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { setPendingAgent } from "../session/pendingAgent.ts";
@@ -9,8 +10,8 @@ const CREATE_FAILED = "Vera could not start a Help chat.";
 
 // Every press opens a new chat on the Help agent in a new Chat tab, so one chat never carries another's questions.
 // `host` is read again once the chat exists, because the layout can change while the host answers.
-export async function startHelpChat(bridge: DesktopBridge, host: () => ChatTabHost): Promise<void> {
-    if (!hasRoomForChatTab(host())) {
+export async function startHelpChat(bridge: DesktopBridge, host: () => ChatTabHost, area: ContentAreaId = "rightPane"): Promise<void> {
+    if (!hasRoomForChatTab(host(), area)) {
         showToast(CHAT_TABS_FULL, "danger");
         return;
     }
@@ -32,6 +33,6 @@ export async function startHelpChat(bridge: DesktopBridge, host: () => ChatTabHo
         title: HELP_TITLE,
         folder: result.workspace,
         chat: true,
-    });
+    }, area);
     if (tab === undefined) showToast(CHAT_TABS_FULL, "danger");
 }

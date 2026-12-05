@@ -17,5 +17,7 @@ function answer(store: AssignmentStore, task: AssignmentTask): AssignmentTaskRep
             return { kind: "edit", result: store.edit(editOf(task.change)) };
         case "assign-all":
             return { kind: "assign-all", result: store.assignAll(task.provider, task.model) };
+        case "extension-config":
+            return { kind: "extension-config", result: store.readExtensionConfig(task.id) };
     }
 }

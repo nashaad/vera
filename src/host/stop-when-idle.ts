@@ -152,6 +152,7 @@ export class StopWhenIdle implements StopWhenIdleControl {
     private readonly recordedThisWait = new Set<string>();
     private readonly offeredWrapUpThisWait = new Set<string>();
     private waitGeneration = 0;
+    private cutsInFlight = 0;
     private checks: Promise<void> = Promise.resolve();
     private holdChange: Promise<void> = Promise.resolve();
 
@@ -226,6 +227,15 @@ export class StopWhenIdle implements StopWhenIdleControl {
     // Halts each waited session once, then clears the halt. Queued prompts are dropped
     // with a "Not started" line; the active turn ends. The wait itself stays open.
     async cutWait(requester?: HostRequester): Promise<CutStopWaitResult> {
+        this.cutsInFlight++;
+        try {
+            return await this.applyCut(requester);
+        } finally {
+            this.cutsInFlight--;
+        }
+    }
+
+    private async applyCut(requester?: HostRequester): Promise<CutStopWaitResult> {
         if (this.finished || this.pending === undefined) {
             return {
                 status: "refused",
@@ -398,7 +408,8 @@ export class StopWhenIdle implements StopWhenIdleControl {
     }
 
     private async finish(): Promise<void> {
-        if (this.finished) return;
+        // A worker can become idle before its cut acknowledgment or ledger append settles.
+        if (this.finished || this.cutsInFlight > 0) return;
         const problem = this.prepareStop();
         if (problem !== undefined) {
             await this.abandon(problem);

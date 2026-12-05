@@ -53,7 +53,8 @@ test("@core the saved workbench restores its actual center without changing star
         const store = new LayoutStore(layoutPath(home));
         const session = { kind: "session", agentId: "crow-1", title: "Crow" } as const;
         const saveCenter = (path: string) => {
-            const layout = { ...defaultLayout(), center: { id: "tab.1", container: pageKindId(path) }, tabSeq: 1 };
+            const base = defaultLayout();
+            const layout = { ...base, panes: { ...base.panes, center: { tabs: [{ id: "tab.1", container: pageKindId(path) }], active: "tab.1" } }, tabSeq: 1 };
             expect(store.save(forSave(layout, () => false))).toBe(true);
             return initialWorkbenchState(new LayoutStore(layoutPath(home)).load(), session);
         };

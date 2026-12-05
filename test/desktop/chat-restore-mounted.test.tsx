@@ -12,7 +12,6 @@ import { openChatTab } from "../../clients/ui/src/chat/open.ts";
 import { chatTabs, type ChatSeed } from "../../clients/ui/src/chat/store.ts";
 import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
 import { RouterProvider, useRouter, type Router } from "../../clients/ui/src/pages/router.tsx";
-import { SESSION_ROUTE_STORAGE_KEY, serializeSessionRoute } from "../../clients/ui/src/pages/routes.ts";
 import type { DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import { setPendingAgent } from "../../clients/ui/src/session/pendingAgent.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
@@ -60,6 +59,10 @@ async function fixture(run: (f: {
         watchSession: (pane: string, agent: string) => watches.push(`watch ${pane} ${agent}`),
         unwatchSession: (pane: string) => watches.push(`unwatch ${pane}`),
         sendSession: (pane: string, text: string) => sent.push({ pane, text }),
+        readNewSessionAgents: async () => ({ agents: [], errors: [] }),
+        readLastSessionDirectory: async () => undefined,
+        loadDefaultPair: async () => undefined,
+        hostCapabilities: async () => ({ capabilities: [] }),
         reportComposerDraft: () => {},
     } });
     const environment = { connection: { phase: "attached", sessionRows: [] }, refreshSessions: () => {}, listAgents: async () => ({}) } as unknown as ViewEnvironment;
@@ -73,13 +76,13 @@ async function fixture(run: (f: {
         const workbench: WorkbenchApi = { layout: controller.layout, dispatch: controller.dispatch, run: controller.run, hidden: unavailable, openMenu: () => {} };
         api = workbench;
         return <WorkbenchContext.Provider value={workbench}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+            <RouterProvider commands={controller.commands} loaded={controller.loaded}
                 workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
                 dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
                 <ViewEnvContext.Provider value={environment}>
                     <DragProvider>
                         <LiveContent root={window.document.body as unknown as HTMLElement} center={window.document.body as unknown as HTMLElement}
-                            rightPane={window.document.body as unknown as HTMLElement} rightVisible />
+                            rightPane={window.document.body as unknown as HTMLElement} rightVisible platform="darwin" />
                         <Observe /><ChatSync />
                     </DragProvider>
                 </ViewEnvContext.Provider>
@@ -120,15 +123,14 @@ async function fixture(run: (f: {
 test("@core a moved session survives a renderer reload and owns its existing composer", async () => {
     await fixture(async ({ window, router, emit, watches, flush, reload, disk }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const tab = router().workbench.layout.center!.id;
+        const tab = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab }));
         await flush();
-        expect(disk()?.tabs.find((item) => item.id === tab)?.session).toEqual({ kind: "session", agentId: "crow-a", title: "crow-a", chat: true });
-        window.sessionStorage.setItem(SESSION_ROUTE_STORAGE_KEY, serializeSessionRoute(session("crow-a"))!);
+        expect(disk()?.panes.rightPane.tabs.find((item) => item.id === tab)?.session).toEqual({ kind: "session", agentId: "crow-a", title: "crow-a", chat: true });
         const beforeReload = watches.length;
         await reload();
         expect(router().route).toEqual({ kind: "home" });
-        expect(router().workbench.layout.center).toBeUndefined();
+        expect(router().workbench.layout.panes.center.tabs.find((item) => item.id === router().workbench.layout.panes.center.active)?.container).toBe("core.route");
         const entry = chatTabs.get(tab)!;
         expect(entry.agentId).toBe("crow-a");
         expect(entry.pane).toBe("chat:0");
@@ -144,7 +146,7 @@ test("@core a moved session survives a renderer reload and owns its existing com
         const before = watches.slice();
         await act(async () => router().navigate(session("crow-a")));
         expect(window.document.activeElement as unknown).toBe(composer);
-        expect(window.document.querySelectorAll(".composer-input")).toHaveLength(1);
+        expect(window.document.querySelectorAll(".chat-view .composer-input")).toHaveLength(1);
         expect(chatTabs.snapshot().size).toBe(1);
         expect(watches).toEqual(before);
         await act(async () => emit({ type: "session_closed", pane: entry.pane, agentId: "crow-a", reason: "Session not found" }));
@@ -159,7 +161,7 @@ test("@core Help is saved only after its matching agent selection and reloads", 
         await act(async () => { tab = open({ kind: "help", agentId: "crow-help", title: "Help", folder: undefined, chat: true }); });
         expect(tab).toBeDefined();
         await flush();
-        expect(disk()?.tabs.some((item) => item.id === tab)).toBe(false);
+        expect(disk()?.panes.rightPane.tabs.some((item) => item.id === tab)).toBe(false);
         const pane = chatTabs.get(tab!)!.pane;
         await act(async () => emit({ type: "session_frame", pane, agentId: "crow-help", text: '{"type":"attached"}' }));
         const request = sent.map((item) => ({ ...item, message: JSON.parse(item.text) }))
@@ -168,7 +170,7 @@ test("@core Help is saved only after its matching agent selection and reloads", 
         expect(typeof request!.message.requestId).toBe("string");
         await act(async () => emit({ type: "session_frame", pane, agentId: "crow-help", text: JSON.stringify({ type: "agent_selected", requestId: request!.message.requestId, name: "help" }) }));
         await flush();
-        expect(disk()?.tabs.find((item) => item.id === tab)?.session).toEqual({ kind: "help", agentId: "crow-help", title: "Help", chat: true });
+        expect(disk()?.panes.rightPane.tabs.find((item) => item.id === tab)?.session).toEqual({ kind: "help", agentId: "crow-help", title: "Help", chat: true });
         await reload();
         expect(chatTabs.get(tab!)?.agentId).toBe("crow-help");
         expect(window.document.querySelector(`[data-live-content="${tab}"] .composer-input`)).not.toBeNull();

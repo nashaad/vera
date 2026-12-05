@@ -11,6 +11,7 @@ import type {
     VeraAnnexPageApi,
     VeraAnnexPageModule,
     VeraAnnexRouteHandler,
+    VeraPageArea,
 } from "../sdk/annex-pages.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import { markdownBlocks } from "./markdown-blocks.ts";
@@ -25,6 +26,7 @@ export interface ExtensionPageSummary {
     readonly label: string;
     readonly href: string;
     readonly pane?: true;
+    readonly preferredArea?: VeraPageArea;
 }
 
 interface LoadedPage {
@@ -189,6 +191,7 @@ async function loadPages(
                     label: contribution.label,
                     href: `/x/${encodeURIComponent(extensionId)}/${contribution.id}`,
                     ...(contribution.pane === true ? { pane: true as const } : {}),
+                    ...(contribution.preferred_area === undefined ? {} : { preferredArea: contribution.preferred_area }),
                 },
                 ...(contribution.editor_for === undefined ? {} : { editorFor: contribution.editor_for }),
                 browserPath,

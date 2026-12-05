@@ -937,6 +937,7 @@ export class AgentRegistry {
                 imageAttachments.attachFile(path, signal, sourcePath),
             onRunStateChanged: () => this.notifyRosterChanged(),
             turnStartRefusal: () => this.blockRefusalFor(store.header.id),
+            onSessionUsed: () => { void this.options.forgetRestartRecords?.(store.header.id); },
             onSessionFactsChanged: (update) => {
                 const current = this.agents.get(store.header.id);
                 if (current?.agent === agent) {

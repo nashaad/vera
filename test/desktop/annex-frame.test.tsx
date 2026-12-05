@@ -12,7 +12,6 @@ test("@core Annex frame delegates clipboard write only", () => {
         <WorkbenchContext.Provider value={{} as WorkbenchApi}>
             <RouterProvider
                 commands={new CommandRegistry()}
-                layoutDispatch={() => {}}
                 loaded
                 workbench={initialWorkbenchState()}
                 restoredSessionId={undefined}

@@ -244,7 +244,7 @@ function pinnedTransport(): FetchTransport {
                 });
             }
             return new Response(
-                Readable.toWeb(response.body) as ReadableStream<Uint8Array>,
+                Readable.toWeb(response.body) as unknown as ReadableStream<Uint8Array>,
                 { status: response.statusCode, headers },
             );
         },

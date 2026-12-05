@@ -15,7 +15,7 @@ import { CenterContentTitle } from "../../clients/ui/src/workbench/ContentContro
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 import { DragProvider } from "../../clients/ui/src/workbench/drag.tsx";
 import { LiveContent } from "../../clients/ui/src/workbench/LiveContent.tsx";
-import { LocationPane } from "../../clients/ui/src/workbench/LocationPane.tsx";
+import { ContentPane } from "../../clients/ui/src/workbench/ContentPane.tsx";
 import { useContentDropTarget } from "../../clients/ui/src/workbench/useContentDrop.ts";
 
 interface Transfer {
@@ -75,16 +75,16 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
             <div data-content-drop-region="center" data-trial-banner {...centerDrop.props}>Banner</div>
             <main ref={setCenter} />
             {controller.layout.locations.rightPane.visible
-                ? <LocationPane location="rightPane" bodyRef={setRightBody} paneRef={setRightFrame} contentDrop={rightDrop} /> : null}
+                ? <ContentPane area="rightPane" bodyRef={setRightBody} paneRef={setRightFrame} contentDrop={rightDrop} /> : null}
             <LiveContent root={rootNode as unknown as HTMLElement} center={center} rightPane={rightBody} rightVisible
-                titlebar={titlebar} rightFrame={rightFrame} centerDrop={centerDrop} rightDrop={rightDrop} />
+                titlebar={titlebar} rightFrame={rightFrame} centerDrop={centerDrop} rightDrop={rightDrop} platform="darwin" />
         </>;
     }
     function Harness() {
         controller = useLayout(hidden, kinds);
         const workbench: WorkbenchApi = { layout: controller.layout, dispatch: controller.dispatch, run: controller.run, hidden, openMenu: () => {} };
         return <WorkbenchContext.Provider value={workbench}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+            <RouterProvider commands={controller.commands} loaded={controller.loaded}
                 workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
                 dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
                 <ViewEnvContext.Provider value={environment}><DragProvider><Contents /></DragProvider></ViewEnvContext.Provider>
@@ -155,7 +155,7 @@ async function openPage(f: Fixture, right: string): Promise<string> {
         f.router().navigate({ kind: "extension", path: "/usage", title: "Usage" });
     });
     await f.setBounds();
-    return f.router().workbench.layout.center!.id;
+    return f.router().workbench.layout.panes.center.active!;
 }
 
 test("@core one full-pane outline shares header and body drops in both directions", async () => {
@@ -165,20 +165,22 @@ test("@core one full-pane outline shares header and body drops in both direction
         const rightNode = f.node('[data-live-content="right-page"]');
         const data = await f.begin(".titlebar-title");
         const outline = f.node('[data-content-drop-outline="rightPane"]');
-        expect(f.window.document.querySelectorAll("[data-drop]").length).toBe(1);
+        expect(f.window.document.querySelectorAll("[data-content-drop-outline]").length).toBe(1);
         expect(outline.getAttribute("data-drop")).toBe("available");
         expect([outline.style.left, outline.style.top, outline.style.width, outline.style.height]).toEqual(["640px", "0px", "300px", "550px"]);
         expect(f.node(".pane-top").getAttribute("data-content-drop-active")).toBe("true");
         expect(f.node(".titlebar").hasAttribute("data-content-drop-active")).toBe(false);
         expect(f.node('[data-content-shield="rightPane"]').hasAttribute("data-drop")).toBe(false);
         expect((await f.event('[data-switcher="rightPane"]', "dragover", data)).defaultPrevented).toBe(true);
+        expect(outline.getAttribute("data-drop")).toBe("available");
+        expect((await f.event(".pane-top", "dragover", data)).defaultPrevented).toBe(true);
         expect(outline.getAttribute("data-drop")).toBe("over");
         await f.event(".pane-top", "dragleave", data, f.node('[data-content-shield="rightPane"]'));
         expect(outline.getAttribute("data-drop")).toBe("over");
         expect((await f.event('[data-content-shield="rightPane"]', "dragover", data)).defaultPrevented).toBe(true);
         await f.event('[data-content-shield="rightPane"]', "drop", data);
-        expect(f.router().workbench.layout.center?.id).toBe("right-page");
-        expect(f.router().workbench.layout.locations.rightPane.active).toBe(center);
+        expect(f.router().workbench.layout.panes.center.active).toBe("right-page");
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe(center);
         expect(f.node(`[data-live-content="${center}"]`)).toBe(centerNode);
         expect(f.node('[data-live-content="right-page"]')).toBe(rightNode);
         expect(f.window.document.querySelector("[data-content-drop-outline]")).toBeNull();
@@ -186,10 +188,10 @@ test("@core one full-pane outline shares header and body drops in both direction
 
         const back = await f.begin(`[data-tab="${center}"]`);
         const centerOutline = f.node('[data-content-drop-outline="center"]');
-        expect(f.window.document.querySelectorAll("[data-drop]").length).toBe(1);
+        expect(f.window.document.querySelectorAll("[data-content-drop-outline]").length).toBe(1);
         expect([centerOutline.style.left, centerOutline.style.top, centerOutline.style.width, centerOutline.style.height]).toEqual(["20px", "0px", "600px", "550px"]);
         expect(f.node(".titlebar").getAttribute("data-content-drop-active")).toBe("true");
-        expect(f.node('[data-location="rightPane"]').querySelector("[data-drop]")).toBeNull();
+        expect(f.node(".pane-top").hasAttribute("data-content-drop-active")).toBe(false);
         expect((await f.event(".titlebar", "dragover", back)).defaultPrevented).toBe(true);
         expect(centerOutline.getAttribute("data-drop")).toBe("over");
         await f.event(".titlebar", "dragleave", back, f.node("[data-trial-banner]"));
@@ -199,29 +201,29 @@ test("@core one full-pane outline shares header and body drops in both direction
         expect(centerOutline.getAttribute("data-drop")).toBe("over");
         expect((await f.event('[data-content-shield="center"]', "dragover", back)).defaultPrevented).toBe(true);
         await f.event('[data-content-shield="center"]', "drop", back);
-        expect(f.router().workbench.layout.center?.id).toBe(center);
-        expect(f.router().workbench.layout.locations.rightPane.active).toBe("right-page");
+        expect(f.router().workbench.layout.panes.center.active).toBe(center);
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe("right-page");
         expect(f.node(`[data-live-content="${center}"]`)).toBe(centerNode);
         expect(f.node('[data-live-content="right-page"]')).toBe(rightNode);
         expect(f.node(".titlebar").hasAttribute("data-content-drop-active")).toBe(false);
 
         const headerRight = await f.begin(".titlebar-title");
         const rightOutline = f.node('[data-content-drop-outline="rightPane"]');
-        expect(f.window.document.querySelectorAll("[data-drop]").length).toBe(1);
+        expect(f.window.document.querySelectorAll("[data-content-drop-outline]").length).toBe(1);
         expect((await f.event(".pane-top", "dragover", headerRight)).defaultPrevented).toBe(true);
         expect(rightOutline.getAttribute("data-drop")).toBe("over");
         await f.event(".pane-top", "drop", headerRight);
-        expect(f.router().workbench.layout.center?.id).toBe("right-page");
-        expect(f.router().workbench.layout.locations.rightPane.active).toBe(center);
+        expect(f.router().workbench.layout.panes.center.active).toBe("right-page");
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe(center);
 
         const headerCenter = await f.begin(`[data-tab="${center}"]`);
         const restoredCenterOutline = f.node('[data-content-drop-outline="center"]');
-        expect(f.window.document.querySelectorAll("[data-drop]").length).toBe(1);
+        expect(f.window.document.querySelectorAll("[data-content-drop-outline]").length).toBe(1);
         expect((await f.event(".titlebar", "dragover", headerCenter)).defaultPrevented).toBe(true);
         expect(restoredCenterOutline.getAttribute("data-drop")).toBe("over");
         await f.event(".titlebar", "drop", headerCenter);
-        expect(f.router().workbench.layout.center?.id).toBe(center);
-        expect(f.router().workbench.layout.locations.rightPane.active).toBe("right-page");
+        expect(f.router().workbench.layout.panes.center.active).toBe(center);
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe("right-page");
         expect(f.node(`[data-live-content="${center}"]`)).toBe(centerNode);
         expect(f.node('[data-live-content="right-page"]')).toBe(rightNode);
     });
@@ -260,18 +262,19 @@ test("@core browser keeps a header-only content target and no body shield", asyn
         const center = await openPage(f, "core.browser");
         const data = await f.begin(".titlebar-title");
         const outline = f.node('[data-content-drop-outline="rightPane"]');
-        expect(f.window.document.querySelectorAll("[data-drop]").length).toBe(1);
+        expect(f.window.document.querySelectorAll("[data-content-drop-outline]").length).toBe(1);
         expect([outline.style.left, outline.style.top, outline.style.width, outline.style.height]).toEqual(["640px", "0px", "300px", "50px"]);
         expect(f.window.document.querySelector('[data-content-shield="rightPane"]')).toBeNull();
-        expect((await f.event('[data-location="rightPane"] .location-body', "dragover", data)).defaultPrevented).toBe(false);
+        expect((await f.event('[data-location="rightPane"] .location-body', "dragover", data)).defaultPrevented).toBe(true);
         expect((await f.event(".pane-top", "dragover", data)).defaultPrevented).toBe(true);
         expect(outline.getAttribute("data-drop")).toBe("over");
         await f.event(".pane-top", "drop", data);
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === center)).toBe(true);
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "right-page")).toBe(true);
-        const browser = await f.begin('[data-tab="right-page"]');
-        expect(f.window.document.querySelector('[data-content-drop-outline="center"]')).toBeNull();
-        expect(f.node(".titlebar").hasAttribute("data-content-drop-active")).toBe(false);
-        expect((await f.event(".titlebar", "dragover", browser)).defaultPrevented).toBe(false);
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe(center);
+        expect(f.router().workbench.layout.panes.center.active).toBe("right-page");
+        const browser = await f.begin(".titlebar-title");
+        expect((await f.event(".pane-top", "dragover", browser)).defaultPrevented).toBe(true);
+        await f.event(".pane-top", "drop", browser);
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe("right-page");
+        expect(f.router().workbench.layout.panes.center.active).toBe(center);
     });
 });

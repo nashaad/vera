@@ -24,12 +24,14 @@ export interface MainPageProps {
     readonly route: Route;
     readonly platform: string;
     readonly renderContent?: boolean;
+    readonly standaloneTask?: boolean;
+    readonly visible?: boolean;
 }
 
-export function MainPage({ route, platform, renderContent = true }: MainPageProps) {
+export function MainPage({ route, platform, renderContent = true, standaloneTask = false, visible = true }: MainPageProps) {
     useTrackFinished();
     const owner = useSyncExternalStore(subscribeDraftCaptureOwner, draftCaptureOwner);
-    const ownerVisible = route.kind === "home" && (owner === undefined || route.folder === owner.folder);
+    const ownerVisible = visible && route.kind === "home" && (owner === undefined || route.folder === owner.folder);
     const previousHome = useRef<HomeRoute | undefined>(undefined);
     if (route.kind === "home" && ownerVisible) previousHome.current = route;
     const draftRoute = owner?.draftRoute ?? previousHome.current;
@@ -37,18 +39,18 @@ export function MainPage({ route, platform, renderContent = true }: MainPageProp
     const folder = owner === undefined ? draftRoute?.folder : owner.folder;
     return <>
         {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
-        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} />}
+        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active={visible} draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} standaloneTask={standaloneTask} />}
     </>;
 }
 
-function OtherPage({ route, renderContent }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean }) {
+function OtherPage({ route, renderContent, standaloneTask }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean; readonly standaloneTask: boolean }) {
     const { navigate } = useRouter();
     switch (route.kind) {
         case "arcTasks":
         case "arcTask":
         case "arcTodos":
         case "arcProjects":
-            return <DesktopArc route={route} />;
+            return <DesktopArc route={route} standaloneTask={standaloneTask} />;
         case "work":
             return <WorkPage />;
         case "session":
@@ -72,7 +74,7 @@ function OtherPage({ route, renderContent }: { readonly route: Exclude<Route, { 
     }
 }
 
-function DesktopArc({ route }: { route: Route }) {
+function DesktopArc({ route, standaloneTask }: { route: Route; standaloneTask: boolean }) {
     const { navigate, commands, canBack } = useRouter();
     const previous = useRef<Route>({ kind: "arcTasks" });
     if (route.kind !== "arcTask") previous.current = route;
@@ -101,11 +103,13 @@ function DesktopArc({ route }: { route: Route }) {
         wasViewing.current = viewing;
     }, [viewing]);
     return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
+        {viewing && standaloneTask ? <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} /> : <>
         <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
             <ArcShellPage key={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} />
         </div>
         {viewing && <ArcRecordSheet title="Task" close={() => canBack ? commands.execute(NAVIGATION_COMMANDS.back) : list()}>
             <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} />
         </ArcRecordSheet>}
+        </>}
     </TaskScopeContext.Provider></CatalogNavigation.Provider>;
 }

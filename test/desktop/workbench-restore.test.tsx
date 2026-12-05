@@ -33,7 +33,7 @@ test("@core the real layout controller restores a durable center before the stor
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const session = { kind: "session", agentId: "crow-1", title: "Crow" } as const;
     browser.sessionStorage.setItem(SESSION_ROUTE_STORAGE_KEY, serializeSessionRoute(session)!);
-    const saved = { ...defaultLayout(), center: { id: "tab.9", container: pageKindId("/usage") }, tabSeq: 9 };
+    const saved = { ...defaultLayout(), panes: { center: { tabs: [{ id: "tab.9", container: pageKindId("/usage") }], active: "tab.9" }, rightPane: { tabs: [] } }, tabSeq: 9 };
     const writes: unknown[] = [];
     Object.defineProperty(browser, "veraDesktop", { configurable: true, value: {
         loadLayout: async () => saved,
@@ -49,7 +49,7 @@ test("@core the real layout controller restores a durable center before the stor
     }
     function Fixture() {
         controller = useLayout(unavailable);
-        return <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+        return <RouterProvider commands={controller.commands} loaded={controller.loaded}
             workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
             dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
             <Observe />
@@ -64,7 +64,7 @@ test("@core the real layout controller restores a durable center before the stor
         await Promise.resolve();
     });
     expect(controller?.loaded).toBe(true);
-    expect(controller?.workbench.layout.center).toEqual(saved.center);
+    expect(controller?.workbench.layout.panes.center).toEqual(saved.panes.center);
     expect(route).toEqual({ kind: "extension", path: "/usage", title: "/usage" });
     expect(browser.sessionStorage.getItem(SESSION_ROUTE_STORAGE_KEY)).toBeNull();
     expect(writes).toEqual([]);

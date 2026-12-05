@@ -1,6 +1,6 @@
 import { isComment, isEpic, isEpicProgress, isEvent, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
 import type {
-    ArcEpicSummary, ArcProjectSummary, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     CursorPageOptions, Task, TaskInput, TaskListOptions, TodoInput,
 } from "../../packages/arc/src/types.ts";
 import type {
@@ -88,6 +88,7 @@ export interface ArcHostClient {
     projectProgress(refs: ArcOperationParams["project_progress"]["refs"]): Promise<HostArcOperationResults["project_progress"]>;
     epicProgress(refs: ArcOperationParams["epic_progress"]["refs"]): Promise<HostArcOperationResults["epic_progress"]>;
     importArc(sourcePath: string): Promise<ImportResult>;
+    exportArc(destinationPath: string): Promise<ArcExportResult>;
     setPlace(place: string): Promise<void>;
 }
 
@@ -131,8 +132,12 @@ export async function requestArcOperation<N extends ArcHostOperationName>(
         const requestId = crypto.randomUUID();
         const operation = `arc_${name}`;
         await connection.send({ ...params, type: operation, request_id: requestId });
-        const timeout = name === "import" ? options.importTimeoutMs ?? 120_000 : options.responseTimeoutMs ?? 10_000;
-        const response = record(await connection.receiveWithin(timeout, "Host arc response deadline exceeded"));
+        const fileOperation = name === "import" || name === "export";
+        const silenceMs = fileOperation ? options.importTimeoutMs : options.responseTimeoutMs ?? 10_000;
+        const received = silenceMs === undefined
+            ? connection.receive()
+            : connection.receiveWithin(silenceMs, "Host arc response deadline exceeded");
+        const response = record(await received);
         if (response?.request_id !== requestId || response.operation !== operation) throw new ArcProtocolError("Invalid arc response identity");
         if (response.type === "arc_failed" && isFailureCode(response.code) && isReason(response.message)) {
             throw new ArcHostError(response.code, response.message);
@@ -206,6 +211,7 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         projectProgress: (refs) => request("project_progress", { refs }),
         epicProgress: (refs) => request("epic_progress", { refs }),
         importArc: (sourcePath) => request("import", { source_path: sourcePath }),
+        exportArc: (destinationPath) => request("export", { destination_path: destinationPath }),
         setPlace: async (place) => { await request("set_place", { place }); },
     };
 }
@@ -260,6 +266,11 @@ function isImportResult(value: unknown): value is ImportResult {
             && (counts.imported as number) >= 0 && (counts.skipped as number) >= 0
             && reasons !== undefined && Object.values(reasons).every((count) => Number.isSafeInteger(count) && (count as number) >= 0);
     });
+}
+
+function isArcExportResult(value: unknown): value is ArcExportResult {
+    const result = record(value);
+    return result !== undefined && ["projects", "tasks", "todos"].every((name) => Number.isSafeInteger(result[name]) && (result[name] as number) >= 0);
 }
 
 function isJson(value: unknown): boolean {
@@ -361,6 +372,7 @@ const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     count_projects: isGroupPage,
     project_progress: isProgress,
     import: isImportResult,
+    export: isArcExportResult,
     status: isStatus,
     set_place: isNull,
 };

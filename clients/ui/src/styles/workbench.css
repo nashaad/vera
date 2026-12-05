@@ -72,9 +72,11 @@
 }
 
 .main {
+    display: flex;
     flex: 1 1 0;
+    flex-direction: column;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
 }
 
 .location {
@@ -446,6 +448,18 @@
 .menu-hint {
     flex: 0 0 auto;
     color: var(--vera-text-disabled);
+}
+
+.menu-item-description {
+    position: absolute;
+    width: calc(var(--vera-space) * 0.25);
+    height: calc(var(--vera-space) * 0.25);
+    padding: 0;
+    margin: calc(var(--vera-space) * -0.25);
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .menu-separator {

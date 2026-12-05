@@ -1,5 +1,7 @@
 import {
     clampSize,
+    CONTENT_AREAS,
+    type ContentAreaId,
     defaultLayout,
     type LayoutState,
     type LocationId,
@@ -8,8 +10,10 @@ import {
     type PaneTab,
     type RegistrySnapshot,
 } from "./model.ts";
-import { canOpenTab, findContainer, findView, resolveLayout, type ResolvedLayout } from "./resolve.ts";
+import { findContainer, findView, resolveLayout, type ResolvedLayout } from "./resolve.ts";
+import { canOpenContent, moveContentTab } from "./content.ts";
 import { dropTabs, nextTabId } from "./tabs.ts";
+import { pageAreaKey } from "./page-areas.ts";
 import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
 
 export type ViewDestination =
@@ -25,13 +29,14 @@ export type LayoutAction =
     | { readonly type: "activateContainer"; readonly container: string }
     // Always opens a new tab, even when the container already has one. `tab` names it when the caller must know the id.
     // `background` adds the tab behind the shown one and leaves a hidden pane hidden; a pane showing no tab shows it.
-    | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean }
+    | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
     | { readonly type: "activateTab"; readonly tab: string }
     | { readonly type: "closeTab"; readonly tab: string }
-    // Closes the right pane's shown tab; a hidden pane or one with no tab is left alone.
-    | { readonly type: "closeActiveTab" }
+    // Closes the area's shown tab; a hidden right pane or one with no shown tab is left alone.
+    | { readonly type: "closeActiveTab"; readonly area?: ContentAreaId }
     // `index` counts the pane's other shown tabs.
     | { readonly type: "moveTab"; readonly tab: string; readonly index: number }
+    | { readonly type: "moveTabToPane"; readonly tab: string; readonly area: ContentAreaId; readonly exchange?: string; readonly index?: number }
     | { readonly type: "moveView"; readonly view: string; readonly to: ViewDestination }
     | {
         readonly type: "moveContainer";
@@ -63,19 +68,27 @@ export function reduceLayout(
         case "resizeLocation":
             return withLocation(state, action.location, { size: clampSize(action.location, action.size) });
         case "activateContainer":
-            return reveal(state, resolveLayout(state, registry), action.container);
+            return reveal(state, resolveLayout(state, registry), action.container, registry);
         case "openTab":
-            return openTab(state, registry, action.container, action.tab, action.background === true);
+            return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", action.pagePath);
         case "activateTab":
             return activateTab(state, registry, action.tab);
         case "closeTab":
             return dropTabs(state, (tab) => tab.id === action.tab);
         case "closeActiveTab": {
-            const { visible, active } = state.locations.rightPane;
-            return visible && active !== undefined ? dropTabs(state, (tab) => tab.id === active) : state;
+            const area = action.area ?? "rightPane";
+            if (area === "rightPane" && !state.locations.rightPane.visible) return state;
+            const active = resolveLayout(state, registry).panes[area].activeTab?.id;
+            return active === undefined ? state : dropTabs(state, (tab) => tab.id === active);
         }
         case "moveTab":
             return moveTab(state, registry, action.tab, action.index);
+        case "moveTabToPane": {
+            const from = CONTENT_AREAS.find((area) => state.panes[area].tabs.some((tab) => tab.id === action.tab));
+            return from === undefined ? state : moveContentTab(state, registry, from, action.area, action.tab, {
+                exchange: action.exchange, index: action.index,
+            });
+        }
         case "moveView":
             return moveView(state, registry, action.view, action.to);
         case "moveContainer":
@@ -95,7 +108,12 @@ export function reduceLayout(
         case "resetContainer":
             return resetContainer(state, registry, action.container);
         case "resetLayout":
-            return state.center === undefined ? defaultLayout() : { ...defaultLayout(), center: state.center, tabSeq: state.tabSeq };
+            return {
+                ...defaultLayout(),
+                panes: { center: state.panes.center, rightPane: { tabs: [] } },
+                recentTabs: state.recentTabs.filter((tab) => state.panes.center.tabs.some((candidate) => candidate.id === tab)),
+                tabSeq: state.tabSeq,
+            };
     }
 }
 
@@ -125,7 +143,7 @@ function withList(
 
 // Makes the container's location visible and the container its active one. In the right pane that
 // is its most recently active tab, or a new tab when it has none.
-function reveal(state: LayoutState, layout: ResolvedLayout, containerId: string): LayoutState {
+function reveal(state: LayoutState, layout: ResolvedLayout, containerId: string, registry: RegistrySnapshot): LayoutState {
     const container = findContainer(layout, containerId);
     if (container === undefined || !container.shown) return state;
     if (container.location !== "rightPane") {
@@ -133,40 +151,21 @@ function reveal(state: LayoutState, layout: ResolvedLayout, containerId: string)
     }
     const shown = new Set(layout.locations.rightPane.tabs.filter((tab) => tab.container.id === containerId).map((tab) => tab.id));
     const latest = state.recentTabs.find((id) => shown.has(id)) ?? [...shown][0];
-    if (latest !== undefined) return markActive(state, latest);
-    return addTab(state, layout, containerId, undefined);
+    if (latest !== undefined) return markActive(state, "rightPane", latest);
+    return openTab(state, registry, containerId, undefined, false, "rightPane");
 }
 
-// Makes the tab the pane's active one and the most recent, and shows the pane.
-function markActive(state: LayoutState, tabId: string): LayoutState {
-    const rightPane = state.locations.rightPane;
-    if (rightPane.visible && rightPane.active === tabId && state.recentTabs[0] === tabId) return state;
+function markActive(state: LayoutState, area: ContentAreaId, tabId: string): LayoutState {
+    const pane = state.panes[area];
+    if ((area !== "rightPane" || state.locations.rightPane.visible) && pane.active === tabId && state.recentTabs[0] === tabId) return state;
     return {
         ...state,
-        recentTabs: [tabId, ...state.recentTabs.filter((id) => id !== tabId)].slice(0, MAX_TABS),
-        locations: { ...state.locations, rightPane: { ...rightPane, visible: true, active: tabId } },
+        panes: { ...state.panes, [area]: { ...pane, active: tabId } },
+        recentTabs: [tabId, ...state.recentTabs.filter((id) => id !== tabId)].slice(0, MAX_TABS * 2),
+        locations: area === "rightPane"
+            ? { ...state.locations, rightPane: { ...state.locations.rightPane, visible: true } }
+            : state.locations,
     };
-}
-
-function addTab(
-    state: LayoutState,
-    layout: ResolvedLayout,
-    containerId: string,
-    requested: string | undefined,
-    background = false,
-): LayoutState {
-    if (!canOpenTab(layout, containerId)) return state;
-    if (requested !== undefined && (state.center?.id === requested || state.tabs.some((tab) => tab.id === requested))) return state;
-    const fresh = nextTabId(state);
-    const tab: PaneTab = { id: requested ?? fresh.id, container: containerId };
-    const added = {
-        ...state,
-        tabs: [...state.tabs, tab],
-        tabSeq: requested === undefined ? fresh.seq : state.tabSeq,
-    };
-    const rightPane = layout.locations.rightPane;
-    const showsNothing = rightPane.visible && rightPane.activeTab === undefined;
-    return background && !showsNothing ? added : markActive(added, tab.id);
 }
 
 function openTab(
@@ -175,24 +174,46 @@ function openTab(
     containerId: string,
     requested: string | undefined,
     background: boolean,
+    area: ContentAreaId,
+    pagePath?: string,
 ): LayoutState {
-    return addTab(state, resolveLayout(state, registry), containerId, requested, background);
+    if (!canOpenContent(state, registry, area, containerId)) return state;
+    if (requested !== undefined && CONTENT_AREAS.some((entry) => state.panes[entry].tabs.some((tab) => tab.id === requested))) return state;
+    const fresh = nextTabId(state);
+    const page = containerId === "page.generic" ? pageAreaKey(pagePath) : undefined;
+    const tab: PaneTab = { id: requested ?? fresh.id, container: containerId, ...(page === undefined ? {} : { pagePath: page }) };
+    const pane = state.panes[area];
+    const added: LayoutState = {
+        ...state,
+        panes: { ...state.panes, [area]: { ...pane, tabs: [...pane.tabs, tab] } },
+        tabSeq: requested === undefined ? fresh.seq : state.tabSeq,
+    };
+    const showsNothing = (area === "center" || state.locations.rightPane.visible) && pane.active === undefined;
+    return background && !showsNothing ? added : markActive(added, area, tab.id);
 }
 
 function activateTab(state: LayoutState, registry: RegistrySnapshot, tabId: string): LayoutState {
-    const shown = resolveLayout(state, registry).locations.rightPane.tabs;
-    return shown.some((tab) => tab.id === tabId) ? markActive(state, tabId) : state;
+    const area = CONTENT_AREAS.find((entry) => state.panes[entry].tabs.some((tab) => tab.id === tabId));
+    if (area === undefined) return state;
+    const tab = state.panes[area].tabs.find((entry) => entry.id === tabId)!;
+    const container = findContainer(resolveLayout(state, registry), tab.container);
+    return container?.shown && container.location === "rightPane" ? markActive(state, area, tabId) : state;
 }
 
 function moveTab(state: LayoutState, registry: RegistrySnapshot, tabId: string, index: number): LayoutState {
-    const moved = state.tabs.find((tab) => tab.id === tabId);
-    if (moved === undefined) return state;
-    const shown = resolveLayout(state, registry).locations.rightPane.tabs.filter((tab) => tab.id !== tabId);
-    const others = state.tabs.filter((tab) => tab.id !== tabId);
+    const area = CONTENT_AREAS.find((entry) => state.panes[entry].tabs.some((tab) => tab.id === tabId));
+    if (area === undefined) return state;
+    const pane = state.panes[area];
+    const layout = resolveLayout(state, registry);
+    const others = pane.tabs.filter((tab) => tab.id !== tabId);
+    const shown = others.filter((tab) => {
+        const container = findContainer(layout, tab.container);
+        return container?.shown && container.location === "rightPane";
+    });
     const order = insertAt(others.map((tab) => tab.id), shown.map((tab) => tab.id), tabId, index);
-    const byId = new Map(state.tabs.map((tab) => [tab.id, tab]));
+    const byId = new Map(pane.tabs.map((tab) => [tab.id, tab]));
     const tabs = order.map((id) => byId.get(id)!);
-    return tabs.every((tab, at) => tab === state.tabs[at]) ? state : { ...state, tabs };
+    return tabs.every((tab, at) => tab === pane.tabs[at]) ? state : { ...state, panes: { ...state.panes, [area]: { ...pane, tabs } } };
 }
 
 function without(list: readonly string[], id: string): readonly string[] {
@@ -272,7 +293,7 @@ function moveView(
         index = to.index;
     } else {
         if (from.generated && from.views.length === 1 && from.location === to.location) {
-            return reveal(state, layout, from.id);
+            return reveal(state, layout, from.id, registry);
         }
         targetId = freshContainerId(state, viewId);
         next = {
@@ -316,7 +337,7 @@ function moveView(
         hiddenViews: without(next.hiddenViews, viewId),
     };
     next = pruneGenerated(next);
-    return reveal(next, resolveLayout(next, registry), targetId);
+    return reveal(next, resolveLayout(next, registry), targetId, registry);
 }
 
 function moveContainer(
@@ -352,7 +373,7 @@ function moveContainer(
     }
     // A container that leaves the right pane has no tabs there.
     if (location !== "rightPane") next = dropTabs(next, (tab) => tab.container === containerId);
-    return reveal(next, resolveLayout(next, registry), containerId);
+    return reveal(next, resolveLayout(next, registry), containerId, registry);
 }
 
 function setViewHidden(state: LayoutState, registry: RegistrySnapshot, viewId: string, hidden: boolean): LayoutState {
@@ -361,7 +382,7 @@ function setViewHidden(state: LayoutState, registry: RegistrySnapshot, viewId: s
     const view = findView(resolveLayout(state, registry), viewId);
     if (view === undefined) return next;
     const shown = withList(next, "hiddenContainers", view.container, false);
-    return reveal(shown, resolveLayout(shown, registry), view.container);
+    return reveal(shown, resolveLayout(shown, registry), view.container, registry);
 }
 
 function setContainerHidden(
@@ -379,7 +400,7 @@ function setContainerHidden(
         const ids = new Set(container.views.map((view) => view.id));
         next = { ...next, hiddenViews: next.hiddenViews.filter((id) => !ids.has(id)) };
     }
-    return reveal(next, resolveLayout(next, registry), containerId);
+    return reveal(next, resolveLayout(next, registry), containerId, registry);
 }
 
 function resetView(state: LayoutState, registry: RegistrySnapshot, viewId: string): LayoutState {
@@ -398,7 +419,7 @@ function resetView(state: LayoutState, registry: RegistrySnapshot, viewId: strin
     if (home !== undefined && next.containerLocation[home.id] !== undefined && next.containerLocation[home.id] !== home.location) {
         return resetContainer(next, registry, home.id);
     }
-    return reveal(next, resolveLayout(next, registry), registered.container);
+    return reveal(next, resolveLayout(next, registry), registered.container, registry);
 }
 
 function resetContainer(state: LayoutState, registry: RegistrySnapshot, containerId: string): LayoutState {
@@ -416,7 +437,7 @@ function resetContainer(state: LayoutState, registry: RegistrySnapshot, containe
         containerOrder: dropFromContainerOrders(state.containerOrder, containerId),
     };
     const next = registered?.location === "rightPane" ? reset : dropTabs(reset, (tab) => tab.container === containerId);
-    return reveal(next, resolveLayout(next, registry), containerId);
+    return reveal(next, resolveLayout(next, registry), containerId, registry);
 }
 
 // A generated container lives only while some saved view points at it.

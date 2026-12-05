@@ -143,7 +143,7 @@ class NotesPage {
             rename: (id, title) => this.rename(id, title),
             error: error => this.showError(error),
             search: (query, options) => this.desktop.openSearch({ tab: "notes", query, options }),
-        }, layout);
+        }, layout, desktop);
         const column = document.createElement("div");
         column.className = "notes-editor-column";
         const strip = document.createElement("div");

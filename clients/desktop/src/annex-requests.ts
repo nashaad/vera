@@ -1,6 +1,7 @@
 import { ANNEX_BUILT_IN_PAGES } from "../../../src/annex/built-in-pages.ts";
 import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
 import { EXTENSION_PAGE_ID_PATTERN, isExtensionId } from "../../../src/extensions/extension-id.ts";
+import { isVeraPageArea } from "../../../src/sdk/annex-page-open.ts";
 import type { AnnexPage, AnnexPagesResult } from "../../ui/src/protocol/bridge.ts";
 
 const HOST_TIMEOUT_MS = 5_000;
@@ -70,12 +71,14 @@ export function parseExtensionPages(value: unknown): readonly AnnexPage[] | unde
         if (!isFields(entry) || typeof entry.label !== "string" || typeof entry.href !== "string" || typeof entry.extensionId !== "string" || typeof entry.pageId !== "string" || entry.pageId.length === 0 || entry.pageId.length > MAX_LABEL_CHARS || entry.extensionId.length === 0 || entry.extensionId.length > MAX_LABEL_CHARS) return undefined;
         if (!isExtensionId(entry.extensionId) || !EXTENSION_PAGE_ID_PATTERN.test(entry.pageId)) return undefined;
         if (entry.href !== `/x/${encodeURIComponent(entry.extensionId)}/${encodeURIComponent(entry.pageId)}`) return undefined;
+        if (entry.preferredArea !== undefined && !isVeraPageArea(entry.preferredArea)) return undefined;
         pages.push({
             label: entry.label.slice(0, MAX_LABEL_CHARS),
             path: entry.href,
             extensionId: entry.extensionId,
             pageId: entry.pageId,
             ...(entry.pane === true ? { pane: true as const } : {}),
+            ...(entry.preferredArea === undefined ? {} : { preferredArea: entry.preferredArea }),
         });
     }
     return pages;

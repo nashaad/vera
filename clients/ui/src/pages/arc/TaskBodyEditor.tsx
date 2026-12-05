@@ -4,6 +4,7 @@ import { ArcDocument } from "./ArcDocument.tsx";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ChevronRightIcon } from "../../components/Icons.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
+import { usePaneTab } from "../../workbench/tab-context.tsx";
 import { notifyArcDraft, registerArcDraft } from "./draft-guard.ts";
 import { beginTaskBodySave, createTaskBodyDraft, editTaskBody, failTaskBodySave, finishTaskBodySave, hasTaskBodyConflict, isTaskBodyDirty, receiveTaskBody, validTaskBodyVersion } from "./task-body-draft.ts";
 import type { TaskBodyDraft, TaskBodySnapshot } from "./task-body-draft.ts";
@@ -25,6 +26,7 @@ export interface TaskBodySaveResult {
 
 export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChange, onDraftChange, readOnlyView }: TaskBodyEditorProps) {
     const desktop = useArcDesktop();
+    const tab = usePaneTab();
     const [draft, setDraft] = useState(() => createTaskBodyDraft({ taskId, body, bodyVersion }));
     const current = useRef(draft);
     const input = useRef<TaskBodySnapshot>({ taskId, body, bodyVersion });
@@ -76,12 +78,13 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
     useEffect(() => {
         mounted.current = true;
         const release = registerArcDraft({
+            tab,
             isDirty: () => isTaskBodyDirty(current.current),
             isSaving: () => current.current.saving !== null,
             discard: () => update(createTaskBodyDraft(current.current.switchedTo ?? current.current.server)),
         });
         return () => { mounted.current = false; release(); };
-    }, []);
+    }, [tab]);
 
     async function save() {
         if (!onSave || input.current.taskId !== current.current.taskId) return;

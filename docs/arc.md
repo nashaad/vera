@@ -410,3 +410,29 @@ check the store before retrying.
 
 Each Vera home has its own Arc store. A trial home has a separate store and
 does not copy the daily home's Arc database or its store record.
+
+## Export and import an Arc store
+
+Run `vera arc export <file>` to write the store to one JSON Lines file. A
+relative path is resolved from the current directory. Vera writes a temporary
+file beside the destination and renames it when the export is complete. Export
+refuses to replace a file that is not an Arc export. The first line is a header
+with the format version, the schema version, the account and the place. Each
+later line is one row, as a JSON array of a table name and its columns.
+
+Run `vera arc import <file>` with an export file to restore or add it. The file
+type is read from its contents, not its name. Into an empty store, the import
+restores the store's account, place and records, so exporting the result again
+gives the same file. Into a store that has records, the import keeps the store's
+own account and place and adds every record as new, with new numbers. Each added
+task and todo gets a comment that names its source, such as
+`Imported 2026-12-04, was mbp-12.` Projects and epics with the same name as an
+existing one are joined. Saved filters and events that refer to a record missing
+from the file are skipped, as is a saved filter with the same name, filter and
+view as an existing one. A broken line anywhere in the file, or a file that is cut off,
+refuses the whole import with no partial changes.
+
+Importing the same file twice adds the records twice. The added events get new
+sequence numbers, so `vera arc wait` reports them as new events. IDs written
+inside titles, bodies and comments are not rewritten; they still name the source
+store's IDs.

@@ -1,5 +1,11 @@
 import { useRouter } from "../pages/router.tsx";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
+import { pageKindId } from "../pagepane/kinds.ts";
+import { pageFramePath } from "../pagepane/resolve-request.ts";
+import { pageTabs } from "../pagepane/store.ts";
+import { useWorkbench } from "../workbench/context.tsx";
+import type { ResolvedLayout } from "../layout/resolve.ts";
+import type { WorkbenchState } from "../workbench/state.ts";
 import { showToast } from "./toasts.ts";
 import { requestPageShow } from "../views/page-show.ts";
 import type { SearchTarget } from "./search-items.ts";
@@ -20,9 +26,33 @@ export function usePageListing(): PageListing {
     };
 }
 
+interface PendingPage {
+    readonly layout: ResolvedLayout;
+    readonly tab: string;
+}
+
+const pendingPages = new WeakMap<() => WorkbenchState, PendingPage>();
+
+function notesTabArea(state: WorkbenchState, tabId: string): "center" | "rightPane" | undefined {
+    for (const area of ["center", "rightPane"] as const) {
+        const tab = state.layout.panes[area].tabs.find((candidate) => candidate.id === tabId);
+        if (tab === undefined || tab.item !== undefined) continue;
+        const path = pageTabs.get(tab.id) ?? (tab.container === pageKindId(NOTES_PAGE) ? NOTES_PAGE : undefined);
+        if (path !== undefined && pageFramePath(path) === NOTES_PAGE) return area;
+    }
+    return undefined;
+}
+
+function activeNotesTab(state: WorkbenchState, tabId: string): boolean {
+    const area = notesTabArea(state, tabId);
+    return area !== undefined && state.layout.panes[area].active === tabId
+        && (area !== "rightPane" || state.layout.locations.rightPane.visible);
+}
+
 // Opens what a row names. A note opens the Notes page, then asks it to show the note once it listens.
 export function useSearchOpen(): (target: SearchTarget, label: string) => void {
-    const { navigate } = useRouter();
+    const { navigate, getWorkbench } = useRouter();
+    const { layout } = useWorkbench();
     const { annex, open } = usePageLinks();
     return (target, label) => {
         const pageAt = (path: string) => annex?.pages.find((page) => page.path === path);
@@ -46,9 +76,20 @@ export function useSearchOpen(): (target: SearchTarget, label: string) => void {
             case "note": {
                 const page = pageAt(NOTES_PAGE);
                 if (page === undefined) return;
-                open({ page, path: NOTES_PAGE });
-                void requestPageShow(NOTES_PAGE, { note: target.id }).then((shown) => {
-                    if (!shown) showToast("Notes did not open that note.", "danger");
+                const pending = pendingPages.get(getWorkbench);
+                const before = getWorkbench().layout;
+                const existing = new Set([...before.panes.center.tabs, ...before.panes.rightPane.tabs].map((candidate) => candidate.id));
+                const tab = pending?.layout === layout && activeNotesTab(getWorkbench(), pending.tab)
+                    ? pending.tab
+                    : open({ page, path: NOTES_PAGE });
+                if (tab === undefined) return;
+                if (!activeNotesTab(getWorkbench(), tab)) {
+                    if (!existing.has(tab)) pageTabs.drop([tab]);
+                    return;
+                }
+                pendingPages.set(getWorkbench, { layout, tab });
+                void requestPageShow(NOTES_PAGE, { note: target.id }, tab, undefined, () => notesTabArea(getWorkbench(), tab) !== undefined).then((shown) => {
+                    if (!shown && activeNotesTab(getWorkbench(), tab)) showToast("Notes did not open that note.", "danger");
                 });
                 return;
             }

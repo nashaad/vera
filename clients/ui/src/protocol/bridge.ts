@@ -1,4 +1,5 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
+import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
     ArtifactListResult,
@@ -37,6 +38,21 @@ import type {
     StoragePreviewed,
 } from "./storage.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../../shared/git-wire.ts";
+import type {
+    SearchProviderAction,
+    SearchProvidersResult,
+    SearchProviderVerifyResult,
+} from "./search-providers.ts";
+
+export type {
+    SearchProviderAction,
+    SearchProviderChoice,
+    SearchProviderKeySource,
+    SearchProviderRow,
+    SearchProvidersResult,
+    SearchProvidersState,
+    SearchProviderVerifyResult,
+} from "./search-providers.ts";
 
 export type { DesktopArcOperation } from "./arc-operations.ts";
 export type DesktopArcResult<N extends DesktopArcOperation> =
@@ -312,6 +328,7 @@ export interface AnnexPage {
     readonly about?: string;
     // True when the extension gave the page its own pane.
     readonly pane?: true;
+    readonly preferredArea?: VeraPageArea;
 }
 
 export interface AnnexPagesAnswer {
@@ -367,7 +384,16 @@ export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
 
+export interface CutShortRecord {
+    readonly session_id: string;
+    readonly cause: "stop" | "update" | "crash";
+    readonly at: string;
+}
+
 export interface DesktopBridge {
+    listCutShort(): Promise<readonly CutShortRecord[]>;
+    dismissAllCutShort(): Promise<boolean>;
+    reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
@@ -555,6 +581,12 @@ export interface DesktopBridge {
     saveFlags(patch: FlagPatch): Promise<DesktopFlags | undefined>;
     // Tells the shell which commands the window has taken out of its menus.
     reportHiddenCommands(ids: readonly string[]): void;
+    // The web search providers in fallback order with their key source, and the ones not connected yet.
+    readSearchProviders(): Promise<SearchProvidersResult>;
+    // Connects, removes, reorders, enables or disables a provider, or sets or removes its key. Answers the new list.
+    changeSearchProviders(action: SearchProviderAction): Promise<SearchProvidersResult>;
+    // Runs one small real search through the host, which can incur service charges. Answers how many results came back.
+    verifySearchProvider(id: string): Promise<SearchProviderVerifyResult>;
     getWindowShown(): boolean | undefined;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
 }

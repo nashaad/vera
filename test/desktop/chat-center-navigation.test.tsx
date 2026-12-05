@@ -10,7 +10,7 @@ import { defaultLayout } from "../../clients/ui/src/layout/model.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { RouterProvider, useRouter, type Router } from "../../clients/ui/src/pages/router.tsx";
 import type { DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
-import { CHAT_PANE_LIMIT, chatPane } from "../../clients/ui/src/protocol/panes.ts";
+import { chatPane } from "../../clients/ui/src/protocol/panes.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
@@ -76,12 +76,12 @@ async function fixture(
         const workbench: WorkbenchApi = { layout, dispatch: (action) => dispatch({ type: "layout", action }), run: () => {}, hidden: new Set(), openMenu: () => {} };
         api = workbench;
         return <WorkbenchContext.Provider value={workbench}>
-            <RouterProvider commands={commands} layoutDispatch={workbench.dispatch} loaded workbench={state} restoredSessionId={undefined}
+            <RouterProvider commands={commands} loaded workbench={state} restoredSessionId={undefined}
                 dispatchWorkbench={dispatch} getWorkbench={get} proposeWorkbench={propose}>
                 <ViewEnvContext.Provider value={environment}>
                     <DragProvider>
                         <LiveContent root={window.document.body as unknown as HTMLElement} center={window.document.body as unknown as HTMLElement}
-                            rightPane={window.document.body as unknown as HTMLElement} rightVisible /><Observe />{sync ? <ChatSync /> : null}
+                            rightPane={window.document.body as unknown as HTMLElement} rightVisible platform="darwin" /><Observe />{sync ? <ChatSync /> : null}
                     </DragProvider>
                 </ViewEnvContext.Provider>
             </RouterProvider>
@@ -107,16 +107,16 @@ async function fixture(
 
 const session = (agentId: string) => ({ kind: "session", agentId, title: agentId, chat: true } as const);
 
-test("@core center navigation releases the old watch before reusing main", async () => {
+test("@core center navigation retains tabs and their session watches", async () => {
     await fixture(async ({ router, watches }) => {
         for (const agent of ["crow-a", "crow-b", "crow-c"]) {
             await act(async () => router().navigate(session(agent)));
-            const id = router().workbench.layout.center!.id;
-            expect(chatTabs.get(id)?.pane).toBe("main");
+            const id = router().workbench.layout.panes.center.active!;
             expect(chatTabs.get(id)?.agentId).toBe(agent);
         }
+        expect(router().workbench.layout.panes.center.tabs.filter((tab) => tab.container === "core.chat")).toHaveLength(3);
         expect(watches).toEqual([
-            "watch main crow-a", "unwatch main", "watch main crow-b", "unwatch main", "watch main crow-c",
+            "watch main crow-a", "watch chat:0 crow-b", "watch chat:1 crow-c",
         ]);
     });
 });
@@ -128,7 +128,7 @@ test("opening a Chat tab alongside center navigation keeps both entries", async 
             router().navigate(session("crow-a"));
             help = open({ ...seed("crow-help"), kind: "help" });
         });
-        const center = router().workbench.layout.center!.id;
+        const center = router().workbench.layout.panes.center.active!;
         expect(help).toBeDefined();
         expect(chatTabs.get(center)?.pane).toBe("main");
         expect(chatTabs.get(help!)?.agentId).toBe("crow-help");
@@ -136,13 +136,13 @@ test("opening a Chat tab alongside center navigation keeps both entries", async 
     });
 });
 
-test("@core rapid center navigation releases an entry allocated in the same commit", async () => {
+test("@core rapid center navigation retains the previous session tab", async () => {
     await fixture(async ({ router }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const id = router().workbench.layout.center!.id;
+        const id = router().workbench.layout.panes.center.active!;
         expect(router().route).toEqual(session("crow-b"));
-        expect(chatTabs.get(id)?.pane).toBe("main");
-        expect([...chatTabs.snapshot().values()].map((entry) => entry.agentId)).toEqual(["crow-b"]);
+        expect(chatTabs.get(id)?.agentId).toBe("crow-b");
+        expect([...chatTabs.snapshot().values()].map((entry) => entry.agentId)).toEqual(["crow-a", "crow-b"]);
     }, true, (router) => {
         if (router.route.kind === "session" && router.route.agentId === "crow-a") router.navigate(session("crow-b"));
     });
@@ -151,7 +151,7 @@ test("@core rapid center navigation releases an entry allocated in the same comm
 test("@core a moved session retains main until it closes, then the next center uses main", async () => {
     await fixture(async ({ router, dispatch, watches, window }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const a = router().workbench.layout.center!.id;
+        const a = router().workbench.layout.panes.center.active!;
         const content = window.document.querySelector(`[data-live-content="${a}"] .session-page`);
         expect(content).not.toBeNull();
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab: a }));
@@ -159,16 +159,16 @@ test("@core a moved session retains main until it closes, then the next center u
         expect(chatTabs.get(a)?.pane).toBe("main");
         expect(watches).toEqual(["watch main crow-a"]);
         await act(async () => router().navigate(session("crow-b")));
-        const b = router().workbench.layout.center!.id;
+        const b = router().workbench.layout.panes.center.active!;
         expect(chatTabs.get(b)?.pane).toBe(chatPane(0));
         expect(watches).toEqual(["watch main crow-a", "watch chat:0 crow-b"]);
         await act(async () => dispatch({ type: "layout", action: { type: "closeTab", tab: a } }));
         expect(chatTabs.get(b)?.pane).toBe(chatPane(0));
         await act(async () => router().navigate(session("crow-c")));
-        const c = router().workbench.layout.center!.id;
+        const c = router().workbench.layout.panes.center.active!;
         expect(chatTabs.get(c)?.pane).toBe("main");
         expect(watches).toEqual([
-            "watch main crow-a", "watch chat:0 crow-b", "unwatch main", "unwatch chat:0", "watch main crow-c",
+            "watch main crow-a", "watch chat:0 crow-b", "unwatch main", "watch main crow-c",
         ]);
     });
 });
@@ -176,13 +176,13 @@ test("@core a moved session retains main until it closes, then the next center u
 test("hiding a moved session ends its watch but retains its pane", async () => {
     await fixture(async ({ router, dispatch, watches }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const a = router().workbench.layout.center!.id;
+        const a = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab: a }));
         await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } }));
         expect(chatTabs.get(a)?.pane).toBe("main");
         expect(watches).toEqual(["watch main crow-a", "unwatch main"]);
         await act(async () => router().navigate(session("crow-b")));
-        const b = router().workbench.layout.center!.id;
+        const b = router().workbench.layout.panes.center.active!;
         expect(chatTabs.get(b)?.pane).toBe(chatPane(0));
         await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: true } }));
         expect(chatTabs.get(a)?.pane).toBe("main");
@@ -193,7 +193,7 @@ test("hiding a moved session ends its watch but retains its pane", async () => {
 test("@core closing a hidden moved session releases main before the next center opens", async () => {
     await fixture(async ({ router, dispatch }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const a = router().workbench.layout.center!.id;
+        const a = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab: a }));
         await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } }));
         expect(chatTabs.get(a)?.pane).toBe("main");
@@ -201,7 +201,7 @@ test("@core closing a hidden moved session releases main before the next center 
             dispatch({ type: "layout", action: { type: "closeTab", tab: a } });
             router().navigate(session("crow-b"));
         });
-        const b = router().workbench.layout.center!.id;
+        const b = router().workbench.layout.panes.center.active!;
         expect(chatTabs.get(a)).toBeUndefined();
         expect(chatTabs.get(b)?.pane).toBe("main");
     });
@@ -210,7 +210,7 @@ test("@core closing a hidden moved session releases main before the next center 
 test("@core opening a moved session focuses its existing composer without a second watch", async () => {
     await fixture(async ({ router, emit, watches, window }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const tab = router().workbench.layout.center!.id;
+        const tab = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab }));
         await act(async () => {
             emit({ type: "session_frame", pane: "main", agentId: "crow-a", text: '{"type":"attached"}' });
@@ -229,10 +229,10 @@ test("@core opening a moved session focuses its existing composer without a seco
 test("@core opening a right session preserves the other center Chat and its draft", async () => {
     await fixture(async ({ router, emit, watches, window }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const right = router().workbench.layout.center!.id;
+        const right = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab: right }));
         await act(async () => router().navigate(session("crow-b")));
-        const center = router().workbench.layout.center!.id;
+        const center = router().workbench.layout.panes.center.active!;
         await act(async () => {
             emit({ type: "session_frame", pane: "main", agentId: "crow-a", text: '{"type":"attached"}' });
             emit({ type: "session_frame", pane: "chat:0", agentId: "crow-b", text: '{"type":"attached"}' });
@@ -248,7 +248,7 @@ test("@core opening a right session preserves the other center Chat and its draf
         const before = watches.slice();
         await act(async () => router().navigate(session("crow-a")));
         expect(router().route).toMatchObject({ kind: "session", agentId: "crow-b" });
-        expect(router().workbench.layout.center?.id).toBe(center);
+        expect(router().workbench.layout.panes.center.active).toBe(center);
         expect(window.document.querySelector(`[data-live-content="${center}"]`)).toBe(node);
         expect(composer.value).toBe("unsent draft");
         expect(watches).toEqual(before);
@@ -258,7 +258,7 @@ test("@core opening a right session preserves the other center Chat and its draf
 test("@core reopening a hidden session focuses its composer after its watch reattaches", async () => {
     await fixture(async ({ router, dispatch, emit, window }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const tab = router().workbench.layout.center!.id;
+        const tab = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab }));
         await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } }));
         await act(async () => router().navigate(session("crow-a")));
@@ -279,7 +279,7 @@ test("@core reopening a hidden session focuses its composer after its watch reat
 test("@core a reattaching composer does not take focus back from another control", async () => {
     await fixture(async ({ router, dispatch, emit, window }) => {
         await act(async () => router().navigate(session("crow-a")));
-        const tab = router().workbench.layout.center!.id;
+        const tab = router().workbench.layout.panes.center.active!;
         await act(async () => router().moveContent({ type: "moveContent", from: "center", tab }));
         await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } }));
         await act(async () => router().navigate(session("crow-a")));
@@ -299,7 +299,7 @@ test("@core a waiting composer releases its focus observer when closed or backgr
     for (const action of ["close", "background"] as const) {
         await fixture(async ({ router, dispatch, window }) => {
             await act(async () => router().navigate(session("crow-a")));
-            const tab = router().workbench.layout.center!.id;
+            const tab = router().workbench.layout.panes.center.active!;
             await act(async () => router().moveContent({ type: "moveContent", from: "center", tab }));
             await act(async () => dispatch({ type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } }));
             const prototype = window.MutationObserver.prototype;
@@ -336,17 +336,22 @@ test("@core a waiting composer releases its focus observer when closed or backgr
     }
 });
 
-test("@core a center session retries allocation when any pane becomes free", async () => {
+test("@core a center session opens after the shared Chat limit has room", async () => {
     chatTabs.addCenter("held-main", seed("crow-main"));
-    for (let index = 0; index < CHAT_PANE_LIMIT; index += 1) chatTabs.add(`held-${index}`, seed(`crow-${index}`));
+    for (let index = 0; index < 5; index += 1) chatTabs.add(`held-${index}`, seed(`crow-${index}`));
+    const base = defaultLayout();
     const tabs = [...chatTabs.snapshot().keys()].map((id) => ({ id, container: "core.chat" }));
-    const initial = initialWorkbenchState({ ...defaultLayout(), tabs });
-    await fixture(async ({ router, window }) => {
+    const initial = initialWorkbenchState({ ...base, panes: { ...base.panes, rightPane: { tabs, active: "held-main" } } });
+    await fixture(async ({ router, dispatch, window }) => {
         await act(async () => router().navigate(session("crow-waiting")));
-        const id = router().workbench.layout.center!.id;
-        expect(chatTabs.get(id)).toBeUndefined();
-        await act(async () => chatTabs.drop(["held-7"]));
-        expect(chatTabs.get(id)?.pane).toBe(chatPane(7));
+        expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.container === "core.chat")).toBe(false);
+        await act(async () => {
+            dispatch({ type: "layout", action: { type: "closeTab", tab: "held-0" } });
+            chatTabs.drop(["held-0"]);
+        });
+        await act(async () => router().navigate(session("crow-waiting")));
+        const id = router().workbench.layout.panes.center.active!;
+        expect(chatTabs.get(id)?.pane).toBe(chatPane(0));
         expect(window.document.querySelector(`[data-live-content="${id}"] .chat-view`)).not.toBeNull();
     }, false, undefined, initial);
 });

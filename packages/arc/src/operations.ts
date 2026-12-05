@@ -6,7 +6,7 @@ import { parseParams } from "./operation-validation.ts";
 export { arcListOptionTypes } from "./operation-validation.ts";
 export type { ArcListOptionType } from "./operation-validation.ts";
 import type {
-    ArcProjectSummary, ArcStore, ArcTaskSummary, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    ArcExportResult, ArcProjectSummary, ArcStore, ArcTaskSummary, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     ArcEpicSummary, ArcEvent, BodyVersion, BodyVersionSummary, Comment, CommentInput, CommentListOptions, CursorPageOptions,
     Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef,
     EventListOptions, PageOptions, ProjectGroupBy, ProjectProgress, SavedFilter, SavedFilterInput, Task, TaskGroupBy, TaskGroupPage,
@@ -92,6 +92,7 @@ export interface ArcOperationParams {
     count_projects: { options: ProjectListOptions; groupBy: ProjectGroupBy };
     project_progress: { refs: ProjectRef[] };
     import: { source_path: string };
+    export: { destination_path: string };
     status: Record<string, never>;
     set_place: { place: string };
 }
@@ -144,6 +145,7 @@ export interface ArcOperationResults {
     count_projects: TaskGroupPage;
     project_progress: ProjectProgress[];
     import: ImportResult;
+    export: ArcExportResult;
     status: ArcOperationStatus;
     set_place: null;
 }
@@ -291,6 +293,8 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
             case "set_place":
                 ports.setPlace!(p.place as string);
                 return null;
+            case "export":
+                return store.exportArc(p.destination_path as string);
             case "import":
                 importing = true;
                 return ports.importSource!(p.source_path as string);

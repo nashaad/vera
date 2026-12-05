@@ -24,6 +24,7 @@
         "page-navigation-backlinks.test.ts",
         "pager-focus.test.ts",
         "page-discovery.test.ts",
+        "note-drag.test.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []

@@ -18,6 +18,7 @@ import type { TaskBodyEditorProps } from "../TaskBodyEditor.tsx";
 import type { Task } from "../../../../../../packages/arc/src/types.ts";
 import type { ArcTaskPageSource } from "../types.ts";
 import { ArcTaskTitleContext } from "./ArcTaskTitleContext.ts";
+import { usePaneTab } from "../../../workbench/tab-context.tsx";
 import { TaskActivity } from "./TaskActivity.tsx";
 import { TaskFields } from "./TaskFields.tsx";
 import { TaskHistory } from "./TaskHistory.tsx";
@@ -49,6 +50,8 @@ interface ActionsView {
 
 export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChange, onDraftChange, onTitleChange, readOnlyBody, onOpenTask, onOpenSession, sessionIdsAsText, placeLabel }: LiveTaskPageProps) {
     const desktop = useArcDesktop();
+    const paneTab = usePaneTab();
+    const draftTabs = paneTab === undefined ? undefined : new Set([paneTab]);
     const record = useContext(ArcRecordContext);
     const headerTarget = useContext(ArcRecordHeader);
     const [editingRecord, setEditingRecord] = useState<"task" | "description" | null>(null);
@@ -139,7 +142,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                                 onRun={(command) => {
                                     if (command === "copy") void copyId();
                                     else if (command === "archive") {
-                                        if (arcDraftIsDirty()) setConfirmArchive(true);
+                                        if (arcDraftIsDirty(draftTabs)) setConfirmArchive(true);
                                         else void current?.actions.archive();
                                     }
                                 }}
@@ -158,7 +161,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                                     type="button"
                                     disabled={!currentTask || current?.state.busy || currentTask.archivedAt !== null}
                                     onClick={() => {
-                                        if (arcDraftIsDirty()) setConfirmArchive(true);
+                                        if (arcDraftIsDirty(draftTabs)) setConfirmArchive(true);
                                         else void current?.actions.archive();
                                     }}
                                 >
@@ -192,9 +195,10 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                 {headerTarget ? createPortal(header, headerTarget) : header}
                 {confirmArchive ? <ArcDraftWarning
                     title="Unsaved changes"
+                    tabs={draftTabs}
                     onCancel={() => setConfirmArchive(false)}
                     onDiscard={() => {
-                        if (!discardArcDraft()) return;
+                        if (!discardArcDraft(draftTabs)) return;
                         setConfirmArchive(false);
                         void current?.actions.archive();
                     }}

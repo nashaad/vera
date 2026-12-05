@@ -3,6 +3,7 @@ export const BROWSER_STATE_CHANGED = "browser.stateChanged";
 
 export interface BrowserTab {
     readonly id: number;
+    readonly opener?: number;
     readonly title: string;
     readonly url: string;
     readonly back: boolean;

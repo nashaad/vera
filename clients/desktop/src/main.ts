@@ -9,6 +9,7 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
+import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "../../../src/host/restart-records-client.ts";
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
@@ -139,6 +140,8 @@ import { parseCommandReply, type CommandReply, type CommandTask } from "./extens
 import { ThemeService } from "./theme-service.ts";
 import { themesDirectory } from "./theme-store.ts";
 import { parseWindowBackground } from "./window-background.ts";
+import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
+import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const localPreviews = new LocalPreviewScopes();
@@ -672,6 +675,23 @@ ipcMain.handle(CHANNELS.sessionClose, async (event, agentId: unknown): Promise<C
     if (!fromWindow(event) || target === undefined) return { ok: false, reason: "Choose a session to stop." };
     return closeSession(hostSocketPath, target);
 });
+ipcMain.on(CHANNELS.cutShortOpened, (event, agentId: unknown) => {
+    const target = idArgument(agentId);
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined || target === undefined) return;
+    void dismissRestartRecordThroughHost(hostSocketPath, target).catch(() => {});
+});
+ipcMain.handle(CHANNELS.cutShortList, async (event) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined) throw new Error("The host is not connected.");
+    return listRestartRecordsThroughHost(hostSocketPath);
+});
+ipcMain.handle(CHANNELS.cutShortDismissAll, async (event) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined) return false;
+    try {
+        return (await dismissRestartRecordThroughHost(hostSocketPath, null)).status === "dismissed";
+    } catch {
+        return false;
+    }
+});
 ipcMain.handle(CHANNELS.sessionArchive, async (event, agentId: unknown, archived: unknown) => {
     const target = idArgument(agentId);
     if (!fromWindow(event) || target === undefined || typeof archived !== "boolean" || hostSocketPath === undefined) {
@@ -804,6 +824,16 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerSearchProviderHandlers({
+    home: () => selectedVeraHome(),
+    socketPath: () => hostSocketPath,
+    fromWindow,
+    extensionConfig: async () => {
+        const result = await assignments.readExtensionConfig(SEARCH_EXTENSION_ID);
+        if (!result.ok) throw new Error(result.reason);
+        return result.config;
+    },
+});
 ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
     const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });

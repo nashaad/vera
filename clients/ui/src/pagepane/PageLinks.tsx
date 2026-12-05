@@ -12,7 +12,7 @@ interface PageLinks {
     readonly suspended: boolean;
     readonly generation: number;
     readonly annexFailure: string | undefined;
-    readonly open: (link: AnnexLink) => void;
+    readonly open: (link: AnnexLink) => string | undefined;
 }
 
 const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, annexFailure: undefined, suspended: false, generation: 0, open: () => undefined });

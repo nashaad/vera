@@ -7,7 +7,7 @@ import type {
     AssignmentWriteResult,
 } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
-import type { AssignmentTask, AssignmentTaskReply } from "./model-assignments/task-protocol.ts";
+import type { AssignmentTask, AssignmentTaskReply, ExtensionConfigResult } from "./model-assignments/task-protocol.ts";
 
 export type RunAssignmentTask = (task: AssignmentTask) => Promise<AssignmentTaskReply>;
 
@@ -15,7 +15,8 @@ type TaskBody =
     | { readonly kind: "read" }
     | { readonly kind: "included-extensions" }
     | { readonly kind: "edit"; readonly change: AssignmentChange }
-    | { readonly kind: "assign-all"; readonly provider: string; readonly model: string };
+    | { readonly kind: "assign-all"; readonly provider: string; readonly model: string }
+    | { readonly kind: "extension-config"; readonly id: string };
 
 // The home's model assignments. Reading and writing config.json is a task `run` sends to its own process.
 // This side keeps only the config the last task loaded, so a file that stops loading still shows the settings before it.
@@ -41,6 +42,10 @@ export class AssignmentService {
 
     assignAll(provider: string, model: string): Promise<AssignAllResult> {
         return this.request({ kind: "assign-all", provider, model }, (reply) => (reply.kind === "assign-all" ? reply.result : undefined));
+    }
+
+    readExtensionConfig(id: string): Promise<ExtensionConfigResult> {
+        return this.request({ kind: "extension-config", id }, (reply) => (reply.kind === "extension-config" ? reply.result : undefined));
     }
 
     private async request<Result>(

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
@@ -26,6 +26,8 @@ import { WorkbenchProvider } from "../../clients/ui/src/workbench/WorkbenchProvi
 import { useDrag, type DragPayload } from "../../clients/ui/src/workbench/drag.tsx";
 import { DropStrip } from "../../clients/ui/src/workbench/DropStrip.tsx";
 import { LocationPane } from "../../clients/ui/src/workbench/LocationPane.tsx";
+import { ContentPane } from "../../clients/ui/src/workbench/ContentPane.tsx";
+import { LiveContent } from "../../clients/ui/src/workbench/LiveContent.tsx";
 import { useContentDropTarget } from "../../clients/ui/src/workbench/useContentDrop.ts";
 import { restoreWindowFill, useWindowFill, WindowFillButton } from "../../clients/ui/src/workbench/WindowFillButton.tsx";
 import { savedFilesSidebarLayout } from "./fixtures/files-sidebar-layout.ts";
@@ -91,13 +93,22 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
         router = useRouter();
         drag = useDrag();
         const filled = useWindowFill();
+        const [titlebar, setTitlebar] = useState<HTMLElement | null>(null);
+        const [center, setCenter] = useState<HTMLElement | null>(null);
+        const [rightBody, setRightBody] = useState<HTMLDivElement | null>(null);
+        const [rightFrame, setRightFrame] = useState<HTMLElement | null>(null);
         const centerDrop = useContentDropTarget("content.titlebar.center", "center", !filled);
         const rightDrop = useContentDropTarget("content.rightPane", "rightHeader", controller.layout.locations.rightPane.visible);
         return <>
-            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showRightPaneToggle dropTarget={centerDrop} />
+            <TitleBar title={<CenterContentTitle title="Center" />} sidebarShown showRightPaneToggle onElement={setTitlebar} dropTarget={centerDrop} />
             <WindowFillButton target={{ tab: "files", view: "core.files" }} />
             {options.sidebar ? <><LocationPane location="sidebar" /><DropStrip location="panel" /></> : null}
-            {controller.layout.locations.rightPane.visible ? <LocationPane location="rightPane" contentDrop={rightDrop} /> : null}
+            <main ref={setCenter} />
+            {controller.layout.locations.rightPane.visible
+                ? <ContentPane area="rightPane" contentDrop={rightDrop} bodyRef={setRightBody} paneRef={setRightFrame} /> : null}
+            <LiveContent root={node as unknown as HTMLElement} center={center} rightPane={rightBody}
+                rightVisible={controller.layout.locations.rightPane.visible} titlebar={titlebar} rightFrame={rightFrame}
+                centerDrop={centerDrop} rightDrop={rightDrop} platform="darwin" />
         </>;
     }
     function Observe() {
@@ -105,17 +116,21 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
         drag = useDrag();
         return null;
     }
+    function GuardedContent() {
+        const guarded = useRouter();
+        return <WorkbenchProvider layout={controller.layout} dispatch={guarded.dispatchLayout} run={controller.run} hidden={unavailable}>
+            <ViewEnvContext.Provider value={environment}>
+                {options.fullWorkbench ? <><Observe /><Workbench platform="darwin" /></> : <><ContentMoveCommands /><Contents /></>}
+            </ViewEnvContext.Provider>
+        </WorkbenchProvider>;
+    }
     function Harness() {
         controller = useLayout(unavailable, kinds);
-        return <WorkbenchProvider layout={controller.layout} dispatch={controller.dispatch} run={controller.run} hidden={unavailable}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
-                workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
-                dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
-                <ViewEnvContext.Provider value={environment}>
-                    {options.fullWorkbench ? <><Observe /><Workbench platform="darwin" /></> : <><ContentMoveCommands /><Contents /></>}
-                </ViewEnvContext.Provider>
-            </RouterProvider>
-        </WorkbenchProvider>;
+        return <RouterProvider commands={controller.commands} loaded={controller.loaded}
+            workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
+            dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
+            <GuardedContent />
+        </RouterProvider>;
     }
     const node = window.document.createElement("div");
     window.document.body.appendChild(node);
@@ -198,7 +213,7 @@ async function begin(f: Fixture, selector: string): Promise<Transfer> {
 
 async function openCenter(f: Fixture): Promise<string> {
     await act(async () => f.router().navigate(session));
-    return f.router().workbench.layout.center!.id;
+    return f.router().workbench.layout.panes.center.active!;
 }
 
 async function openTab(f: Fixture, id: string, container: string): Promise<void> {
@@ -223,17 +238,17 @@ test("@core repaired Chat stays out of the sidebar and its move and drag targets
         const move = menuEntry(f, "Move to side pane");
         expect(move.getAttribute("aria-disabled")).toBe("false");
         await act(async () => move.click());
-        expect(f.router().workbench.layout.center).toBeUndefined();
-        expect(f.router().workbench.layout.locations.rightPane.active).toBe(center);
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === center)).toBe(true);
+        expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === center)).toBe(false);
+        expect(f.router().workbench.layout.panes.rightPane.active).toBe(center);
+        expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === center)).toBe(true);
         await openTab(f, "another-chat", "core.chat");
 
         for (const payload of [
-            { kind: "tab", id: "another-chat", container: "core.chat" },
+            { kind: "item", type: "pane.tab", id: "another-chat" },
             { kind: "container", id: "core.chat" },
             { kind: "view", id: "core.chat" },
         ] as const) {
-            const data = payload.kind === "tab" ? await begin(f, '[data-tab="another-chat"]') : await f.startPayload(payload);
+            const data = payload.kind === "item" ? await begin(f, '[data-tab="another-chat"]') : await f.startPayload(payload);
             for (const selector of [
                 '[data-location="sidebar"] .location-body',
                 '[data-switcher="sidebar"]',
@@ -245,11 +260,11 @@ test("@core repaired Chat stays out of the sidebar and its move and drag targets
             }
             expect(f.window.document.querySelector('[data-drop-zone="panel"]')).toBeNull();
             const rightStrip = element(f, '[data-switcher="rightPane"]');
-            expect(rightStrip.getAttribute("data-drop")).toBe(payload.kind === "tab" ? null : "available");
-            if (payload.kind === "tab") {
+            expect(rightStrip.getAttribute("data-drop")).toBe("available");
+            if (payload.kind === "item") {
                 expect((await event(f, rightStrip, "dragover", data)).defaultPrevented).toBe(true);
                 await event(f, rightStrip, "drop", data);
-                expect(f.router().workbench.layout.tabs.map((tab) => tab.id)).toEqual(["another-chat", center]);
+                expect(f.router().workbench.layout.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["another-chat", center]);
             }
         }
     }, hidden, { saved: repaired, sidebar: true });
@@ -261,50 +276,52 @@ test("@core right Chat tab menu moves and closes without container location acti
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         expect(f.window.document.querySelector(".content-move")).toBeNull();
         await contextMenu(f, '[data-tab="chat"]');
-        expect(menuLabels(f)).toEqual(["Move to center", "Close Chat", "Hide Chat"]);
+        expect(menuLabels(f)).toEqual(["Move to center", "Close Crow B", "Hide Chat"]);
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Move to center").click());
-        expect(f.router().workbench.layout.center?.id).toBe("chat");
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(false);
+        expect(f.router().workbench.layout.panes.center.active).toBe("chat");
+        expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === "chat")).toBe(false);
 
         await openTab(f, "close-chat", "core.chat");
         await contextMenu(f, '[data-tab="close-chat"]');
         expect(menuLabels(f)).toEqual(["Move to center", "Close Chat", "Hide Chat"]);
-        expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("true");
-        await act(async () => menuEntry(f, "Move to center").click());
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "close-chat")).toBe(true);
+        expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Close Chat").click());
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "close-chat")).toBe(false);
+        expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === "close-chat")).toBe(false);
+        expect(f.router().workbench.layout.panes.center.active).toBe("chat");
     });
 });
 
-test("@core right tab menu preserves the Arc draft warning and stale-move guard", async () => {
+test("@core moving an Arc draft preserves it and its close guard revalidates", async () => {
     await fixture(async (f) => {
         await openTab(f, "chat", "core.chat");
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         await act(async () => f.router().navigate({ kind: "arcTask", taskId: "task-1" }));
+        const task = f.router().workbench.layout.panes.center.active!;
         let discarded = 0;
-        const unregister = registerArcDraft({ isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
+        const unregister = registerArcDraft({ tab: task, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
         try {
             await contextMenu(f, '[data-tab="chat"]');
             await act(async () => menuEntry(f, "Move to center").click());
-            expect(f.window.document.querySelector('[role="dialog"]')).not.toBeNull();
-            expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(true);
+            expect(f.window.document.querySelector('[role="dialog"]') === null).toBe(true);
+            expect(f.router().workbench.layout.panes.center.active).toBe("chat");
+            expect(f.router().workbench.layout.panes.rightPane.active).toBe(task);
+            await act(async () => (element(f, `[data-close="${task}"]`) as HTMLButtonElement).click());
+            expect(f.window.document.querySelector('[role="dialog"]') !== null).toBe(true);
             const cancel = Array.from(f.window.document.querySelectorAll("button")).find((button) => button.textContent === "Keep editing");
             expect(cancel).toBeDefined();
             await act(async () => cancel!.click());
             expect(discarded).toBe(0);
-            expect(f.router().route.kind).toBe("arcTask");
+            expect(f.router().workbench.layout.panes.rightPane.active).toBe(task);
 
-            await contextMenu(f, '[data-tab="chat"]');
-            await act(async () => menuEntry(f, "Move to center").click());
-            await act(async () => f.controller().dispatch({ type: "closeTab", tab: "chat" }));
+            await act(async () => (element(f, `[data-close="${task}"]`) as HTMLButtonElement).click());
+            await act(async () => f.controller().dispatch({ type: "closeTab", tab: task }));
             const confirm = Array.from(f.window.document.querySelectorAll("button")).find((button) => button.textContent === "Discard changes");
             expect(confirm).toBeDefined();
             await act(async () => confirm!.click());
             expect(discarded).toBe(0);
-            expect(f.router().route.kind).toBe("arcTask");
-            expect(f.router().workbench.layout.center).toBeUndefined();
+            expect(f.router().workbench.layout.panes.center.active).toBe("chat");
+            expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === task)).toBe(false);
         } finally {
             unregister();
         }
@@ -322,7 +339,7 @@ test("@core right dedicated page menu retains container location actions", async
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         expect(menuEntry(f, "Move to Right Pane").getAttribute("aria-disabled")).toBe("true");
         await act(async () => menuEntry(f, "Move to center").click());
-        expect(f.router().workbench.layout.center?.id).toBe("usage");
+        expect(f.router().workbench.layout.panes.center.active).toBe("usage");
     });
 });
 
@@ -346,7 +363,7 @@ function expectSavedOtherLocations(f: Fixture): void {
     expect(state.locations.sidebar.size).toBe(543);
     expect(state.locations.rightPane.size).toBe(434);
     expect(state.locations.panel).toEqual({ visible: true, size: 405 });
-    expect(state.tabs.some((tab) => tab.container === "generated.page:/usage.2")).toBe(false);
+    expect(state.panes.rightPane.tabs.some((tab) => tab.container === "generated.page:/usage.2")).toBe(false);
 }
 
 test("@core Files options and header share one menu with working local and layout actions", async () => {
@@ -392,16 +409,14 @@ test("@core Files options and header share one menu with working local and layou
 
 test("@core Changes options and header share one menu with working local and layout actions", async () => {
     await fixture(async (f) => {
-        await act(async () => {
-            f.router().navigate({ kind: "session", agentId: "round6-session", title: "Crow", chat: false });
-            publishActiveSession({
-                bridge: (f.window as unknown as { veraDesktop: DesktopBridge }).veraDesktop,
-                agentId: "round6-session", contentId: "round6-session",
-                title: "Crow", folder: "/fixture", chat: false, watch: { status: "idle" },
-                send: () => {}, start: () => {},
-            } as unknown as ActiveSession);
-        });
+        await act(async () => f.router().navigate({ kind: "session", agentId: "round6-session", title: "Crow", chat: false }));
         await openTab(f, "changes", CORE_CONTAINERS.changes);
+        await act(async () => publishActiveSession({
+            bridge: (f.window as unknown as { veraDesktop: DesktopBridge }).veraDesktop,
+            agentId: "round6-session", contentId: "round6-session",
+            title: "Crow", folder: "/fixture", chat: false, watch: { status: "idle" },
+            send: () => {}, start: () => {},
+        } as unknown as ActiveSession));
         const toolbar = element(f, '[data-view="core.changes"] .changes-toolbar');
         expect(toolbar.getAttribute("draggable")).toBe("true");
         const data = transfer();
@@ -581,7 +596,7 @@ test("@core restored Files view header can move it to the right pane", async () 
         const active = f.controller().layout.locations.rightPane.activeTab?.container;
         expect(active?.views.some((view) => view.id === CORE_CONTAINERS.files)).toBe(true);
         expect(active?.generated).toBe(true);
-        await contextMenu(f, '[data-location="rightPane"] [data-view-header="core.files"]');
+        await contextMenu(f, '[data-placement="rightPane"] [data-view-header="core.files"]');
         await act(async () => menuEntry(f, "Reset Location").click());
         expect(f.controller().layout.locations.rightPane.activeTab?.container.id).toBe(CORE_CONTAINERS.files);
         expectSavedOtherLocations(f);
@@ -648,19 +663,19 @@ test("@core restored sidebar Files container drags to the visible right strip", 
     }, hidden, { sidebar: true, saved: savedFilesSidebar() });
 });
 
-test("@core drop target header and nested pills move center without marker", async () => {
+test("@core pane header moves content while the tab strip shows an insertion marker", async () => {
     for (const selector of [".pane-top", '[data-switcher="rightPane"]']) {
         await fixture(async (f) => {
             await openTab(f, "files", "core.files");
             const id = await openCenter(f);
             const data = await begin(f, ".titlebar-title");
-            expect(JSON.parse(data.data.get("application/x-vera-layout")!)).toEqual({ kind: "center", id });
+            expect(JSON.parse(data.data.get("application/x-vera-layout")!)).toEqual({ kind: "item", type: "pane.tab", id });
             expect((await event(f, element(f, selector), "dragover", data)).defaultPrevented).toBe(true);
             expect(data.dropEffect).toBe("move");
-            expect(f.window.document.querySelector("[data-marker]")).toBeNull();
+            expect(f.window.document.querySelector("[data-marker]") !== null).toBe(selector !== ".pane-top");
             await event(f, element(f, selector), "drop", data);
-            expect(f.router().workbench.layout.tabs.some((tab) => tab.id === id)).toBe(true);
-            expect(f.router().workbench.layout.center).toBeUndefined();
+            expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === id)).toBe(true);
+            expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === id)).toBe(false);
         });
     }
 });
@@ -677,7 +692,7 @@ test("@core drop target legacy pill reorder retains insertion marker", async () 
         expect(data.dropEffect).toBe("move");
         expect(element(f, '[data-tab="first"]').getAttribute("data-marker")).toBe("before");
         await event(f, strip, "drop", data);
-        expect(f.router().workbench.layout.tabs.map((tab) => tab.id)).toEqual(["second", "first"]);
+        expect(f.router().workbench.layout.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["second", "first"]);
     });
 });
 
@@ -722,26 +737,21 @@ test("@core hidden panel and sidebar strips still move containers and reveal the
     }, hidden, { saved: savedFilesSidebarLayout(), fullWorkbench: true });
 });
 
-test("@core drop target titlebar accepts movable pill but refuses nonmovable and missing page", async () => {
+test("@core drop target titlebar accepts Files, generic pages and Chat", async () => {
     await fixture(async (f) => {
         await openTab(f, "files", "core.files");
-        let data = await begin(f, '[data-tab="files"]');
-        let title = element(f, ".titlebar");
-        expect((await event(f, title, "dragover", data)).defaultPrevented).toBe(false);
-        expect(data.dropEffect).toBe("none");
         await openTab(f, "page", GENERIC_PAGE_KIND);
-        data = await begin(f, '[data-tab="page"]');
-        title = element(f, ".titlebar");
-        expect((await event(f, title, "dragover", data)).defaultPrevented).toBe(false);
-        expect(data.dropEffect).toBe("none");
         await openTab(f, "chat", "core.chat");
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
-        data = await begin(f, '[data-tab="chat"]');
-        expect((await event(f, title, "dragover", data)).defaultPrevented).toBe(true);
-        expect(data.dropEffect).toBe("move");
-        await event(f, title, "drop", data);
-        expect(f.router().workbench.layout.center?.id).toBe("chat");
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(false);
+        for (const tab of ["files", "page", "chat"]) {
+            const data = await begin(f, `[data-tab="${tab}"]`);
+            const title = element(f, ".titlebar");
+            expect((await event(f, title, "dragover", data)).defaultPrevented).toBe(true);
+            expect(data.dropEffect).toBe("move");
+            await event(f, title, "drop", data);
+            expect(f.router().workbench.layout.panes.center.active).toBe(tab);
+            expect(f.router().workbench.layout.panes.rightPane.tabs.some((item) => item.id === tab)).toBe(false);
+        }
     });
 });
 
@@ -750,17 +760,17 @@ test("drop target stale payload and refused nested center stay unadvertised", as
         await openTab(f, "files", "core.files");
         const id = await openCenter(f);
         const data = await begin(f, ".titlebar-title");
-        await act(async () => f.router().navigate({ kind: "home" }));
+        await act(async () => f.router().dispatchLayout({ type: "closeTab", tab: id }));
         const switcher = element(f, '[data-switcher="rightPane"]');
         expect((await event(f, switcher, "dragover", data)).defaultPrevented).toBe(false);
         expect(data.dropEffect).toBe("none");
         expect(element(f, ".pane-top").hasAttribute("data-drop")).toBe(false);
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === id)).toBe(false);
-        const staleCenter = await f.startPayload({ kind: "center", id });
+        expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === id)).toBe(false);
+        const staleCenter = await f.startPayload({ kind: "item", type: "pane.tab", id });
         expect((await event(f, switcher, "dragover", staleCenter)).defaultPrevented).toBe(false);
         expect(staleCenter.dropEffect).toBe("none");
         expect(element(f, ".pane-top").hasAttribute("data-drop")).toBe(false);
-        const stale = await f.startPayload({ kind: "tab", id: "files", container: "core.chat" });
+        const stale = await f.startPayload({ kind: "item", type: "pane.tab", id: "missing" });
         expect((await event(f, element(f, ".titlebar"), "dragover", stale)).defaultPrevented).toBe(false);
         expect(stale.dropEffect).toBe("none");
     });
@@ -775,42 +785,28 @@ test("drop target browser header accepts center", async () => {
         expect((await event(f, header, "dragover", data)).defaultPrevented).toBe(true);
         expect(data.dropEffect).toBe("move");
         await event(f, header, "drop", data);
-        expect(f.router().workbench.layout.tabs.some((tab) => tab.id === id)).toBe(true);
+        expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === id)).toBe(true);
     });
 });
 
-test("@core drop target arc draft cancel and stale confirmation preserve placements", async () => {
+test("@core dropping a tab exchanges a dirty Arc task without discarding it", async () => {
     await fixture(async (f) => {
         await openTab(f, "chat", "core.chat");
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         await act(async () => f.router().navigate({ kind: "arcTask", taskId: "task-1" }));
+        const task = f.router().workbench.layout.panes.center.active!;
         let discarded = 0;
-        const unregister = registerArcDraft({ isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
+        const unregister = registerArcDraft({ tab: task, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
         try {
-            let data = await begin(f, '[data-tab="chat"]');
+            const data = await begin(f, '[data-tab="chat"]');
             expect((await event(f, element(f, ".titlebar"), "dragover", data)).defaultPrevented).toBe(true);
             expect(data.dropEffect).toBe("move");
             await event(f, element(f, ".titlebar"), "drop", data);
-            expect(f.window.document.querySelector('[role="dialog"]')).not.toBeNull();
-            expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(true);
-            expect(f.router().workbench.layout.center).toBeUndefined();
-            const cancel = Array.from(f.window.document.querySelectorAll("button")).find((button) => button.textContent === "Keep editing");
-            expect(cancel).toBeDefined();
-            await act(async () => cancel!.click());
-            expect(f.window.document.querySelector('[role="dialog"]')).toBeNull();
+            expect(f.window.document.querySelector('[role="dialog"]') === null).toBe(true);
             expect(discarded).toBe(0);
-            expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(true);
-            data = await begin(f, '[data-tab="chat"]');
-            await event(f, element(f, ".titlebar"), "drop", data);
-            expect(f.window.document.querySelector('[role="dialog"]')).not.toBeNull();
-            await act(async () => f.controller().dispatch({ type: "closeTab", tab: "chat" }));
-            const confirm = Array.from(f.window.document.querySelectorAll("button")).find((button) => button.textContent === "Discard changes");
-            expect(confirm).toBeDefined();
-            await act(async () => confirm!.click());
-            expect(discarded).toBe(0);
-            expect(f.router().route).toEqual({ kind: "arcTask", taskId: "task-1" });
-            expect(f.router().workbench.layout.center).toBeUndefined();
-            expect(f.router().workbench.layout.tabs.some((tab) => tab.id === "chat")).toBe(false);
+            expect(f.router().workbench.layout.panes.center.active).toBe("chat");
+            expect(f.router().workbench.layout.panes.rightPane.active).toBe(task);
+            expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === task)).toBe(false);
         } finally {
             unregister();
         }
@@ -826,6 +822,6 @@ test("@core drop target window fill refuses center destination", async () => {
         const data = await begin(f, '[data-tab="chat"]');
         expect((await event(f, element(f, ".titlebar"), "dragover", data)).defaultPrevented).toBe(false);
         expect(data.dropEffect).toBe("none");
-        expect(f.router().workbench.layout.center).toBeUndefined();
+        expect(f.router().workbench.layout.panes.center.tabs.some((tab) => tab.id === "chat")).toBe(false);
     });
 });

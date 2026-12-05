@@ -1,5 +1,6 @@
-import type { LayoutState, LocationId, RegistrySnapshot } from "./model.ts";
-import { LOCATIONS, MAX_TABS } from "./model.ts";
+import type { ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot } from "./model.ts";
+import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
+import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
 
 export interface ResolvedView {
     readonly id: string;
@@ -20,15 +21,22 @@ export interface ResolvedContainer {
     readonly views: readonly ResolvedView[];
     // The container appears only while it has a visible view and is not hidden itself.
     readonly shown: boolean;
-    // Tabs of this kind in the right pane, and the most it holds at once (absent for no limit).
+    // Tabs of this kind across both panes, and the limit when one is set.
     readonly tabCount: number;
     readonly maxTabs: number | undefined;
 }
 
-// One tab in the right pane. Two tabs can show the same container.
+// One content tab. Two tabs can show the same container.
 export interface ResolvedTab {
     readonly id: string;
     readonly container: ResolvedContainer;
+    readonly route?: PaneRoute;
+    readonly item?: PaneItem;
+}
+
+export interface ResolvedContentPane {
+    readonly tabs: readonly ResolvedTab[];
+    readonly activeTab: ResolvedTab | undefined;
 }
 
 export interface ResolvedLocation {
@@ -50,7 +58,10 @@ export interface ResolvedLayout {
     readonly arcGroupCollapsed: boolean;
     readonly locations: Readonly<Record<LocationId, ResolvedLocation>>;
     readonly containers: readonly ResolvedContainer[];
-    // Every tab in the layout, those of containers that are not shown included; the pane holds at most MAX_TABS.
+    readonly panes: Readonly<Record<ContentAreaId, ResolvedContentPane>>;
+    readonly pageAreas: Readonly<Record<string, ContentAreaId>>;
+    readonly paneTotals: Readonly<Record<ContentAreaId, number>>;
+    // Every right-pane tab, including tabs whose containers are not shown.
     readonly tabTotal: number;
     // Tab ids, the most recently active first.
     readonly recentTabs: readonly string[];
@@ -117,7 +128,9 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
 
     const hiddenContainers = new Set(state.hiddenContainers);
     const tabCounts = new Map<string, number>();
-    for (const tab of state.tabs) tabCounts.set(tab.container, (tabCounts.get(tab.container) ?? 0) + 1);
+    for (const tab of [...state.panes.center.tabs, ...state.panes.rightPane.tabs]) {
+        tabCounts.set(tab.container, (tabCounts.get(tab.container) ?? 0) + 1);
+    }
     const hiddenViews = new Set(state.hiddenViews);
     const collapsedViews = new Set(state.collapsedViews);
     const resolved = new Map<string, ResolvedContainer>();
@@ -147,6 +160,20 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
         });
     }
 
+    const panes = {} as Record<ContentAreaId, ResolvedContentPane>;
+    const paneTotals = {} as Record<ContentAreaId, number>;
+    for (const area of CONTENT_AREAS) {
+        const saved = state.panes[area];
+        const tabs = saved.tabs.flatMap((tab): ResolvedTab[] => {
+            const container = resolved.get(tab.container);
+            if (container === undefined || !container.shown || container.location !== "rightPane") return [];
+            return [{ id: tab.id, container, ...(tab.route === undefined ? {} : { route: tab.route }),
+                ...(tab.item === undefined ? {} : { item: tab.item }) }];
+        });
+        panes[area] = { tabs, activeTab: tabs.find((tab) => tab.id === saved.active) ?? tabs[0] };
+        paneTotals[area] = saved.tabs.length;
+    }
+
     const locations = {} as Record<LocationId, ResolvedLocation>;
     for (const location of LOCATIONS) {
         const all = ordered(
@@ -156,13 +183,8 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
         );
         const here = all.filter((container) => container.shown);
         const saved = state.locations[location];
-        const tabs = location === "rightPane"
-            ? state.tabs.flatMap((tab): ResolvedTab[] => {
-                const container = here.find((candidate) => candidate.id === tab.container);
-                return container === undefined ? [] : [{ id: tab.id, container }];
-            })
-            : [];
-        const activeTab = tabs.find((tab) => tab.id === saved.active) ?? tabs[0];
+        const tabs = location === "rightPane" ? panes.rightPane.tabs : [];
+        const activeTab = location === "rightPane" ? panes.rightPane.activeTab : undefined;
         locations[location] = {
             id: location,
             visible: saved.visible,
@@ -174,7 +196,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             active: location === "rightPane" ? activeTab?.container : here.find((container) => container.id === saved.active) ?? here[0],
         };
     }
-    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], tabTotal: state.tabs.length, recentTabs: state.recentTabs };
+    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: paneTotals.rightPane, recentTabs: state.recentTabs };
 }
 
 export function findView(layout: ResolvedLayout, viewId: string): ResolvedView | undefined {
@@ -189,11 +211,11 @@ export function findContainer(layout: ResolvedLayout, containerId: string): Reso
     return layout.containers.find((container) => container.id === containerId);
 }
 
-// Whether another tab of the container can open: it is shown in the right pane and neither its own
-// limit nor the pane's has been reached.
-export function canOpenTab(layout: ResolvedLayout, containerId: string): boolean {
+// Whether another tab can open without exceeding its kind's shared limit or the destination pane's limit.
+export function canOpenTab(layout: ResolvedLayout, containerId: string, area: ContentAreaId = "rightPane"): boolean {
     const container = findContainer(layout, containerId);
+    if (area === "rightPane" && containerId === SETTINGS_PANE_KIND) return false;
     if (container === undefined || !container.shown || container.location !== "rightPane") return false;
-    if (layout.tabTotal >= MAX_TABS) return false;
+    if (layout.paneTotals[area] >= MAX_TABS) return false;
     return container.maxTabs === undefined || container.tabCount < container.maxTabs;
 }

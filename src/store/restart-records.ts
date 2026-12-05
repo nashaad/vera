@@ -67,24 +67,22 @@ export function appendRestartRecord(
 
 export function listRestartRecords(
     path: string = defaultRestartRecordPath(),
+    since = -Infinity,
 ): readonly RestartRecord[] {
-    return readEntries(path).flatMap((entry) =>
-        entry.kind === "record" ? [entry.record] : []
-    );
+    const entries = readEntries(path);
+    const { rows, lines, removed } = standing(entries, since);
+    if (removed > 0) rewrite(path, lines);
+    return rows;
 }
 
 // Returns how many records were removed. Lines this build cannot read are kept as they are.
 export function clearRestartRecordsForSession(
-    sessionId: string,
+    sessionId: string | null,
     path: string = defaultRestartRecordPath(),
 ): number {
     const entries = readEntries(path);
-    const kept = entries.filter((entry) =>
-        entry.kind !== "record" || entry.record.session_id !== sessionId
-    );
-    const removed = entries.length - kept.length;
-    if (removed === 0) return 0;
-    rewrite(path, kept.map((entry) => entry.raw));
+    const { lines, removed } = retire(entries, (record) => sessionId === null || record.session_id === sessionId);
+    if (removed > 0) rewrite(path, lines);
     return removed;
 }
 
@@ -105,19 +103,66 @@ export async function appendRestartRecordAsync(record: RestartRecord, path: stri
     }
 }
 
-export async function listRestartRecordsAsync(path: string): Promise<readonly RestartRecord[]> {
-    return (await readEntriesAsync(path)).flatMap((entry) => entry.kind === "record" ? [entry.record] : []);
+export async function listRestartRecordsAsync(path: string, since = -Infinity): Promise<readonly RestartRecord[]> {
+    const { rows, lines, removed } = standing(await readEntriesAsync(path), since);
+    if (removed > 0) await rewriteAsync(path, lines);
+    return rows;
 }
 
-export async function clearRestartRecordsForSessionAsync(sessionId: string, path: string): Promise<number> {
+function standing(entries: LedgerEntry[], since: number) {
+    const rows: RestartRecord[] = [];
+    const retired = retire(entries, (record) => {
+        if (Date.parse(record.at) < since) return true;
+        rows.push(record);
+        return false;
+    });
+    return { rows, ...retired };
+}
+
+export async function clearRestartRecordsForSessionAsync(sessionId: string | null, path: string): Promise<number> {
     const entries = await readEntriesAsync(path);
-    const kept = entries.filter((entry) => entry.kind !== "record" || entry.record.session_id !== sessionId);
-    const removed = entries.length - kept.length;
-    if (removed > 0) await rewriteAsync(path, kept.map((entry) => entry.raw));
+    const { lines, removed } = retire(entries, (record) => sessionId === null || record.session_id === sessionId);
+    if (removed > 0) await rewriteAsync(path, lines);
     return removed;
 }
 
+function retire(entries: LedgerEntry[], matches: (record: RestartRecord) => boolean) {
+    let removed = 0;
+    const lines: string[] = [];
+    for (const entry of entries) {
+        if (entry.kind !== "record" || !matches(entry.record)) {
+            lines.push(entry.raw);
+            continue;
+        }
+        removed++;
+        if (entry.record.cause === "crash") {
+            lines.push(JSON.stringify({ format_version: 1, recovered_crash: entry.record.session_id, at: entry.record.at }));
+        }
+    }
+    return { lines, removed };
+}
+
+function crashIds(entries: LedgerEntry[], since: number): Set<string> {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+        if (entry.kind === "marker" && Date.parse(entry.at) >= since) ids.add(entry.id);
+        if (entry.kind === "record" && entry.record.cause === "crash" && Date.parse(entry.record.at) >= since) {
+            ids.add(entry.record.session_id);
+        }
+    }
+    return ids;
+}
+
+export function recordedCrashIds(path: string, since: number): Set<string> {
+    return crashIds(readEntries(path), since);
+}
+
+export async function recordedCrashIdsAsync(path: string, since: number): Promise<Set<string>> {
+    return crashIds(await readEntriesAsync(path), since);
+}
+
 type LedgerEntry =
+    | { readonly kind: "marker"; readonly id: string; readonly at: string; readonly raw: string }
     | { readonly kind: "record"; readonly raw: string; readonly record: RestartRecord }
     | { readonly kind: "newer" | "malformed"; readonly raw: string };
 
@@ -202,7 +247,12 @@ function parseEntry(raw: string): LedgerEntry {
     if (version !== RESTART_RECORD_FORMAT_VERSION) {
         return { kind: "malformed", raw };
     }
-    const record = recordFrom(value as Record<string, unknown>);
+    const fields = value as Record<string, unknown>;
+    if (typeof fields.recovered_crash === "string" && fields.recovered_crash.length > 0
+        && typeof fields.at === "string" && Number.isFinite(Date.parse(fields.at))) {
+        return { kind: "marker", id: fields.recovered_crash, at: fields.at, raw };
+    }
+    const record = recordFrom(fields);
     return record === undefined
         ? { kind: "malformed", raw }
         : { kind: "record", raw, record };

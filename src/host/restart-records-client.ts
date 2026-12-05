@@ -32,7 +32,7 @@ export async function listRestartRecordsThroughHost(
 
 export async function dismissRestartRecordThroughHost(
     socketPath: string,
-    sessionId: string,
+    sessionId: string | null,
     responseTimeoutMs = 2_000,
 ): Promise<RestartRecordDismissResult> {
     const connection = await connectHost({ socketPath });

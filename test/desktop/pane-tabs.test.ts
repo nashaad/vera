@@ -110,7 +110,7 @@ test("@core a new kind is one entry: it registers, takes tabs, answers its short
 
     let layout = defaultLayout();
     for (let index = 0; index < 4; index++) layout = reduceLayout(layout, { type: "openTab", container: "core.terminal" }, snapshot);
-    expect(layout.tabs.map((tab) => tab.container)).toEqual(["core.terminal", "core.terminal", "core.terminal"]);
+    expect(layout.panes.rightPane.tabs.map((tab) => tab.container)).toEqual(["core.terminal", "core.terminal", "core.terminal"]);
     expect(canOpenTab(resolveLayout(layout, snapshot), "core.terminal")).toBe(false);
 
     const keys = paneShortcuts(kinds).map((entry) => entry.command);
@@ -151,6 +151,11 @@ test("@core Browser is disabled at its limit and every kind at the pane's, but t
     expect(canOpenTab(resolved, CORE_CONTAINERS.plan)).toBe(true);
     expect(reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.browser }, snapshot)).toBe(layout);
     for (let index = 0; index < 4; index++) layout = reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.plan }, snapshot);
-    expect(layout.tabs).toHaveLength(16);
+    expect(layout.panes.rightPane.tabs).toHaveLength(16);
     expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.files)).toBe(false);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.files, "center")).toBe(true);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.browser, "center")).toBe(false);
+    for (let index = 0; index < 16; index++) layout = reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.files, area: "center" }, snapshot);
+    expect(layout.panes.center.tabs).toHaveLength(16);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.files, "center")).toBe(false);
 });

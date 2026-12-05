@@ -3,6 +3,8 @@ import { Window } from "happy-dom";
 import { act, useRef, useState, type ReactNode } from "react";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
+import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
+import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 import { registerSessionCommands, SESSION_COMMANDS } from "../../clients/ui/src/commands/session-commands.ts";
 import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
@@ -127,12 +129,14 @@ async function withPanel(
     }
     const environment = { connection: { phase: "attached", sessionRows: [] }, backgroundCommands } as unknown as ViewEnvironment;
     const commands = new CommandRegistry();
+    const contributions = new ContributionRegistry();
+    registerCoreContributions(contributions);
     function TestRouter({ children }: { readonly children: ReactNode }) {
         const [state, setState] = useState(initialWorkbenchState);
         const current = useRef(state);
-        const propose = (action: WorkbenchAction) => reduceWorkbench(current.current, action, { containers: [], views: [] });
+        const propose = (action: WorkbenchAction) => reduceWorkbench(current.current, action, contributions.snapshot());
         const dispatch = (action: WorkbenchAction) => { current.current = propose(action); setState(current.current); };
-        return <RouterProvider commands={commands} layoutDispatch={(action) => dispatch({ type: "layout", action })}
+        return <RouterProvider commands={commands}
             loaded workbench={state} restoredSessionId={undefined} dispatchWorkbench={dispatch}
             getWorkbench={() => current.current} proposeWorkbench={propose}>{children}</RouterProvider>;
     }

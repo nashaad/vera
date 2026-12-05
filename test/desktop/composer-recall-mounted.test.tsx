@@ -53,6 +53,9 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         onEvent: (listener: (event: DesktopEvent) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
         watchSession: () => {}, unwatchSession: () => {}, reportComposerDraft: () => {},
+        readNewSessionAgents: async () => ({ agents: [], errors: [] }),
+        readLastSessionDirectory: async () => undefined, loadDefaultPair: async () => undefined,
+        hostCapabilities: async () => ({ capabilities: [] }),
         sendSession: (pane: string, line: string) => commands.push({ pane, ...JSON.parse(line) }),
     } });
     const contributions = new ContributionRegistry();
@@ -71,12 +74,12 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
         const layout = resolveLayout(state.layout, registry);
         const workbench: WorkbenchApi = { layout, dispatch: (action) => dispatch({ type: "layout", action }), run: () => {}, hidden: new Set(), openMenu: () => {} };
         return <WorkbenchContext.Provider value={workbench}>
-            <RouterProvider commands={commandRegistry} layoutDispatch={workbench.dispatch} loaded workbench={state} restoredSessionId={undefined}
+            <RouterProvider commands={commandRegistry} loaded workbench={state} restoredSessionId={undefined}
                 dispatchWorkbench={dispatch} getWorkbench={get} proposeWorkbench={propose}>
                 <ViewEnvContext.Provider value={environment}>
                     <DragProvider>
                         <LiveContent root={window.document.body as unknown as HTMLElement} center={window.document.body as unknown as HTMLElement}
-                            rightPane={window.document.body as unknown as HTMLElement} rightVisible /><Observe /><ChatSync />
+                            rightPane={window.document.body as unknown as HTMLElement} rightVisible platform="darwin" /><Observe /><ChatSync />
                     </DragProvider>
                 </ViewEnvContext.Provider>
             </RouterProvider>
@@ -107,7 +110,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
 
 async function openSession(f: Fixture, agentId: string, pane: SessionPane): Promise<{ tab: string; input: HTMLTextAreaElement }> {
     await act(async () => f.router().navigate({ kind: "session", agentId, title: agentId, chat: true }));
-    const tab = f.router().workbench.layout.center!.id;
+    const tab = f.router().workbench.layout.panes.center.active!;
     await f.frame(pane, agentId, { type: "attached", capabilities: [PROMPT_QUEUE_WITHDRAW_CORRELATED] });
     await f.frame(pane, agentId, { type: "history", entries: [], status: "idle" });
     const input = f.window.document.querySelector(`[data-live-content="${tab}"] .composer-input`) as unknown as HTMLTextAreaElement;

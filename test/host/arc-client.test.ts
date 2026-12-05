@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ArcEvent, Author, BodyVersion, Comment, ProjectProgress, SavedFilter, Task, TaskGroupPage, TaskSession } from "../../packages/arc/src/types.ts";
+import type { ArcEvent, Author, BodyVersion, Comment, ImportResult, ProjectProgress, SavedFilter, Task, TaskGroupPage, TaskSession } from "../../packages/arc/src/types.ts";
 import type { HostArcTaskSession } from "../../src/host/arc-result-types.ts";
 import { ArcHostError, ArcProtocolError, ArcTransportError, createArcHostClient, requestArcOperation } from "../../src/host/arc-client.ts";
 import { socketTest } from "../support/socket-probe.ts";
@@ -375,4 +375,33 @@ socketTest("@core arc client rejects mismatched and malformed replies", async ()
             await expect(createArcHostClient(path).status()).rejects.toBeInstanceOf(ArcProtocolError);
         });
     }
+});
+
+const emptyCount = { imported: 0, skipped: 0, skippedByReason: {} };
+const emptyImport: ImportResult = {
+    projects: emptyCount, tasks: emptyCount, todos: emptyCount, dependencies: emptyCount, comments: emptyCount,
+    bodyVersions: emptyCount, bodyHistoryTasks: emptyCount, savedFilters: emptyCount, events: emptyCount,
+};
+
+function slowFileReply(result: unknown): Respond {
+    return (request, socket) => {
+        setTimeout(() => {
+            if (socket.destroyed) return;
+            socket.end(`${JSON.stringify({ type: "arc_result", request_id: request.request_id, operation: request.type, result })}\n`);
+        }, 120);
+        return undefined;
+    };
+}
+
+socketTest("@core arc export and import ignore the response deadline unless an import deadline is given", async () => {
+    await withHost(["arc.v1"], (request, socket) => {
+        if (request.type === "arc_export") return slowFileReply({ projects: 1, tasks: 0, todos: 0 })(request, socket);
+        return slowFileReply(emptyImport)(request, socket);
+    }, async (path) => {
+        const client = createArcHostClient(path, { responseTimeoutMs: 20 });
+        await expect(client.exportArc("/tmp/arc-export.jsonl")).resolves.toEqual({ projects: 1, tasks: 0, todos: 0 });
+        await expect(client.importArc("/tmp/arc-export.jsonl")).resolves.toEqual(emptyImport);
+        const bounded = createArcHostClient(path, { responseTimeoutMs: 20, importTimeoutMs: 20 });
+        await expect(bounded.exportArc("/tmp/arc-export.jsonl")).rejects.toBeInstanceOf(ArcTransportError);
+    });
 });

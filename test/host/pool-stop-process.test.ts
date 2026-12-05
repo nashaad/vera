@@ -43,7 +43,7 @@ async function finishPool(child: ChildProcess, exited: Promise<number | null>, h
     expect(records.map((record) => record.pid).filter(processIsAlive)).toEqual([]);
 }
 
-async function startPool(mode: "plain" | "pool" = "pool", delayReplacement = false) {
+async function startPool(mode: "plain" | "pool" = "pool", delayReplacement = false, foregroundWorkspace?: string) {
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
     const home = await mkdtemp(join(tmpdir(), "vera-dev", "hs9-stop-"));
     const web = join(home, "web");
@@ -56,6 +56,17 @@ async function startPool(mode: "plain" | "pool" = "pool", delayReplacement = fal
         async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
             requests += 1;
+            if (foregroundWorkspace && requests === 1) {
+                const command = `printf started > '${join(foregroundWorkspace, "tool-started")}'; exec sleep 15`;
+                const chunk = { id: "stub", object: "chat.completion.chunk", model: "stub-model", choices: [{
+                    index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "bash-1", type: "function",
+                        function: { name: "bash", arguments: JSON.stringify({ command, yield_after: 30 }) } }] },
+                    finish_reason: "tool_calls",
+                }] };
+                return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+                    headers: { "content-type": "text/event-stream" },
+                });
+            }
             await gate.promise;
             return new Response('data: {"id":"stub","object":"chat.completion.chunk","model":"stub-model","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {
                 headers: { "content-type": "text/event-stream" },
@@ -297,7 +308,44 @@ for (const mode of ["plain", "pool"] as const) {
     }, 30_000);
 }
 
-socketTest("a pool stop waits for a running turn and reaps every process before removing the lock", async () => {
+socketTest("@core a forced pool stop records a foreground tool turn after host exit", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-cut-tool-"));
+    const pool = await startPool("pool", false, workspace);
+    let client: AttachedAgentClient | undefined;
+    try {
+        const session = await createAgentThroughHost(pool.socket, workspace, "ask");
+        expect(session.location?.worker_id).toBe("w0");
+        client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
+        await client.receive(AbortSignal.timeout(10_000));
+        await client.send({ type: "prompt", content: "Keep sailing." });
+        while (!existsSync(join(workspace, "tool-started"))) {
+            const update = await client.receive(AbortSignal.timeout(8_000));
+            if (update.type === "ui_request" && update.request.type === "tool_approval") {
+                await client.send({ type: "ui_response", requestId: update.requestId, response: { type: "tool_approval", decision: "allow_once" } });
+                break;
+            }
+            if (update.type === "tool_finished") throw new Error(`Tool already returned: ${update.output}`);
+        }
+        await waitFor(() => existsSync(join(workspace, "tool-started")), "foreground bash command");
+        const command = Bun.spawn([process.execPath, "clients/cli/main.ts", "host", "stop", "--force", "--yes"], {
+            cwd: process.cwd(), env: { ...process.env, HOME: pool.home, VERA_HOME: pool.home, VERA_DEV_INSTANCE: "stopfix dev" },
+            stdout: "pipe", stderr: "pipe",
+        });
+        const [exitCode, stderr] = await Promise.all([command.exited, new Response(command.stderr).text()]);
+        expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+        expect(await pool.exited).toBe(0);
+        const lines = (await readFile(join(pool.home, "runtime", "restarts", "restarts.jsonl"), "utf8")).trim().split("\n");
+        expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
+            session_id: session.id, cause: "stop",
+        }));
+    } finally {
+        client?.close();
+        await pool.cleanup();
+        await rm(workspace, { recursive: true, force: true });
+    }
+}, 30_000);
+
+socketTest("@core a pool stop waits for a running turn and reaps every process before removing the lock", async () => {
     const pool = await startPool();
     let client: AttachedAgentClient | undefined;
     try {
@@ -320,6 +368,7 @@ socketTest("a pool stop waits for a running turn and reaps every process before 
         pool.release();
         expect((await stop)?.endedBy).toBe("stopped");
         expect(await pool.exited).toBe(0);
+        expect(existsSync(join(pool.home, "runtime", "restarts", "restarts.jsonl"))).toBe(false);
         expect([pool.hostPid, ...pool.workers].filter(processIsAlive)).toEqual([]);
         expect(existsSync(join(pool.home, "runtime", "host.json"))).toBe(false);
     } finally {

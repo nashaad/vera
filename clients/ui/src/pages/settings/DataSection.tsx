@@ -10,7 +10,7 @@ import { DEFAULT_THEME } from "../../theme/tokens.ts";
 import { useViewEnvironment } from "../../views/env.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { desktopFolder, sessionCountLabel } from "./data.ts";
-import { useSearchHit } from "./RowHighlight.tsx";
+import { useSettingRow } from "./RowHighlight.tsx";
 import { StorageDialog } from "./StorageDialog.tsx";
 
 interface DataRowProps {
@@ -22,9 +22,9 @@ interface DataRowProps {
 
 // Mirrors SettingRow, which takes a text description only; this row also takes the folder path as code.
 function DataRow({ id, name, description, children }: DataRowProps) {
-    const searchHit = useSearchHit(id);
+    const rowAttributes = useSettingRow(id);
     return (
-        <div className="setting" data-setting-id={id} {...searchHit}>
+        <div className="setting" {...rowAttributes}>
             <div className="setting-body">
                 <div className="setting-name">{name}</div>
                 <div className="setting-desc">{description}</div>
