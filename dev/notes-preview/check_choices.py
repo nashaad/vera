@@ -8,7 +8,7 @@ def trial(choice, expected):
    with sync_playwright() as w:
     b=w.chromium.launch(channel='chrome');p=b.new_page();q=b.new_page()
     p.on("pageerror",lambda e:print(str(e)[:450],flush=True));p.set_default_timeout(3000)
-    for page in [p,q]:page.goto(url);page.locator('.cm-line').filter(has_text='Launch Monday').click();page.keyboard.press('End')
+    for page in [p,q]:page.add_init_script("localStorage.setItem('notes.autosave','0')");page.goto(url);page.locator('.cm-line').filter(has_text='Launch Monday').click();page.keyboard.press('End')
     p.keyboard.insert_text(' with toasts');caret=lambda:p.evaluate('()=>[getSelection().anchorNode.textContent,getSelection().anchorOffset,document.activeElement.className]');before=caret()
     for _ in 'Monday':q.keyboard.press('Backspace')
     q.keyboard.insert_text('Friday');q.keyboard.press('Meta+s');p.get_by_role('status').filter(has_text='Note changed').wait_for();assert before==caret();p.get_by_text('View change',exact=True).click()

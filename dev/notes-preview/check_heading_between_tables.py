@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         url = server.stdout.readline().strip()
         browser = driver.chromium.launch(channel="chrome")
         page = browser.new_page()
+        page.add_init_script("localStorage.setItem('notes.autosave', '0')")
         for width in (460, 1080):
             page.set_viewport_size({"width": width, "height": 700})
             for key in ("Backspace", "Alt+ArrowUp"):
@@ -41,7 +42,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
                 assert page.locator(".cm-activeLine").inner_text() == heading
                 assert page.locator(".notes-table").count() == 2
                 page.keyboard.type("X")
-                page.get_by_role("button",name="Save",exact=True).click()
+                page.keyboard.press("Meta+s")
                 page.get_by_text("Saved",exact=True).wait_for()
                 actual = page.request.get(url + "state").json()["text"]
                 expected = source.replace("\n\n"+heading, "\nX"+heading + ("\n" if key.startswith("Alt") else ""))

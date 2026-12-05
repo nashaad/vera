@@ -27,6 +27,8 @@ body :is(header,aside,dialog,#popup:not(:empty),.change-card){border-color:var(-
 body :is(aside,dialog,dialog:has(.change-list),#popup:not(:empty),.marker-panel:popover-open){background:var(--raised);color:var(--ink)}
 body :is(button,select,#popup .command-list button,#popup nav button){color:var(--ink)}
 aside label{display:flex;align-items:center;justify-content:space-between;padding:5px}
+aside button.autosave-toggle{display:flex;justify-content:space-between;gap:24px}
+aside button.autosave-toggle span{color:var(--muted)}
 </style><style>
 :root{--paper:var(--vera-surface);--ink:var(--vera-text);--line:var(--vera-border);--panel:var(--vera-surface-panel);--raised:var(--vera-surface-raised);--card:var(--vera-surface-panel);--accent:var(--vera-accent);--link:var(--vera-link);--selection:var(--vera-selection);--muted:var(--vera-text-muted);--warning:var(--vera-warning);--success:var(--vera-success);--danger:var(--vera-danger)}
 body .change-card .previous{color:var(--vera-diff-removed);background:color-mix(in srgb,var(--vera-diff-removed) 10%,var(--paper))}
