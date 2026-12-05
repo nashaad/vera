@@ -65,9 +65,8 @@ export function installStyle(): void {
         .notes-page .notes-home-open { display: flex; flex-direction: column; gap: calc(var(--vera-space) * 1.25); width: 100%; height: 96px; padding: calc(var(--vera-space) * 2.5); border: 0; background: transparent; color: inherit; text-align: left; overflow: hidden; }
         .notes-home-card .notes-home-title { box-sizing: border-box; padding-right: calc(var(--vera-space) * 6); font-weight: 600; color: var(--vera-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
         .notes-home-snippet { color: var(--vera-text-muted); font-size: var(--vera-font-size-label); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-        .notes-page .notes-home-unpin { position: absolute; top: calc(var(--vera-space) * 2); right: calc(var(--vera-space) * 2); width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); line-height: 22px; opacity: 0; }
-        .notes-home-card:is(:hover, :focus-within) .notes-home-unpin { opacity: 1; }
-        .notes-page .notes-home-unpin:hover { background: var(--vera-surface-selected); color: var(--vera-text); }
+        .notes-page .notes-home-unpin { position: absolute; top: calc(var(--vera-space) * 2); right: calc(var(--vera-space) * 2); width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--vera-radius-sm); background: var(--vera-surface-selected); color: var(--vera-text-muted); line-height: 22px; }
+        .notes-page .notes-home-unpin:hover { color: var(--vera-text); }
         .notes-home-recent { border-top: thin solid var(--vera-border); }
         .notes-page .notes-home-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6.5em; gap: calc(var(--vera-space) * 2); align-items: baseline; width: 100%; padding: calc(var(--vera-space) * 2) var(--vera-space); border: 0; border-bottom: thin solid var(--vera-border); border-radius: 0; background: transparent; color: inherit; text-align: left; }
         .notes-page .notes-home-row:hover { background: var(--vera-surface-hover); }
