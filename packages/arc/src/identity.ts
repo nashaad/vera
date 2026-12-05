@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ArcStoreError } from "./errors.ts";
@@ -30,7 +30,10 @@ function hasArcWal(path: string): boolean {
 
 function probeIdentity(path: string, immutable: boolean): { account: string; place: string } {
     const source = immutable ? `${pathToFileURL(path).href}?immutable=1` : path;
-    const db = new Database(source, { readonly: true });
+    const flags = immutable
+        ? constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI
+        : constants.SQLITE_OPEN_READONLY;
+    const db = new Database(source, flags);
     try {
         const table = db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'").get();
         if (!table) throw new Error("arc.db is not an Arc store.");

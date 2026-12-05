@@ -38,6 +38,8 @@ test("a rule ask in auto makes no reviewer call", async () => {
         if (update.type !== "ui_request") continue;
         if (update.request.type !== "tool_approval") continue;
         expect(update.request.restrictedChoices).toBe(true);
+        expect(update.request.permissionGrants).toBeUndefined();
+        expect(update.request.warning).toBe("This is outside the project folder.");
         channel.client.send({
             type: "ui_response",
             requestId: update.requestId,

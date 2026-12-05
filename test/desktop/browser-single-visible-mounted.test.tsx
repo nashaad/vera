@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { browserSlots } from "../../clients/ui/src/browser/slots.ts";
 import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
 import { pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
@@ -52,6 +51,7 @@ test("Browser placeholder selects its page without activating its toolbar", asyn
                     rightPane={right as unknown as HTMLElement} rightVisible platform="darwin" />
             </DragProvider></ViewEnvContext.Provider></RouterProvider></WorkbenchContext.Provider>;
     }
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(rootNode as unknown as HTMLElement);
     try {
         browserSlots.reset();

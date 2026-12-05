@@ -50,19 +50,20 @@ describe("approval keys", () => {
     const ask = { mode: "ask", modes: ["readonly", "ask", "auto"] };
 
     test("the digits answer the rows in order and Escape denies", () => {
-        expect(requestKeyAction(fullApproval, "1")).toEqual({ type: "decide", decision: "allow_similar" });
-        expect(requestKeyAction(fullApproval, "2")).toEqual({ type: "decide", decision: "allow_always" });
-        expect(requestKeyAction(fullApproval, "3")).toEqual({ type: "decide", decision: "deny" });
+        expect(requestKeyAction(fullApproval, "1")).toEqual({ type: "decide", decision: "allow_once" });
+        expect(requestKeyAction(fullApproval, "2")).toEqual({ type: "decide", decision: "allow_similar" });
+        expect(requestKeyAction(fullApproval, "3")).toEqual({ type: "decide", decision: "allow_always" });
+        expect(requestKeyAction(fullApproval, "4")).toEqual({ type: "decide", decision: "deny" });
         expect(requestKeyAction(fullApproval, "Escape")).toEqual({ type: "decide", decision: "deny" });
     });
 
-    test("in ask the third answer runs the call and switches to auto", () => {
-        expect(requestKeyAction(fullApproval, "3", ask)).toEqual({
+    test("in ask the fourth answer runs the call and switches to auto", () => {
+        expect(requestKeyAction(fullApproval, "4", ask)).toEqual({
             type: "decide",
             decision: "allow_once",
             switchToAuto: true,
         });
-        expect(requestKeyAction(fullApproval, "4", ask)).toEqual({ type: "decide", decision: "deny" });
+        expect(requestKeyAction(fullApproval, "5", ask)).toEqual({ type: "decide", decision: "deny" });
     });
 
     test("a subagent approval offers this time and no only", () => {
@@ -87,7 +88,7 @@ describe("approval keys", () => {
     });
 
     test("other keys do nothing", () => {
-        expect(requestKeyAction(fullApproval, "5", ask)).toBeUndefined();
+        expect(requestKeyAction(fullApproval, "6", ask)).toBeUndefined();
         expect(requestKeyAction(fullApproval, "a")).toBeUndefined();
         expect(requestKeyAction(fullApproval, "Enter")).toBeUndefined();
     });
@@ -98,7 +99,7 @@ describe("approval keys", () => {
         expect(JSON.parse(requestKeyResponse(fullApproval, action, "") ?? "")).toEqual({
             type: "ui_response",
             requestId: "r1",
-            response: { type: "tool_approval", decision: "allow_similar" },
+            response: { type: "tool_approval", decision: "allow_once" },
         });
     });
 });

@@ -31,14 +31,14 @@ export function RequestCards({ requests, send, running, mode = "", modes = [] }:
         if (running) setPast([]);
     }, [running]);
 
-    // Answer 3 sends its allow first, then the session mode change, the same line the picker sends.
+    // The switch answer sends its allow before the session mode change.
     const respond = useCallback(
         (request: OpenRequest, line: string, decision?: ApprovalDecision, switchToAuto = false): void => {
             send(line);
             if (switchToAuto) sendSessionMode(send, "auto");
             setAnswered((previous) => new Set(previous).add(request.requestId));
             if (request.kind === "approval" && decision !== undefined) {
-                setPast((previous) => rememberApproval(previous, { request, decision }));
+                setPast((previous) => rememberApproval(previous, { request, decision, switchedToAuto: switchToAuto }));
             }
         },
         [send],
@@ -77,8 +77,8 @@ export function RequestCards({ requests, send, running, mode = "", modes = [] }:
                             key={entry.request.requestId}
                             request={entry.request}
                             outcome={entry.decision}
+                            switchedToAuto={entry.switchedToAuto === true}
                             {...(entry.request.workspace === undefined ? {} : { workspace: entry.request.workspace })}
-                            chat={entry.request.chat === true}
                             mode={mode}
                             modes={modes}
                             onDecide={noDecision}
@@ -98,7 +98,6 @@ export function RequestCards({ requests, send, running, mode = "", modes = [] }:
                                 key={request.requestId}
                                 request={request}
                                 {...(request.workspace === undefined ? {} : { workspace: request.workspace })}
-                                chat={request.chat === true}
                                 mode={mode}
                                 modes={modes}
                                 onDecide={(decision, notes, switchToAuto) => respond(

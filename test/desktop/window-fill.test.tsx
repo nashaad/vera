@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 
 import { buildMenuTemplate } from "../../clients/desktop/src/app-menu.ts";
 import { shortcutCommand } from "../../clients/desktop/src/shortcuts.ts";
@@ -89,6 +88,7 @@ async function withWorkbench(run: (fixture: FillFixture) => Promise<void>): Prom
     };
     const node = window.document.createElement("div");
     window.document.body.appendChild(node);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(node as unknown as HTMLElement);
     try {
         chatTabs.reset();
@@ -392,6 +392,7 @@ test("@core Escape restores a filled pane when its live content has focus", asyn
     }
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(container as unknown as HTMLElement);
     try {
         await act(async () => root.render(<>

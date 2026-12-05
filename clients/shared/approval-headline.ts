@@ -15,16 +15,13 @@ export interface ApprovalHeadlineInput {
     readonly input: Readonly<Record<string, unknown>>;
     readonly grants: readonly HeadlineGrant[];
     readonly shell: boolean;
-    // The session's working folder, when the client knows it.
-    readonly workspace?: string;
-    readonly chat: boolean;
 }
 
 export interface ApprovalHeadline {
     readonly question: string;
     // The folder the action lands in, unshortened; each client shortens it for display.
     readonly folder?: string;
-    // True when the question does not say what a command does, so the command shows unfolded.
+    // Whether a non-shell details fold starts open.
     readonly commandOpen: boolean;
 }
 
@@ -71,7 +68,7 @@ const RUN_COMMAND = "Run this command?";
 export function approvalHeadline(request: ApprovalHeadlineInput): ApprovalHeadline | undefined {
     const grants = request.grants;
     const paths = grants.filter((grant) => grant.path !== undefined && (grant.operation === undefined || grant.tool !== undefined));
-    if (paths.length > 0 && paths.length === grants.length) return pathHeadline(request, paths);
+    if (paths.length > 0 && paths.length === grants.length) return pathHeadline(paths);
     const operations = grants.filter((grant) => grant.operation !== undefined);
     if (operations.length === 1 && grants.length === 1 && operations[0]!.tool === undefined) {
         return {
@@ -86,30 +83,30 @@ export function approvalHeadline(request: ApprovalHeadlineInput): ApprovalHeadli
     return request.shell ? { question: RUN_COMMAND, commandOpen: true } : undefined;
 }
 
-function pathHeadline(request: ApprovalHeadlineInput, grants: readonly HeadlineGrant[]): ApprovalHeadline {
+function pathHeadline(grants: readonly HeadlineGrant[]): ApprovalHeadline {
     const paths = [...new Set(grants.map((grant) => grant.path!))];
     const verbs = new Set(grants.map((grant) => grant.verb ?? "unknown"));
     const verb = verbs.size === 1 ? VERB_WORDS[[...verbs][0]!] ?? "Change" : "Change";
     const what = paths.length === 1 ? baseName(paths[0]!) : `${paths.length} files`;
     const folder = paths.length === 1 ? parentOf(paths[0]!) : commonParent(paths);
+    const question = paths.length === 1 && verbs.size === 1 && verbs.has("write") && folder !== undefined
+        ? `Save ${what} in ${baseName(folder)}?`
+        : `${verb} ${what}?`;
     return {
-        question: `${verb} ${what}${outsidePhrase(request, paths)}?`,
+        question,
         ...(folder === undefined ? {} : { folder }),
         commandOpen: false,
     };
 }
 
-function outsidePhrase(request: ApprovalHeadlineInput, paths: readonly string[]): string {
-    const workspace = request.workspace;
-    if (workspace === undefined || workspace.length === 0) return "";
-    if (!paths.every((path) => !isWithin(path, workspace))) return "";
-    return request.chat ? " outside this chat's folder" : ` outside the ${baseName(workspace)} folder`;
-}
-
 function operationQuestion(operation: string, input: Readonly<Record<string, unknown>>): string {
+    if (operation === "git.push") {
+        const branch = pushBranch(input);
+        if (branch !== undefined) return `Push ${branch}?`;
+    }
     if (operation === "web.fetch") {
         const host = hostOf(input.url);
-        if (host !== undefined) return `Fetch ${host}?`;
+        if (host !== undefined) return `Open ${host}?`;
     }
     return OPERATION_QUESTIONS[operation] ?? `Allow ${operation}?`;
 }
@@ -122,6 +119,15 @@ function hostOf(value: unknown): string | undefined {
     } catch {
         return undefined;
     }
+}
+
+function pushBranch(input: Readonly<Record<string, unknown>>): string | undefined {
+    if (typeof input.branch === "string" && input.branch.length > 0) {
+        return input.branch.startsWith("-") ? undefined : input.branch;
+    }
+    if (typeof input.command !== "string") return undefined;
+    const match = /^\s*git\s+push\s+(?:(?:-u|--set-upstream)\s+)?(?!-)[^\s;&|]+\s+(?!-)([a-zA-Z0-9._/-]+)\s*$/.exec(input.command);
+    return match?.[1];
 }
 
 function parts(path: string): readonly string[] {
@@ -153,10 +159,4 @@ function commonParent(paths: readonly string[]): string | undefined {
     let shared = 0;
     while (shared < first.length && split.every((segments) => segments[shared] === first[shared])) shared += 1;
     return joinParts(paths[0]!, first.slice(0, shared));
-}
-
-function isWithin(path: string, folder: string): boolean {
-    const inner = parts(path);
-    const outer = parts(folder);
-    return outer.length <= inner.length && outer.every((segment, index) => inner[index] === segment);
 }

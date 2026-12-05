@@ -121,8 +121,9 @@ Escape from Edit returns to the actions menu. Escape again returns to the
 same provider list and search. Endpoint and refresh shortcuts also work.
 
 A provider Vera ships, such as OpenRouter or DeepSeek, cannot be declared
-again under `providers` in `config.json`; Vera refuses to load that file. Use
-Edit to send a shipped provider's requests to another URL.
+again under `providers` in `config.json`. Vera reports an invalid declaration
+and does not use it. Use Edit to send a shipped provider's requests to another
+URL.
 
 ### Turn a provider off and on
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { CoveragePhase } from "../../clients/ui/src/pages/coverage-data.ts";
+import { COVERAGE, type CoveragePhase } from "../../clients/ui/src/pages/coverage-data.ts";
 import {
     coverageCounts,
     filterPhases,
@@ -40,6 +40,13 @@ test("@core counts every status and the total, and filtering drops phases left e
     expect(filterPhases(phases, "host")).toEqual([
         { name: "Sync", items: [{ text: "Sync history", status: "host" }] },
     ]);
+});
+
+test("approval coverage uses the current denial label", () => {
+    const phase = COVERAGE.find((item) => item.name === "Approval interrupts the turn");
+    expect(phase?.items.some((item) =>
+        item.text === "Don't allow refuses the call and the turn goes on without it"
+    )).toBe(true);
 });
 
 test("the window percent rounds and is 0 when there are no behaviors", () => {

@@ -15,10 +15,8 @@ import {
     type PrepareModelRequest,
 } from "../../providers/routing.ts";
 import type { ModelAdapter } from "../../model/types.ts";
-import {
-    createLiveVeraConfigReader,
-    type VeraConfig,
-} from "../../config.ts";
+import type { VeraConfig } from "../../config.ts";
+import { createLiveEffectiveVeraConfigReader } from "../../config/live-effective.ts";
 
 export interface WorkerAdapterOptions {
     readonly config: VeraConfig;
@@ -44,7 +42,7 @@ export function createWorkerAdapter(
     const captureFailedRequest = createFailedRequestCapture({
         sessionId: options.sessionId,
     });
-    const currentConfig = createLiveVeraConfigReader(options.config, {
+    const currentConfig = createLiveEffectiveVeraConfigReader(options.config, {
         ...(options.configPath === undefined ? {} : { path: options.configPath }),
     });
     return new ProviderRoutingAdapter(
@@ -74,7 +72,7 @@ export function createWorkerAdapter(
 export function createWorkerRequestPreparer(
     options: Pick<WorkerAdapterOptions, "config" | "configPath">,
 ): PrepareModelRequest {
-    const currentConfig = createLiveVeraConfigReader(options.config, {
+    const currentConfig = createLiveEffectiveVeraConfigReader(options.config, {
         ...(options.configPath === undefined ? {} : { path: options.configPath }),
     });
     return (request, provider) =>

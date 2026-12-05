@@ -67,10 +67,10 @@ switches it and also makes that mode your default. For a one-shot run, pass
 In every mode, including full access, Vera refuses a recursive `rm` in the
 `bash` tool when it targets a filesystem root, your home directory or everything
 in it (`~/*`), the workspace or everything in it (`./*`), or a folder above the
-workspace. This check runs before the mode, so a Yes, and always allow answer or a Yes, for
-this chat answer cannot allow it. Run the deletion yourself if you mean it. The check reads
-the command as written, so a target built from a variable or a command
-substitution, such as `$HOME`, is not caught.
+workspace. This check runs before the mode, so an Always allow answer or an
+Allow for this chat answer cannot allow it. Run the deletion yourself if you
+mean it. The check reads the command as written, so a target built from a
+variable or a command substitution, such as `$HOME`, is not caught.
 
 The check also reads the command inside `bash -c`, `sh -c`, `zsh -c`, `$(...)`,
 backticks (including backticks nested inside backticks), `eval`, `exec`,
@@ -185,7 +185,7 @@ vera --read-root ~/charts --read-root ~/logbook
 In ask and auto, reads in the workspace and under `~/charts` and `~/logbook`
 run without asking, and a read anywhere else asks. With `"then": "deny"`, a
 read anywhere else is refused, in every mode. The prompt from an ask offers only
-Yes, this time and No.
+Allow once and Don't allow.
 
 A read root on its own changes nothing in the built-in modes, because they
 already run reads without asking. It matters with a rule like the one above.
@@ -247,7 +247,7 @@ ignore those two and decide themselves.
 Within the list, deny beats allow and ask beats allow whatever the order of
 the entries. After the list, the selected mode's own rules and default decide.
 An ask from this list cannot be remembered, and its prompt offers only
-Yes, this time and No, beside the line to tell Vera what to do instead.
+Allow once and Don't allow, beside the line to tell Vera what to do instead.
 
 Paths are read as the filesystem sees them: `~`, `..`, and a symlinked folder
 such as `/tmp` on a Mac name the same place they really point at. A shell
@@ -265,33 +265,44 @@ be `allow`, `ask` or `deny`, and a `path` must be absolute or start with `~/`.
 
 ## Answer a prompt
 
-The prompt asks what the call does, such as `Write plunder.md outside this
-chat's folder?`, with the folder it lands in on the line below. When Vera
-cannot tell what a shell command does, it names the program, as in `Run curl?`,
-or asks `Run this command?`. The command itself shows under the question.
+The prompt asks what the call does, such as `Save plunder.md in charts?` or
+`Read the-map.md?`. When Vera cannot tell what a shell command does, it names
+the program, as in `Run curl?`, or asks `Run this command?`. The command
+itself shows under the question.
 
 | Answer | Effect |
 |---|---|
-| 1 Yes, for this chat | Runs this call and allows calls like it for the rest of the session. |
-| 2 Yes, and always allow <words> | Runs this call and saves an allow rule that applies in every session. |
-| 3 Yes, and switch to Approve for me | Runs this call and switches the session to Approve for me. It appears in ask only, when Approve for me is available, and never on a subagent's call, an ask from `permission_rules` or a desktop Chat tab. |
-| 4 No | Refuses this call. Escape does the same. |
+| 1 Allow once | Runs this call only. |
+| 2 Allow for this chat | Runs this call and allows calls like it for the rest of the session. It appears only when Vera can propose a grant. |
+| 3 Always allow | Runs this call and saves an allow rule that applies in every session. It appears only when Vera can propose a grant. |
+| 4 Allow, and switch to Approve for me | Runs this call and switches the session to Approve for me. It appears in ask only, when Approve for me is available, and never on a subagent's call, an ask from `permission_rules`, a classifier denial that asks or a desktop Chat tab. |
+| 5 Don't allow | Refuses this call. Escape does the same. |
 
 Answers are numbered from 1 in the order they are shown. An answer that is
-left out leaves no gap in the numbers. The words after always allow name what
-the grant remembers as narrowly as Vera can: `reading plunder.md`,
-`writing 3 files`, `example.com`, `downloads from example.com`, `git pushes`,
-or `curl commands`. When no grant can be named they read `actions like this`.
+left out leaves no gap in the numbers. The answer labels do not describe the
+saved scope; **Review granted permissions** shows the rule.
 
-A web fetch or download grant names the host. Yes, for this chat and
-Yes, and always allow on one of those calls remember that host only, so a
-fetch from another host still asks. A saved rule that names only the
-operation, without a host, still matches every host.
+A web fetch or download grant names the host. Allow for this chat and Always
+allow on one of those calls remember that host only, so a fetch from another
+host still asks. A saved rule that names only the operation, without a host,
+still matches every host.
 
-When no grant can be named, when the call comes from a subagent, and when the
-ask comes from `permission_rules`, the first answer reads Yes, this time and
-the always answer is left out. A subagent's prompt offers only Yes, this time
-and No, and no line to tell Vera what to do instead.
+When the call comes from a subagent, when the ask comes from
+`permission_rules`, and when a classifier denial asks, the prompt offers only
+Allow once and Don't allow. A subagent's prompt and a classifier denial have
+no line to tell Vera what to do instead.
+
+A prompt warns `Deleted files don't go to the Trash.` when the call includes a
+delete action, and `This is outside the project folder.` when it includes a
+write outside the workspace. A delete outside the workspace alone gets only
+the first warning; both appear only when separate actions include a delete and
+an outside write.
+
+The terminal shows the folder a file call lands in under the question, and
+keeps every answer visible in a short window by giving up that line, the key
+hints and then the space above the answers before it cuts an answer. On the
+desktop a non-shell call keeps the folder in `Show details`, a shell command
+is always visible, and the question sits on its own line.
 
 In the terminal, Tab opens the line to tell Vera what to do instead; on the
 desktop, the card has the field below its answers. Enter refuses the call and

@@ -64,7 +64,7 @@ test("@core sandbox config refuses a bare wildcard host", () => {
     for (const entry of ["*", "https://github.com", "git hub.com", "*.com"]) {
         const { value, problem } = parse({ allowed_domains: [entry] });
         expect(value).toBeUndefined();
-        expect(problem?.field).toBe("sandbox.allowed_domains");
+        expect(problem?.field).toBe("sandbox.allowed_domains[0]");
     }
 });
 

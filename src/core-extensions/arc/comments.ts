@@ -13,7 +13,7 @@ export function register(vera: ArcExtensionApi): void {
                 },
                 "cursor": {
                     "type": "string",
-                    "description": "The next_cursor from the previous page. Omit for the first page."
+                    "description": "The next_cursor from the previous page. Omit or leave blank for the first page."
                 },
                 "body_offset": {
                     "type": "integer",

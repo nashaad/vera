@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { act, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
@@ -66,6 +65,7 @@ async function fixture(run: (options: { router: () => Router; container: HTMLEle
         return <RouterProvider commands={commands} loaded workbench={state} restoredSessionId={undefined}
             dispatchWorkbench={dispatch} getWorkbench={() => current.current} proposeWorkbench={propose}><Content /></RouterProvider>;
     }
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(container);
     const connect = async (frame: HTMLIFrameElement): Promise<FakePage> => {
         const page: FakePage = { shows: [], hellos: [], current: undefined };

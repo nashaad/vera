@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { registerNavigationCommands } from "../../clients/ui/src/commands/navigation-commands.ts";
 import { registerOverlayCommands } from "../../clients/ui/src/commands/overlay-commands.ts";
 import { showCommand, showTarget } from "../../clients/ui/src/commands/show-target.ts";
+import { sessionSearchFocus, settingsSearchFocus } from "../../clients/ui/src/pages/focusSearch.ts";
 import { SETTINGS_SECTIONS } from "../../clients/ui/src/pages/settings/sections.ts";
 import {
     requestSettingsSection,
@@ -14,6 +15,11 @@ import { pageCards } from "../../clients/ui/src/pages/tour.ts";
 import { initialWatch, reduceWatch } from "../../clients/ui/src/session/transcript.ts";
 import { parseSessionLine } from "../../clients/ui/src/session/wire.ts";
 import { SHOW_TARGETS } from "../../src/help/show-targets.ts";
+
+afterEach(() => {
+    sessionSearchFocus.take();
+    settingsSearchFocus.take();
+});
 
 function registered(): CommandRegistry {
     const registry = new CommandRegistry();

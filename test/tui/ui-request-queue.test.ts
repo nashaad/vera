@@ -11,7 +11,7 @@ function approval(id: string, seq: number): UiRequestUpdate {
             type: "tool_approval",
             toolCall: { id: `call-${id}`, name: "bash", input: {} },
             reason: "Approval needed.",
-            warning: "Runs with user permissions.",
+            warning: "",
         },
         seq,
     };

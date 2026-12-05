@@ -109,6 +109,7 @@ export async function executeArcTool(owner: HostArcOwner, name: string, input: R
     try {
         if (!input || typeof input !== "object" || Array.isArray(input)) invalid("Invalid input");
         validate(name, input);
+        if (typeof input.cursor === "string" && input.cursor.trim() === "") input = { ...input, cursor: undefined };
         const write = !["arc_task_list", "arc_task_get", "arc_task_comments"].includes(name);
         if (write && (typeof sessionId !== "string" || !sessionId.trim() || Array.from(sessionId).length > 200)) invalid("A valid host session is required for writes");
         ensureActive(signal);

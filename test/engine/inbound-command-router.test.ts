@@ -1517,22 +1517,62 @@ test("an abort while a prompt is the queued boundary drops the wake behind it, a
     expect(reasons).toEqual(["aborted"]);
 });
 
-test("the approval warning names the authority the tool takes", async () => {
+test("approval warnings use action and workspace facts", async () => {
+    const cases: readonly { predicates: readonly PermissionPredicate[]; warning: string }[] = [
+        { predicates: [], warning: "" },
+        { predicates: [{ verb: "read", path: "/elsewhere/a" }], warning: "" },
+        { predicates: [{ verb: "write", path: "/work/project/a" }], warning: "" },
+        { predicates: [{ verb: "write", path: "/work/project-other/a" }], warning: "This is outside the project folder." },
+        { predicates: [{ verb: "delete", path: "/work/project/a" }], warning: "Deleted files don't go to the Trash." },
+        { predicates: [{ verb: "delete", scope: "outside_workspace" }], warning: "Deleted files don't go to the Trash." },
+        { predicates: [{ verb: "delete" }, { verb: "write", scope: "outside_workspace" }], warning: "Deleted files don't go to the Trash. This is outside the project folder." },
+    ];
+    for (const { predicates, warning } of cases) {
+        const channel = createInProcessChannel();
+        const events = new EngineEventBus();
+        events.subscribe(createProtocolEncoder(channel.engine));
+        const router = new InboundCommandRouter(channel.engine, events);
+        const approval = router.requestToolApproval(
+            bashToolCall("command"), "Reason", {
+                timeoutMs: 1_000,
+                workspace: "/work/project",
+                warningPredicates: predicates,
+                restrictedChoices: true,
+            },
+        );
+        const request = await channel.client.receive();
+        if (request.type !== "ui_request" || request.request.type !== "tool_approval") throw new Error("Expected approval");
+        expect(request.request.warning).toBe(warning);
+        channel.client.send({
+            type: "ui_response", requestId: request.requestId,
+            response: { type: "tool_approval", decision: "deny" },
+        });
+        await approval;
+    }
+});
+
+test("restricted approvals ignore remembered responses even when grants are supplied", async () => {
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     events.subscribe(createProtocolEncoder(channel.engine));
-    const router = new InboundCommandRouter(channel.engine, events);
-
-    void router.requestToolApproval(
-        { id: "f1", name: "web_fetch", input: { url: "https://example.com" } },
-        "Permission mode ask requires ask: web.fetch.",
-        { timeoutMs: 1_000 },
-    );
-    const request = await channel.client.receive() as {
-        readonly request: { readonly warning: string };
-    };
-    expect(request.request.warning).not.toContain("child processes");
-    expect(request.request.warning).toContain("over your network");
+    const saved: unknown[] = [];
+    const router = new InboundCommandRouter(channel.engine, events, {
+        addPermissionGrants: async (grants) => { saved.push(grants); },
+        addPermissionPreference: async () => { throw new Error("Unexpected preference"); },
+    });
+    const approval = router.requestToolApproval(bashToolCall("command"), "Reason", {
+        timeoutMs: 1_000,
+        restrictedChoices: true,
+        warningPredicates: [{ verb: "delete", path: "/work/a" }],
+        permissionGrants: [{ kind: "action", when: { tool: "bash", executable: "rm" }, scope: "session", lifetime: "session" }],
+    });
+    const request = await channel.client.receive();
+    if (request.type !== "ui_request" || request.request.type !== "tool_approval") throw new Error("Expected approval");
+    for (const decision of ["allow_similar", "allow_always", "allow_once"] as const) {
+        channel.client.send({ type: "ui_response", requestId: request.requestId, response: { type: "tool_approval", decision } });
+    }
+    expect(await approval).toEqual({ behavior: "allow" });
+    expect(saved).toEqual([]);
 });
 
 test("the inbound router matches one approval response by request ID", async () => {
@@ -1556,7 +1596,7 @@ test("the inbound router matches one approval response by request ID", async () 
             type: "tool_approval",
             toolCall,
             reason: "This command may access the network.",
-            warning: "If allowed, this command and its child processes run with your full user permissions.",
+            warning: "",
         },
         seq: 1,
     });
@@ -1601,7 +1641,7 @@ test("session grants are saved before the tool is allowed", async () => {
     }] as const;
     const approval = router.requestToolApproval(
         bashToolCall("git push origin"),
-        "Bash commands run with your full user permissions.",
+        "",
         { timeoutMs: 1_000, permissionGrants: grants },
     );
     const request = await channel.client.receive();
@@ -1645,7 +1685,7 @@ test("allow_always persists the same predicate the session row would", async () 
     }] as const;
     const approval = router.requestToolApproval(
         bashToolCall("git push origin"),
-        "Bash commands run with your full user permissions.",
+        "",
         { timeoutMs: 1_000, permissionGrants: grants },
     );
     const request = await channel.client.receive();
@@ -1681,7 +1721,7 @@ test("allow_always is ignored when no preference store is installed", async () =
     const router = new InboundCommandRouter(channel.engine, events, {});
     const approval = router.requestToolApproval(
         bashToolCall("git push origin"),
-        "Bash commands run with your full user permissions.",
+        "",
         {
             timeoutMs: 200,
             permissionGrants: [{
@@ -1719,7 +1759,7 @@ test("a failed preference write denies and closes the approval", async () => {
     });
     const approval = router.requestToolApproval(
         bashToolCall("git push origin"),
-        "Bash commands run with your full user permissions.",
+        "",
         {
             timeoutMs: 1_000,
             permissionGrants: [{

@@ -4,10 +4,8 @@ import type { AgentUpdate } from "../../../src/engine/protocol.ts";
 import { credentialRefusal, holdsCredential, providerMessage } from "../../../src/providers/onboarding.ts";
 import { findConfiguredProvider } from "../../../src/providers/registry.ts";
 import { isRefreshableProvider } from "../../../src/model/refreshable-providers.ts";
-import {
-    loadOptionalVeraConfig,
-    startingVeraConfig,
-} from "../../../src/config.ts";
+import { startingVeraConfig } from "../../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import {
     adoptedModelSettingsPatch,
     shouldAdoptWizardModel,

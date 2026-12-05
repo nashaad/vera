@@ -1134,36 +1134,48 @@ Slash commands:
 ## Approvals and questions
 
 When the session asks before running a tool, a card appears under the
-conversation. Its title asks what the call does, such as `Write plunder.md
-outside this chat's folder?`. When Vera cannot tell what a shell command does,
-the title names the program, as in `Run curl?`, or asks `Run this command?`.
+conversation. Its title asks what the call does, such as `Save plunder.md in
+charts?` or `Read the-map.md?`. When Vera cannot tell what a shell command
+does, the title names the program, as in `Run curl?`, or asks `Run this
+command?`. The question sits on its own line, larger than the card's text.
 While a card is unanswered the status line at the end of the conversation says
 `Waiting on you`. The card's choices, numbered from 1 in the order shown:
 
-- `Yes, for this chat` runs this call and allows calls like it for the rest of
-  the session.
-- `Yes, and always allow <words>` runs it and allows calls like it in every
-  session; the words name what it remembers, such as `reading plunder.md` or
-  `curl commands`.
-- `Yes, and switch to Approve for me` runs it and switches the session to
+- `Allow once` runs this call only.
+- `Allow for this chat` runs this call and allows calls like it for the rest of
+  the session. It appears only when Vera can propose a grant to remember.
+- `Always allow` runs it and allows calls like it in every session. It appears
+  only when Vera can propose a grant to save.
+- `Allow, and switch to Approve for me` runs it and switches the session to
   Approve for me. It appears in ask only, when Approve for me is available, and
-  never on a subagent's call, an ask from `permission_rules` or a card in a Chat
-  tab.
-- `No` (Escape or the `✕`) refuses it; the turn goes on without it.
+  never on a subagent's call, an ask from `permission_rules`, a classifier
+  denial that asks, or a card in a Chat tab.
+- `Don't allow` (Escape or the `✕`) refuses it; the turn goes on without it.
 - The field below the answers takes a line of text. Enter refuses the call and
   passes what you typed to Vera, so it can try another way.
 
 An answer that is left out leaves no gap in the numbers.
 
-`Show command` opens the folder the call lands in, the command, Vera's reason,
-any warning, and what the grant answers remember. It starts open when the title
-does not say what the command does. For a tool other than a shell the card
-shows its preview, such as a diff, and the same fold is called `Show details`.
+A shell command shows under the question, always visible, with the workspace
+written as `.` and the full command on hover. A tool other than a shell keeps
+`Show details`, closed at first, holding its inputs; the folder a file call
+lands in is there too, as `In <folder>`. It starts open when the card keeps its
+own title instead of a question, or for a script that shows in full. The
+classifier's risk and any warning stay above the answers.
+
+A card warns `Deleted files don't go to the Trash.` when the call includes a
+delete action, and `This is outside the project folder.` when it includes a
+write outside the workspace. A delete outside the workspace alone gets only
+the first warning; both appear only when separate actions include a delete and
+an outside write.
 
 The grant answers appear only when Vera can propose one; a subagent's request
-offers only `Yes, this time` and `No`, and no field. An ask from
+offers only `Allow once` and `Don't allow`, and no field. An ask from
 `permission_rules` offers the same two answers and keeps the field, since no
-grant can lift it.
+grant can lift it. A classifier denial that asks offers the same two answers
+and no field. A helper's card says `Helper · <task>` above the question
+when the request names a task, or `Helper` when it names none, and does not
+show a subagent id.
 
 A question from Vera shows its choices, numbered, in the same card. A number
 key or a click picks one. When the question takes a typed answer, a box under
@@ -1189,9 +1201,10 @@ An answered approval does not stay in the conversation. An allowed one leaves
 nothing, since the call it allowed shows in the turn's work. A denied one leaves
 one muted line, such as `Denied: Run rm -rf the-plank`. Answered approvals clear
 when your next turn starts. Settings > Appearance > Past approvals, off by
-default, keeps the full answered card instead, with the answer in place of the
-buttons, for up to ten answers. An answered question or setup card stays until
-Vera closes it.
+default, keeps the full answered card instead, with `Allowed once`, `Allowed
+for this chat`, `Always allowed`, `Allowed, now in Approve for me` or `Not
+allowed` in place of the buttons, for up to ten answers. An answered question
+or setup card stays until Vera closes it.
 
 The approval pill at the left of the composer's bar shows the session's mode
 and opens a menu:
@@ -1205,9 +1218,9 @@ and opens a menu:
 - `Make this the default for new sessions` saves the session's mode as the
   home's default. It is left out for a session in `Full access` while Full
   access is not offered.
-- `This session allows` lists what `Yes, for this chat` has allowed, and
-  `Every session allows` lists what `Yes, and always allow` has allowed, each
-  with an `x` that removes it.
+- `This session allows` lists what `Allow for this chat` has allowed, and
+  `Every session allows` lists what `Always allow` has allowed, each with an
+  `x` that removes it.
 
 When Vera refuses a change, the pill's menu says so. On New Chat the pill says
 `Default approvals` and starts the new session in the home's default mode until
@@ -1225,8 +1238,9 @@ through a session's pill.
 
 A Chat tab shows one session's conversation in the right pane: the transcript,
 the approval and question cards and a composer of its own, the same ones the
-main area uses, except that its approval cards do not offer `Yes, and switch to
-Approve for me`. It needs no session open in the main area and works on New Chat.
+main area uses, except that its approval cards do not offer `Allow, and switch
+to Approve for me`. It needs no session open in the main area and works on New
+Chat.
 Each tab holds one conversation. A Help tab is titled with the chat's name, and `Help` until it has one.
 
 Help opens a new Chat tab on a new chat that runs as the help agent. The sidebar's

@@ -52,6 +52,7 @@ test("@core save request accepts deferred fold batches", async () => {
         const created = await json<{ id: string }>(await post("create", { title: "Crow", text: "one\nbetween\ntwo" }));
         const db = new Database(join(root, "notes.db"));
         try {
+            db.exec("PRAGMA busy_timeout = 5000");
             const add = (at: number, kept: string, mine: string) => Number(db.query(`INSERT INTO conflicts
                 (doc, rev, at, kept, base, mine, author, state, created_at) VALUES (?, 1, ?, ?, 'base', ?, 'person', 'open', 1)`)
                 .run(created.id, at, kept, mine).lastInsertRowid);
@@ -70,7 +71,8 @@ test("@core save request accepts deferred fold batches", async () => {
 test("@core save request accepts snake case folds and rejects malformed updates atomically", async () => {
     await withPage(async (post, root) => {
         const created = await json<{ id: string }>(await post("create", { title: "Crow", text: "one\nbetween\ntwo" }));
-        const db = new Database(join(root, "notes.db"));
+        using db = new Database(join(root, "notes.db"));
+        db.exec("PRAGMA busy_timeout = 5000");
         const add = (at: number, kept: string) => Number(db.query(`INSERT INTO conflicts
             (doc, rev, at, kept, base, mine, author, state, created_at) VALUES (?, 1, ?, ?, 'base', 'draft', 'person', 'open', 1)`)
             .run(created.id, at, kept).lastInsertRowid);
@@ -81,6 +83,5 @@ test("@core save request accepts snake case folds and rejects malformed updates 
         expect(await json(await post("read", { id: created.id }))).toMatchObject({ rev: 1, text: "one\nbetween\ntwo" });
         expect(await json(await post("save", { id: created.id, base_rev: 1, text: "one\nbetween\ntwo", conflict_updates: [{ id: first, mine: "draft whole", fold_ids: [second] }] }))).toMatchObject({ rev: 1, conflicts: [] });
         expect(await json(await post("conflicts", { id: created.id, state: "open" }))).toMatchObject({ conflicts: [{ id: first, mine: "draft whole" }] });
-        db.close();
     });
 });

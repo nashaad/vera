@@ -175,62 +175,28 @@ it asks nothing: it prints the cause and the one command to run as plain lines,
 and changes nothing. Paths under your home folder show as `~/...` on a card, and
 `NO_COLOR` turns its colours off.
 
-### config.json is refused
+### config.json has invalid settings
 
-The message names the field and the reason:
+When Home config has an invalid optional setting, Vera reports the field and
+uses a default or skips the invalid entry while keeping valid settings. Startup
+leaves the file unchanged. If omitting an invalid restriction could grant more
+access, Vera restricts the affected tools or commands instead.
 
-```text
-Vera config at ~/.vera/config.json could not be read: it is valid JSON but not a Vera config. extensions[5]: path is missing; it must be an absolute path.
-```
+Warnings appear at startup and remain visible on terminal Home and in
+conversations. They also appear in the desktop connection banner and in
+`vera boot --json`. Run `vera doctor --config` to list config problems without
+starting or stopping the host or changing the file. Rejected values are not
+shown in the warnings.
 
-In a terminal the same facts are a card:
+Edit the named fields in Home config and run `vera doctor --config` again.
+`vera doctor --config --yes` explicitly sets invalid entries aside, without
+asking, after saving a timestamped backup next to the file. It acts only on the
+home's `config.json`. A failure in a project's `.vera/config.json` names that
+file for you to edit.
 
-```text
-            V  E  R  A
-╭──────────────────────────────────────────────╮
-│ ✗ Vera can't start                           │
-│                                              │
-│   file    ~/.vera/config.json                │
-│   field   extensions[5]                      │
-│   reason  path is missing; it must be an     │
-│           absolute path                      │
-│                                              │
-│   Set aside extensions[5] and start Vera?    │
-│   A backup is saved first.                   │
-│   Once Vera starts, ask it to fix the entry  │
-│   from the backup.                           │
-│                                              │
-│   [y] set aside and start      [N] quit      │
-╰──────────────────────────────────────────────╯
-```
-
-Without a terminal the question is one line:
-
-```text
-Set aside extensions[5] ({"enabled":true}) and start Vera? A copy of the whole file is saved first. [y/N]
-```
-
-Yes saves a copy of the whole file next to it as `config.json.<date>-<time>.bak`
-(readable only by you), removes only that entry or key, prints what it removed
-and where the copy is, and reads the file again. If another field fails, Vera
-offers that one next. No leaves the file alone and prints
-`Fix or remove <path> and run Vera again.`
-
-Removing one entry cannot repair a file that is not JSON or one without
-`schema_version`, `model` or `provider`. For those Vera offers to move the file
-to the `.bak` name and start first-run setup. The file is kept there.
-
-Without a terminal Vera prints the command instead:
-
-```text
-vera doctor --config --yes
-```
-
-It does what yes does, without asking, for each failure in turn. When
-`VERA_HOME` selects the home, the printed command starts with
-`VERA_HOME=<home>`. `vera doctor --config` checks only the config file and says
-whether it loads. Only the home's `config.json` is set aside. A failure in a
-project's `.vera/config.json` names that file for you to edit.
+A file that is not JSON or is missing `schema_version` or `model` may still
+prevent startup. Vera reports the problem and can offer to move the file to a
+backup before starting first-run setup. Omitting `provider` is valid.
 
 ### The home path is too long
 
@@ -374,4 +340,5 @@ keep it for good. A running sidecar's log is never deleted. Session files in
 
 Scratch notes from a parked session are removed after its idle limit. Set
 `scratch_max_age_days` in `config.json` to a higher whole number to keep them
-longer. Invalid values are rejected like `log_max_age_days`.
+longer. Invalid values use the default and are reported like
+`log_max_age_days`.

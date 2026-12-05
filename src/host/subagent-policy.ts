@@ -1,10 +1,8 @@
 import { createReadCache } from "../store/read-cache.ts";
 
 import type { SubagentPoolPolicy } from "../engine/subagent.ts";
-import {
-    loadOptionalVeraConfig,
-    type VeraConfig,
-} from "../config.ts";
+import type { VeraConfig } from "../config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import {
     MODEL_ASSIGNMENT_IDS,
     resolveModelAssignment,

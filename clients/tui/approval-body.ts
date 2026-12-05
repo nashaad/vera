@@ -25,21 +25,24 @@ export function tuiApprovalBody(
     update: ToolApprovalUiRequestUpdate,
     expanded = false,
 ): TuiApprovalBody {
-    const lines = [
+    const lines: TuiApprovalLine[] = [
         ...sourceLines(update),
         ...callLines(update),
     ];
-    if (expanded || lines.length <= TUI_APPROVAL_BODY_LINES) {
-        return { lines, hidden: 0 };
-    }
-    const hidden = lines.length - TUI_APPROVAL_BODY_LINES;
-    return {
-        lines: [
+    const hidden = expanded ? 0 : Math.max(0, lines.length - TUI_APPROVAL_BODY_LINES);
+    const visibleLines: TuiApprovalLine[] = hidden === 0
+        ? lines
+        : [
             ...lines.slice(0, TUI_APPROVAL_BODY_LINES),
             { text: `… ${hidden} more lines · ${tuiKeyChordLabel("expand_call")} expand`, tone: "muted" },
-        ],
-        hidden,
-    };
+        ];
+    if (update.request.warning !== "") {
+        visibleLines.push(
+            { text: "", tone: "muted" },
+            { text: update.request.warning, tone: "muted" },
+        );
+    }
+    return { lines: visibleLines, hidden };
 }
 
 export function tuiApprovalBodyText(
@@ -74,7 +77,7 @@ function callLines(
     const call = update.request.toolCall;
     const input = call.input as Record<string, unknown>;
     if (call.name === "bash") {
-        return bashLines(input, update.request.warning);
+        return bashLines(input);
     }
     if (call.name === "edit") {
         return editLines(input);
@@ -95,7 +98,6 @@ function callLines(
 
 function bashLines(
     input: Record<string, unknown>,
-    warning: string,
 ): readonly TuiApprovalLine[] {
     const command = stringField(input, "command");
     if (command === undefined) {
@@ -106,8 +108,6 @@ function bashLines(
             text: index === 0 ? `$ ${line}` : `  ${line}`,
             tone: "text" as const,
         })),
-        { text: "", tone: "muted" },
-        { text: warning, tone: "muted" },
     ];
 }
 

@@ -5,7 +5,7 @@ import { approvalHeadline, type ApprovalHeadlineInput } from "../../clients/shar
 const CHAT = "/home/ana/.vera/runtime/sessions/abc.jsonl.files";
 
 function ask(overrides: Partial<ApprovalHeadlineInput>): ApprovalHeadlineInput {
-    return { tool: "bash", input: {}, grants: [], shell: true, workspace: CHAT, chat: true, ...overrides };
+    return { tool: "bash", input: {}, grants: [], shell: true, ...overrides };
 }
 
 describe("approvalHeadline", () => {
@@ -15,7 +15,7 @@ describe("approvalHeadline", () => {
             grants: [{ verb: "write", path: "/home/ana/.vera/runtime/sessions/hello.txt" }],
         }));
         expect(headline).toEqual({
-            question: "Write hello.txt outside this chat's folder?",
+            question: "Save hello.txt in sessions?",
             folder: "/home/ana/.vera/runtime/sessions",
             commandOpen: false,
         });
@@ -23,11 +23,9 @@ describe("approvalHeadline", () => {
 
     test("a project session names its folder", () => {
         const headline = approvalHeadline(ask({
-            workspace: "/home/ana/harbor",
-            chat: false,
             grants: [{ verb: "delete", path: "/home/ana/notes/old.md" }],
         }));
-        expect(headline?.question).toBe("Delete old.md outside the harbor folder?");
+        expect(headline?.question).toBe("Delete old.md?");
     });
 
     test("a path inside the working folder says no more than the action", () => {
@@ -43,11 +41,11 @@ describe("approvalHeadline", () => {
                 { verb: "delete", path: "/tmp/out/b/c.txt" },
             ],
         }));
-        expect(headline).toEqual({ question: "Change 2 files outside this chat's folder?", folder: "/tmp/out", commandOpen: false });
+        expect(headline).toEqual({ question: "Change 2 files?", folder: "/tmp/out", commandOpen: false });
     });
 
-    test("an unknown workspace drops the outside phrase", () => {
-        const headline = approvalHeadline(ask({ workspace: undefined, grants: [{ verb: "read", path: "/etc/hosts" }] }));
+    test("a read names the target", () => {
+        const headline = approvalHeadline(ask({ grants: [{ verb: "read", path: "/etc/hosts" }] }));
         expect(headline?.question).toBe("Read hosts?");
     });
 
@@ -58,7 +56,7 @@ describe("approvalHeadline", () => {
             shell: false,
             input: { url: "https://example.com/a" },
             grants: [{ operation: "web.fetch" }],
-        }))?.question).toBe("Fetch example.com?");
+        }))?.question).toBe("Open example.com?");
         expect(approvalHeadline(ask({ grants: [{ operation: "custom.thing" }] }))?.question).toBe("Allow custom.thing?");
     });
 
@@ -91,6 +89,24 @@ describe("approvalHeadline", () => {
         expect(approvalHeadline(ask({
             grants: [{ verb: "write", path: "/tmp/a" }, { tool: "bash", executable: "curl" }],
         }))).toEqual({ question: "Run this command?", commandOpen: true });
+    });
+
+    test("git push names a branch only when supplied", () => {
+        const grants = [{ operation: "git.push" }];
+        expect(approvalHeadline(ask({ grants, input: { command: "git push origin feat/panes" } }))?.question)
+            .toBe("Push feat/panes?");
+        expect(approvalHeadline(ask({ grants, input: { branch: "main" } }))?.question)
+            .toBe("Push main?");
+        for (const option of ["--force", "-f"]) {
+            expect(approvalHeadline(ask({ grants, input: { command: `git push origin ${option}` } }))?.question)
+                .toBe("Push to a git remote?");
+            expect(approvalHeadline(ask({ grants, input: { branch: option } }))?.question)
+                .toBe("Push to a git remote?");
+        }
+        expect(approvalHeadline(ask({ grants, input: { command: "git push" } }))?.question)
+            .toBe("Push to a git remote?");
+        expect(approvalHeadline(ask({ grants, input: { command: "git push --force origin" } }))?.question)
+            .toBe("Push to a git remote?");
     });
 
     test("a tool other than a shell with nothing to say leaves the title to the client", () => {

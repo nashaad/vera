@@ -99,15 +99,12 @@ try {
     const card = page.locator(".request-card[data-kind=\"approval\"]");
     await card.waitFor({ timeout: 30_000 });
     await page.waitForSelector(".request-card:has-text(\"first-crow.txt\")");
-    // The headline says what is written; where it lands and the command stay folded until asked for.
-    if ((await card.locator(".request-title").innerText()) !== "Write first-crow.txt outside the work folder?") throw new Error("The approval headline does not name the file and the folder.");
-    const fold = card.locator(".request-fold-toggle");
-    if ((await fold.getAttribute("aria-expanded")) !== "false") throw new Error("The command is not folded.");
-    if (await card.locator(".request-fold-body").count() !== 0) throw new Error("A folded command is on screen.");
-    await fold.click();
-    if (!(await card.locator(".request-fold-body").innerText()).includes("touch")) throw new Error("The folded command does not show.");
-    if (!(await card.locator(".request-folder").innerText()).endsWith("outside")) throw new Error("The fold does not say where the file goes.");
-    await fold.click();
+    // The headline says what is written; the command is visible and there is no fold.
+    if ((await card.locator(".request-title").innerText()) !== "Save first-crow.txt in outside?") throw new Error("The approval headline does not name the file and the folder.");
+    if (!(await card.locator(".request-command").innerText()).includes("touch")) throw new Error("The approval card does not show the command.");
+    if ((await card.locator(".request-warning").innerText()) !== "This is outside the project folder.") throw new Error("The approval card does not show the outside-write warning.");
+    if (await card.locator(".request-fold").count() !== 0) throw new Error("A shell approval card has a fold.");
+    if (await card.locator(".request-folder").count() !== 0) throw new Error("A shell approval card shows a folder line.");
     await input.focus();
     await page.keyboard.press("1");
     await card.waitFor({ state: "detached", timeout: 15_000 });
@@ -122,7 +119,9 @@ try {
     await input.fill("Run the SECOND command");
     await input.press("Enter");
     await card.waitFor({ timeout: 30_000 });
-    await card.getByRole("button", { name: "Deny", exact: true }).click();
+    const close = card.locator(".request-close");
+    if ((await close.getAttribute("aria-label")) !== "Don't allow") throw new Error("The close button is not labelled Don't allow.");
+    await close.click();
     await card.waitFor({ state: "detached", timeout: 15_000 });
     await until("the second turn to end", async () => (await send.getAttribute("data-mode")) === "send");
     if (existsSync(join(outside, "second-crow.txt"))) throw new Error("A denied command ran.");
@@ -181,7 +180,7 @@ try {
     await input.press("Enter");
     await card.waitFor({ timeout: 30_000 });
     await card.locator(".request-choice[data-choice=\"allow_once\"]").click();
-    await page.waitForSelector(".request-card[data-answered=\"true\"] .request-outcome:text-is(\"Allowed\")", { timeout: 15_000 });
+    await page.waitForSelector(".request-card[data-answered=\"true\"] .request-outcome:text-is(\"Allowed once\")", { timeout: 15_000 });
     await until("the third turn to end", async () => (await send.getAttribute("data-mode")) === "send");
     await until("the third file", async () => existsSync(join(outside, "third-crow.txt")));
 
