@@ -102,6 +102,22 @@ describe("arc host tool adapter", () => {
         expect(store.listTaskSessions(id).items.map(item => item.sessionId).sort()).toEqual(["session-four", "session-one", "session-three", "session-two"]);
     });
 
+    test.each(["list", "comments"])("@core %s treats blank cursors as omitted and rejects invalid cursors", async name => {
+        const owner = setup();
+        const store = (await owner.get()).store;
+        const task = store.createTask({ title: "Chart" });
+        store.addComment(task.id, { body: "Reef" });
+        const input = name === "comments" ? { ref: task.id } : {};
+        const first = await call(owner, name, input);
+        expect(first.isError).toBeUndefined();
+        for (const cursor of ["", " \t\n"]) {
+            expect(await call(owner, name, { ...input, cursor })).toEqual(first);
+        }
+        const bad = await call(owner, name, { ...input, cursor: "not-a-cursor" });
+        expect(bad.isError).toBe(true);
+        expect(bad.value.message).toContain("cursor");
+    });
+
     test("pages comment bodies by code point and binds cursors to tasks", async () => {
         const owner = setup();
         const first = (await call(owner, "create", { title: "First" })).value.id;
