@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { validateConflictUpdates } from "./conflict-updates.ts";
 import type { NotesRequestName } from "./request-names.ts";
 import { ImageHost } from "./image-host.ts";
-import type { VeraExtensionRequestContext, VeraExtensionRequestHandler } from "../../src/sdk/extensions.ts";
+import type { VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { isExtensionId } from "../../src/extensions/extension-id.ts";
 import { ConflictAlreadyResolvedError, ConflictChangedError, ConflictNotFoundError, ConflictUnanchoredError, NoteNotFoundError, NotesStore, ParagraphChangedError } from "./store.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
@@ -15,8 +15,11 @@ import { MAX_NOTE_BYTES } from "./limits.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
+export type NotesRequestContext = Omit<VeraExtensionRequestContext, "origin"> & Partial<Pick<VeraExtensionRequestContext, "origin">>;
+type NotesRequestHandler = (payload: JsonValue, context: NotesRequestContext) => JsonValue | Promise<JsonValue>;
+
 export interface NotesRuntime {
-    handle(name: NotesRequestName, payload: JsonValue, context: VeraExtensionRequestContext): JsonValue | Promise<JsonValue>;
+    handle(name: NotesRequestName, payload: JsonValue, context: NotesRequestContext): JsonValue | Promise<JsonValue>;
     dispose(): void;
 }
 
@@ -29,8 +32,8 @@ export function openNotes(profile: string): NotesRuntime {
         store.close();
         throw error;
     }
-    const handlers = new Map<NotesRequestName, VeraExtensionRequestHandler>();
-    const register = (name: NotesRequestName, handler: VeraExtensionRequestHandler): void => { handlers.set(name, handler); };
+    const handlers = new Map<NotesRequestName, NotesRequestHandler>();
+    const register = (name: NotesRequestName, handler: NotesRequestHandler): void => { handlers.set(name, handler); };
     register("image-lookup", (payload) => images.lookup(payload) as JsonValue);
     register("export-meta", (payload) => images.meta(payload) as JsonValue);
     register("export-chunk", (payload) => images.chunk(payload) as JsonValue);
@@ -92,12 +95,16 @@ export function openNotes(profile: string): NotesRuntime {
         const created = store.create({ title: stringField(input, "title"), text: stringField(input, "text"), author: saveAuthor(context) });
         return { id: created.id };
     });
-    register("rename", (payload) => {
+    register("rename", (payload, context) => {
+        saveAuthor(context);
         const input = record(payload);
         if (store.rename(stringField(input, "id"), stringField(input, "title")) === undefined) throw new NoteNotFoundError();
         return {};
     });
-    register("delete", (payload) => ({ deleted: store.delete(stringField(record(payload), "id")) }));
+    register("delete", (payload, context) => {
+        saveAuthor(context);
+        return { deleted: store.delete(stringField(record(payload), "id")) };
+    });
     register("resolve-link", (payload): JsonValue => {
         const target = stringField(record(payload), "target");
         if (target.length > MAX_NOTE_BYTES || Buffer.byteLength(target, "utf8") > MAX_NOTE_BYTES) {
@@ -249,7 +256,7 @@ export function openNotes(profile: string): NotesRuntime {
     };
 }
 
-function handleRefusal(error: unknown, context: VeraExtensionRequestContext | undefined): JsonValue {
+function handleRefusal(error: unknown, context: NotesRequestContext | undefined): JsonValue {
     if (!(error instanceof NotesRefusal)) throw error;
     const origin = context?.origin;
     if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
@@ -266,13 +273,14 @@ function parseConflictUpdates(value: unknown) {
     }));
 }
 
-function saveAuthor(context: VeraExtensionRequestContext): string {
+function saveAuthor(context: NotesRequestContext | undefined): string {
     const origin = context?.origin;
+    if (origin?.kind === "host" && context?.caller === undefined) return "host";
     if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
         return "person";
     }
     if ((origin?.kind === "host-extension" || origin?.kind === "annex-page-server")
-        && typeof context.caller === "string" && isExtensionId(context.caller)) {
+        && typeof context?.caller === "string" && isExtensionId(context.caller)) {
         return `editor:${context.caller}`;
     }
     throw new Error("Notes save requires an identified origin");

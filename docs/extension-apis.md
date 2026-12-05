@@ -819,6 +819,8 @@ export function activatePage(page) {
 }
 ```
 
+Programs you run can read, create and save notes through the host's local socket.
+`create` takes `{ title, text }` and returns `{ id }`.
 `read` takes `{ id }` and returns `{ rev, title, text }`, with the stored text.
 `head` takes
 `{ id }` and returns `{ rev, title, image_version, conflict_version }`, without
@@ -870,10 +872,11 @@ save, and `broken_links_total` is the total number of those links. Each entry is
 target note ID, and target block ID. The built-in Notes page can use
 `broken-links` to page through links to deleted blocks.
 
-The host attributes a save from the Notes page to `person`. A host extension or
-annex page server call is attributed to `editor:<extension id>`, using the
-host-verified caller, not a payload field. Other origins and calls without a
-valid identified caller are rejected. Conflicts carry the same attribution.
+The host attributes a save from the Notes page to `person`, and a direct host
+request to `host`. A host extension or annex page server call is attributed to
+`editor:<extension id>`, using the host-verified caller, not a payload field.
+Revision writes, renames and deletes require a valid identified origin.
+Conflicts carry the same attribution.
 The store refuses note text over 1 MiB; calls also have the extension request
 and transport limits.
 

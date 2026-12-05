@@ -35,26 +35,26 @@ test("@core Notes attributes editor saves to the verified caller", async () => {
     try {
         const signal = AbortSignal.timeout(10_000);
         const created = await registry.handlePageRequest("vera.notes", "notes", "create", { title: "Crow", text: "one" }, signal) as { id: string };
-        await expect(registry.handleRequest("vera.notes", "save", {
+        await registry.handleRequest("vera.notes", "save", {
             id: created.id, base_rev: 1, text: "forged", origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
-        }, signal)).rejects.toThrow("Notes save requires an identified origin");
+        }, signal);
         expect(() => registry.handlePageRequest("vera.notes", "other", "save", { id: created.id, base_rev: 1, text: "forged" }, signal))
             .toThrow("has no running page");
-        await registry.handlePageRequest("vera.notes", "notes", "save", { id: created.id, base_rev: 1, text: "two" }, signal);
+        await registry.handlePageRequest("vera.notes", "notes", "save", { id: created.id, base_rev: 2, text: "two" }, signal);
         await registry.handleRequest("acme.editor", "save-note", {
-            id: created.id, base_rev: 2, text: "three", caller: "acme.fake", author: "person",
+            id: created.id, base_rev: 3, text: "three", caller: "acme.fake", author: "person",
         }, signal);
         await registry.callAnnexRequest("acme.editor", "vera.notes", "save", {
-            id: created.id, base_rev: 3, text: "four", caller: "acme.fake", author: "person",
+            id: created.id, base_rev: 4, text: "four", caller: "acme.fake", author: "person",
         }, signal);
         expect(await registry.handleRequest("acme.editor", "read-note", { id: created.id }, signal))
-            .toEqual({ rev: 4, title: "Crow", text: "four" });
+            .toEqual({ rev: 5, title: "Crow", text: "four" });
         const database = new Database(join(root, "extension-data", "vera.notes", "notes.db"), { readonly: true });
         try {
             const authors = database.query<{ author: string }, [string]>(
                 "SELECT author FROM revisions WHERE doc = ? ORDER BY rev",
             ).all(created.id);
-            expect(authors.map(({ author }) => author)).toEqual(["person", "person", "editor:acme.editor", "editor:acme.editor"]);
+            expect(authors.map(({ author }) => author)).toEqual(["person", "host", "person", "editor:acme.editor", "editor:acme.editor"]);
         } finally {
             database.close();
         }
@@ -94,7 +94,7 @@ test("@core Notes attributes create, restore and resolution to the verified orig
             ["restore", { id: note.id, rev: 1 }],
             ["resolve", { conflict: late.conflicts[0]!.id, choice: "theirs" }],
         ] as const) {
-            await expect(handlers.get(name)!(payload, { signal, origin: { kind: "host" } })).rejects.toThrow("Notes save requires an identified origin");
+            await expect(handlers.get(name)!(payload, { signal } as never)).rejects.toThrow("Notes save requires an identified origin");
         }
     } finally {
         if (dispose !== undefined) await dispose();
@@ -102,7 +102,7 @@ test("@core Notes attributes create, restore and resolution to the verified orig
     }
 });
 
-test("Notes paragraph revisions use the host-verified origin", async () => {
+test("@core Notes paragraph revisions use the host-verified origin", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-paragraph-author-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
@@ -118,6 +118,8 @@ test("Notes paragraph revisions use the host-verified origin", async () => {
         const note = await handlers.get("create")!({ title: "Chart", text: "first\n\nsecond\n" }, page) as { id: string };
         const writeRequests = [
             ["create", { title: "No origin", text: "" }],
+            ["rename", { id: note.id, title: "Anonymous rename" }],
+            ["delete", { id: note.id }],
             ["block-id", { id: note.id, base_rev: 1, paragraph: 0 }],
             ["restore-block", { id: note.id, block_id: "missing" }],
             ["restore", { id: note.id, rev: 1 }],
@@ -146,7 +148,7 @@ test("Notes paragraph revisions use the host-verified origin", async () => {
     }
 });
 
-test("Notes refuses an absent, unknown, or incomplete save origin", async () => {
+test("@core Notes refuses an absent, unknown, or incomplete save origin", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-origin-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
     let dispose: (() => void | Promise<void>) | undefined;

@@ -15,7 +15,7 @@ export interface NotesEndpoint {
 }
 
 export interface NotesCaller {
-    readonly origin: VeraExtensionRequestOrigin;
+    readonly origin?: VeraExtensionRequestOrigin;
     readonly caller?: string;
 }
 
@@ -28,8 +28,10 @@ export class NotesProcessError extends Error {
 export class NotesProcessUnreachable extends Error {}
 
 export function callerOf(context: VeraExtensionRequestContext | undefined): NotesCaller {
-    const origin = context?.origin ?? { kind: "host" };
-    return typeof context?.caller === "string" ? { origin, caller: context.caller } : { origin };
+    return {
+        ...(context?.origin === undefined ? {} : { origin: context.origin }),
+        ...(typeof context?.caller === "string" ? { caller: context.caller } : {}),
+    };
 }
 
 export function signCaller(secret: string, caller: NotesCaller): string {
@@ -122,15 +124,17 @@ function mac(secret: string, claims: string): string {
 
 // The claims are signed by the host, so they are trusted; the runtime decides what each origin may do.
 function parseCaller(value: unknown): NotesCaller | undefined {
-    const input = value as { origin?: unknown; caller?: unknown } | null;
-    const origin = input?.origin as Record<string, unknown> | null | undefined;
-    if (origin === undefined || origin === null || typeof origin !== "object" || typeof origin.kind !== "string") return undefined;
-    if (input!.caller !== undefined && typeof input!.caller !== "string") return undefined;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const input = value as { origin?: unknown; caller?: unknown };
+    if (input.caller !== undefined && typeof input.caller !== "string") return undefined;
+    const caller = input.caller as string | undefined;
+    if (input.origin === undefined) return caller === undefined ? {} : { caller };
+    const origin = input.origin as Record<string, unknown> | null;
+    if (origin === null || typeof origin !== "object" || typeof origin.kind !== "string") return undefined;
     const kept: Record<string, string> = { kind: origin.kind };
     for (const field of ["extensionId", "pageId"]) {
         if (typeof origin[field] === "string") kept[field] = origin[field] as string;
     }
-    const caller = input!.caller as string | undefined;
     const parsed = kept as unknown as VeraExtensionRequestOrigin;
     return caller === undefined ? { origin: parsed } : { origin: parsed, caller };
 }

@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 
 import { NotesProcess } from "../../../extensions/notes/notes-process.ts";
 import { answerNotesRequest } from "../../../extensions/notes/process-server.ts";
+import type { NotesRequestContext } from "../../../extensions/notes/runtime.ts";
 import { callNotesProcess, callerOf, NOTES_PROCESS_MAX_BODY_BYTES, signCaller, type NotesEndpoint } from "../../../extensions/notes/process-wire.ts";
 import type { VeraExtensionRequestContext } from "../../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 
-export type FakeNotesAnswer = (name: string, payload: any, signal: AbortSignal, context: VeraExtensionRequestContext) => unknown;
+export type FakeNotesAnswer = (name: string, payload: any, signal: AbortSignal, context: NotesRequestContext) => unknown;
 
 export interface FakeNotesHost {
     request(name: string, payload: JsonValue | undefined, signal?: AbortSignal): Promise<JsonValue>;
