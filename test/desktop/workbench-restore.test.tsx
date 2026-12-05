@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 import { defaultLayout } from "../../clients/ui/src/layout/model.ts";
 import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
@@ -57,6 +57,7 @@ test("@core the real layout controller restores a durable center before the stor
     }
     const container = browser.document.createElement("div");
     browser.document.body.append(container);
+    const { createRoot } = await import("react-dom/client");
     root = createRoot(container as unknown as Element);
     await act(async () => {
         root?.render(<Fixture />);

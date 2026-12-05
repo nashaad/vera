@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { publishNewChatFolder } from "../../clients/ui/src/composer/newChatFolder.ts";
@@ -134,6 +133,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
     }
     const node = window.document.createElement("div");
     window.document.body.appendChild(node);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(node as unknown as HTMLElement);
     try {
         chatTabs.reset();

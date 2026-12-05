@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 
 import { ComposerBox } from "../../clients/ui/src/composer/ComposerBox.tsx";
 import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
@@ -67,6 +66,7 @@ test("@core content shields follow opposite-body geometry and drag cleanup", asy
             </RouterProvider>
         </WorkbenchContext.Provider>;
     }
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(rootNode as unknown as HTMLElement);
     const begin = async (payload: DragPayload) => {
         await act(async () => {

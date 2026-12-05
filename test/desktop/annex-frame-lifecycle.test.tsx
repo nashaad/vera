@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 
 import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
@@ -11,7 +10,7 @@ import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbe
 
 const annex = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [] };
 
-function fixture() {
+async function fixture() {
     const restore = installDOM();
     const previousActEnvironment = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, writable: true, value: true });
@@ -21,6 +20,7 @@ function fixture() {
     });
     const container = document.createElement("div");
     document.body.append(container);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(container);
     const commands = new CommandRegistry();
     return {
@@ -61,7 +61,7 @@ async function delay(ms: number): Promise<void> {
 }
 
 test("@core a new annex entry replaces the old theme registration and falls back", async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
         const first = await f.render("/x/vera.notes/notes?id=a");
         expect(first.hasAttribute("data-annex-theme-pending")).toBe(true);
@@ -77,7 +77,7 @@ test("@core a new annex entry replaces the old theme registration and falls back
 });
 
 test("a theme switch after an entry change reaches only the new frame", async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
         const first = await f.render("/x/vera.notes/notes?id=a");
         const second = await f.render("/x/vera.notes/notes?id=b");
@@ -99,7 +99,7 @@ test("a theme switch after an entry change reaches only the new frame", async ()
 });
 
 test("an entry changed while hidden gets a theme when shown", async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
         await f.render("/x/vera.notes/notes?id=a", false);
         const second = await f.render("/x/vera.notes/notes?id=b", false);
@@ -114,7 +114,7 @@ test("an entry changed while hidden gets a theme when shown", async () => {
 });
 
 test("a reload replaces the frame and keeps the fallback", async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
         const first = await f.render("/x/vera.notes/notes?id=a", true, 0);
         const second = await f.render("/x/vera.notes/notes?id=a", true, 1);

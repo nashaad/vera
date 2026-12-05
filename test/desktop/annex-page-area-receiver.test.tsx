@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { act, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
@@ -37,6 +36,7 @@ test("@core authenticated iframe area reaches routing and malformed requests are
     const commands = new CommandRegistry();
     const container = document.createElement("div");
     document.body.append(container);
+    const { createRoot } = await import("react-dom/client");
     const root = createRoot(container);
     let current = initialWorkbenchState(defaultLayout(), undefined, snapshot);
     function Harness() {
