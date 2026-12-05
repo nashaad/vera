@@ -1,6 +1,7 @@
 import type { ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot } from "./model.ts";
 import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
 import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 
 export interface ResolvedView {
     readonly id: string;
@@ -224,6 +225,6 @@ export function canOpenTab(layout: ResolvedLayout, containerId: string, area: Co
     const container = findContainer(layout, containerId);
     if (area === "rightPane" && containerId === SETTINGS_PANE_KIND) return false;
     if (container === undefined || !container.shown || container.location !== "rightPane") return false;
-    if (layout.paneTotals[area] >= MAX_TABS) return false;
+    if (containerId !== CORE_CONTAINERS.chat && layout.paneTotals[area] >= MAX_TABS) return false;
     return container.maxTabs === undefined || container.tabCount < container.maxTabs;
 }

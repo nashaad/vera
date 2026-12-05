@@ -1,17 +1,19 @@
 import { useSyncExternalStore } from "react";
 
+import { discardComposerDraft } from "../composer/draft-state.ts";
 import { CONTENT_AREAS, type LayoutState } from "../layout/model.ts";
 import { dropTabs } from "../layout/tabs.ts";
 import { CHAT_PANE_LIMIT, chatPane, type ChatPane } from "../protocol/panes.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
+import { CHAT_RESIDENT_LIMIT, type ChatWatchPane } from "./residency.ts";
 
 export type ChatKind = "help" | "sidekick" | "session";
 
 export interface ChatEntry {
     readonly kind: ChatKind;
     readonly agentId: string;
-    // The watch pane this tab uses; no two open Chat tabs share one.
-    readonly pane: "main" | ChatPane;
+    // Only resident tabs hold a watch pane.
+    readonly pane?: "main" | ChatPane;
     // The tab's title until the session names itself.
     readonly title: string;
     readonly folder: string | undefined;
@@ -22,8 +24,10 @@ export interface ChatEntry {
 }
 
 export type ChatSeed = Omit<ChatEntry, "pane">;
+export type SidekickReservation = symbol;
 
 let entries: ReadonlyMap<string, ChatEntry> = new Map();
+const sidekickReservations = new Map<SidekickReservation, ChatPane>();
 const listeners = new Set<() => void>();
 
 function set(next: ReadonlyMap<string, ChatEntry>): void {
@@ -31,16 +35,23 @@ function set(next: ReadonlyMap<string, ChatEntry>): void {
     for (const listener of listeners) listener();
 }
 
-function freePane(source: ReadonlyMap<string, ChatEntry> = entries): ChatPane | undefined {
+function freeSidekickPane(source: ReadonlyMap<string, ChatEntry> = entries): ChatPane | undefined {
     const used = new Set([...source.values()].map((entry) => entry.pane));
-    for (let slot = 0; slot < CHAT_PANE_LIMIT; slot += 1) {
+    for (const pane of sidekickReservations.values()) used.add(pane);
+    for (let slot = CHAT_RESIDENT_LIMIT - 1; slot < CHAT_PANE_LIMIT; slot += 1) {
         const pane = chatPane(slot);
         if (!used.has(pane)) return pane;
     }
     return undefined;
 }
 
-// What each open Chat tab shows, by tab id. Closing a tab drops its entry and frees its pane.
+function makeEntry(seed: ChatSeed, source: ReadonlyMap<string, ChatEntry>, reservation?: SidekickReservation): ChatEntry | undefined {
+    if (seed.kind !== "sidekick") return reservation === undefined ? { ...seed } : undefined;
+    const pane = reservation === undefined ? freeSidekickPane(source) : sidekickReservations.get(reservation);
+    return pane === undefined ? undefined : { ...seed, pane };
+}
+
+// What each open Chat tab shows, by tab id. Closing a tab drops its entry and draft.
 export const chatTabs = {
     subscribe: (listener: () => void): (() => void) => {
         listeners.add(listener);
@@ -48,13 +59,22 @@ export const chatTabs = {
     },
     snapshot: (): ReadonlyMap<string, ChatEntry> => entries,
     get: (tab: string): ChatEntry | undefined => entries.get(tab),
-    // Undefined when every pane is taken.
-    add: (tab: string, seed: ChatSeed): ChatEntry | undefined => {
+    reserveSidekick: (): SidekickReservation | undefined => {
+        const pane = freeSidekickPane();
+        if (pane === undefined) return undefined;
+        const reservation = Symbol();
+        sidekickReservations.set(reservation, pane);
+        return reservation;
+    },
+    releaseSidekick: (reservation: SidekickReservation): void => {
+        sidekickReservations.delete(reservation);
+    },
+    add: (tab: string, seed: ChatSeed, reservation?: SidekickReservation): ChatEntry | undefined => {
         const existing = entries.get(tab);
         if (existing !== undefined) return existing;
-        const pane = freePane();
-        if (pane === undefined) return undefined;
-        const entry: ChatEntry = { ...seed, pane };
+        const entry = makeEntry(seed, entries, reservation);
+        if (entry === undefined) return undefined;
+        if (reservation !== undefined) sidekickReservations.delete(reservation);
         set(new Map(entries).set(tab, entry));
         return entry;
     },
@@ -62,12 +82,22 @@ export const chatTabs = {
         const existing = entries.get(tab);
         if (existing !== undefined) return existing;
         const live = placed === undefined ? entries : new Map([...entries].filter(([id]) => placed.has(id)));
-        const mainUsed = [...live.values()].some((entry) => entry.pane === "main");
-        const pane = mainUsed ? freePane(live) : "main";
-        if (pane === undefined) return undefined;
-        const entry: ChatEntry = { ...seed, pane };
+        const entry = makeEntry(seed, live);
+        if (entry === undefined) return undefined;
         set(new Map(live).set(tab, entry));
         return entry;
+    },
+    setResidents: (panes: ReadonlyMap<string, ChatWatchPane>): void => {
+        let next: Map<string, ChatEntry> | undefined;
+        for (const [id, entry] of entries) {
+            if (entry.kind === "sidekick") continue;
+            const pane = panes.get(id);
+            if (entry.pane === pane) continue;
+            next ??= new Map(entries);
+            const { pane: _previous, ...seed } = entry;
+            next.set(id, pane === undefined ? seed : { ...seed, pane });
+        }
+        if (next !== undefined) set(next);
     },
     confirmHelp: (tab: string, agentId: string): void => {
         const entry = entries.get(tab);
@@ -78,18 +108,23 @@ export const chatTabs = {
     retarget: (tab: string, agentId: string): void => {
         const current = entries.get(tab);
         if (current === undefined || current.agentId === agentId) return;
+        discardComposerDraft(tab);
         set(new Map(entries).set(tab, { ...current, agentId }));
     },
     drop: (tabs: readonly string[]): void => {
         if (!tabs.some((tab) => entries.has(tab))) return;
         const next = new Map(entries);
-        for (const tab of tabs) next.delete(tab);
+        for (const tab of tabs) {
+            next.delete(tab);
+            discardComposerDraft(tab);
+        }
         set(next);
     },
     dropIfSame: (tab: string, entry: ChatEntry): void => {
         if (entries.get(tab) !== entry) return;
         const next = new Map(entries);
         next.delete(tab);
+        discardComposerDraft(tab);
         set(next);
     },
     // The tab holding the sidekick of a session, if it has one open.
@@ -99,7 +134,11 @@ export const chatTabs = {
         }
         return undefined;
     },
-    reset: (): void => set(new Map()),
+    reset: (): void => {
+        for (const tab of entries.keys()) discardComposerDraft(tab);
+        sidekickReservations.clear();
+        set(new Map());
+    },
 };
 
 export function restoreChatTabs(layout: LayoutState): LayoutState {

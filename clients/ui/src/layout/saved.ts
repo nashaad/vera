@@ -94,16 +94,18 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
         return { tabs: [{ id, container: savedActive }], recentTabs: [id], tabSeq: seq, active: id };
     }
     const tabs: PaneTab[] = [];
+    let nonChatCount = 0;
     for (const entry of source.tabs) {
         const saved = record(entry);
         const id = idOf(saved?.id);
         const container = idOf(saved?.container);
-        if (id === undefined || container === undefined || tabs.length >= MAX_TABS) continue;
+        if (id === undefined || container === undefined || (container !== CORE_CONTAINERS.chat && nonChatCount >= MAX_TABS)) continue;
         if (seen.has(id)) continue;
         const route = container === ROUTE_PANE_KIND || container === SETTINGS_PANE_KIND ? parsePaneRoute(saved?.route) : undefined;
         if (container === ROUTE_PANE_KIND && (route === undefined || route.kind === "settings")) continue;
         if (container === SETTINGS_PANE_KIND && (rightPane || route?.kind !== "settings")) continue;
         seen.add(id);
+        if (container !== CORE_CONTAINERS.chat) nonChatCount += 1;
         const session = container === CORE_CONTAINERS.chat ? savedSession(saved?.session) : undefined;
         const item = savedItem(saved?.item);
         tabs.push({

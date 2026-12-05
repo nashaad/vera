@@ -130,7 +130,7 @@ test("@core content drop moves an existing session without discarding a migrated
     }
 });
 
-test("@core move to side reveals hidden pane and enforces pane capacity, not shared kind caps", () => {
+test("@core move to side reveals hidden pane and allows chat past non-chat pane capacity", () => {
     let state = open(start(), USAGE, "usage");
     state = apply(state, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } });
     const center = state.layout.panes.center.tabs[0]!;
@@ -142,7 +142,12 @@ test("@core move to side reveals hidden pane and enforces pane capacity, not sha
     let full = start();
     for (let index = 0; index < MAX_TABS; index++) full = open(full, FILES, `file.${index}`);
     full = apply(full, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } });
-    expect(decide(full, item(full.layout.panes.center.active!), "rightHeader")).toBeUndefined();
+    const chat = full.layout.panes.center.active!;
+    const chatMove = decide(full, item(chat), "rightHeader");
+    expect(chatMove).toBeDefined();
+    expect(apply(full, chatMove!).layout.panes.rightPane.tabs.some((tab) => tab.id === chat)).toBe(true);
+    const nonChat = open(full, USAGE, "center-usage", "center");
+    expect(decide(nonChat, item("center-usage"), "rightHeader")).toBeUndefined();
     let limited = open(start(), CHAT, "chat.1");
     limited = open(limited, USAGE, "usage");
     expect(decide(limited, item(limited.layout.panes.center.active!), "rightHeader")).toBeDefined();

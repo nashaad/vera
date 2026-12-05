@@ -66,7 +66,7 @@ test("@core v1 center and six right chats survive migration and restore", () => 
     expect(restored.panes.center).toEqual({ tabs: [chat("center")], active: "center" });
     expect(restored.panes.rightPane).toEqual({ tabs: right, active: "right3" });
     expect(chatTabs.snapshot().size).toBe(7);
-    expect(new Set([...chatTabs.snapshot().values()].map((entry) => entry.pane)).size).toBe(7);
+    expect([...chatTabs.snapshot().values()].every((entry) => entry.pane === undefined)).toBe(true);
     expect(store.save(forSave(restored, () => false, chatTabs.snapshot()))).toBe(true);
     expect(store.load()?.panes).toEqual(restored.panes);
 });

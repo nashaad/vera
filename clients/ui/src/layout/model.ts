@@ -66,7 +66,7 @@ export interface GeneratedContainer {
     readonly icon: string;
 }
 
-// The most tabs either content pane holds, of every kind together.
+// Non-chat opens and moves stop when a content pane has this many tabs.
 export const MAX_TABS = 16;
 
 export interface SavedTabSession {

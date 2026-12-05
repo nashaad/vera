@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TAB_LIMIT } from "../../clients/ui/src/chat/limits.ts";
 import { HELP_AGENT, HELP_TITLE, startHelpChat } from "../../clients/ui/src/chat/help.ts";
-import { CHAT_TABS_FULL, closeChatTab, openChatTab, showChatTab, type ChatTabHost } from "../../clients/ui/src/chat/open.ts";
+import { closeChatTab, openChatTab, showChatTab, type ChatTabHost } from "../../clients/ui/src/chat/open.ts";
 import { chatTabs, type ChatSeed } from "../../clients/ui/src/chat/store.ts";
 import { registerChatCommands, CHAT_COMMANDS } from "../../clients/ui/src/commands/chat-commands.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
@@ -59,24 +58,30 @@ describe("session panes", () => {
         }
     });
 
-    test("@core Chat tabs never outnumber the chat panes", () => {
-        expect(CHAT_TAB_LIMIT).toBeLessThanOrEqual(CHAT_PANE_LIMIT);
-    });
 });
 
 describe("the Chat tab store", () => {
-    test("@core each tab takes the lowest free pane, and closing a tab frees its pane", () => {
-        expect(chatTabs.add("tab.a", seed("crow-1"))?.pane).toBe(chatPane(0));
-        expect(chatTabs.add("tab.b", seed("crow-2"))?.pane).toBe(chatPane(1));
-        chatTabs.drop(["tab.a"]);
-        expect(chatTabs.get("tab.a")).toBeUndefined();
-        expect(chatTabs.add("tab.c", seed("crow-3"))?.pane).toBe(chatPane(0));
+    test("@core ordinary tab identities do not reserve watch panes", () => {
+        for (let index = 0; index < 20; index += 1) {
+            expect(chatTabs.add(`tab.${index}`, seed(`crow-${index}`, { kind: "session" }))?.pane).toBeUndefined();
+        }
+        chatTabs.setResidents(new Map([["tab.0", "chat:0"], ["tab.1", "main"]]));
+        expect(chatTabs.get("tab.0")?.pane).toBe("chat:0");
+        expect(chatTabs.get("tab.1")?.pane).toBe("main");
+        chatTabs.setResidents(new Map([["tab.1", "main"], ["tab.2", "chat:0"]]));
+        expect(chatTabs.get("tab.0")?.pane).toBeUndefined();
+        expect(chatTabs.get("tab.2")?.pane).toBe("chat:0");
+        expect(chatTabs.snapshot().size).toBe(20);
     });
 
-    test("@core no pane is handed out twice, and none is left over to hand out", () => {
-        for (let slot = 0; slot < CHAT_PANE_LIMIT; slot += 1) expect(chatTabs.add(`tab.${slot}`, seed(`crow-${slot}`))).toBeDefined();
-        expect(chatTabs.add("tab.extra", seed("crow-extra"))).toBeUndefined();
-        expect(new Set([...chatTabs.snapshot().values()].map((entry) => entry.pane)).size).toBe(CHAT_PANE_LIMIT);
+    test("@core sidekick slots stay separate from ordinary resident slots and are freed on close", () => {
+        const side = (agentId: string): ChatSeed => seed(agentId, { kind: "sidekick", primary: "crow" });
+        expect(chatTabs.add("tab.a", side("crow-1"))?.pane).toBe(chatPane(5));
+        expect(chatTabs.add("tab.b", side("crow-2"))?.pane).toBe(chatPane(6));
+        chatTabs.setResidents(new Map([["tab.a", "chat:0"]]));
+        expect(chatTabs.get("tab.a")?.pane).toBe(chatPane(5));
+        chatTabs.drop(["tab.a"]);
+        expect(chatTabs.add("tab.c", side("crow-3"))?.pane).toBe(chatPane(5));
     });
 
     test("@core a retargeted tab keeps its pane and shows the other session", () => {
@@ -108,9 +113,9 @@ describe("the Chat tab store", () => {
 });
 
 describe("the Chat kind", () => {
-    test("@core Chat is a right pane kind with a tab limit and a Help entry", () => {
+    test("@core Chat is a right pane kind with a Help entry and no kind limit", () => {
         const chat = PANE_KINDS.find((kind) => kind.id === CORE_CONTAINERS.chat);
-        expect(chat?.maxTabs).toBe(CHAT_TAB_LIMIT);
+        expect(chat?.maxTabs).toBeUndefined();
         expect(chat?.transientTabs).toBe(true);
         expect(contributions.keepsTabsOut(CORE_CONTAINERS.chat)).toBe(true);
         expect(snapshot.views.find((view) => view.id === CORE_VIEWS.chat)?.container).toBe(CORE_CONTAINERS.chat);
@@ -124,15 +129,16 @@ describe("the Chat kind", () => {
         expect(paneEntry("ext.unknown", { title: "Mine", icon: "view" }).command).toBeUndefined();
     });
 
-    test("@core a Chat tab opens past no more than the kind's limit, and the others stay open below it", () => {
+    test("@core Chat tabs pass the pane limit without removing the limit for other kinds", () => {
         let layout = defaultLayout();
-        for (let index = 0; index < CHAT_TAB_LIMIT; index += 1) {
+        for (let index = 0; index < 20; index += 1) {
             layout = reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.chat }, snapshot);
         }
         const resolved = resolveLayout(layout, snapshot);
-        expect(canOpenTab(resolved, CORE_CONTAINERS.chat)).toBe(false);
-        expect(canOpenTab(resolved, CORE_CONTAINERS.plan)).toBe(true);
-        expect(reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.chat }, snapshot)).toBe(layout);
+        expect(layout.panes.rightPane.tabs).toHaveLength(20);
+        expect(canOpenTab(resolved, CORE_CONTAINERS.chat)).toBe(true);
+        expect(canOpenTab(resolved, CORE_CONTAINERS.plan)).toBe(false);
+        expect(reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.plan }, snapshot)).toBe(layout);
     });
 
     test("@core opening a Chat tab shows the right pane on it, with the session already in the store", () => {
@@ -142,6 +148,18 @@ describe("the Chat kind", () => {
         expect(chatTabs.get(tab ?? "")?.agentId).toBe("crow-1");
         expect(state().locations.rightPane.visible).toBe(true);
         expect(state().panes.rightPane.tabs.map((candidate) => candidate.id)).toEqual([tab ?? ""]);
+    });
+
+    test("@core opening a sidekick consumes its reserved pane", () => {
+        const { host, state } = fakeHost();
+        const reservation = chatTabs.reserveSidekick();
+        expect(reservation).toBeDefined();
+        const tab = openChatTab(host, seed("side", { kind: "sidekick", primary: "crow" }), "rightPane", reservation);
+        expect(tab).toBeDefined();
+        expect(chatTabs.get(tab!)?.pane).toBe(chatPane(5));
+        expect(state().panes.rightPane.active).toBe(tab);
+        chatTabs.releaseSidekick(reservation!);
+        expect(chatTabs.add("another", seed("side-2", { kind: "sidekick", primary: "crow-2" }))?.pane).toBe(chatPane(6));
     });
 
     test("@core showing or closing a centered Chat uses its center rather than opening a right tab", () => {
@@ -160,11 +178,10 @@ describe("the Chat kind", () => {
         ]);
     });
 
-    test("@core a Chat tab that does not fit opens nothing and leaves nothing in the store", () => {
+    test("@core Chat opens past the old six-tab limit", () => {
         const { host } = fakeHost();
-        for (let index = 0; index < CHAT_TAB_LIMIT; index += 1) expect(openChatTab(host, seed(`crow-${index}`))).toBeDefined();
-        expect(openChatTab(host, seed("crow-over"))).toBeUndefined();
-        expect(chatTabs.snapshot().size).toBe(CHAT_TAB_LIMIT);
+        for (let index = 0; index < 8; index += 1) expect(openChatTab(host, seed(`crow-${index}`))).toBeDefined();
+        expect(chatTabs.snapshot().size).toBe(8);
     });
 });
 
@@ -186,7 +203,7 @@ describe("Help", () => {
         const entries = [...chatTabs.snapshot().values()];
         expect(entries.map((entry) => entry.agentId)).toEqual(["crow-1", "crow-2"]);
         expect(entries.every((entry) => entry.kind === "help" && entry.title === HELP_TITLE && entry.chat)).toBe(true);
-        expect(new Set(entries.map((entry) => entry.pane)).size).toBe(2);
+        expect(entries.every((entry) => entry.pane === undefined)).toBe(true);
         expect(state().panes.rightPane.tabs).toHaveLength(2);
         expect(state().locations.rightPane.visible).toBe(true);
         expect(takePendingAgent("crow-1")).toBe(HELP_AGENT);
@@ -206,13 +223,13 @@ describe("Help", () => {
         expect(queuedWhenOpened).toBe(HELP_AGENT);
     });
 
-    test("@core a Help press with no room for a tab creates no chat and says so", async () => {
+    test("@core Help opens past the old six-tab limit", async () => {
         const { host } = fakeHost();
-        for (let index = 0; index < CHAT_TAB_LIMIT; index += 1) openChatTab(host, seed(`crow-${index}`));
+        for (let index = 0; index < 6; index += 1) openChatTab(host, seed(`crow-${index}`));
         let created = 0;
         await startHelpChat(bridgeWith(async () => { created += 1; return { ok: true, agentId: "crow-x", workspace: "" }; }), () => host);
-        expect(created).toBe(0);
-        expect(currentToasts().map((toast) => toast.text)).toContain(CHAT_TABS_FULL);
+        expect(created).toBe(1);
+        expect(chatTabs.snapshot().size).toBe(7);
     });
 
     test("@core a Help press that cannot create a chat opens nothing and says why", async () => {

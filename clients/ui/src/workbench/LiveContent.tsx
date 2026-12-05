@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
 import { sessionRouteOf } from "../chat/route.ts";
+import { ChatResidency } from "../chat/residency.ts";
 import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS, type PaneTab } from "../layout/model.ts";
 import type { ResolvedContainer } from "../layout/resolve.ts";
@@ -135,6 +136,9 @@ function boxStyle(box: Box | undefined): CSSProperties | undefined {
 export function LiveContent({ root, center, rightPane, rightVisible, titlebar = null, rightFrame = null, centerDrop, rightDrop, platform }: LiveContentProps) {
     const router = useRouter();
     const { layout } = useWorkbench();
+    const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const [residency] = useState(() => new ChatResidency());
+    const [, wakeResidency] = useState(0);
     const shown = useIsShown("rightPane");
     const boxes = useBoxes(root, center, rightPane, titlebar, rightFrame);
     const current = currentRoute(router.workbench.router);
@@ -162,6 +166,22 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
         }
     }
 
+    useLayoutEffect(() => {
+        const chats = items.flatMap((item) => {
+            const entry = entries.get(item.tab.id);
+            return entry === undefined || entry.kind === "sidekick" ? [] : [{
+                id: item.tab.id,
+                visible: item.visible,
+                preferMain: item.placement === "center",
+            }];
+        });
+        const update = residency.update(chats, Date.now());
+        chatTabs.setResidents(update.panes);
+        if (update.nextExpiry === undefined) return undefined;
+        const timer = setTimeout(() => wakeResidency((value) => value + 1), Math.max(0, update.nextExpiry - Date.now()));
+        return () => clearTimeout(timer);
+    });
+
     const byId = new Map(items.map((item) => [item.tab.id, item]));
     const order = useRef<string[]>([]);
     order.current = [...order.current.filter((id) => byId.has(id)), ...items.map((item) => item.tab.id).filter((id) => !order.current.includes(id))];
@@ -186,10 +206,11 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
         waitingForComposer.current = undefined;
         const node = nodes.current.get(focus.tab);
         if (node === undefined || node.hidden) return;
+        const control = node.querySelector<HTMLElement>(".composer-input")
+            ?? node.querySelector<HTMLElement>("textarea, iframe, [contenteditable='true']");
+        if (control === null && node.dataset.containerBody === CORE_CONTAINERS.chat) return;
         focused.current = focus;
-        const target = node.querySelector<HTMLElement>(".composer-input")
-            ?? node.querySelector<HTMLElement>("textarea, iframe, [contenteditable='true']")
-            ?? node;
+        const target = control ?? node;
         if (target.matches("textarea:disabled")) {
             node.focus({ preventScroll: true });
             const Observer = node.ownerDocument.defaultView?.MutationObserver;
@@ -209,7 +230,7 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
             return;
         }
         target.focus({ preventScroll: true });
-    }, [router.workbench.focus, boxes]);
+    }, [router.workbench.focus, boxes, entries]);
     useLayoutEffect(() => {
         const waiting = waitingForComposer.current;
         if (waiting !== undefined && (nodes.current.get(waiting.tab) !== waiting.node || waiting.node.hidden)) {
@@ -288,7 +309,7 @@ function SessionContent({ tab, primary, center, visible }: { readonly tab: PaneT
         if (area === "center") chatTabs.addCenter(tab.id, seed, placed);
         else chatTabs.add(tab.id, seed);
     }, [tab.id, center, route, entry, entries, getWorkbench]);
-    if (entry === undefined) return null;
+    if (entry?.pane === undefined) return null;
     const session = sessionRouteOf(entry);
     return <div className="chat-view" data-chat={entry.kind}>
         <SessionPage route={session} pane={entry.pane} contentId={tab.id} primary={primary} center={center} visible={visible} kind={entry.kind} />

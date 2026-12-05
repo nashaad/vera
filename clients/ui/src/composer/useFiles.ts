@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { FILE_COUNT_LIMIT } from "../../../../src/attachments/file-limits.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import { ComposerDraftState, useComposerDraftValue } from "./draft-state.ts";
 import { baseName, isImageFile } from "./images.ts";
 
 export async function validateAtomicFiles(
@@ -24,17 +25,19 @@ export async function validateAtomicFiles(
     }
 }
 
-export function useFiles(bridge: DesktopBridge, workspace: string | undefined, chat: boolean, imageCount: number, addImages: (paths: readonly string[]) => void, notice: (message: string) => void) {
-    const [files, setFiles] = useState<readonly string[]>([]);
-    const [busy, setBusy] = useState(false);
-    const checking = useRef(false);
-    const held = useRef<readonly string[]>([]);
-    const count = useRef(imageCount);
+export function useFiles(bridge: DesktopBridge, workspace: string | undefined, chat: boolean, imageCount: number, addImages: (paths: readonly string[]) => void, notice: (message: string) => void, draft?: ComposerDraftState) {
+    const [local] = useState(() => new ComposerDraftState());
+    const state = draft ?? local;
+    const [files, setFiles] = useComposerDraftValue<readonly string[]>(state, "files", []);
+    const [busy, setBusy] = useComposerDraftValue(state, "filesBusy", false);
+    const checking = state.ref("filesChecking", false);
+    const held = state.ref<readonly string[]>("filesHeld", files);
+    const count = state.ref("attachmentCount", imageCount);
     count.current = imageCount;
     const update = useCallback((next: readonly string[]) => {
         held.current = next;
         setFiles(next);
-    }, []);
+    }, [held, setFiles]);
     const add = useCallback(async (paths: readonly string[]) => {
         if (checking.current) { notice("Wait for files to finish attaching."); return; }
         checking.current = true;
@@ -67,7 +70,7 @@ export function useFiles(bridge: DesktopBridge, workspace: string | undefined, c
             checking.current = false;
             setBusy(false);
         }
-    }, [bridge, workspace, chat, addImages, notice, update]);
+    }, [bridge, workspace, chat, addImages, notice, update, checking, held, count, setBusy]);
     const addAtomic = useCallback(async (paths: readonly string[], textCount: number, commitText: () => boolean): Promise<void> => {
         if (checking.current) { notice("Wait for files to finish attaching."); return; }
         checking.current = true;
@@ -89,8 +92,8 @@ export function useFiles(bridge: DesktopBridge, workspace: string | undefined, c
             checking.current = false;
             setBusy(false);
         }
-    }, [bridge, workspace, chat, addImages, notice, update]);
-    const isBusy = useCallback(() => checking.current, []);
+    }, [bridge, workspace, chat, addImages, notice, update, checking, held, count, setBusy]);
+    const isBusy = useCallback(() => checking.current, [checking]);
     const remove = useCallback((path: string) => update(held.current.filter((item) => item !== path)), [update]);
     const clear = useCallback(() => update([]), [update]);
     return { files, add, addAtomic, remove, clear, replace: update, busy, isBusy };

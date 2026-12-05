@@ -1,6 +1,6 @@
 // Chat tab test for the desktop shell. Run with: node clients/desktop/test/chattab.e2e.mjs
 // Help opens a Chat tab in the right pane while the main pane stays on New Chat. The tile, the "+" launcher
-// and the command palette start Help chats too, the kind stops at its limit, and confirmed Help chats are restored.
+// and the command palette start Help chats too, more than six can open, and confirmed Help chats are restored.
 
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -9,8 +9,7 @@ import { join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { closeApp, MODIFIER, press, startTrial } from "./trial.mjs";
 
-const FULL = "Close a Chat tab to open another.";
-const LIMIT = 6;
+const COUNT = 7;
 const QUESTION = "What should the crow keep ready?";
 const REPLY = "The crow keeps the map ready.";
 
@@ -100,8 +99,8 @@ try {
     await page.locator('[data-pane-tile="core.chat"]').click();
     await chatTabs().first().waitFor({ timeout: 10_000 });
     await attached(activeBody());
-    await page.locator("[data-pane-launcher]").click();
-    await page.locator('[data-pane-option="core.chat"]').click();
+    await page.locator(`${pane} [data-pane-launcher]`).click();
+    await page.locator(`${pane} [data-pane-option="core.chat"]`).click();
     await until("a second Chat tab", async () => (await chatTabs().count()) === 2);
     await attached(activeBody());
     const sessions = await page.locator('.live-content-layer [data-placement="rightPane"][data-container-body="core.chat"]').evaluateAll((nodes) =>
@@ -126,8 +125,8 @@ try {
     await until("the three tabs back", async () => (await chatTabs().count()) === 3);
     await attached(activeBody());
 
-    // At the limit Help says so and creates no chat.
-    while (await chatTabs().count() < LIMIT) {
+    // Help remains available after six chats are open.
+    while (await chatTabs().count() < COUNT) {
         const count = await chatTabs().count();
         await help.click();
         await until("another Chat tab", async () => (await chatTabs().count()) === count + 1);
@@ -149,19 +148,15 @@ try {
     if (!bounds || !bounds.stripOverflow || bounds.paneScroll !== 0 || Math.abs(bounds.bodyLeft - bounds.paneLeft) > 2 || Math.abs(bounds.liveLeft - bounds.bodyLeft) > 1) {
         throw new Error(`The overflowing tab strip displaced the pane: ${JSON.stringify(bounds)}.`);
     }
-    const sessionCount = await page.locator(".app").getAttribute("data-sessions");
-    await help.click();
-    await page.waitForSelector(`.toast-text:has-text("${FULL}")`, { timeout: 5_000 });
-    if ((await chatTabs().count()) !== LIMIT) throw new Error("Help opened a tab past the limit.");
-    if ((await page.locator('[data-pane-launcher]').getAttribute("aria-disabled")) === "true") throw new Error("The launcher is disabled while other kinds can open.");
-    await page.locator("[data-pane-launcher]").click();
-    if ((await page.locator('[data-pane-option="core.chat"]').getAttribute("aria-disabled")) !== "true") throw new Error("Help is offered past the Chat limit.");
+    if ((await chatTabs().count()) !== COUNT) throw new Error("Help did not open past six chats.");
+    if ((await page.locator(`${pane} [data-pane-launcher]`).getAttribute("aria-disabled")) === "true") throw new Error("The launcher is disabled while other kinds can open.");
+    await page.locator(`${pane} [data-pane-launcher]`).click();
+    if ((await page.locator(`${pane} [data-pane-option="core.chat"]`).getAttribute("aria-disabled")) === "true") throw new Error("Help is disabled after six chats.");
     await page.keyboard.press("Escape");
-    if ((await page.locator(".app").getAttribute("data-sessions")) !== sessionCount) throw new Error("Help at the limit created a session.");
 
     // Confirm each Help tab's session, then check their saved identities and restoration.
     const opened = [];
-    for (let index = 0; index < LIMIT; index += 1) {
+    for (let index = 0; index < COUNT; index += 1) {
         const tab = chatTabs().nth(index);
         const id = await tab.getAttribute("data-tab");
         if (!id) throw new Error("A Help tab has no identity.");
@@ -172,7 +167,7 @@ try {
         if (!session) throw new Error(`Help tab ${id} has no session identity.`);
         opened.push({ id, session });
     }
-    if (new Set(opened.map((entry) => entry.session)).size !== LIMIT) throw new Error("Help tabs share a session.");
+    if (new Set(opened.map((entry) => entry.session)).size !== COUNT) throw new Error("Help tabs share a session.");
     const active = opened[opened.length - 1];
     await activeBody().locator(".composer-input").fill(QUESTION);
     await activeBody().locator(".composer-input").press("Enter");
@@ -180,8 +175,8 @@ try {
     await until("the Help turn to end", async () => (await activeBody().locator(".send-button").getAttribute("data-mode")) === "send");
     await until("the confirmed Help tabs to be saved", async () => {
         const saved = savedLayout();
-        if (!Array.isArray(saved?.tabs) || saved.locations?.rightPane?.active !== active.id) return false;
-        const entries = saved.tabs.filter((entry) => entry.container === "core.chat");
+        if (!Array.isArray(saved?.panes?.rightPane?.tabs) || saved.panes.rightPane.active !== active.id) return false;
+        const entries = saved.panes.rightPane.tabs.filter((entry) => entry.container === "core.chat");
         return entries.length === opened.length && opened.every((expected, index) => entries[index].id === expected.id
             && entries[index].session?.kind === "help" && entries[index].session.agentId === expected.session);
     }, 45_000);

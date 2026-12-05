@@ -1,5 +1,4 @@
 import { BROWSER_TAB_LIMIT } from "../browser/native-types.ts";
-import { CHAT_TAB_LIMIT } from "../chat/limits.ts";
 import { CHAT_COMMANDS } from "../commands/chat-commands.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import type { ContributionRegistry } from "./contributions.ts";
@@ -58,7 +57,6 @@ export const PANE_KINDS: readonly PaneKind[] = [
         id: CORE_CONTAINERS.chat,
         title: "Chat",
         icon: "chat",
-        maxTabs: CHAT_TAB_LIMIT,
         transientTabs: true,
         entry: { title: "Help", icon: "help", command: CHAT_COMMANDS.help },
     },

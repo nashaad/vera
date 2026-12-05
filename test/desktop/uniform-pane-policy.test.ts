@@ -56,12 +56,12 @@ test("@core uniform pane move retains identity and picks a source neighbor", () 
 
 test("@core uniform pane exchange works at capacity and preserves other tabs", () => {
     const full = Array.from({ length: MAX_TABS }, (_, index) => tab(`file.${index}`));
-    let state = withPane(defaultLayout(), "center", [tab("source", CHAT), tab("other")], "source");
+    let state = withPane(defaultLayout(), "center", [tab("source"), tab("other")], "source");
     state = withPane(state, "rightPane", full, "file.2");
     expect(moveContentTab(state, registry, "center", "rightPane", "source")).toBe(state);
     const moved = moveContentTab(state, registry, "center", "rightPane", "source", { exchange: "file.2" });
     expect(moved.panes.center).toEqual({ tabs: [tab("file.2"), tab("other")], active: "file.2" });
-    expect(moved.panes.rightPane.tabs[2]).toEqual(tab("source", CHAT));
+    expect(moved.panes.rightPane.tabs[2]).toEqual(tab("source"));
     expect(moved.panes.rightPane.active).toBe("source");
 });
 

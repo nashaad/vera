@@ -8,7 +8,8 @@ export interface ComposerImage {
     // Shown on the chip as "Image N"; numbers keep counting up while the composer holds images.
     readonly number: number;
     readonly name: string;
-    // Set for an image restored from a withdrawn prompt; it is already stored by the host.
+    readonly path?: string;
+    // Set once the host has stored the image.
     readonly attachmentId?: string;
 }
 

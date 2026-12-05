@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { fileReferences } from "../../../../src/attachments/file-limits.ts";
 import { appendDiffComments } from "../../../shared/diff-comment.ts";
 
@@ -9,7 +9,7 @@ import type { DesktopBridge } from "../protocol/bridge.ts";
 import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
 import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
-import { hasPendingPrompt, setPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
+import { hasPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useSlowOpening } from "../session/useSlowOpening.ts";
 import { useViewEnvironment } from "../views/env.tsx";
@@ -39,6 +39,7 @@ import { useFolderMissing } from "./useFolderMissing.ts";
 import { useMoveToFolder } from "./useMoveToFolder.ts";
 import { useMessageAll } from "./useMessageAll.ts";
 import { usePromptHistory } from "./usePromptHistory.ts";
+import { ComposerDraftState, composerDraft, useComposerDraftValue } from "./draft-state.ts";
 import { useSessionImages } from "./useImages.ts";
 import { useFiles } from "./useFiles.ts";
 
@@ -70,14 +71,15 @@ interface AgentGate {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-export function SessionComposer({ bridge, agentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
-    const [text, setText] = useState("");
-    const [contextItems, setContextItems] = useState<readonly PaneTextContext[]>([]);
-    const [recall, setRecall] = useState<PromptRecall | undefined>(undefined);
+export function SessionComposer({ bridge, agentId, contentId, pane = "main", primary = pane === "main", watch, send, folder, chat, onMoved, onMoveRefused, agentStart, onAttachEnabled }: SessionComposerProps) {
+    const draft = useMemo(() => contentId === undefined ? new ComposerDraftState() : composerDraft(contentId, agentId), [contentId, agentId]);
+    const [text, setText] = useComposerDraftValue(draft, "text", "");
+    const [contextItems, setContextItems] = useComposerDraftValue<readonly PaneTextContext[]>(draft, "contextItems", []);
+    const [recall, setRecall] = useComposerDraftValue<PromptRecall | undefined>(draft, "recall", undefined);
     const recallCaret = useRef(false);
     const history = usePromptHistory(watch);
-    const [pageCaptures, setPageCaptures] = useState<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>([]);
-    const [notice, setNotice] = useState<string | undefined>(undefined);
+    const [pageCaptures, setPageCaptures] = useComposerDraftValue<readonly { readonly key: string; readonly number: number; readonly capture: PageCapture }[]>(draft, "pageCaptures", []);
+    const [notice, setNotice] = useComposerDraftValue<string | undefined>(draft, "notice", undefined);
     const { connection, listAgents, refreshApprovalDefault } = useViewEnvironment();
     // Set when a New Chat prompt waits for its images before it goes out.
     const [autoSend, setAutoSend] = useState(false);
@@ -86,6 +88,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     const lastSent = useRef<(SentPrompt & { readonly hasDiffComments?: boolean; readonly hasPaneContexts?: boolean }) | undefined>(undefined);
     const captureHandoff = useRef<DraftCaptureRecipient | undefined>(undefined);
     const pendingFirst = useRef<PendingPrompt | undefined>(undefined);
+    const pendingStaged = useRef(false);
     const [captureReady, setCaptureReady] = useState(() => !hasPendingPrompt(agentId));
     const finishCaptureHandoff = useCallback(() => {
         const recipient = captureHandoff.current;
@@ -126,10 +129,10 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
         setAutoSend(false);
         finishCaptureHandoff();
     }, [finishCaptureHandoff]);
-    const { images, add, restore, remove, clear } = useSessionImages(send, watch.images, onRefused);
+    const { images, add, restore, remove, clear } = useSessionImages(send, watch.images, onRefused, draft, watch.phase === "attached");
     const empty = promptText.trim().length === 0 && images.length === 0 && contextItems.length === 0;
     const previousImages = useRef(images);
-    const selected = useFiles(bridge, folder, chat, images.length + contextItems.length, add, setNotice);
+    const selected = useFiles(bridge, folder, chat, images.length + contextItems.length, add, setNotice, draft);
     usePaneOffers({
         target: pane === "main" ? `session:${agentId}` : undefined,
         active: captureReady && attached && hold === undefined && !autoSend && !preparing,
@@ -279,6 +282,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
             finishCaptureHandoff();
             return;
         }
+        pendingStaged.current = true;
         setText(pending.text);
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
@@ -286,8 +290,8 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     }, [send, add, selected.replace, finishCaptureHandoff, history.remember]);
 
     // A prompt that was held and not sent goes back into the box with what was attached to it.
-    const restorePending = useCallback((pending: PendingPrompt, reason: string): void => {
-        setNotice(reason);
+    const restorePending = useCallback((pending: PendingPrompt, reason?: string): void => {
+        if (reason !== undefined) setNotice(reason);
         setText((current) => current.length === 0 ? pending.text : `${pending.text}\n\n${current}`);
         if (pending.images.length > 0) add(pending.images);
         selected.replace(pending.files ?? []);
@@ -315,9 +319,16 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
     // A prompt typed on New Chat goes out once, when the new session's watch attaches.
     useEffect(() => {
         if (!attached) return;
+        const saved = draft.get<PendingPrompt | undefined>("pendingFirst", undefined);
+        if (saved !== undefined) {
+            draft.set("pendingFirst", undefined, undefined);
+            restorePending(saved);
+            return;
+        }
         const pending = takePendingPrompt(agentId);
         if (pending === undefined) return;
         pendingFirst.current = pending;
+        pendingStaged.current = false;
         captureHandoff.current = pending.captureRecipient;
         if (pending.agent === undefined) {
             proceed(pending);
@@ -329,7 +340,7 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
             restoreLatest.current(pending, NO_ANSWER);
         }, AGENT_WAIT_MS);
         agentGate.current = { prompt: pending, timer };
-    }, [attached, agentId, proceed]);
+    }, [attached, agentId, draft, proceed, restorePending]);
 
     useEffect(() => {
         const gate = agentGate.current;
@@ -344,10 +355,14 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
 
     useEffect(() => () => {
         if (agentGate.current !== undefined) clearTimeout(agentGate.current.timer);
-        if (pendingFirst.current?.captureRecipient !== undefined) setPendingPrompt(agentId, pendingFirst.current);
+        const pending = pendingFirst.current;
+        if (pending !== undefined && !pendingStaged.current) {
+            const { captureRecipient: _recipient, ...saved } = pending;
+            draft.set<PendingPrompt | undefined>("pendingFirst", saved, undefined);
+        }
         captureHandoff.current?.complete();
         captureHandoff.current = undefined;
-    }, [agentId]);
+    }, [draft]);
 
     useEffect(() => {
         const gate = modelGate.current;
@@ -379,7 +394,13 @@ export function SessionComposer({ bridge, agentId, pane = "main", primary = pane
         const sentComments = getDiffComments(agentId);
         let sentContent = appendPaneContexts(appendDiffComments(captureText, sentComments), contextItems);
         if (sentContent.trim().length === 0 && images.length === 0) return;
-        if (content.length > 0 && slash.runLine(content)) return;
+        if (content.length > 0 && slash.runLine(content)) {
+            if (pendingFirst.current !== undefined) {
+                pendingFirst.current = undefined;
+                finishCaptureHandoff();
+            }
+            return;
+        }
         if (ready.kind === "waiting") {
             setNotice(IMAGES_WAITING);
             return;

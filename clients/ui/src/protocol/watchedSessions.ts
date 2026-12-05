@@ -1,17 +1,27 @@
 import type { DesktopBridge, SessionPane } from "./bridge.ts";
 
-const watched = new Map<SessionPane, string>();
+interface WatchedSession {
+    readonly agentId: string;
+    readonly token: symbol;
+}
 
-export function watchDesktopSession(bridge: DesktopBridge, pane: SessionPane, agentId: string): void {
-    watched.set(pane, agentId);
+const watched = new Map<SessionPane, WatchedSession>();
+
+export function watchDesktopSession(bridge: DesktopBridge, pane: SessionPane, agentId: string, token: symbol = Symbol()): void {
+    watched.set(pane, { agentId, token });
     bridge.watchSession(pane, agentId);
 }
 
-export function unwatchDesktopSession(bridge: DesktopBridge, pane: SessionPane): void {
+export function isCurrentDesktopWatch(pane: SessionPane, token: symbol): boolean {
+    return watched.get(pane)?.token === token;
+}
+
+export function unwatchDesktopSession(bridge: DesktopBridge, pane: SessionPane, token?: symbol): void {
+    if (token !== undefined && !isCurrentDesktopWatch(pane, token)) return;
     watched.delete(pane);
     bridge.unwatchSession(pane);
 }
 
 export function watchedDesktopSessions(): readonly string[] {
-    return [...new Set(watched.values())];
+    return [...new Set([...watched.values()].map((entry) => entry.agentId))];
 }

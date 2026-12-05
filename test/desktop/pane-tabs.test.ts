@@ -133,11 +133,11 @@ test("@core a new kind is one entry: it registers, takes tabs, answers its short
     ]);
 });
 
-test("the core kinds declare no shortcut and Browser, Chat and Subagents alone are limited and unsaved", () => {
+test("the core kinds declare no shortcut and Chat has no tab limit", () => {
     expect(PANE_SHORTCUTS).toEqual([]);
-    expect(PANE_KINDS.map((kind) => kind.id)).toEqual([CORE_CONTAINERS.review, CORE_CONTAINERS.plan, CORE_CONTAINERS.files, CORE_CONTAINERS.browser, CORE_CONTAINERS.chat, CORE_CONTAINERS.subagents]);
-    const limited = PANE_KINDS.filter((kind) => kind.maxTabs !== undefined || kind.transientTabs === true);
-    expect(limited.map((kind) => kind.id)).toEqual([CORE_CONTAINERS.browser, CORE_CONTAINERS.chat, CORE_CONTAINERS.subagents]);
+    expect(PANE_KINDS.map((kind) => kind.id)).toEqual(["core.route", "core.settings", CORE_CONTAINERS.review, CORE_CONTAINERS.changes, CORE_CONTAINERS.plan, CORE_CONTAINERS.files, CORE_CONTAINERS.browser, CORE_CONTAINERS.chat, CORE_CONTAINERS.subagents]);
+    const limited = PANE_KINDS.filter((kind) => kind.maxTabs !== undefined);
+    expect(limited.map((kind) => kind.id)).toEqual(["core.settings", CORE_CONTAINERS.browser, CORE_CONTAINERS.subagents]);
 });
 
 test("@core Browser is disabled at its limit and every kind at the pane's, but the others stay open below it", () => {

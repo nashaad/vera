@@ -50,6 +50,7 @@ function SessionView({ bridge, route, pane, contentId, primary, center, visible,
         <Conversation
             bridge={bridge}
             agentId={route.agentId}
+            contentId={contentId}
             pane={pane}
             primary={primary}
             center={center}

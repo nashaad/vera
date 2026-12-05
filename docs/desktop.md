@@ -524,9 +524,10 @@ launcher, the tab strip and the saved layout all follow it. The top row holds th
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
 button that shows while the pointer is over the tab and on the active tab. The
-same kind can be open multiple times, up to 16 tabs in each pane. Kind limits are
-shared across both panes: 12 Browser tabs, 6 Chat tabs, one Subagents tab and up
-to 3 tabs of an extension page with its own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
+same kind can be open multiple times. Chat tabs have no count limit. Other kinds
+are subject to the 16-tab pane limit. Kind limits are shared across both panes:
+12 Browser tabs, one Subagents tab and up to 3 tabs of an extension page with its
+own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
 tile and launcher row are titled Help and start a new Help chat. With no tabs the
 pane shows a search field, recent pages and a New section with one tile for each
 kind that can be opened. The field filters tiles and recent pages; it also opens a
@@ -551,6 +552,12 @@ never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
 its history. Closing the last tab brings the tiles back.
+
+The desktop keeps up to six ordinary conversation views resident across both
+panes, including visible views. A hidden view is released after ten minutes, or
+earlier when another visible conversation needs its slot. Its tab and unsent
+draft remain while the window is open; selecting it attaches the view again.
+Sidekicks keep their existing lifecycle.
 
 Cmd+Shift+[ and Cmd+Shift+] select the previous or next top-level tab in the
 same pane, wrapping at either end. Cmd+Shift+T reopens the most recently closed
@@ -1315,9 +1322,9 @@ reuses it. The terminal also catches the sidekick up on every message to the mai
 conversation, and the desktop does so only when `/btw` sends a question. A
 sidekick tab is titled `Btw`.
 
-Chat tabs are limited to 6 across both panes. At the limit, Help and `/btw` say `Close a Chat tab
-to open another.` and start nothing, and the launcher disables the Chat row. A
-conversation moved into a Chat tab returns after a restart. A Help tab returns
+Chat tabs have no shared count limit. If all sidekick slots are in use, `/btw`
+asks for a side chat to be closed before opening another, and returns the line to
+the composer. A conversation moved into a Chat tab returns after a restart. A Help tab returns
 once the host has confirmed the switch to the help agent; a Help tab whose switch
 has not been confirmed is not saved. A `/btw` tab is temporary and does not
 return after a restart. A tab whose chat is gone says

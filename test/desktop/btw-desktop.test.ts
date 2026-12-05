@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { BTW_OFF, BTW_WORKING, runBtw, SIDEKICK_TITLE, type BtwContext, type BtwTabs } from "../../clients/ui/src/chat/btw.ts";
+import { BTW_OFF, BTW_WORKING, runBtw, SIDEKICK_TABS_FULL, SIDEKICK_TITLE, type BtwContext, type BtwTabs } from "../../clients/ui/src/chat/btw.ts";
 import { forgetSidekickOffered, INCLUDED_FRESH_MS, readSidekickOffered } from "../../clients/ui/src/chat/included.ts";
 import { CHAT_TABS_FULL } from "../../clients/ui/src/chat/open.ts";
 import { chatTabs, type ChatSeed } from "../../clients/ui/src/chat/store.ts";
 import { BTW_SLASH_ENTRY, buildSlashEntries, resolveSlashLine } from "../../clients/ui/src/composer/slash/model.ts";
 import { runSlashEntry, type SlashRunContext } from "../../clients/ui/src/composer/slash/run.ts";
 import type { DesktopBridge, OpenSidekickResult, SyncSidekickResult } from "../../clients/ui/src/protocol/bridge.ts";
+import { CHAT_PANE_LIMIT } from "../../clients/ui/src/protocol/panes.ts";
+import { CHAT_RESIDENT_LIMIT } from "../../clients/ui/src/chat/residency.ts";
 import { takePendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts";
 import { SIDEKICK_BUSY_NOTICE } from "../../src/sidekick/branch.ts";
 
@@ -20,6 +22,7 @@ interface Harness {
     readonly sent: Array<{ pane: string; line: string }>;
     readonly syncs: string[];
     readonly branches: string[];
+    readonly unusedClosed: string[];
 }
 
 interface Options {
@@ -32,6 +35,7 @@ interface Options {
 }
 
 let sidekicks = 0;
+let nextTab = 0;
 
 function harness(options: Options = {}): Harness {
     const notes: string[] = [];
@@ -42,6 +46,7 @@ function harness(options: Options = {}): Harness {
     const sent: Harness["sent"] = [];
     const syncs: string[] = [];
     const branches: string[] = [];
+    const unusedClosed: string[] = [];
     const bridge = {
         openSidekick: async (primary: string) => {
             branches.push(primary);
@@ -54,14 +59,18 @@ function harness(options: Options = {}): Harness {
         sendSession: (pane: string, line: string) => {
             sent.push({ pane, line });
         },
+        closeSession: async (agentId: string) => {
+            unusedClosed.push(agentId);
+            return { ok: true };
+        },
     } as unknown as DesktopBridge;
     const tabs: BtwTabs = {
         room: () => options.room !== false,
-        open: (seed: ChatSeed) => {
+        open: (seed, reservation) => {
             if (options.tabOpens === false) return undefined;
-            const id = `tab.${opened.length}`;
+            const id = `tab.${nextTab++}`;
+            if (chatTabs.add(id, seed, reservation) === undefined) return undefined;
             opened.push(id);
-            chatTabs.add(id, seed);
             return id;
         },
         show: (tab) => shown.push(tab),
@@ -79,6 +88,7 @@ function harness(options: Options = {}): Harness {
         sent,
         syncs,
         branches,
+        unusedClosed,
         context: {
             bridge,
             primary: options.primary ?? `primary-${(sidekicks += 1)}`,
@@ -94,7 +104,16 @@ function harness(options: Options = {}): Harness {
     };
 }
 
-beforeEach(() => chatTabs.reset());
+const SIDEKICK_SLOTS = CHAT_PANE_LIMIT - CHAT_RESIDENT_LIMIT + 1;
+
+function occupySidekickSlots(count: number): void {
+    for (let index = 0; index < count; index += 1) {
+        const seed: ChatSeed = { kind: "sidekick", agentId: `held-${index}`, title: "Btw", folder: undefined, chat: true, primary: `primary-held-${index}` };
+        expect(chatTabs.add(`held.${index}`, seed)).toBeDefined();
+    }
+}
+
+beforeEach(() => { chatTabs.reset(); nextTab = 0; });
 afterEach(() => {
     chatTabs.reset();
     forgetSidekickOffered();
@@ -197,6 +216,49 @@ describe("/btw in the desktop composer", () => {
         await runBtw("hello", refused.context);
         expect(refused.notes).toEqual([CHAT_TABS_FULL]);
         expect(refused.restored.count).toBe(1);
+        expect(refused.unusedClosed).toHaveLength(1);
+    });
+
+    test("@core a saturated sidekick pool refuses before branching and restores the question", async () => {
+        occupySidekickSlots(SIDEKICK_SLOTS);
+        const full = harness({ primary: "full" });
+        await runBtw("keep this question", full.context);
+        expect(full.branches).toEqual([]);
+        expect(full.restored.count).toBe(1);
+        expect(full.notes).toEqual([SIDEKICK_TABS_FULL]);
+    });
+
+    test("@core concurrent sidekick opens reserve the last slot before branching", async () => {
+        occupySidekickSlots(SIDEKICK_SLOTS - 1);
+        let release: (value: OpenSidekickResult) => void = () => undefined;
+        const first = harness({ primary: "first", open: () => new Promise((resolve) => { release = resolve; }) });
+        const pending = runBtw("first question", first.context);
+        await Promise.resolve();
+        expect(first.branches).toEqual(["first"]);
+        const second = harness({ primary: "second" });
+        await runBtw("second question", second.context);
+        expect(second.branches).toEqual([]);
+        expect(second.notes).toEqual([SIDEKICK_TABS_FULL]);
+        expect(second.restored.count).toBe(1);
+        release({ ok: true, agentId: "first-sidekick" });
+        await pending;
+        expect(takePendingPrompt("first-sidekick")).toEqual({ text: "first question", images: [] });
+        expect(chatTabs.sidekickOf("first")?.entry.agentId).toBe("first-sidekick");
+    });
+
+    test("@core a failed branch or refused tab returns its reserved slot", async () => {
+        occupySidekickSlots(SIDEKICK_SLOTS - 1);
+        const failed = harness({ open: async () => ({ ok: false, reason: "failed" }) });
+        await runBtw("first", failed.context);
+        expect(failed.restored.count).toBe(1);
+        const refused = harness({ tabOpens: false });
+        await runBtw("second", refused.context);
+        expect(refused.restored.count).toBe(1);
+        expect(refused.unusedClosed).toHaveLength(1);
+        const next = harness({ primary: "next" });
+        await runBtw("third", next.context);
+        expect(next.opened).toHaveLength(1);
+        expect(takePendingPrompt(chatTabs.sidekickOf("next")!.entry.agentId)).toEqual({ text: "third", images: [] });
     });
 
     test("@core a primary mid-turn gives the soft notice and sends nothing", async () => {
@@ -231,6 +293,61 @@ describe("/btw in the desktop composer", () => {
         expect(stale.sent).toEqual([]);
     });
 
+    test("@core rebranching an existing sidekick uses its own slot even when all slots are occupied", async () => {
+        await runBtw("", harness({ primary: "replace" }).context);
+        const before = chatTabs.sidekickOf("replace")!;
+        occupySidekickSlots(SIDEKICK_SLOTS - 1);
+        const stale = harness({ primary: "replace", room: false, sync: async () => ({ ok: true, decision: "stale" }) });
+        await runBtw("again", stale.context);
+        const after = chatTabs.sidekickOf("replace")!;
+        expect(stale.branches).toEqual(["replace"]);
+        expect(after.tab).toBe(before.tab);
+        expect(after.entry.pane).toBe(before.entry.pane);
+        expect(takePendingPrompt(after.entry.agentId)).toEqual({ text: "again", images: [] });
+    });
+
+    test("@core a sidekick closed during sync cannot send its question to a reused slot", async () => {
+        await runBtw("", harness({ primary: "sync-close" }).context);
+        const existing = chatTabs.sidekickOf("sync-close")!;
+        let release: (value: SyncSidekickResult) => void = () => undefined;
+        let syncStarted: () => void = () => undefined;
+        const started = new Promise<void>((resolve) => { syncStarted = resolve; });
+        const syncing = harness({ primary: "sync-close", sync: () => {
+            syncStarted();
+            return new Promise((resolve) => { release = resolve; });
+        } });
+        const pending = runBtw("keep this", syncing.context);
+        await started;
+        chatTabs.drop([existing.tab]);
+        occupySidekickSlots(1);
+        expect(chatTabs.get("held.0")?.pane).toBe(existing.entry.pane);
+        release({ ok: true, decision: "ok" });
+        await pending;
+        expect(syncing.sent).toEqual([]);
+        expect(syncing.restored.count).toBe(1);
+    });
+
+    test("@core closing a sidekick during rebranch closes the unused branch and restores the question", async () => {
+        await runBtw("", harness({ primary: "closed" }).context);
+        const existing = chatTabs.sidekickOf("closed")!;
+        let release: (value: OpenSidekickResult) => void = () => undefined;
+        let branchStarted: () => void = () => undefined;
+        const started = new Promise<void>((resolve) => { branchStarted = resolve; });
+        const stale = harness({ primary: "closed", sync: async () => ({ ok: true, decision: "stale" }), open: () => {
+            branchStarted();
+            return new Promise((resolve) => { release = resolve; });
+        } });
+        const pending = runBtw("again", stale.context);
+        await started;
+        expect(stale.branches).toEqual(["closed"]);
+        chatTabs.drop([existing.tab]);
+        release({ ok: true, agentId: "unused-sidekick" });
+        await pending;
+        expect(stale.unusedClosed).toEqual(["unused-sidekick"]);
+        expect(stale.restored.count).toBe(1);
+        expect(takePendingPrompt("unused-sidekick")).toBeUndefined();
+    });
+
     test("@core a second /btw while the first is still opening is refused, and nothing is branched twice", async () => {
         let release: (value: OpenSidekickResult) => void = () => undefined;
         const slow = harness({ primary: "crow-10", open: () => new Promise<OpenSidekickResult>((resolve) => { release = resolve; }) });
@@ -249,6 +366,8 @@ describe("/btw in the desktop composer", () => {
     test("@core each session has its own sidekick", async () => {
         await runBtw("", harness({ primary: "crow-a" }).context);
         await runBtw("", harness({ primary: "crow-b" }).context);
+        expect(chatTabs.sidekickOf("crow-a")?.tab).toBeDefined();
+        expect(chatTabs.sidekickOf("crow-b")?.tab).toBeDefined();
         expect(chatTabs.sidekickOf("crow-a")?.tab).not.toBe(chatTabs.sidekickOf("crow-b")?.tab);
     });
 });

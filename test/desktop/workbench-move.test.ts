@@ -132,8 +132,11 @@ test("moving an active right tab selects the next then previous remaining tab", 
 test("@core pane capacity blocks insertion but permits exchange, shared kind caps permit relocation", () => {
     let full = apply(initialWorkbenchState(), navigate(session));
     for (let i = 0; i < MAX_TABS; i += 1) full = apply(full, open(FILES, `file.${i}`));
+    const withFile = apply(full, { type: "layout", action: { type: "openTab", container: FILES, tab: "center.file", area: "center" } });
+    expect(apply(withFile, { type: "layout", action: { type: "moveTabToPane", tab: "center.file", area: "rightPane" } })).toBe(withFile);
     const center = full.layout.panes.center.active!;
-    expect(apply(full, { type: "layout", action: { type: "moveTabToPane", tab: center, area: "rightPane" } })).toBe(full);
+    const inserted = apply(full, { type: "layout", action: { type: "moveTabToPane", tab: center, area: "rightPane" } });
+    expect(inserted.layout.panes.rightPane.tabs).toHaveLength(MAX_TABS + 1);
     const swapped = apply(full, toSide(full, { tab: `file.${MAX_TABS - 1}` }));
     expect(swapped.layout.panes.rightPane.tabs).toHaveLength(MAX_TABS);
     expect(swapped.layout.panes.center.active).toBe(`file.${MAX_TABS - 1}`);

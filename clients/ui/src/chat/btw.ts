@@ -3,16 +3,17 @@ import { sendPrompt } from "../composer/requests.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { setPendingPrompt } from "../session/pendingPrompt.ts";
 import { CHAT_TABS_FULL } from "./open.ts";
-import { chatTabs, type ChatSeed } from "./store.ts";
+import { chatTabs, type ChatSeed, type SidekickReservation } from "./store.ts";
 
 export const SIDEKICK_TITLE = "Btw";
 export const BTW_OFF = "/btw is turned off";
 export const BTW_WORKING = "/btw is still opening";
+export const SIDEKICK_TABS_FULL = "Close a side chat to open another.";
 
 // What /btw does to the right pane; the workbench provides it.
 export interface BtwTabs {
     readonly room: () => boolean;
-    readonly open: (seed: ChatSeed) => string | undefined;
+    readonly open: (seed: ChatSeed, reservation: SidekickReservation) => string | undefined;
     readonly show: (tab: string) => void;
     readonly close: (tab: string) => void;
 }
@@ -53,7 +54,7 @@ export async function runBtw(args: string, context: BtwContext): Promise<void> {
     }
     working.add(context.primary);
     try {
-        await open(text, existing, context);
+        await open(text, chatTabs.sidekickOf(context.primary), context);
     } finally {
         working.delete(context.primary);
     }
@@ -61,16 +62,37 @@ export async function runBtw(args: string, context: BtwContext): Promise<void> {
 
 async function open(text: string, existing: ReturnType<typeof chatTabs.sidekickOf>, context: BtwContext): Promise<void> {
     if (existing === undefined) {
-        const agentId = await branch(context);
-        if (agentId === undefined) return;
-        const tab = context.tabs.open(seedFor(agentId, context));
-        if (tab === undefined) {
+        if (!context.tabs.room()) {
             context.notify(CHAT_TABS_FULL);
             context.restore();
             return;
         }
-        // The new tab's composer sends it once the sidekick's watch attaches.
-        if (text.length > 0) setPendingPrompt(agentId, { text, images: [] });
+        const reservation = chatTabs.reserveSidekick();
+        if (reservation === undefined) {
+            context.notify(SIDEKICK_TABS_FULL);
+            context.restore();
+            return;
+        }
+        try {
+            const agentId = await branch(context);
+            if (agentId === undefined) return;
+            let tab: string | undefined;
+            try {
+                tab = context.tabs.open(seedFor(agentId, context), reservation);
+            } catch {
+                tab = undefined;
+            }
+            if (tab === undefined) {
+                await closeUnused(context.bridge, agentId);
+                context.notify(CHAT_TABS_FULL);
+                context.restore();
+                return;
+            }
+            // The new tab's composer sends it once the sidekick's watch attaches.
+            if (text.length > 0) setPendingPrompt(agentId, { text, images: [] });
+        } finally {
+            chatTabs.releaseSidekick(reservation);
+        }
         return;
     }
     context.tabs.show(existing.tab);
@@ -78,6 +100,11 @@ async function open(text: string, existing: ReturnType<typeof chatTabs.sidekickO
     const synced = await context.bridge.syncSidekick(existing.entry.agentId);
     if (!synced.ok) {
         context.notify(synced.reason);
+        context.restore();
+        return;
+    }
+    if (chatTabs.get(existing.tab) !== existing.entry) {
+        context.notify("The side chat is not available.");
         context.restore();
         return;
     }
@@ -89,26 +116,43 @@ async function open(text: string, existing: ReturnType<typeof chatTabs.sidekickO
         // The conversation was rewound past what the sidekick holds; it is replaced in the same tab.
         const agentId = await branch(context);
         if (agentId === undefined) return;
+        if (chatTabs.get(existing.tab) !== existing.entry) {
+            await closeUnused(context.bridge, agentId);
+            context.notify("The side chat is not available.");
+            context.restore();
+            return;
+        }
         setPendingPrompt(agentId, { text, images: [] });
         chatTabs.retarget(existing.tab, agentId);
         return;
     }
-    sendPrompt((line) => context.bridge.sendSession(existing.entry.pane, line), text);
+    const pane = existing.entry.pane;
+    if (pane === undefined) {
+        context.notify("The side chat is not available.");
+        context.restore();
+        return;
+    }
+    sendPrompt((line) => context.bridge.sendSession(pane, line), text);
 }
 
 async function branch(context: BtwContext): Promise<string | undefined> {
-    if (!context.tabs.room()) {
-        context.notify(CHAT_TABS_FULL);
-        context.restore();
-        return undefined;
-    }
-    const opened = await context.bridge.openSidekick(context.primary);
-    if (!opened.ok) {
+    try {
+        const opened = await context.bridge.openSidekick(context.primary);
+        if (opened.ok) return opened.agentId;
         context.notify(opened.reason);
-        context.restore();
-        return undefined;
+    } catch {
+        context.notify("Vera could not open a side chat.");
     }
-    return opened.agentId;
+    context.restore();
+    return undefined;
+}
+
+async function closeUnused(bridge: DesktopBridge, agentId: string): Promise<void> {
+    try {
+        await bridge.closeSession(agentId);
+    } catch {
+        // An ephemeral sidekick can also be reaped by the host after it goes idle.
+    }
 }
 
 function seedFor(agentId: string, context: BtwContext): ChatSeed {

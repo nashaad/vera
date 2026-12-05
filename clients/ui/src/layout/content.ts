@@ -1,4 +1,5 @@
 import { SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 import { MAX_TABS, type ContentAreaId, type ContentPaneState, type LayoutState, type RegistrySnapshot } from "./model.ts";
 import { pageAreaKeyOfTab, setPageArea } from "./page-areas.ts";
 
@@ -11,7 +12,7 @@ export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, a
     if ((container === undefined && generated === undefined) || state.hiddenContainers.includes(kind)) return false;
     if ((state.containerLocation[kind] ?? container?.location ?? "sidebar") !== "rightPane") return false;
     const shown = registry.views.some((view) => (state.viewContainer[view.id] ?? view.container) === kind && !state.hiddenViews.includes(view.id));
-    if (!shown || state.panes[area].tabs.length >= MAX_TABS) return false;
+    if (!shown || (kind !== CORE_CONTAINERS.chat && state.panes[area].tabs.length >= MAX_TABS)) return false;
     if (container?.maxTabs === undefined) return true;
     const count = state.panes.center.tabs.filter((tab) => tab.container === kind).length
         + state.panes.rightPane.tabs.filter((tab) => tab.container === kind).length;
@@ -50,7 +51,7 @@ export function moveContentTab(
     if (displaced !== undefined && (from === "rightPane" && displaced.container === SETTINGS_PANE_KIND)) return state;
     if (displaced !== undefined && !registry.containers.some((entry) => entry.id === displaced.container)
         && state.generated[displaced.container] === undefined) return state;
-    if (displaced === undefined && destination.tabs.length >= MAX_TABS) return state;
+    if (displaced === undefined && tab.container !== CORE_CONTAINERS.chat && destination.tabs.length >= MAX_TABS) return state;
 
     let nextSource: ContentPaneState;
     let nextDestination: ContentPaneState;

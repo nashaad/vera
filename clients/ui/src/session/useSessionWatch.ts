@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { getModelSettingsCommand } from "../models/commands.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
-import { unwatchDesktopSession, watchDesktopSession } from "../protocol/watchedSessions.ts";
+import { isCurrentDesktopWatch, unwatchDesktopSession, watchDesktopSession } from "../protocol/watchedSessions.ts";
 import { STREAM_BACKGROUND_FLUSH_MS, STREAM_FLUSH_MS } from "../state/frameBudget.ts";
 import type { NoticeLink, SessionWatch } from "./model.ts";
 import { getPermissionsCommand } from "./permissions.ts";
@@ -67,6 +67,7 @@ export function useSessionWatch(
     const noticeRef = useRef(onNoticeLink);
     noticeRef.current = onNoticeLink;
     const [attempt, setAttempt] = useState(0);
+    const tokenRef = useRef<symbol | undefined>(undefined);
     const [end] = useState(createWatchEnd);
     useEffect(() => {
         dispatch({ type: "reset", agentId });
@@ -74,11 +75,13 @@ export function useSessionWatch(
         if (!connected) return undefined;
         // The page can report itself visible while its window is hidden, so the window's own state also counts.
         let windowShown = true;
+        const token = Symbol();
         const batcher = createStreamBatcher({
             apply: (messages) => dispatch({ type: "messages", messages }),
             interval: () => (inBackground(windowShown) ? STREAM_BACKGROUND_FLUSH_MS : STREAM_FLUSH_MS),
         });
         const off = bridge.onEvent((event) => {
+            if (!isCurrentDesktopWatch(pane, token)) return;
             if (event.type === "session_frame" && event.pane === pane && event.agentId === agentId) {
                 const message = parseSessionLine(event.text);
                 if (message?.type === "session_show") showRef.current?.(message.target);
@@ -102,19 +105,22 @@ export function useSessionWatch(
         };
         document.addEventListener("visibilitychange", onVisible);
         window.addEventListener("focus", batcher.flush);
-        watchDesktopSession(bridge, pane, agentId);
+        tokenRef.current = token;
+        watchDesktopSession(bridge, pane, agentId, token);
         return () => {
             off();
             document.removeEventListener("visibilitychange", onVisible);
             window.removeEventListener("focus", batcher.flush);
             batcher.dispose();
-            unwatchDesktopSession(bridge, pane);
+            if (tokenRef.current === token) tokenRef.current = undefined;
+            unwatchDesktopSession(bridge, pane, token);
         };
     }, [bridge, agentId, connected, pane, attempt, end]);
     // The approval mode and the model are not part of history, so both are asked for on every attach.
     const attached = watch.phase === "attached";
     useEffect(() => {
-        if (!attached) return;
+        const token = tokenRef.current;
+        if (!attached || token === undefined || !isCurrentDesktopWatch(pane, token)) return;
         requestCount += 1;
         const stamp = `${Date.now().toString(36)}-${requestCount}`;
         bridge.sendSession(pane, getPermissionsCommand(`desktop-permissions-${stamp}`));
@@ -123,12 +129,17 @@ export function useSessionWatch(
     const ready = canLoadOlder(watch);
     const { olderBefore } = watch;
     const loadOlder = useCallback(() => {
-        if (!ready || olderBefore === undefined) return;
+        const token = tokenRef.current;
+        if (!ready || olderBefore === undefined || token === undefined || !isCurrentDesktopWatch(pane, token)) return;
         requestCount += 1;
         dispatch({ type: "older" });
         bridge.sendSession(pane, historyPageRequest(`page-${requestCount}`, olderBefore));
     }, [bridge, ready, olderBefore, pane]);
-    const send = useCallback((line: string) => bridge.sendSession(pane, line), [bridge, pane]);
+    const send = useCallback((line: string) => {
+        const token = tokenRef.current;
+        if (token === undefined || !isCurrentDesktopWatch(pane, token)) throw new Error("Session watch is no longer attached");
+        bridge.sendSession(pane, line);
+    }, [bridge, pane]);
     const reattach = useCallback(() => setAttempt((count) => count + 1), []);
     const ended = useCallback(() => end.ended(), [end]);
     return { watch, loadOlder, send, ended, reattach, start: reattach };

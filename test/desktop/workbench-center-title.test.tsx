@@ -199,9 +199,9 @@ test("@core Home is movable and Settings has no move action or draggable title",
     });
 });
 
-test("@core a refused move disables the menu item but leaves the title draggable", async () => {
+test("@core a refused non-chat move disables the menu item but leaves the title draggable", async () => {
     await fixture(async ({ window, router }) => {
-        await act(async () => router().navigate(session("chat-a")));
+        await act(async () => router().navigate(page));
         const id = router().workbench.layout.panes.center.active!;
         await act(async () => {
             for (let index = 0; index < 16; index++) {
@@ -219,5 +219,22 @@ test("@core a refused move disables the menu item but leaves the title draggable
         expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "item", type: "pane.tab", id });
         expect(data.has("text/plain")).toBe(false);
         expect(router().workbench.layout.panes.center.active).toBe(id);
+    });
+});
+
+test("@core a chat can move into a full side pane through the title menu", async () => {
+    await fixture(async ({ window, router }) => {
+        await act(async () => router().navigate(session("chat-a")));
+        const id = router().workbench.layout.panes.center.active!;
+        await act(async () => {
+            for (let index = 0; index < 16; index++) {
+                router().dispatchLayout({ type: "openTab", container: CORE_CONTAINERS.files, tab: `file.${index}` });
+            }
+            router().dispatchLayout({ type: "setLocationVisible", location: "rightPane", visible: false });
+        });
+        await moveByMenu(window);
+        expect(router().workbench.layout.panes.rightPane.tabs).toHaveLength(17);
+        expect(router().workbench.layout.panes.rightPane.active).toBe(id);
+        expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.id === id)).toBe(false);
     });
 });

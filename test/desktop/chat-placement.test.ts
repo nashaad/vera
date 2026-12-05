@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { syncChatTabs } from "../../clients/ui/src/chat/ChatSync.tsx";
 import { sessionRouteOf } from "../../clients/ui/src/chat/route.ts";
 import { chatTabs, type ChatSeed } from "../../clients/ui/src/chat/store.ts";
-import { CHAT_PANE_LIMIT, chatPane } from "../../clients/ui/src/protocol/panes.ts";
 
 const seed = (agentId: string, kind: ChatSeed["kind"] = "session"): ChatSeed => ({
     kind, agentId, title: "Crow", folder: undefined, chat: true,
@@ -12,20 +11,17 @@ const seed = (agentId: string, kind: ChatSeed["kind"] = "session"): ChatSeed => 
 beforeEach(() => chatTabs.reset());
 afterEach(() => chatTabs.reset());
 
-test("@core center allocation is stable, bounded and reuses released panes", () => {
+test("@core center tab identities remain stable without reserving watch panes", () => {
     const first = chatTabs.addCenter("center", seed("crow-1"));
-    expect(first?.pane).toBe("main");
+    expect(first?.pane).toBeUndefined();
     expect(chatTabs.addCenter("center", seed("crow-2"))).toBe(first);
     expect(chatTabs.add("center", seed("crow-3"))).toBe(first);
-    for (let slot = 0; slot < CHAT_PANE_LIMIT; slot += 1) {
-        expect(chatTabs.addCenter(`center.${slot}`, seed(`crow-${slot}`))?.pane).toBe(chatPane(slot));
+    for (let slot = 0; slot < 20; slot += 1) {
+        expect(chatTabs.addCenter(`center.${slot}`, seed(`crow-${slot}`))).toBeDefined();
     }
-    expect(chatTabs.addCenter("overflow", seed("crow-overflow"))).toBeUndefined();
-    expect(chatTabs.add("overflow", seed("crow-overflow"))).toBeUndefined();
+    expect(chatTabs.snapshot().size).toBe(21);
     chatTabs.drop(["center.4"]);
-    expect(chatTabs.add("new", seed("crow-new", "help"))?.pane).toBe(chatPane(4));
-    chatTabs.drop(["center"]);
-    expect(chatTabs.addCenter("replacement", seed("crow-replacement"))?.pane).toBe("main");
+    expect(chatTabs.add("new", seed("crow-new", "help"))?.pane).toBeUndefined();
 });
 
 test("@core center allocation releases unplaced entries without disturbing placed chats", () => {
@@ -33,7 +29,7 @@ test("@core center allocation releases unplaced entries without disturbing place
     const kept = chatTabs.add("right", seed("crow-right", "help"));
     chatTabs.add("closed", seed("crow-closed", "help"));
     const next = chatTabs.addCenter("center", seed("crow-new"), new Set(["center", "right"]));
-    expect(next?.pane).toBe("main");
+    expect(next?.pane).toBeUndefined();
     expect(chatTabs.get("old-center")).toBeUndefined();
     expect(chatTabs.get("closed")).toBeUndefined();
     expect(chatTabs.get("right")).toBe(kept);
@@ -42,8 +38,8 @@ test("@core center allocation releases unplaced entries without disturbing place
     const moved = chatTabs.addCenter("moved", seed("crow-moved"));
     chatTabs.add("closed", seed("crow-closed", "help"));
     const other = chatTabs.addCenter("other", seed("crow-other"), new Set(["moved", "right", "other"]));
-    expect(moved?.pane).toBe("main");
-    expect(other?.pane).toBe(chatPane(1));
+    expect(moved?.pane).toBeUndefined();
+    expect(other?.pane).toBeUndefined();
     expect(chatTabs.get("right")).toBe(kept);
     expect(chatTabs.get("closed")).toBeUndefined();
 });

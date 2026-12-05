@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { ImageReply } from "../session/model.ts";
 import { attachImageCommand } from "../session/wire.ts";
@@ -10,6 +10,7 @@ import {
     nextImageNumber,
     type ComposerImage,
 } from "./images.ts";
+import { useComposerDraftValue, type ComposerDraftState } from "./draft-state.ts";
 import { freshRequestId } from "./requests.ts";
 
 export interface SessionImages {
@@ -26,40 +27,63 @@ export function useSessionImages(
     send: (line: string) => void,
     replies: readonly ImageReply[],
     onRefused: (reason: string) => void,
+    draft: ComposerDraftState,
+    attached: boolean,
 ): SessionImages {
-    const [images, setImages] = useState<readonly ComposerImage[]>([]);
-    const held = useRef<readonly ComposerImage[]>([]);
+    const [images, setImages] = useComposerDraftValue<readonly ComposerImage[]>(draft, "images", []);
+    const held = draft.ref<readonly ComposerImage[]>("imagesHeld", images);
+    const sent = useRef(new Set<string>());
     const update = useCallback((next: readonly ComposerImage[]) => {
         held.current = next;
         setImages(next);
-    }, []);
+    }, [held, setImages]);
+
+    useLayoutEffect(() => {
+        const refused: string[] = [];
+        let changed = false;
+        const kept: ComposerImage[] = [];
+        for (const image of held.current) {
+            const state = imageState(image, replies);
+            if (state.kind === "rejected") {
+                refused.push(`${imageLabel(image)}: ${state.error}`);
+                changed = true;
+            } else if (state.kind === "attached" && image.attachmentId === undefined) {
+                kept.push({ requestId: image.requestId, number: image.number, name: image.name, attachmentId: state.attachmentId });
+                changed = true;
+            } else kept.push(image);
+        }
+        if (changed) update(kept);
+        if (refused.length > 0) onRefused(refused.join(" "));
+    }, [held, replies, update, onRefused]);
 
     useEffect(() => {
-        const refused: string[] = [];
-        const kept = held.current.filter((image) => {
-            const state = imageState(image, replies);
-            if (state.kind !== "rejected") return true;
-            refused.push(`${imageLabel(image)}: ${state.error}`);
-            return false;
-        });
-        if (refused.length === 0) return;
-        update(kept);
-        onRefused(refused.join(" "));
-    }, [replies, update, onRefused]);
+        if (!attached) {
+            sent.current.clear();
+            return;
+        }
+        for (const image of images) {
+            if (image.path === undefined || image.attachmentId !== undefined || sent.current.has(image.requestId)) continue;
+            try {
+                send(attachImageCommand(image.requestId, image.path));
+                sent.current.add(image.requestId);
+            } catch {
+                // The watch can be released before an attachment reaches it.
+            }
+        }
+    }, [attached, images, send]);
 
     const add = useCallback((paths: readonly string[]) => {
         const next = [...held.current];
         const added: ComposerImage[] = [];
         for (const path of paths.slice(0, Math.max(0, IMAGE_LIMIT - next.length))) {
             const requestId = freshRequestId("image");
-            send(attachImageCommand(requestId, path));
-            const image = { requestId, number: nextImageNumber(next), name: baseName(path) };
+            const image = { requestId, number: nextImageNumber(next), name: baseName(path), path };
             next.push(image);
             added.push(image);
         }
         update(next);
         return added;
-    }, [send, update]);
+    }, [held, update]);
     const restore = useCallback((attachmentIds: readonly string[]) => {
         const next = [...held.current];
         for (const attachmentId of attachmentIds.slice(0, Math.max(0, IMAGE_LIMIT - next.length))) {

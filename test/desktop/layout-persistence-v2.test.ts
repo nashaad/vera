@@ -49,7 +49,7 @@ test("@core a real store migrates sixteen v1 right tabs and a center tab before 
     expect(new LayoutStore(path).load()).toEqual(loaded);
 });
 
-test("@core legacy center session survives full shared Chat limits and a save before hydration", () => {
+test("@core legacy center session survives migration and accepts another Chat before hydration", () => {
     const path = pathForTest();
     const tabs = Array.from({ length: 6 }, (_, i) => ({
         id: `tab.${i + 1}`, container: "core.chat",
@@ -65,7 +65,7 @@ test("@core legacy center session survives full shared Chat limits and a save be
     expect(migrated.layout.panes.center.tabs).toHaveLength(1);
     expect(migrated.layout.panes.center.tabs[0]?.session?.agentId).toBe("crow-0");
     expect(migrated.layout.panes.rightPane.tabs).toHaveLength(6);
-    expect(canOpenContent(migrated.layout, registry, "center", "core.chat")).toBe(false);
+    expect(canOpenContent(migrated.layout, registry, "center", "core.chat")).toBe(true);
     expect(store.save(forSave(migrated.layout, transient))).toBe(true);
     const loaded = store.load()!;
     expect(loaded.panes.center.tabs[0]?.session?.agentId).toBe("crow-0");

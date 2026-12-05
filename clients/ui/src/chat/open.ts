@@ -4,7 +4,7 @@ import type { ContentAreaId } from "../layout/model.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import { canOpenTab, type ResolvedLayout } from "../layout/resolve.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
-import { chatTabs, type ChatSeed } from "./store.ts";
+import { chatTabs, type ChatSeed, type SidekickReservation } from "./store.ts";
 
 export const CHAT_CONTAINER = CORE_CONTAINERS.chat;
 
@@ -29,10 +29,10 @@ export function hasRoomForChatTab(host: ChatTabHost, area: ContentAreaId = "righ
 
 // Opens a Chat tab on the session in `seed` and shows it, opening the right pane if it was closed. The entry is
 // written first so the tab never draws without it. Undefined when the pane has no room. Not for use from a render or an effect.
-export function openChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane"): string | undefined {
+export function openChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane", reservation?: SidekickReservation): string | undefined {
     if (!hasRoomForChatTab(host, area)) return undefined;
     const id = newChatTabId();
-    if (chatTabs.add(id, seed) === undefined) return undefined;
+    if (chatTabs.add(id, seed, reservation) === undefined) return undefined;
     flushSync(() => host.dispatch({ type: "openTab", container: CHAT_CONTAINER, tab: id, area }));
     return id;
 }

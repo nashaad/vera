@@ -40,6 +40,7 @@ export interface ConversationState {
 export interface ConversationProps {
     readonly bridge: DesktopBridge;
     readonly agentId: string;
+    readonly contentId?: string;
     // The connection this conversation reads and writes; each place that shows one has its own.
     readonly pane: SessionPane;
     readonly primary?: boolean;
@@ -55,7 +56,7 @@ export interface ConversationProps {
 }
 
 // One session's transcript, request cards and composer. The page and each Chat tab show it.
-export function Conversation({ bridge, agentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
+export function Conversation({ bridge, agentId, contentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
     const { connection, refreshSessions } = useViewEnvironment();
     const connected = connection.phase === "attached";
     const { run } = useWorkbench();
@@ -195,6 +196,7 @@ export function Conversation({ bridge, agentId, pane, primary = pane === "main",
                     mode="session"
                     bridge={bridge}
                     agentId={agentId}
+                    contentId={contentId}
                     pane={pane}
                     primary={primary}
                     watch={watch}

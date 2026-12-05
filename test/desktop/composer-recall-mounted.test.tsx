@@ -1,4 +1,5 @@
 import { PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../clients/ui/src/session/model.ts";
+import { setPendingPrompt } from "../../clients/ui/src/session/pendingPrompt.ts";
 import { beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useCallback, useRef, useState } from "react";
@@ -138,6 +139,52 @@ async function send(f: Fixture, input: HTMLTextAreaElement, text: string): Promi
     expect(f.commands.at(-1)).toMatchObject({ type: "prompt", content: text });
     expect(input.value).toBe("");
 }
+
+test("@core eviction restores an unsent first prompt once and closing its tab discards it", async () => {
+    await fixture(async (f) => {
+        const evict = async (prefix: string): Promise<void> => {
+            for (let index = 0; index < 6; index += 1) {
+                const agentId = `${prefix}-${index}`;
+                await act(async () => f.router().navigate({ kind: "session", agentId, title: agentId, chat: true }));
+            }
+        };
+        const attach = async (tab: string, agentId: string): Promise<HTMLTextAreaElement> => {
+            const pane = chatTabs.get(tab)?.pane;
+            expect(pane).toBeDefined();
+            await f.frame(pane!, agentId, { type: "attached", capabilities: [PROMPT_QUEUE_WITHDRAW_CORRELATED] });
+            await f.frame(pane!, agentId, { type: "history", entries: [], status: "idle" });
+            return f.window.document.querySelector(`[data-live-content="${tab}"] .composer-input`) as unknown as HTMLTextAreaElement;
+        };
+        setPendingPrompt("crow-held", { text: "Chart the reef", images: [], model: { model: "synthetic", switched: true } });
+        const first = await openSession(f, "crow-held", "main");
+        expect(f.commands.filter((command) => command.type === "prompt")).toEqual([]);
+        await evict("pressure-a");
+        expect(chatTabs.get(first.tab)?.pane).toBeUndefined();
+        await act(async () => f.router().dispatchLayout({ type: "activateTab", tab: first.tab }));
+        const restored = await attach(first.tab, "crow-held");
+        expect(restored.value).toBe("Chart the reef");
+        await key(f, restored, "Enter");
+        expect(f.commands.filter((command) => command.type === "prompt" && command.content === "Chart the reef")).toHaveLength(1);
+        await evict("pressure-b");
+        await act(async () => f.router().dispatchLayout({ type: "activateTab", tab: first.tab }));
+        expect((await attach(first.tab, "crow-held")).value).toBe("");
+        expect(f.commands.filter((command) => command.type === "prompt" && command.content === "Chart the reef")).toHaveLength(1);
+
+        setPendingPrompt("crow-closed", { text: "Do not retry", images: [], agent: "helmsman" });
+        await act(async () => f.router().navigate({ kind: "session", agentId: "crow-closed", title: "crow-closed", chat: true }));
+        const closed = f.router().workbench.layout.panes.center.active!;
+        await attach(closed, "crow-closed");
+        await evict("pressure-c");
+        expect(chatTabs.get(closed)?.pane).toBeUndefined();
+        await act(async () => f.router().dispatchLayout({ type: "closeTab", tab: closed }));
+        expect(chatTabs.get(closed)).toBeUndefined();
+        await act(async () => f.router().navigate({ kind: "session", agentId: "crow-closed", title: "crow-closed", chat: true }));
+        const reopened = f.router().workbench.layout.panes.center.active!;
+        expect(reopened).not.toBe(closed);
+        expect((await attach(reopened, "crow-closed")).value).toBe("");
+        expect(f.commands.filter((command) => command.type === "prompt" && command.content === "Do not retry")).toHaveLength(0);
+    });
+});
 
 test("@core sent prompt is recalled once after its live echo and a history refresh", async () => {
     await fixture(async (f) => {

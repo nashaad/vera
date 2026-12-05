@@ -49,7 +49,7 @@ afterEach(() => {
 test("@core a restored right session and matching old center session both survive migration", () => {
     const { file, path } = store();
     const original = layout([{ id: "moved", container: "core.chat", restoreSession: true }], "moved");
-    expect(chatTabs.addCenter("moved", seed)?.pane).toBe("main");
+    expect(chatTabs.addCenter("moved", seed)?.pane).toBeUndefined();
     expect(file.save(forSave(original, transient, chatTabs.snapshot()))).toBe(true);
     expect(JSON.parse(readFileSync(path, "utf8")).panes.rightPane.tabs).toEqual([{
         id: "moved", container: "core.chat", restoreSession: true,
@@ -58,7 +58,7 @@ test("@core a restored right session and matching old center session both surviv
     chatTabs.reset();
     const loaded = new LayoutStore(path).load()!;
     const restoredLayout = restoreChatTabs(loaded);
-    expect(chatTabs.get("moved")).toEqual({ ...seed, pane: "chat:0" });
+    expect(chatTabs.get("moved")).toEqual(seed);
     const restored = initialWorkbenchState(restoredLayout, session, registry, chatTabs.snapshot());
     expect(currentRoute(restored.router)).toEqual(session);
     const centerTab = restored.layout.panes.center.active!;
@@ -206,7 +206,7 @@ test("@core only confirmed Help sessions persist, never sidekicks or a missing C
     expect(restored.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["help", "files"]);
     expect(chatTabs.get("help")).toEqual({
         kind: "help", agentId: "crow-help", title: "Help", folder: undefined, chat: true,
-        helpConfirmed: true, pane: "chat:0",
+        helpConfirmed: true,
     });
 });
 
@@ -227,7 +227,7 @@ test("malformed Chat metadata is dropped without damaging other saved tabs", () 
     }
 });
 
-test("duplicate saved sessions retain every tab and allocate distinct watch panes", () => {
+test("duplicate saved sessions retain every tab without reserving watch panes", () => {
     const { file, path } = store();
     const base = layout([
         { id: "first", container: "core.chat" },
@@ -243,5 +243,7 @@ test("duplicate saved sessions retain every tab and allocate distinct watch pane
     const restored = restoreChatTabs(file.load()!);
     expect(restored.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["first", "other", "active"]);
     expect(restored.panes.rightPane.active).toBe("active");
-    expect(new Set([chatTabs.get("first")?.pane, chatTabs.get("other")?.pane, chatTabs.get("active")?.pane]).size).toBe(3);
+    expect([chatTabs.get("first")?.pane, chatTabs.get("other")?.pane, chatTabs.get("active")?.pane]).toEqual([undefined, undefined, undefined]);
+    expect(chatTabs.get("first")?.agentId).toBe("crow-a");
+    expect(chatTabs.get("active")?.agentId).toBe("crow-a");
 });

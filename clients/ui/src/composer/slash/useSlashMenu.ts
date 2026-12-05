@@ -192,7 +192,7 @@ export function useSlashMenu({ text, setText, session, primary = session?.pane =
 function sidekickTabs(latest: { readonly current: ChatTabHost }): BtwTabs {
     return {
         room: () => hasRoomForChatTab(latest.current),
-        open: (seed) => openChatTab(latest.current, seed),
+        open: (seed, reservation) => openChatTab(latest.current, seed, "rightPane", reservation),
         show: (tab) => showChatTab(latest.current, tab),
         close: (tab) => closeChatTab(latest.current, tab),
     };

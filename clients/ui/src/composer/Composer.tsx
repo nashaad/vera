@@ -10,6 +10,7 @@ export interface SessionComposerProps {
     readonly mode: "session";
     readonly bridge: DesktopBridge;
     readonly agentId: string;
+    readonly contentId?: string;
     // The connection the session is watched on; the main pane unless a Chat tab shows it.
     readonly pane?: SessionPane;
     readonly primary?: boolean;
