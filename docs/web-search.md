@@ -10,9 +10,9 @@ prompt. Readonly refuses it. The included search tool returns titles, URLs,
 and snippets. Vera uses a separate fetch tool to read a returned page.
 
 Search supports Brave and Exa, which both need an API key. Other extensions can
-add providers. With no provider ready, a search fails and says so: connect Brave
-or Exa, or install the DuckDuckGo example from
-`examples/extensions/duckduckgo-search`.
+add providers. With no provider ready, a search fails and says so: connect Exa
+or Brave in **Settings > Web search** in the desktop app, or in
+`/search-providers` in the terminal.
 
 ## Connect a search provider
 
@@ -32,9 +32,14 @@ You can also reach these settings through `/extensions`, then
 `vera.web-search`, then **Search providers**. Changes apply to the next search
 without restarting Vera.
 
-In the desktop app the same screen is **Settings**, then **Search providers**.
+In the desktop app the same screen is **Settings**, then **Web search**.
 It lists the connected services in fallback order with whether each is enabled
-and where its key comes from, and has **Connect**, **Set key**, **Remove key**,
+and where its key comes from. The host reports that source from its own
+environment and the saved keys, so an exported key is never mistaken for a
+missing one. If the host is not running, the screen shows saved keys only and
+says so. A saved extension provider keeps the name the host last reported, or
+shows its id when the desktop has not read the host yet. It has **Connect**,
+**Set key**, **Remove key**,
 **Move up**, **Move down**, **Enable**, **Disable** and **Remove**. Key entry is
 masked there too. The desktop and the terminal read and write the same files,
 so a change made in one shows in the other the next time that screen opens.
@@ -64,7 +69,8 @@ removes the list entry but preserves the key. **Remove saved key** deletes it.
 
 `BRAVE_API_KEY` and `EXA_API_KEY` can also supply credentials through the host
 environment. A saved key takes precedence; removing it allows the exported
-key to be used again.
+key to be used again. The desktop shows an environment key as coming from the
+host, because only the host can read its environment.
 
 ## Search limits
 

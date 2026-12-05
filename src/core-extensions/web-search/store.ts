@@ -10,6 +10,8 @@ export interface ProviderEntry<P extends VeraSearchProviderInfo> { readonly prov
 /** Where a provider's key comes from: a saved credential, its environment variable, nowhere, or none is needed. */
 export type SearchKeySource = "saved" | "environment" | "missing" | "none";
 
+const NO_ENVIRONMENT: ReadonlySet<string> = new Set();
+
 export class SearchStore<P extends VeraSearchProviderInfo> {
     constructor(
         private readonly directory: string,
@@ -32,8 +34,8 @@ export class SearchStore<P extends VeraSearchProviderInfo> {
         if (this.credential(provider)?.type === "api_key") return "saved";
         return this.key(provider) ? "environment" : "missing";
     }
-    credentialSource(provider: VeraSearchProviderInfo): string {
-        switch (this.keySource(provider)) {
+    credentialSource(provider: VeraSearchProviderInfo, reported?: SearchKeySource): string {
+        switch (reported ?? this.keySource(provider)) {
             case "none": return "No key required";
             case "saved": return "Saved key";
             case "environment": return `Environment: ${provider.keyEnv}`;
@@ -47,13 +49,22 @@ export class SearchStore<P extends VeraSearchProviderInfo> {
     removeKey(provider: VeraSearchProviderInfo): void {
         this.auth.deleteCredential(`vera.web-search/${provider.id}`);
     }
-    /** Built-in providers appear once connected; other extensions' providers always appear, new ones last. */
-    providers(): readonly ProviderEntry<P>[] {
+    /** The choices stored in providers.json or the extension config; undefined when none is configured. */
+    savedChoices(): readonly SavedChoice[] | undefined {
+        return this.saved();
+    }
+    /**
+     * Built-in providers appear once connected; other extensions' providers always appear, new ones last.
+     * environmentKeys names providers whose key is in the host's environment, which this process cannot read.
+     */
+    providers(environmentKeys: ReadonlySet<string> = NO_ENVIRONMENT, keySources?: ReadonlyMap<string, SearchKeySource>): readonly ProviderEntry<P>[] {
         const registered = this.registered();
         const byId = new Map(registered.map((provider) => [provider.id, provider]));
         const saved = this.saved();
         const listed = saved ?? registered
-            .filter((provider) => isBuiltIn(provider.id) && this.key(provider))
+            .filter((provider) => isBuiltIn(provider.id) && (keySources === undefined
+                ? this.key(provider) !== undefined || environmentKeys.has(provider.id)
+                : keySources.get(provider.id) === "saved" || keySources.get(provider.id) === "environment"))
             .map((provider) => ({ id: provider.id, enabled: true }));
         const choices = listed.flatMap((entry): ProviderEntry<P>[] => {
             const provider = byId.get(entry.id);
@@ -65,8 +76,8 @@ export class SearchStore<P extends VeraSearchProviderInfo> {
         }
         return choices;
     }
-    available(): readonly P[] {
-        const listed = new Set(this.providers().map((entry) => entry.provider.id));
+    available(environmentKeys: ReadonlySet<string> = NO_ENVIRONMENT, keySources?: ReadonlyMap<string, SearchKeySource>): readonly P[] {
+        const listed = new Set(this.providers(environmentKeys, keySources).map((entry) => entry.provider.id));
         return this.registered().filter((provider) => !listed.has(provider.id));
     }
     save(choices: readonly ProviderEntry<VeraSearchProviderInfo>[]): void {
@@ -94,6 +105,23 @@ export class SearchStore<P extends VeraSearchProviderInfo> {
 
 export function isBuiltIn(id: string): boolean {
     return (BUILT_IN_PROVIDERS as readonly string[]).includes(id);
+}
+
+/** Providers whose key is in the host's environment; older hosts report no source at all. */
+export function environmentKeyIds(keySources: ReadonlyMap<string, SearchKeySource> | undefined): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const [id, source] of keySources ?? []) if (source === "environment") ids.add(id);
+    return ids;
+}
+
+/** The host's key sources, or undefined when it did not report one for every provider. */
+export function reportedKeySources(
+    providers: readonly (VeraSearchProviderInfo & { readonly keySource?: SearchKeySource })[],
+): ReadonlyMap<string, SearchKeySource> | undefined {
+    const entries = providers.flatMap((provider): [string, SearchKeySource][] =>
+        provider.keySource === undefined ? [] : [[provider.id, provider.keySource]]);
+    if (providers.length === 0 || entries.length !== providers.length) return undefined;
+    return new Map(entries);
 }
 
 function parseChoices(value: unknown): readonly SavedChoice[] {

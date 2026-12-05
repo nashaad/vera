@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
 import type { MenuEntry } from "../commands/menus.ts";
@@ -8,8 +8,39 @@ export interface ContextMenuProps {
     readonly entries: readonly MenuEntry[];
     readonly x: number;
     readonly y: number;
+    // The trigger's top edge, so a menu that does not fit below can open above it.
+    readonly anchorTop?: number;
+    // "end" puts the menu's right edge at x, for a button near the right edge.
+    readonly align?: "start" | "end";
     readonly onRun: (command: string, args: unknown) => void;
     readonly onClose: () => void;
+}
+
+export interface MenuPosition {
+    readonly x: number;
+    readonly y: number;
+}
+
+const MENU_GAP = 4;
+
+// Keeps a menu inside the window with a small edge margin. "end" aligns its right edge to x.
+export function placeMenu(
+    anchor: { readonly x: number; readonly y: number; readonly top?: number },
+    size: { readonly width: number; readonly height: number },
+    viewport: { readonly width: number; readonly height: number },
+    align: "start" | "end" = "start",
+    edge = 8,
+): MenuPosition {
+    const wantedX = align === "end" ? anchor.x - size.width : anchor.x;
+    const maxX = Math.max(edge, viewport.width - size.width - edge);
+    const maxY = Math.max(edge, viewport.height - size.height - edge);
+    const x = Math.min(Math.max(wantedX, edge), maxX);
+    let y = Math.min(Math.max(anchor.y, edge), maxY);
+    if (anchor.top !== undefined && anchor.y + size.height > viewport.height - edge) {
+        const above = anchor.top - size.height - MENU_GAP;
+        if (above >= edge) y = above;
+    }
+    return { x, y };
 }
 
 function enabledIndexes(entries: readonly MenuEntry[]): number[] {
@@ -20,27 +51,31 @@ function enabledIndexes(entries: readonly MenuEntry[]): number[] {
     return indexes;
 }
 
-export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps) {
+export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, onClose }: ContextMenuProps) {
     const [container] = useState(() => document.activeElement?.closest(".sheet-scrim") ?? document.body);
+    const descriptionId = useId();
     const ref = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState({ x, y });
     const [focused, setFocused] = useState<number | undefined>(() => enabledIndexes(entries)[0]);
+    const hasChecks = entries.some((entry) => entry.kind === "item" && entry.checked !== undefined);
 
     // Keeps the menu inside the window and puts focus in it; focus goes back on close.
     useLayoutEffect(() => {
         const menu = ref.current;
         if (menu === null) return;
         const box = menu.getBoundingClientRect();
-        setPosition({
-            x: Math.max(0, Math.min(x, window.innerWidth - box.width)),
-            y: Math.max(0, Math.min(y, window.innerHeight - box.height)),
-        });
+        setPosition(placeMenu(
+            { x, y, ...(anchorTop === undefined ? {} : { top: anchorTop }) },
+            { width: box.width, height: box.height },
+            { width: window.innerWidth, height: window.innerHeight },
+            align,
+        ));
         const previous = document.activeElement;
         menu.focus();
         return () => {
             if (previous instanceof HTMLElement) previous.focus();
         };
-    }, [x, y]);
+    }, [x, y, anchorTop, align]);
 
     useEffect(() => {
         const away = (event: Event): void => {
@@ -91,6 +126,7 @@ export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps)
             ref={ref}
             className="menu"
             role="menu"
+            aria-activedescendant={focused === undefined ? undefined : `${descriptionId}-item-${focused}`}
             tabIndex={-1}
             style={{ left: position.x, top: position.y }}
             onKeyDown={onKeyDown}
@@ -105,22 +141,30 @@ export function ContextMenu({ entries, x, y, onRun, onClose }: ContextMenuProps)
                 return (
                     <div
                         key={index}
+                        id={`${descriptionId}-item-${index}`}
                         className="menu-item"
                         role={checkable ? "menuitemcheckbox" : "menuitem"}
                         aria-checked={checkable ? entry.checked : undefined}
                         aria-disabled={disabled}
+                        aria-describedby={entry.description === undefined ? undefined : `${descriptionId}-${index}`}
+                        title={entry.title}
                         data-focused={focused === index}
                         onPointerMove={() => {
                             if (!disabled) setFocused(index);
                         }}
                         onClick={() => activate(index)}
                     >
-                        <span className="menu-check">
-                            {entry.checked === true ? <CheckIcon /> : null}
-                        </span>
+                        {hasChecks ? (
+                            <span className="menu-check">
+                                {entry.checked === true ? <CheckIcon /> : null}
+                            </span>
+                        ) : null}
                         {entry.swatch === undefined ? null : <span className="menu-color-swatch" aria-hidden="true" style={{ background: entry.swatch }} />}
                         <span className="menu-label">{entry.label}</span>
                         {entry.hint === undefined ? null : <span className="menu-hint">{entry.hint}</span>}
+                        {entry.description === undefined ? null : (
+                            <span id={`${descriptionId}-${index}`} className="menu-item-description">{entry.description}</span>
+                        )}
                     </div>
                 );
             })}

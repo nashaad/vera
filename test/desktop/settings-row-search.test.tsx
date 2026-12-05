@@ -130,6 +130,20 @@ describe("settings search matching", () => {
         expect(searchSettings("FINDER").some((hit) => hit.kind === "row" && hit.rowId === "data.desktop-folder")).toBe(true);
     });
 
+    test("@core ranks a section name, then row names, then other matches", () => {
+        const ordered = searchSettings("appearance").map((hit) => hit.kind === "section" ? `section:${hit.sectionId}` : `row:${hit.rowId}`);
+        expect(ordered).toEqual([
+            "section:appearance",
+            "row:data.appearance",
+            "row:appearance.text-size",
+            "row:appearance.code-size",
+            "row:appearance.density",
+            "row:appearance.reduce-motion",
+            "row:appearance.past-approvals",
+            "section:data",
+        ]);
+    });
+
     test("@core needs every word in the same row or section, in any order", () => {
         expect(searchSettings("blocks transcript")).toEqual([]);
         expect(searchSettings("transcript past").flatMap((hit) => hit.kind === "row" ? [hit.rowId] : [])).toEqual(["appearance.past-approvals"]);

@@ -1,5 +1,5 @@
-// The wire shapes for the Settings > Search providers section. Keys never come back from the host or the
-// main process; the window sends one only when saving it.
+// The wire shapes for the Settings > Web search section. Keys never come back from the host or the main
+// process; the window sends one only when saving it.
 export type SearchProviderKeySource = "saved" | "environment" | "missing" | "none";
 
 // A connected provider, in fallback order.
@@ -27,6 +27,10 @@ export interface SearchProviderChoice {
 export interface SearchProvidersState {
     readonly providers: readonly SearchProviderRow[];
     readonly available: readonly SearchProviderChoice[];
+    // False when the host is not running: only keys saved in this home are shown.
+    readonly hostRunning: boolean;
+    // The host said where each key comes from, including its own environment. An older host does not.
+    readonly keySourcesReported: boolean;
 }
 
 export type SearchProvidersResult =

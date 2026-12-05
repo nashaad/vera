@@ -3,10 +3,10 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuthStorage } from "../../src/providers/auth-storage.ts";
-import { SearchStore } from "../../src/core-extensions/web-search/store.ts";
+import { environmentKeyIds, reportedKeySources, SearchStore } from "../../src/core-extensions/web-search/store.ts";
 import { searchWeb, formatSearchResults } from "../../src/core-extensions/web-search/search.ts";
-import { builtInProviders, type SearchFetch } from "../../src/core-extensions/web-search/providers.ts";
-import { openSearchProviders } from "../../src/core-extensions/web-search/client.ts";
+import { builtInProviders, type SearchFetch, type SearchProviderInfo } from "../../src/core-extensions/web-search/providers.ts";
+import { activateClient, openSearchProviders } from "../../src/core-extensions/web-search/client.ts";
 import type { VeraClientExtensionApi, VeraClientPickerRequest, VeraSearchProvider } from "../../src/sdk/extensions.ts";
 
 const signal = new AbortController().signal;
@@ -82,11 +82,12 @@ test("an attempt timeout leaves time for the next provider", async () => {
     expect(result.notices[0]).toContain("timed out");
 });
 
-test("with no ready provider the error names both ways out", async () => {
+test("with no ready provider the error names both places to fix it", async () => {
     const keyed = builtInProviders(async () => { throw new Error("unexpected fetch"); }).map((provider) => ({ provider, enabled: true }));
     const failure = searchWeb("test", 2, keyed, () => undefined, signal);
-    await expect(failure).rejects.toThrow("Connect Brave or Exa in /search-providers");
-    await expect(failure).rejects.toThrow("examples/extensions/duckduckgo-search");
+    await expect(failure).rejects.toThrow("Settings > Web search in the desktop app");
+    await expect(failure).rejects.toThrow("/search-providers in the terminal");
+    await expect(failure).rejects.toThrow("Connect Exa or Brave");
     await expect(searchWeb("test", 2, [], () => undefined, signal)).rejects.toThrow("No search provider is ready");
 });
 
@@ -125,6 +126,87 @@ test("provider order and keys survive reopening without putting keys in settings
         const withoutLookup = new SearchStore(root, () => registered.slice(0, 2), auth, {});
         expect(withoutLookup.providers().map((entry) => entry.provider.id)).toEqual(["exa", "brave"]);
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("@core a host environment key keeps Brave when the terminal connects Exa", async () => {
+    const root = mkdtempSync(join(tmpdir(), "search-host-key-"));
+    try {
+        const registered: SearchProviderInfo[] = [
+            { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY", keySource: "environment" },
+            { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY", keySource: "missing" },
+            { ...lookup, keySource: "none" },
+        ];
+        const keySources = reportedKeySources(registered)!;
+        const store = new SearchStore(root, () => registered, createAuthStorage({ path: join(root, "auth.json") }), {});
+        const screens: VeraClientPickerRequest[] = [];
+        const actions = ["connect", "exa", undefined];
+        const api = { ui: { requestPicker: async (request: VeraClientPickerRequest) => {
+            screens.push(request);
+            const id = actions.shift();
+            return id ? { outcome: "selected", rowId: id, actionId: id === "connect" ? "connect" : "open" } : { outcome: "cancelled" };
+        } }, experimentalTui: { requestSecret: async () => "exa-key" } } as unknown as VeraClientExtensionApi;
+        await openSearchProviders(api, store, signal, keySources);
+        expect(screens[0]?.rows.map((row) => row.label)).toEqual(["Brave", "Lookup"]);
+        expect(screens[0]?.rows[0]?.details).toContain("Key: Environment: BRAVE_API_KEY");
+        expect(store.providers(environmentKeyIds(keySources)).map((entry) => entry.provider.id)).toEqual(["brave", "lookup", "exa"]);
+        expect(store.key(registered[1]!)).toBe("exa-key");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("@core the terminal refreshes host key sources after saving a key", async () => {
+    const root = mkdtempSync(join(tmpdir(), "search-refresh-key-"));
+    try {
+        const brave = { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY" };
+        const store = new SearchStore(root, () => [brave], createAuthStorage({ path: join(root, "auth.json") }), {});
+        const screens: VeraClientPickerRequest[] = [];
+        const actions = ["brave", "key", undefined, undefined];
+        const api = { ui: { requestPicker: async (request: VeraClientPickerRequest) => {
+            screens.push(request);
+            const id = actions.shift();
+            return id ? { outcome: "selected", rowId: id, actionId: "open" } : { outcome: "cancelled" };
+        } }, experimentalTui: { requestSecret: async () => "saved-key" } } as unknown as VeraClientExtensionApi;
+        await openSearchProviders(api, store, signal, new Map([["brave", "environment"]]), async () => new Map([["brave", "saved"]]));
+        expect(screens[2]?.subtitle).toContain("Saved key");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("@core host key sources override a terminal-only environment key", () => {
+    const root = mkdtempSync(join(tmpdir(), "search-client-key-"));
+    try {
+        const brave = { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY" };
+        const store = new SearchStore(root, () => [brave], createAuthStorage({ path: join(root, "auth.json") }), { BRAVE_API_KEY: "client-only" });
+        expect(store.providers(new Set(), new Map([["brave", "missing"]]))).toEqual([]);
+        expect(store.available(new Set(), new Map([["brave", "missing"]])).map((provider) => provider.id)).toEqual(["brave"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("@core activateClient passes the host's reported key source to the terminal picker", async () => {
+    const home = mkdtempSync(join(tmpdir(), "search-activate-"));
+    const previous = process.env.VERA_HOME;
+    process.env.VERA_HOME = home;
+    try {
+        let run: ((args: { signal: AbortSignal }) => Promise<unknown>) | undefined;
+        let first: VeraClientPickerRequest | undefined;
+        const api = {
+            storage: { profile: join(home, "profile") },
+            config: {},
+            commands: { register(command: { run: typeof run }) { run = command.run; } },
+            host: { request: async () => [
+                { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY", keySource: "environment" },
+                { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY", keySource: "missing" },
+            ] },
+            ui: { requestPicker: async (request: VeraClientPickerRequest) => { first ??= request; return { outcome: "cancelled" }; } },
+            experimentalTui: { requestSecret: async () => undefined },
+        } as unknown as VeraClientExtensionApi;
+        activateClient(api);
+        await run!({ signal });
+        expect(first?.rows.map((row) => row.label)).toEqual(["Brave"]);
+        expect(first?.rows[0]?.details).toContain("Key: Environment: BRAVE_API_KEY");
+    } finally {
+        if (previous === undefined) delete process.env.VERA_HOME;
+        else process.env.VERA_HOME = previous;
+        rmSync(home, { recursive: true, force: true });
+    }
 });
 
 test("provider menus add a keyed service, reorder it, and disable it", async () => {

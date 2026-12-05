@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 
 import "../../styles/search-providers.css";
-import { WarningIcon } from "../../components/Icons.tsx";
+import { MoreIcon, WarningIcon } from "../../components/Icons.tsx";
+import type { MenuEntry } from "../../commands/menus.ts";
 import type {
     DesktopBridge,
     SearchProviderAction,
@@ -9,10 +10,12 @@ import type {
     SearchProviderRow,
     SearchProvidersState,
 } from "../../protocol/bridge.ts";
-import { availabilityLabel, canMove, keySourceLabel } from "./search-providers.ts";
+import { ContextMenu } from "../../workbench/ContextMenu.tsx";
+import { canMove, keySourceLabel, serviceDescription } from "./search-providers.ts";
 
 const UNREADABLE = "The window could not read the search providers.";
-const DISCONNECTED = "The window could not reach its shell.";
+const DISCONNECTED = "The desktop app could not read the search settings. Reopen the window and try again.";
+const VERIFY_NOTE = "Runs one small real search, which may incur service charges.";
 
 type LoadState =
     | { readonly status: "loading" }
@@ -26,6 +29,19 @@ interface KeyEntry {
     readonly label: string;
 }
 
+type RowResult =
+    | { readonly status: "running" }
+    | { readonly status: "ok"; readonly count: number }
+    | { readonly status: "failed"; readonly reason: string };
+
+interface MenuState {
+    readonly provider: SearchProviderRow;
+    readonly index: number;
+    readonly x: number;
+    readonly y: number;
+    readonly top: number;
+}
+
 // The same configuration the terminal's /search-providers writes: keys in the home's credential store, order
 // and enabled state in the extension's folder. Both clients read the same files, so either sees the other's change.
 export function SearchProvidersSection() {
@@ -33,10 +49,11 @@ export function SearchProvidersSection() {
     const [load, setLoad] = useState<LoadState>({ status: "loading" });
     const [token, setToken] = useState(0);
     const [busy, setBusy] = useState<string>();
-    const [verifying, setVerifying] = useState<string>();
+    const [results, setResults] = useState<Readonly<Record<string, RowResult>>>({});
     const [notice, setNotice] = useState<{ readonly tone: "status" | "alert"; readonly text: string }>();
     const [keyEntry, setKeyEntry] = useState<KeyEntry>();
     const [keyValue, setKeyValue] = useState("");
+    const [menu, setMenu] = useState<MenuState>();
 
     useEffect(() => {
         if (bridge === undefined) return;
@@ -88,7 +105,7 @@ export function SearchProvidersSection() {
     }
 
     function startConnect(provider: SearchProviderChoice): void {
-        // An environment key is enough to connect; a missing one needs masked entry first.
+        // The host reports its own environment key; a missing key needs masked entry first.
         if (provider.requiresKey && provider.keySource === "missing") {
             setKeyEntry({ mode: "connect", id: provider.id, label: provider.label });
             setKeyValue("");
@@ -101,6 +118,7 @@ export function SearchProvidersSection() {
         const entry = keyEntry;
         const key = keyValue.trim();
         if (entry === undefined || key === "") return;
+        forgetResult(entry.id);
         void run(
             entry.mode === "connect" ? { kind: "connect", id: entry.id, key } : { kind: "setKey", id: entry.id, key },
             entry.mode === "connect" ? `${entry.label} connected. Changes apply to the next search.` : "API key saved.",
@@ -111,34 +129,90 @@ export function SearchProvidersSection() {
 
     async function verify(provider: SearchProviderRow): Promise<void> {
         if (bridge === undefined) return;
-        setVerifying(provider.id);
+        setResults((all) => ({ ...all, [provider.id]: { status: "running" } }));
         setNotice(undefined);
         try {
             const result = await bridge.verifySearchProvider(provider.id);
-            if (result.ok) {
-                const results = result.count === 1 ? "1 result" : `${result.count} results`;
-                setNotice({ tone: "status", text: `Verified. ${results} returned.` });
-            } else {
-                setNotice({ tone: "alert", text: result.reason });
-            }
+            setResults((all) => ({
+                ...all,
+                [provider.id]: result.ok ? { status: "ok", count: result.count } : { status: "failed", reason: result.reason },
+            }));
         } catch {
-            setNotice({ tone: "alert", text: DISCONNECTED });
-        } finally {
-            setVerifying(undefined);
+            setResults((all) => ({ ...all, [provider.id]: { status: "failed", reason: DISCONNECTED } }));
         }
     }
 
+    function forgetResult(id: string): void {
+        setResults((all) => {
+            const next = { ...all };
+            delete next[id];
+            return next;
+        });
+    }
+
     const state = load.status === "ready" ? load.state : undefined;
-    const idle = busy === undefined && verifying === undefined;
+    const running = Object.values(results).some((result) => result.status === "running");
+    const idle = busy === undefined && !running && state?.hostRunning === true;
+
+    function openMenu(event: MouseEvent<HTMLButtonElement>, provider: SearchProviderRow, index: number): void {
+        const box = event.currentTarget.getBoundingClientRect();
+        setMenu({ provider, index, x: box.right, y: box.bottom + 4, top: box.top });
+    }
+
+    function menuEntries(current: MenuState): MenuEntry[] {
+        const { provider, index } = current;
+        const count = state?.providers.length ?? 0;
+        return [
+            { kind: "item", label: "Move up", command: "move-up", disabled: !idle || !canMove(index, count, "up") },
+            { kind: "item", label: "Move down", command: "move-down", disabled: !idle || !canMove(index, count, "down") },
+            { kind: "separator" },
+            ...(provider.requiresKey
+                ? [{ kind: "item" as const, label: "Set key", command: "set-key", disabled: !idle }]
+                : []),
+            ...(provider.requiresKey && provider.keySource === "saved"
+                ? [{ kind: "item" as const, label: "Remove key", command: "remove-key", disabled: !idle }]
+                : []),
+            { kind: "item", label: "Verify", command: "verify", disabled: !idle, title: VERIFY_NOTE, description: VERIFY_NOTE },
+            ...(provider.removable
+                ? [
+                    { kind: "separator" as const },
+                    { kind: "item" as const, label: "Remove", command: "remove", disabled: !idle },
+                ]
+                : []),
+        ];
+    }
+
+    function runMenu(command: string): void {
+        const current = menu;
+        if (current === undefined) return;
+        setMenu(undefined);
+        const provider = current.provider;
+        if (command === "move-up" || command === "move-down") {
+            void run(
+                { kind: "move", id: provider.id, direction: command === "move-up" ? "up" : "down" },
+                "Order saved. Changes apply to the next search.",
+            );
+        } else if (command === "set-key") {
+            forgetResult(provider.id);
+            setKeyEntry({ mode: "set", id: provider.id, label: provider.label });
+            setKeyValue("");
+        } else if (command === "remove-key") {
+            forgetResult(provider.id);
+            void run({ kind: "removeKey", id: provider.id }, "Saved key removed.");
+        } else if (command === "verify") {
+            void verify(provider);
+        } else if (command === "remove") {
+            if (keyEntry?.id === provider.id) closeKeyEntry();
+            void run({ kind: "remove", id: provider.id }, `${provider.label} removed.`).then((removed) => {
+                if (removed) forgetResult(provider.id);
+            });
+        }
+    }
 
     return (
         <>
-            <h1>Search providers</h1>
-            <p className="settings-lede">
-                Vera searches with these services from top to bottom, skipping ones that are off or have no key.
-                Changes apply to the next search, here and in the terminal. Verify runs one small real search,
-                which may incur service charges.
-            </p>
+            <h1>Web search</h1>
+            <p className="settings-lede">Vera tries these in order, skipping any that are off or have no key.</p>
             {bridge === undefined ? <p className="settings-muted">This window has no host bridge.</p> : null}
             {load.status === "loading" ? <p className="settings-muted">Reading search providers…</p> : null}
             {load.status === "failed" ? (
@@ -151,138 +225,235 @@ export function SearchProvidersSection() {
             {notice === undefined ? null : (
                 <p role={notice.tone} className={notice.tone === "alert" ? "search-provider-notice-alert" : "search-provider-notice"}>{notice.text}</p>
             )}
+            {state !== undefined && !state.hostRunning ? (
+                <div className="provider-failure" role="status">
+                    <WarningIcon className="provider-failure-icon" />
+                    <span>The host is not running. Keys saved in this home are shown; environment keys are not checked.</span>
+                    <button type="button" className="button" onClick={reload}>Try again</button>
+                </div>
+            ) : null}
+            {state !== undefined && state.hostRunning && !state.keySourcesReported ? (
+                <p className="settings-muted" role="status">
+                    This host does not report environment keys. Saved keys are shown; environment keys are not checked.
+                </p>
+            ) : null}
             {state === undefined ? null : (
-                <>
+                <div className="provider-cards">
                     <section className="provider-card search-provider-card" aria-label="Connected providers">
                         <h2>Connected</h2>
                         {state.providers.length === 0 ? (
-                            <p className="search-provider-empty">No providers connected. A search fails until you connect one.</p>
+                            state.hostRunning
+                                ? <p className="search-provider-empty">No providers connected. A search fails until you connect one.</p>
+                                : null
                         ) : state.providers.map((provider, index) => (
-                            <div className="search-provider-entry" role="group" aria-label={provider.label} key={provider.id}>
-                                <div className="search-provider-row">
-                                    <span className="provider-card-main">
-                                        <span className="provider-card-name">{provider.label}</span>
-                                        <span className="provider-card-label">{provider.enabled ? "Enabled" : "Disabled"}</span>
-                                        <span className="provider-card-label" data-key-source={provider.keySource}>{keySourceLabel(provider)}</span>
-                                        <span className="search-provider-position">Fallback {index + 1}</span>
-                                    </span>
-                                    <span className="search-provider-actions">
-                                        <button
-                                            type="button"
-                                            className="button"
-                                            disabled={!idle || !canMove(index, state.providers.length, "up")}
-                                            onClick={() => void run({ kind: "move", id: provider.id, direction: "up" }, "Order saved. Changes apply to the next search.")}
-                                        >Move up</button>
-                                        <button
-                                            type="button"
-                                            className="button"
-                                            disabled={!idle || !canMove(index, state.providers.length, "down")}
-                                            onClick={() => void run({ kind: "move", id: provider.id, direction: "down" }, "Order saved. Changes apply to the next search.")}
-                                        >Move down</button>
-                                        <button
-                                            type="button"
-                                            className="button"
-                                            disabled={!idle}
-                                            onClick={() => void run(
-                                                { kind: "enable", id: provider.id, enabled: !provider.enabled },
-                                                "Saved. Changes apply to the next search.",
-                                            )}
-                                        >{provider.enabled ? "Disable" : "Enable"}</button>
-                                        {provider.requiresKey ? (
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={!idle}
-                                                onClick={() => {
-                                                    setKeyEntry(keyEntry?.mode === "set" && keyEntry.id === provider.id
-                                                        ? undefined
-                                                        : { mode: "set", id: provider.id, label: provider.label });
-                                                    setKeyValue("");
-                                                }}
-                                            >Set key</button>
-                                        ) : null}
-                                        {provider.requiresKey ? (
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={!idle}
-                                                onClick={() => void run(
-                                                    { kind: "removeKey", id: provider.id },
-                                                    "Saved key removed. An exported environment key still applies.",
-                                                )}
-                                            >Remove key</button>
-                                        ) : null}
-                                        <button
-                                            type="button"
-                                            className="button"
-                                            disabled={!idle}
-                                            onClick={() => void verify(provider)}
-                                        >{verifying === provider.id ? "Verifying…" : "Verify"}</button>
-                                        {provider.removable ? (
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={!idle}
-                                                onClick={() => void run(
-                                                    { kind: "remove", id: provider.id },
-                                                    `${provider.label} removed. Its saved key is kept.`,
-                                                )}
-                                            >Remove</button>
-                                        ) : null}
-                                    </span>
-                                </div>
-                                {keyEntry?.mode === "set" && keyEntry.id === provider.id ? (
-                                    <SearchProviderKeyForm
-                                        label={provider.label}
-                                        value={keyValue}
-                                        busy={busy !== undefined}
-                                        onChange={setKeyValue}
-                                        onSave={saveKey}
-                                        onCancel={closeKeyEntry}
-                                    />
-                                ) : null}
-                            </div>
+                            <SearchProviderConnectedRow
+                                key={provider.id}
+                                provider={provider}
+                                position={index + 1}
+                                count={state.providers.length}
+                                idle={idle}
+                                moreDisabled={!state.hostRunning}
+                                menuOpen={menu?.provider.id === provider.id}
+                                result={results[provider.id]}
+                                keyOpen={keyEntry?.mode === "set" && keyEntry.id === provider.id}
+                                busy={busy !== undefined}
+                                keyValue={keyValue}
+                                onToggle={() => void run(
+                                    { kind: "enable", id: provider.id, enabled: !provider.enabled },
+                                    "Saved. Changes apply to the next search.",
+                                )}
+                                onMore={(event) => openMenu(event, provider, index)}
+                                onKeyChange={setKeyValue}
+                                onKeySave={saveKey}
+                                onKeyCancel={closeKeyEntry}
+                            />
                         ))}
                     </section>
-                    <section className="provider-card search-provider-card" aria-label="Add a provider">
-                        <h2>Add a provider</h2>
+                    <section className="provider-card search-provider-card" aria-label="Add a service">
+                        <h2>Add a service</h2>
                         {state.available.length === 0 ? (
                             <p className="search-provider-empty">Every loaded provider is connected.</p>
                         ) : state.available.map((provider) => (
-                            <div className="search-provider-entry" role="group" aria-label={provider.label} key={provider.id}>
-                                <div className="search-provider-row">
-                                    <span className="provider-card-main">
-                                        <span className="provider-card-name">{provider.label}</span>
-                                        <span className="provider-card-label">{availabilityLabel(provider)}</span>
-                                    </span>
-                                    <span className="search-provider-actions">
-                                        {keyEntry?.mode === "connect" && keyEntry.id === provider.id ? null : (
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={!idle}
-                                                onClick={() => startConnect(provider)}
-                                            >Connect</button>
-                                        )}
-                                    </span>
-                                </div>
-                                {keyEntry?.mode === "connect" && keyEntry.id === provider.id ? (
-                                    <SearchProviderKeyForm
-                                        label={provider.label}
-                                        value={keyValue}
-                                        busy={busy !== undefined}
-                                        onChange={setKeyValue}
-                                        onSave={saveKey}
-                                        onCancel={closeKeyEntry}
-                                    />
-                                ) : null}
-                            </div>
+                            <SearchProviderAvailableRow
+                                key={provider.id}
+                                provider={provider}
+                                idle={idle}
+                                connecting={keyEntry?.mode === "connect" && keyEntry.id === provider.id}
+                                busy={busy !== undefined}
+                                keyValue={keyValue}
+                                onConnect={() => startConnect(provider)}
+                                onKeyChange={setKeyValue}
+                                onKeySave={saveKey}
+                                onKeyCancel={closeKeyEntry}
+                            />
                         ))}
                     </section>
-                </>
+                </div>
+            )}
+            {menu === undefined ? null : (
+                <ContextMenu
+                    entries={menuEntries(menu)}
+                    x={menu.x}
+                    y={menu.y}
+                    anchorTop={menu.top}
+                    align="end"
+                    onRun={runMenu}
+                    onClose={() => setMenu(undefined)}
+                />
             )}
         </>
     );
+}
+
+interface ConnectedRowProps {
+    readonly provider: SearchProviderRow;
+    readonly position: number;
+    readonly count: number;
+    readonly idle: boolean;
+    readonly moreDisabled: boolean;
+    readonly menuOpen: boolean;
+    readonly result: RowResult | undefined;
+    readonly keyOpen: boolean;
+    readonly busy: boolean;
+    readonly keyValue: string;
+    readonly onToggle: () => void;
+    readonly onMore: (event: MouseEvent<HTMLButtonElement>) => void;
+    readonly onKeyChange: (value: string) => void;
+    readonly onKeySave: () => void;
+    readonly onKeyCancel: () => void;
+}
+
+export function SearchProviderConnectedRow({
+    provider,
+    position,
+    count,
+    idle,
+    moreDisabled,
+    menuOpen,
+    result,
+    keyOpen,
+    busy,
+    keyValue,
+    onToggle,
+    onMore,
+    onKeyChange,
+    onKeySave,
+    onKeyCancel,
+}: ConnectedRowProps) {
+    const source = keySourceLabel(provider);
+    return (
+        <div className="search-provider-entry" role="group" aria-label={provider.label}>
+            <div className="provider-card-row search-provider-row">
+                <span className="provider-card-main search-provider-main">
+                    <span className="provider-card-name">{provider.label}</span>
+                    <span className="search-provider-meta">
+                        {source === "" ? null : (
+                            <span className="search-provider-source" data-key-source={provider.keySource}>{source}</span>
+                        )}
+                        {result === undefined ? null : (
+                            <>
+                                {source === "" ? null : <span className="search-provider-dot" aria-hidden="true">·</span>}
+                                <span
+                                    className={result.status === "failed" ? "search-provider-result search-provider-result-alert" : "search-provider-result"}
+                                    role={result.status === "failed" ? "alert" : "status"}
+                                >
+                                    {resultText(result)}
+                                </span>
+                            </>
+                        )}
+                    </span>
+                </span>
+                <span className="search-provider-controls">
+                    <button
+                        type="button"
+                        role="switch"
+                        className="appearance-switch"
+                        aria-checked={provider.enabled}
+                        aria-label={`${provider.label} ${provider.enabled ? "enabled" : "disabled"}, position ${position} of ${count}`}
+                        title={provider.enabled ? "Turn off" : "Turn on"}
+                        disabled={!idle}
+                        onClick={onToggle}
+                    >
+                        <span className="appearance-switch-knob" />
+                    </button>
+                    <button
+                        type="button"
+                        className="icon-button search-provider-more"
+                        aria-label={`More actions for ${provider.label}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        disabled={moreDisabled}
+                        onClick={onMore}
+                    >
+                        <MoreIcon />
+                    </button>
+                </span>
+            </div>
+            {keyOpen ? (
+                <SearchProviderKeyForm
+                    label={provider.label}
+                    value={keyValue}
+                    busy={busy}
+                    onChange={onKeyChange}
+                    onSave={onKeySave}
+                    onCancel={onKeyCancel}
+                />
+            ) : null}
+        </div>
+    );
+}
+
+interface AvailableRowProps {
+    readonly provider: SearchProviderChoice;
+    readonly idle: boolean;
+    readonly connecting: boolean;
+    readonly busy: boolean;
+    readonly keyValue: string;
+    readonly onConnect: () => void;
+    readonly onKeyChange: (value: string) => void;
+    readonly onKeySave: () => void;
+    readonly onKeyCancel: () => void;
+}
+
+export function SearchProviderAvailableRow({
+    provider,
+    idle,
+    connecting,
+    busy,
+    keyValue,
+    onConnect,
+    onKeyChange,
+    onKeySave,
+    onKeyCancel,
+}: AvailableRowProps) {
+    const description = serviceDescription(provider);
+    return (
+        <div className="search-provider-entry">
+            <button type="button" className="provider-card-row" disabled={!idle} onClick={onConnect}>
+                <span className="provider-card-main">
+                    <span className="provider-card-name">{provider.label}</span>
+                    {description === undefined ? null : <span className="provider-card-description">{description}</span>}
+                </span>
+                <span className="provider-card-action"><span aria-hidden="true">+</span> Connect</span>
+            </button>
+            {connecting ? (
+                <SearchProviderKeyForm
+                    label={provider.label}
+                    value={keyValue}
+                    busy={busy}
+                    onChange={onKeyChange}
+                    onSave={onKeySave}
+                    onCancel={onKeyCancel}
+                />
+            ) : null}
+        </div>
+    );
+}
+
+function resultText(result: RowResult): string {
+    if (result.status === "running") return "Verifying…";
+    if (result.status === "failed") return result.reason;
+    return result.count === 1 ? "1 result" : `${result.count} results`;
 }
 
 interface KeyFormProps {
@@ -298,32 +469,33 @@ export function SearchProviderKeyForm({ label, value, busy, onChange, onSave, on
     return (
         <form
             className="search-provider-key"
+            onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onCancel();
+                }
+            }}
             onSubmit={(event) => {
                 event.preventDefault();
                 onSave();
             }}
         >
             <label className="search-provider-key-field">
-                <span>{label} API key</span>
+                <span className="search-provider-key-label">{label} API key</span>
                 <input
                     type="password"
                     autoFocus
                     autoComplete="off"
                     spellCheck={false}
+                    placeholder="Stored in this Vera home's credential store."
                     aria-label={`${label} API key`}
                     value={value}
                     onChange={(event) => onChange(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                            event.preventDefault();
-                            onCancel();
-                        }
-                    }}
                 />
             </label>
             <button type="submit" className="button button-primary" disabled={busy || value.trim() === ""}>Save</button>
             <button type="button" className="button" onClick={onCancel}>Cancel</button>
-            <p className="search-provider-key-hint">Stored in this Vera home's credential store.</p>
         </form>
     );
 }

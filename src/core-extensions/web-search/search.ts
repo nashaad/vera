@@ -12,8 +12,8 @@ interface SearchOptions {
     readonly timeoutMs?: number;
     readonly attemptTimeoutMs?: number;
 }
-export const NO_PROVIDER_HINT = "Connect Brave or Exa in /search-providers, "
-    + "or install the DuckDuckGo example from examples/extensions/duckduckgo-search.";
+export const NO_PROVIDER_HINT = "Connect Exa or Brave in Settings > Web search in the desktop app, "
+    + "or in /search-providers in the terminal.";
 
 export function searchInput(queryInput: unknown, limitInput: unknown): { query: string; limit: number } {
     if (typeof queryInput !== "string" || !queryInput.trim()) throw new Error("web_search requires a non-empty query.");

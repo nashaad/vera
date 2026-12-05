@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { INCLUDED_EXTENSIONS } from "../../clients/desktop/included-extensions.ts";
+import { parseAssignmentTask, parseAssignmentTaskReply } from "../../clients/desktop/src/model-assignments/task-protocol.ts";
 import type { TaskCancelMessage, TaskLog, TaskProgress, TaskRunMessage } from "../../clients/desktop/src/tasks/messages.ts";
 import { TaskRunner, type TaskProcess } from "../../clients/desktop/src/tasks/runner.ts";
 import { parseDesktopManifest } from "../../clients/ui/src/extensions/manifest.ts";
@@ -351,6 +352,15 @@ function inDesktop(files: Set<string>, folder: string): string[] {
 function inImporter(files: Set<string>): string[] {
     return [...files].map((file) => relative(IMPORTER_FOLDER, file)).filter((file) => !file.startsWith("..")).sort();
 }
+
+test("@core the assignments task protocol carries an extension-config request and answer", () => {
+    const task = { home: "/tmp/vera-home", kind: "extension-config", id: "vera.web-search" } as const;
+    expect(parseAssignmentTask(structuredClone(task))).toEqual(task);
+    expect(parseAssignmentTask(JSON.parse(JSON.stringify(task)))).toEqual(task);
+    const reply = { kind: "extension-config", result: { ok: true, config: { providers: ["exa"] } } } as const;
+    expect(parseAssignmentTaskReply(structuredClone(reply))).toEqual(reply);
+    expect(parseAssignmentTaskReply(JSON.parse(JSON.stringify(reply)))).toEqual(reply);
+});
 
 test("@core the main process loads no task code; each task process loads its own", () => {
     const main = reachable(join(DESKTOP_SOURCE, "main.ts"));

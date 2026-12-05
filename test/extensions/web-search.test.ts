@@ -9,14 +9,16 @@ import { ToolRuntime } from "../../src/tools/runtime.ts";
 
 const signal = new AbortController().signal;
 const result = { title: "Graph", url: "https://example.com/graph", description: "A directed graph." };
-const originalKey = process.env.BRAVE_API_KEY;
+const originalKeys = { BRAVE_API_KEY: process.env.BRAVE_API_KEY, EXA_API_KEY: process.env.EXA_API_KEY };
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">> | undefined;
 
 afterEach(() => {
     fetchSpy?.mockRestore();
     fetchSpy = undefined;
-    if (originalKey === undefined) delete process.env.BRAVE_API_KEY;
-    else process.env.BRAVE_API_KEY = originalKey;
+    for (const [name, value] of Object.entries(originalKeys)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    }
 });
 
 test("included search uses permissions and returns a visible failure followed by a successful retry", async () => {
@@ -65,6 +67,27 @@ test("included search uses permissions and returns a visible failure followed by
             isError: false, output: expect.stringContaining("https://example.com/graph"),
         });
         expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+        await registry.close();
+    }
+});
+
+test("the providers request reports where each key comes from", async () => {
+    const configs = includedExtensionConfigs([]).filter((config) =>
+        loadExtensionManifest(config.path).manifest.id === "vera.web-search").map((config) => ({ ...config, config: { providers: ["brave"] } }));
+    delete process.env.BRAVE_API_KEY;
+    delete process.env.EXA_API_KEY;
+    const registry = await startExtensionRegistry({ extensions: configs });
+    try {
+        expect(await registry.handleRequest("vera.web-search", "providers", null, signal)).toEqual([
+            { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY", keySource: "missing" },
+            { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY", keySource: "missing" },
+        ]);
+        process.env.BRAVE_API_KEY = "test-token";
+        expect(await registry.handleRequest("vera.web-search", "providers", null, signal)).toEqual([
+            { id: "brave", label: "Brave", requiresKey: true, keyEnv: "BRAVE_API_KEY", keySource: "environment" },
+            { id: "exa", label: "Exa", requiresKey: true, keyEnv: "EXA_API_KEY", keySource: "missing" },
+        ]);
     } finally {
         await registry.close();
     }

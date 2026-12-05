@@ -72,10 +72,10 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     },
     {
         id: "search",
-        name: "Search providers",
+        name: "Web search",
         group: "Settings",
         Icon: SearchIcon,
-        terms: "web search brave exa duckduckgo provider api key fallback order verify enable disable",
+        terms: "web search providers services brave exa duckduckgo provider api key fallback order verify enable disable",
     },
     {
         id: "workspaces",

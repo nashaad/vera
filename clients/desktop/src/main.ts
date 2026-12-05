@@ -139,6 +139,7 @@ import { parseCommandReply, type CommandReply, type CommandTask } from "./extens
 import { ThemeService } from "./theme-service.ts";
 import { themesDirectory } from "./theme-store.ts";
 import { parseWindowBackground } from "./window-background.ts";
+import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
 import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -809,6 +810,11 @@ registerSearchProviderHandlers({
     home: () => selectedVeraHome(),
     socketPath: () => hostSocketPath,
     fromWindow,
+    extensionConfig: async () => {
+        const result = await assignments.readExtensionConfig(SEARCH_EXTENSION_ID);
+        if (!result.ok) throw new Error(result.reason);
+        return result.config;
+    },
 });
 ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
