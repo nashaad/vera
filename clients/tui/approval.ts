@@ -84,7 +84,7 @@ export interface TuiApprovalKey {
 export interface TuiApprovalKeyResult {
     readonly handled: boolean;
     readonly response?: UiResponseCommand;
-    // Answer 3 sends its allow first, then the session mode change to auto.
+    // The switch answer sends its allow before the session mode change.
     readonly switchToAuto?: true;
 }
 
@@ -337,6 +337,7 @@ export function createTuiApprovalView(
             width: renderer.width,
             height: renderer.height,
             rows: approvalRows(update, lastSession).length,
+            ...(editing ? { extraRows: 1 } : {}),
             title,
             ...(headline?.folder === undefined
                 ? {}
@@ -356,6 +357,10 @@ export function createTuiApprovalView(
                 ],
         );
         actions.marginTop = layout.gap;
+        const compact = !approvalChromeVisible(renderer);
+        details.minHeight = compact ? Math.min(1, layout.details) : 1;
+        details.maxHeight = compact ? layout.details : undefined;
+        details.visible = !compact || layout.details > 0;
         notesEditorBox.backgroundColor = TUI_INPUT;
         notesEditor.textColor = TUI_TEXT;
         notesEditor.focusedTextColor = TUI_TEXT;

@@ -102,7 +102,7 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         sectionId: "approvals",
         rowId: "approvals.standing-permissions",
         name: "Standing permissions",
-        description: "What Yes, and always allow has allowed in every session, and what Yes, for this chat has allowed in one. Each session's approval pill lists them with a button to remove each.",
+        description: "What Always allow has allowed in every session, and what Allow for this chat has allowed in one. Each session's approval pill lists them with a button to remove each.",
         terms: "permission approved always remove",
     },
     {

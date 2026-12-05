@@ -1,13 +1,11 @@
 import { useId, useState, type JSX } from "react";
 
-import { alwaysAllowWords } from "../../../shared/approval-answers.ts";
 import { approvalReviewText } from "../../../shared/approval-review.ts";
 import { approvalDetailField, approvalHeadline, type HeadlineGrant } from "../../../shared/approval-headline.ts";
 import { shortenPath } from "../components/homePath.ts";
-import { ChevronRightIcon, WarningIcon } from "../components/Icons.tsx";
+import { ChevronRightIcon } from "../components/Icons.tsx";
 import { ChoiceCard, type ChoiceRow } from "./ChoiceCard.tsx";
 import { approvalAnswersFor, isSubagentApproval, type ApprovalDecision, type ApprovalRequest } from "./requests.ts";
-import { SessionIconView } from "./SessionIcon.tsx";
 import { actionOf, askTarget, askTitle } from "./toolTitle.ts";
 
 const INPUT_PREVIEW_LIMIT = 400;
@@ -18,28 +16,28 @@ export interface ApprovalCardProps {
     readonly request: ApprovalRequest;
     // Set once the request was answered: the card then shows the answer instead of the choices.
     readonly outcome?: ApprovalDecision;
-    // The session's working folder and whether it is a chat, which the headline needs to say "outside this chat's folder".
+    // The session's working folder, which the visible command shortens.
     readonly workspace?: string;
-    readonly chat?: boolean;
     // The session's mode and the modes it offers, which decide the switch answer.
     readonly mode?: string;
     readonly modes?: readonly string[];
-    // `notes` is set only by the typed answer, which always denies. `switchToAuto` marks answer 3.
+    readonly switchedToAuto?: boolean;
+    // `notes` is set only by the typed answer, which always denies.
     readonly onDecide: (decision: ApprovalDecision, notes?: string, switchToAuto?: boolean) => void;
 }
 
 const OUTCOME_TEXT: Readonly<Record<ApprovalDecision, string>> = {
-    allow_once: "Allowed",
+    allow_once: "Allowed once",
     allow_similar: "Allowed for this chat",
     allow_always: "Always allowed",
-    deny: "Denied",
+    deny: "Not allowed",
 };
 
 export function ApprovalCard({
     request,
     outcome,
+    switchedToAuto = false,
     workspace,
-    chat = false,
     mode = "",
     modes = [],
     onDecide,
@@ -54,8 +52,6 @@ export function ApprovalCard({
         input: request.input,
         grants: request.grantPredicates.map(headlineGrant),
         shell,
-        ...(workspace === undefined || workspace.length === 0 ? {} : { workspace }),
-        chat,
     });
     const path = stringField(request.input, "path");
     const detailField = approvalDetailField(request.tool);
@@ -75,41 +71,37 @@ export function ApprovalCard({
     const typed = answered || subagent || request.allowNotes === false
         ? undefined
         : { placeholder: NOTES_PLACEHOLDER, submitLabel: "Send", maxLength: NOTES_LIMIT, onSubmit: (text: string) => onDecide("deny", text) };
-    const remembers = answers.some((answer) =>
-        answer.decision === "allow_similar" || answer.decision === "allow_always"
+    const command = shell ? stringField(request.input, "command") : undefined;
+    const intro = command === undefined && request.warning.length === 0 && request.review === undefined ? undefined : (
+        <>
+            {command === undefined ? null : <pre className="request-code request-command" title={command}><code>{`$ ${relativeCommand(command, workspace)}`}</code></pre>}
+            {request.warning.length === 0 ? null : <p className="request-muted request-warning">{request.warning}</p>}
+            {request.review === undefined ? null : <p className="request-review">{approvalReviewText(request.review)}</p>}
+        </>
     );
-    const rememberWords = remembers
-        ? alwaysAllowWords(request.grantPredicates.map(grantField))
-        : undefined;
 
     return (
         <ChoiceCard
             kind="approval"
             requestId={request.requestId}
             answered={answered}
-            title={headline === undefined ? <FallbackTitle request={request} path={path} /> : <span className="request-title">{headline.question}</span>}
-            aside={(
+            title={(
                 <>
-                    {request.sourceAgentId === undefined ? null : (
-                        <span className="request-badge"><SessionIconView sessionId={request.sourceAgentId} subagent /> subagent {request.sourceAgentId.slice(0, 8)}</span>
-                    )}
-                    {request.sourceTask === undefined ? null : <span className="request-task">{request.sourceTask}</span>}
+                    {subagent ? <span className="request-helper" title={request.sourceTask}><span>Helper</span>{request.sourceTask === undefined ? null : ` · ${request.sourceTask}`}</span> : null}
+                    <span className="request-title">{headline === undefined ? <FallbackTitle request={request} path={path} /> : headline.question}</span>
                 </>
             )}
-            close={{ label: "Deny", title: "Deny (Esc)", onClose: () => onDecide("deny") }}
-            {...(request.review === undefined ? {} : { intro: <p>{approvalReviewText(request.review)}</p> })}
+            close={{ label: "Don't allow", title: "Don't allow (Esc)", onClose: () => onDecide("deny") }}
+            {...(intro === undefined ? {} : { intro })}
             rows={rows}
             {...(typed === undefined ? {} : { typed })}
-            footer={answered ? <div className="request-outcome" data-decision={outcome}>{OUTCOME_TEXT[outcome]}</div> : null}
+            footer={answered ? <div className="request-outcome" data-decision={outcome}>{switchedToAuto && outcome === "allow_once" ? "Allowed, now in Approve for me" : OUTCOME_TEXT[outcome]}</div> : null}
         >
-            <Fold
-                request={request}
-                shell={shell}
-                preview={shell ? null : approvalPreview(request, path, detail)}
+            {shell ? null : <Fold
+                preview={approvalPreview(request, path, detail)}
                 {...(headline?.folder === undefined ? {} : { folder: headline.folder })}
                 open={headline === undefined || headline.commandOpen}
-                {...(rememberWords === undefined ? {} : { rememberWords })}
-            />
+            />}
         </ChoiceCard>
     );
 }
@@ -146,69 +138,36 @@ function approvalPreview(request: ApprovalRequest, path: string | undefined, det
 }
 
 interface FoldProps {
-    readonly request: ApprovalRequest;
-    readonly shell: boolean;
     readonly preview: JSX.Element | null;
-    // Where the action lands, unshortened.
     readonly folder?: string;
-    // Whether the fold starts open.
     readonly open: boolean;
-    // Whether to say what Yes, for this chat and Yes, and always allow remember.
-    readonly rememberWords?: string;
 }
 
-function Fold({ request, shell, preview, folder, open: startsOpen, rememberWords }: FoldProps) {
+function Fold({ preview, folder, open: startsOpen }: FoldProps) {
     const [open, setOpen] = useState(startsOpen);
     const bodyId = useId();
-    const command = shell ? stringField(request.input, "command") : undefined;
-    const hasReason = request.review === undefined && request.reason.length > 0;
-    const hasWarning = request.warning.length > 0;
-    if (command === undefined && preview === null && folder === undefined && !hasReason && !hasWarning && rememberWords === undefined) return null;
+    if (preview === null && folder === undefined) return null;
     return (
         <div className="request-fold" data-open={open}>
             <button type="button" className="request-fold-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
                 <ChevronRightIcon className="chev" />
-                <span>{shell ? "Show command" : "Show details"}</span>
+                <span>Show details</span>
             </button>
             {open ? (
                 <div className="request-fold-body" id={bodyId}>
                     {folder === undefined ? null : <p className="request-folder" title={folder}>{`In ${shortenPath(folder)}`}</p>}
-                    {command === undefined ? null : <pre className="request-code"><code>{`$ ${command}`}</code></pre>}
                     {preview}
-                    {hasReason ? <p>{request.reason}</p> : null}
-                    {hasWarning ? (
-                        <p className="request-muted request-warning">
-                            <WarningIcon />
-                            <span>{request.warning}</span>
-                        </p>
-                    ) : null}
-                    {rememberWords === undefined ? null : (
-                        <p>
-                            {`Yes, for this chat remembers ${rememberWords} for this session. Yes, and always allow saves it for every session.`}
-                        </p>
-                    )}
                 </div>
             ) : null}
         </div>
     );
 }
 
-// Keeps only the predicate fields the answers read, and only when they are text.
-function grantField(when: Readonly<Record<string, unknown>>): HeadlineGrant & { host?: string } {
-    const tool = textField(when, "tool");
-    const verb = textField(when, "verb");
-    const path = textField(when, "path");
-    const operation = textField(when, "operation");
-    const executable = textField(when, "executable");
-    const host = textField(when, "host");
-    return {
-        ...(tool === undefined ? {} : { tool }),
-        ...(verb === undefined ? {} : { verb }),
-        ...(path === undefined ? {} : { path }),
-        ...(operation === undefined ? {} : { operation }),
-        ...(executable === undefined ? {} : { executable }),
-        ...(host === undefined ? {} : { host }),
-    };
+function relativeCommand(command: string, workspace: string | undefined): string {
+    const root = workspace?.replace(/[\\/]+$/, "");
+    if (root === undefined || root.length === 0) return command;
+    const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return command.replace(new RegExp(`(^|[\\s'"=:(])${escaped}(?=[\\\\/]|[\\s'";)&|]|$)`, "g"), "$1.");
 }
 
 function headlineGrant(when: Readonly<Record<string, unknown>>): HeadlineGrant {

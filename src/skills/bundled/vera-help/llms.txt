@@ -246,14 +246,19 @@ A write or delete in a different git worktree of the session's repository counts
 Starting a new session with `--write-root <dir>` lets `write` and `edit` change files in that folder without asking or review; a rule that denies or asks still wins, and shell commands keep their sandbox. Manual: `docs/permission-rules.md`.
 Starting a new session with `--read-root <dir>` makes reads under that folder count as inside the workspace, so a `permission_rules` entry that asks about or denies reads with `path_scope: outside_workspace` does not apply there; writes and every other action are unchanged. A shell read is covered by the sandbox's read fence, not by this check. Manual: `docs/permission-rules.md`.
 The permission modes are readonly, ask, auto, and full access. Full access runs everything without asking, except that Vera refuses a recursive `rm` aimed at the home directory, the workspace or anything above it, in every mode. Home config can add named custom modes with their own rules.
-`permission_rules` in Home config adds rules beside the selected mode: a deny applies in every mode, while an ask or allow applies only in ask and auto; an ask from the list offers only Yes, this time and No. Manual: `docs/permission-rules.md`.
+`permission_rules` in Home config adds rules beside the selected mode: a deny applies in every mode, while an ask or allow applies only in ask and auto; an ask from the list offers only Allow once and Don't allow. Manual: `docs/permission-rules.md`.
 Shell commands can run inside a sandbox that limits what they may write and which hosts they reach. `/permissions` shows whether it is on. Manual: `docs/sandbox.md`.
 A command the sandbox blocks keeps its own output and exit code and ends with the lines it blocked.
 With the sandbox on, a home rule that asks about or denies reads outside the workspace also fences shell commands: they may read only the workspace, the read roots and a short list of system folders, and any other read fails with `Operation not permitted` instead of asking. With the sandbox off or in full access shell reads are not fenced. Manual: `docs/sandbox.md`.
 A folder that has neither `.git` nor `.vera` cannot gain either from a sandboxed command; create them from your terminal or in a full access session.
 A custom mode rule can name a website by its host, such as github.com or every subdomain of it.
 An unanswered tool approval expires after 60 seconds and the call is refused; headless runs refuse it immediately. Manual: `docs/permission-rules.md`.
-An approval prompt offers Yes, for this chat, which allows calls like it for the session, and Yes, and always allow <words>, which saves an allow rule for every session; in ask mode it also offers Yes, and switch to Approve for me, except on the desktop in a Chat tab. A web fetch or download grant names the host, so another host still asks; a saved rule naming only the operation matches every host. Typing what Vera should do instead (Tab in the terminal, or the card's field on the desktop) refuses the call and passes the text to Vera. Review granted permissions in the command palette lists and removes them.
+An approval can allow an action once, switch from ask to Approve for me, or deny the call.
+Remember answers appear only when the action can be remembered, for this chat or every session.
+An approval card may show a short warning for deletes and for writes outside the project.
+A web fetch or download grant names the host, so another host still asks; a saved rule naming only the operation matches every host.
+Typing what Vera should do instead (Tab in the terminal, or the card's field on the desktop) refuses the call and passes the text to Vera.
+Review granted permissions in the command palette lists and removes them.
 An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and project definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs.
 A TypeScript program can bind an included or file-backed agent by name without a resident host (`docs/embedded-sdk-reviewer.md`).
 A TypeScript agent run's result lists the tools the agent ran and that run's own usage (`docs/embedded-sdk-reviewer.md`).

@@ -312,6 +312,14 @@ test("shortcut groups merge a command's accelerators and list page keys by where
     expect(groups.map((group) => group.title).slice(0, 3)).toEqual(["Window", "Go", "Help"]);
 });
 
+test("approval shortcut sheet leaves numbered decisions to the visible rows", () => {
+    const approval = shortcutGroups("darwin").find((group) => group.title === "Approval card");
+    expect(approval?.rows).toEqual([
+        { label: "Pick an available approval answer", chords: [["1 to 5"]] },
+        { label: "Don't allow", chords: [["Escape"]] },
+    ]);
+});
+
 test("@core the menu leaves out the commands the window hides and tidies the separators around them", () => {
     const hidden = new Set(["go.search", "go.work", "go.customize", "go.devices", "go.tour", "go.coverage", "help.diagnostics", "help.doctor", "help.configure", "help.failures", "help.nudges", "help.extensions", "layout.togglePanel"]);
     const template = buildMenuTemplate("darwin", () => {}, undefined, [], hidden);

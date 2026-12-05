@@ -34,7 +34,7 @@ const request: ToolApprovalUiRequestUpdate = {
             input: { command: "curl https://example.com" },
         },
         reason: "This command may access the network.",
-        warning: "This command runs with your full user permissions.",
+        warning: "",
         permissionGrants: [{
             kind: "command",
             when: { tool: "bash", executable: "curl" },
@@ -107,11 +107,11 @@ test("the headline is the question, with the folder it lands in below", () => {
     const target = "/Users/someone/Desktop/notes/todo.md";
     const chat = writeRequest(target, { workspace, chat: true });
     expect(tuiApprovalQuestion(chat)).toEqual({
-        question: "Write todo.md outside this chat's folder?",
+        question: "Save todo.md in notes?",
         folder: "/Users/someone/Desktop/notes",
     });
     expect(renderTuiApproval(chat).split("\n").slice(0, 2)).toEqual([
-        "Write todo.md outside this chat's folder?",
+        "Save todo.md in notes?",
         "in /Users/someone/Desktop/notes",
     ]);
     const project = writeRequest(target, {
@@ -119,27 +119,27 @@ test("the headline is the question, with the folder it lands in below", () => {
         chat: false,
     });
     expect(tuiApprovalQuestion(project)?.question)
-        .toBe("Write todo.md outside the app folder?");
+        .toBe("Save todo.md in notes?");
     expect(renderTuiApproval(project)).not.toContain("Permission required");
 });
 
 test("a request from a host that sends no folder facts names no folder", () => {
     const update = writeRequest("/Users/someone/Desktop/notes/todo.md");
     expect(tuiApprovalQuestion(update)).toEqual({
-        question: "Write todo.md?",
+        question: "Save todo.md in notes?",
         folder: "/Users/someone/Desktop/notes",
     });
     expect(tuiApprovalQuestion(writeRequest(
         "/Users/someone/Desktop/notes/todo.md",
         { workspace: "" },
-    ))?.question).toBe("Write todo.md?");
+    ))?.question).toBe("Save todo.md in notes?");
 });
 
 test("a write inside the working folder does not say outside", () => {
     const update = writeRequest("/Users/someone/code/app/src/todo.md", {
         workspace: "/Users/someone/code/app",
     });
-    expect(tuiApprovalQuestion(update)?.question).toBe("Write todo.md?");
+    expect(tuiApprovalQuestion(update)?.question).toBe("Save todo.md in src?");
 });
 
 test("the folder line sits under the title in the card", async () => {
@@ -152,7 +152,7 @@ test("the folder line sits under the title in the card", async () => {
         await setup.flush();
         const lines = setup.captureCharFrame().split("\n");
         const title = lines.findIndex((line) =>
-            line.includes("Write todo.md outside this chat's folder?"));
+            line.includes("Save todo.md in notes?"));
         expect(title).toBeGreaterThanOrEqual(0);
         expect(lines[title + 1]).toContain("in /Users/someone/Desktop/notes");
     } finally {
@@ -194,7 +194,7 @@ test("@core tool-scoped operations preserve the old approval card", async () => 
         },
     };
     expect(renderTuiApproval(operation, ask)).toBe(renderTuiApproval(update, ask));
-    expect(renderTuiApproval(operation, ask)).toContain("Yes, and always allow actions like this");
+    expect(renderTuiApproval(operation, ask)).toContain("Always allow");
     const path = { tool: "write", verb: "write", path: "/nest/plunder.md" } as const;
     const pathRequest = writeRequest(path.path);
     const withPath: ToolApprovalUiRequestUpdate = {
@@ -354,9 +354,9 @@ test("Escape in the line goes back to the answers without answering", async () =
         expect(frame).not.toContain("half a thought");
         expect(frame).toContain("Tab to tell Vera what to do instead · Esc to deny");
         expect(setup.renderer.currentFocusedRenderable).toBe(view.details);
-        // Back on the answers, so Escape denies again and 1 allows for this chat.
+        // Back on the answers, 1 allows once and Escape denies.
         expect(view.handleKey(request, { name: "1" }).response?.response)
-            .toEqual({ type: "tool_approval", decision: "allow_similar" });
+            .toEqual({ type: "tool_approval", decision: "allow_once" });
         view.handleKey(request, { name: "tab" });
         for (const key of typed("again")) view.handleKey(request, key);
         view.handleKey(request, { name: "escape" });
@@ -452,13 +452,13 @@ test("only the typed answer sends notes; every listed answer leaves them off", a
     try {
         view.update(request, ask);
         view.focus();
-        for (const name of ["1", "2", "3", "4", "escape"]) {
+        for (const name of ["1", "2", "3", "4", "5", "escape"]) {
             const answered = view.handleKey(request, { name }).response?.response;
             expect(answered).toBeDefined();
             expect(answered).not.toHaveProperty("notes");
         }
-        // Enter on each of the four plain answers.
-        for (const steps of [0, 1, 2, 3]) {
+        // Enter on each answer.
+        for (const steps of [0, 1, 2, 3, 4]) {
             const fresh = { ...request, requestId: `enter-${steps}` };
             view.update(fresh, ask);
             for (let step = 0; step < steps; step += 1) {
@@ -533,8 +533,8 @@ test("a classifier denial shows its reason before the action and takes no typed 
             const frame = setup.captureCharFrame();
             expect(frame).toContain("The classifier, reviewer-model,");
             expect(frame).toContain("High risk:");
-            expect(frame).toContain("1 Yes, this time");
-            expect(frame).toContain("2 No");
+            expect(frame).toContain("1 Allow once");
+            expect(frame).toContain("2 Don't allow");
             expect(frame).not.toContain("to tell Vera");
             expect(frame).not.toContain("always allow");
             const lines = frame.split("\n");
@@ -572,10 +572,11 @@ test("the card keeps every answer on screen down to 40 columns and short heights
             view.update(update, ask);
             await setup.flush();
             const frame = setup.captureCharFrame();
-            expect(frame).toContain("1 Yes, for this chat");
-            expect(frame).toContain("2 Yes, and always");
-            expect(frame).toContain("3 Yes, and switch");
-            expect(frame).toContain("4 No");
+            expect(frame).toContain("1 Allow once");
+            expect(frame).toContain("2 Allow for this chat");
+            expect(frame).toContain("3 Always allow");
+            expect(frame).toContain("4 Allow, and switch");
+            expect(frame).toContain("5 Don't allow");
         } finally {
             setup.renderer.destroy();
         }
@@ -585,19 +586,21 @@ test("the card keeps every answer on screen down to 40 columns and short heights
 test("the layout drops the folder line, then the hints, then the gap before an answer", () => {
     const base = {
         rows: 4,
-        title: "Write todo.md outside this chat's folder?",
+        title: "Save todo.md in notes?",
         folderLine: "in /Users/someone/Desktop/notes",
     };
     expect(approvalLayout({ ...base, width: 80, height: 22 }))
-        .toEqual({ folder: true, hints: true, gap: 1 });
+        .toMatchObject({ folder: true, hints: true, gap: 1 });
     // Hints need 60 columns.
     expect(approvalLayout({ ...base, width: 50, height: 30 }))
-        .toEqual({ folder: true, hints: false, gap: 1 });
+        .toMatchObject({ folder: true, hints: false, gap: 1 });
     // The folder line goes before the gap or an answer.
     expect(approvalLayout({ ...base, width: 80, height: 13 }))
-        .toEqual({ folder: true, hints: false, gap: 1 });
+        .toMatchObject({ folder: true, hints: false, gap: 1 });
     expect(approvalLayout({ ...base, width: 80, height: 11 }))
-        .toEqual({ folder: false, hints: false, gap: 0 });
+        .toMatchObject({ folder: false, hints: false, gap: 0 });
     // A short terminal never gets the folder line.
     expect(approvalLayout({ ...base, width: 80, height: 10 }).folder).toBe(false);
+    expect(approvalLayout({ ...base, rows: 5, width: 24, height: 6 }).details).toBe(1);
+    expect(approvalLayout({ ...base, rows: 5, extraRows: 1, width: 24, height: 6 }).details).toBe(0);
 });

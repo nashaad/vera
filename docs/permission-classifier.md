@@ -17,7 +17,7 @@ An allow line sits just above the action it allowed.
 
 When the classifier allows an extension's own operation, the rest of the
 conversation runs that operation without asking it again, the same
-as answering Yes, for this chat on a prompt. Vera's own operations, such as
+as answering Allow for this chat on a prompt. Vera's own operations, such as
 `git.push`, are classified on every call that the rules send to the classifier.
 Arc task writes run without classifier review in auto; in ask mode they still
 ask. **Review granted permissions** in Ctrl+P lists and removes these grants.
@@ -90,9 +90,9 @@ the tool details. The count and its list are not saved, so a reopened
 conversation does not show them.
 In auto mode, a classifier denial asks whether to run the action once. The
 approval shows the classifier model when known, the risk and reason, and offers
-only **Yes, this time** and **No**. It accepts no typed feedback and creates no
-permission grant. **Yes, this time** runs that exact action, resets the denial
-streak, and records the ordinary result in the conversation history.
+only **Allow once** and **Don't allow**. It accepts no typed feedback and
+creates no permission grant. **Allow once** runs that exact action, resets the
+denial streak, and records the ordinary result in the conversation history.
 
 **No**, no answer within 60 seconds, or a run without an approver, such as
 `vera -p`, leaves the classifier denial in effect and the turn continues. The
@@ -128,8 +128,8 @@ $ mkdir -p build && bun test
 A spent subscription usage limit shows when it resets. A rate limit with no
 reset time says to wait a minute and send again, or pick a model on another
 provider. A timeout shows how long Vera waited. When no classifier model is
-set, the prompt says so. Whatever you choose applies to that action; Yes, for
-this chat and Yes, and always allow also stop later matching actions from being
+set, the prompt says so. Whatever you choose applies to that action; Allow for
+this chat and Always allow also stop later matching actions from being
 classified. If nobody answers, the action is denied after a minute and the
 model carries on without it.
 

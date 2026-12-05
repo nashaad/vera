@@ -237,24 +237,25 @@ describe("answers", () => {
         const approval = { mode: "ask", pending: false, modes: ["readonly", "ask", "auto"], grants: [], preferences: [] };
         const labels = (pane: Parameters<typeof paneAnswerContext>[0]) =>
             approvalAnswersFor(base, paneAnswerContext(pane, approval)).map((answer) => answer.label);
-        expect(labels("main")).toContain("Yes, and switch to Approve for me");
-        expect(labels("chat:0")).not.toContain("Yes, and switch to Approve for me");
-        expect(approvalAnswersFor(base, paneAnswerContext("chat:0", approval, true)).map((answer) => answer.label)).toContain("Yes, and switch to Approve for me");
-        expect(approvalAnswersFor(base, paneAnswerContext("main", approval, false)).map((answer) => answer.label)).not.toContain("Yes, and switch to Approve for me");
+        expect(labels("main")).toContain("Allow, and switch to Approve for me");
+        expect(labels("chat:0")).not.toContain("Allow, and switch to Approve for me");
+        expect(approvalAnswersFor(base, paneAnswerContext("chat:0", approval, true)).map((answer) => answer.label)).toContain("Allow, and switch to Approve for me");
+        expect(approvalAnswersFor(base, paneAnswerContext("main", approval, false)).map((answer) => answer.label)).not.toContain("Allow, and switch to Approve for me");
         expect(paneAnswerContext("main", undefined)).toEqual({});
     });
 
     test("the shared module orders the answers and numbers follow it", () => {
         expect(approvalAnswersFor(base).map((answer) => answer.label)).toEqual([
-            "Yes, for this chat",
-            "Yes, and always allow actions like this",
-            "No",
+            "Allow once",
+            "Allow for this chat",
+            "Always allow",
+            "Don't allow",
         ]);
         expect(approvalAnswersFor(base, ask).map((answer) => answer.decision))
-            .toEqual(["allow_similar", "allow_always", "allow_once", "deny"]);
-        expect(approvalAnswersFor(base, ask)[2]).toEqual({
+            .toEqual(["allow_once", "allow_similar", "allow_always", "allow_once", "deny"]);
+        expect(approvalAnswersFor(base, ask)[3]).toEqual({
             decision: "allow_once",
-            label: "Yes, and switch to Approve for me",
+            label: "Allow, and switch to Approve for me",
             switchToAuto: true,
         });
     });

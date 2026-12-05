@@ -172,7 +172,7 @@ try {
     if (await input.inputValue() !== "Draft stays") throw new Error("Changing grouping dropped the draft.");
     await setSidebarGrouping(page, "folder");
     if (await input.inputValue() !== "Draft stays") throw new Error("Changing grouping back dropped the draft.");
-    await page.locator('.request-card[data-kind="approval"]').getByRole("button", { name: "Deny", exact: true }).click();
+    await page.locator('.request-card[data-kind="approval"] .request-close').click();
     await usageItem.locator('.session-dot[aria-label="Waiting on you"]').waitFor({ state: "detached", timeout: 15_000 });
     await input.fill("");
 

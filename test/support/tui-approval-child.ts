@@ -30,7 +30,7 @@ export function createTuiApprovalDependencies(): TuiDependencies {
                 },
             },
             reason: "This command searches project notes outside the workspace.",
-            warning: "If allowed, this command runs with your full user permissions.",
+            warning: "",
         },
         seq: 1,
     });

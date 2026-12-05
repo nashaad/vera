@@ -145,10 +145,6 @@
     gap: calc(var(--vera-space) * 1.5);
 }
 
-.request-warning > .icon {
-    color: var(--vera-warning);
-}
-
 .request-folder {
     min-width: 0;
     overflow: hidden;
@@ -450,13 +446,19 @@
 }
 
 .choice-card .request-custom .request-input {
-    padding: 0;
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.5);
     background: transparent;
-    border: none;
+    border: thin solid transparent;
+}
+
+.choice-card .request-custom .request-input:hover {
+    border-color: var(--vera-border-input);
 }
 
 .choice-card .request-custom .request-input:focus-visible {
     outline: none;
+    background: var(--vera-surface-input);
+    border-color: var(--vera-focus);
 }
 
 .choice-card .request-fold {
@@ -490,4 +492,51 @@
 .choice-card .request-field,
 .choice-card .request-note {
     padding: calc(var(--vera-space) * 0.75) var(--request-inset) 0 calc(var(--request-inset) + var(--request-lead) + var(--request-lead-gap));
+}
+
+.request-card[data-kind="approval"] {
+    border-color: var(--vera-border);
+}
+
+.request-card[data-kind="approval"]:focus-within {
+    border-color: var(--vera-focus);
+}
+
+.request-card[data-kind="approval"] .request-head {
+    align-items: flex-start;
+}
+
+.request-card[data-kind="approval"] .request-head-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--vera-space);
+}
+
+.request-card[data-kind="approval"] .request-title {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--vera-space) * 2.5);
+    font-size: calc(var(--vera-font-size-body) * 1.1);
+}
+
+.request-helper {
+    display: block;
+    overflow: hidden;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.request-command {
+    max-height: calc(var(--vera-space) * 24);
+    overflow-y: auto;
+    word-break: normal;
+    overflow-wrap: normal;
+}
+
+.request-intro .request-command + .request-warning,
+.request-intro .request-command + .request-review,
+.request-intro .request-warning + .request-review {
+    margin-top: calc(var(--vera-space) * 2);
 }

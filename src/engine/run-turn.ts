@@ -2994,6 +2994,11 @@ async function executePreparedTool(
             return autoDenial(permission.reason, scratchNote, "permission-mode");
         }
         const grantProposals = permissionGrantProposals(permission);
+        const warningPredicates = permission.actions.map(({ action }) => ({
+            verb: action.verb,
+            ...(action.path === undefined ? {} : { path: action.path }),
+            ...(action.scope === undefined ? {} : { scope: action.scope }),
+        }));
         // A classifier that gives no decision asks instead of ending the turn.
         let askReason: string | undefined;
         if (permission.behavior === "review") {
@@ -3078,6 +3083,7 @@ async function executePreparedTool(
                             mediation.reason,
                             {
                                 ...mediation.options,
+                                warningPredicates,
                                 timeoutMs: TOOL_APPROVAL_TIMEOUT_MS,
                                 signal,
                             },
@@ -3165,6 +3171,7 @@ async function executePreparedTool(
                     ...(ruleAsk || grantProposals.length === 0
                         ? {}
                         : { permissionGrants: grantProposals }),
+                    warningPredicates,
                     workspace: permissionContext.workspace,
                     ...(state.chatFolder === true ? { chat: true as const } : {}),
                 },

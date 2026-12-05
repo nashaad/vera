@@ -132,7 +132,7 @@ export interface ToolApprovalUiRequest {
         readonly model?: string;
     };
     readonly allowNotes?: false;
-    // Only Yes, this time and No: an ask from permission_rules cannot be lifted.
+    // Only Allow once and Don't allow: an ask from permission_rules cannot be lifted.
     readonly restrictedChoices?: true;
     /** The absolute working folder of the session whose tool asks. */
     readonly workspace?: string;
