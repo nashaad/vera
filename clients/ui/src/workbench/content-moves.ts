@@ -8,6 +8,7 @@ import { CORE_CONTAINERS } from "../registry/core.ts";
 import { isMovableContent, type ContentRoute, type MoveToCenter, type MoveToSide, type WorkbenchState } from "./state.ts";
 
 export function contentRoute(tab: ResolvedTab): ContentRoute | undefined {
+    if (tab.route !== undefined) return tab.route;
     if (tab.container.id === CORE_CONTAINERS.chat) {
         const entry = chatTabs.get(tab.id);
         if (entry === undefined) return undefined;
@@ -22,19 +23,19 @@ export function contentRoute(tab: ResolvedTab): ContentRoute | undefined {
 export function moveToCenter(state: WorkbenchState, layout: ResolvedLayout, id: string): MoveToCenter | undefined {
     const tab = layout.locations.rightPane.tabs.find((candidate) => candidate.id === id);
     const route = tab === undefined ? undefined : contentRoute(tab);
-    if (tab === undefined || route === undefined) return undefined;
+    if (tab === undefined || !isMovableContent(tab.container.id)) return undefined;
     return {
         type: "moveContent",
         from: "rightPane",
         tab: id,
-        route,
+        ...(route === undefined ? {} : { route }),
         expectedRoute: currentRoute(state.router),
-        ...(state.layout.center === undefined ? {} : { expectedCenter: state.layout.center.id }),
+        ...(state.layout.panes.center.active === undefined ? {} : { expectedCenter: state.layout.panes.center.active }),
     };
 }
 
 export function moveToSide(state: WorkbenchState, layout: ResolvedLayout): MoveToSide | undefined {
-    const center = state.layout.center;
+    const center = state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active);
     if (center === undefined || !isMovableContent(center.container)) return undefined;
     const right = layout.locations.rightPane;
     const shown = right.visible ? right.activeTab : undefined;

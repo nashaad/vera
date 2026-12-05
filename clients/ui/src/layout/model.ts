@@ -1,3 +1,8 @@
+import type { PaneRoute } from "../pages/pane-route.ts";
+
+export const CONTENT_AREAS = ["center", "rightPane"] as const;
+export type ContentAreaId = (typeof CONTENT_AREAS)[number];
+
 export const LOCATIONS = ["sidebar", "rightPane", "panel"] as const;
 export type LocationId = (typeof LOCATIONS)[number];
 
@@ -32,7 +37,7 @@ export interface ContainerContribution {
     readonly title: string;
     readonly icon: string;
     readonly location: LocationId;
-    // The most tabs of this kind the right pane holds at once; no limit when absent.
+    // The most tabs of this kind across both content panes; no limit when absent.
     readonly maxTabs?: number;
     // Tabs of this kind are left out of the saved layout.
     readonly transientTabs?: boolean;
@@ -61,7 +66,7 @@ export interface GeneratedContainer {
     readonly icon: string;
 }
 
-// The most tabs the right pane holds, of every kind together.
+// The most tabs either content pane holds, of every kind together.
 export const MAX_TABS = 16;
 
 export interface SavedTabSession {
@@ -72,28 +77,39 @@ export interface SavedTabSession {
     readonly chat: boolean;
 }
 
+export interface PaneItem {
+    readonly type: string;
+    readonly id: string;
+}
+
 // A content instance keeps its id when its placement changes.
 export interface PaneTab {
     readonly id: string;
     readonly container: string;
     readonly restoreSession?: true;
     readonly session?: SavedTabSession;
+    readonly route?: PaneRoute;
+    readonly item?: PaneItem;
+    readonly pagePath?: string;
+}
+
+export interface ContentPaneState {
+    readonly tabs: readonly PaneTab[];
+    readonly active?: string;
 }
 
 // The saved layout holds only what the person changed, plus explicit order lists.
 // Ids that are no longer registered stay in it so a re-registered view returns.
 export interface LayoutState {
-    readonly version: 1;
+    readonly version: 2;
     readonly locations: Readonly<Record<LocationId, LocationState>>;
     readonly containerLocation: Readonly<Record<string, LocationId>>;
+    readonly pageAreas: Readonly<Record<string, ContentAreaId>>;
     readonly containerOrder: Readonly<Record<LocationId, readonly string[]>>;
     readonly viewContainer: Readonly<Record<string, string>>;
     readonly viewOrder: Readonly<Record<string, readonly string[]>>;
     readonly hiddenContainers: readonly string[];
-    readonly center?: PaneTab;
-    // The right pane's tabs in strip order; its `active` in `locations` is the id of one of them.
-    // The other locations show every container and have no tabs.
-    readonly tabs: readonly PaneTab[];
+    readonly panes: Readonly<Record<ContentAreaId, ContentPaneState>>;
     // Tab ids, the most recently active first.
     readonly recentTabs: readonly string[];
     // Counts the tab ids made so far, so an id is never used twice.
@@ -106,18 +122,19 @@ export interface LayoutState {
 
 export function defaultLayout(): LayoutState {
     return {
-        version: 1,
+        version: 2,
         locations: {
             sidebar: { visible: true, size: LOCATION_SIZES.sidebar.initial },
             rightPane: { visible: false, size: LOCATION_SIZES.rightPane.initial },
             panel: { visible: false, size: LOCATION_SIZES.panel.initial },
         },
         containerLocation: {},
+        pageAreas: {},
         containerOrder: { sidebar: [], rightPane: [], panel: [] },
         viewContainer: {},
         viewOrder: {},
         hiddenContainers: [],
-        tabs: [],
+        panes: { center: { tabs: [] }, rightPane: { tabs: [] } },
         recentTabs: [],
         tabSeq: 0,
         hiddenViews: [],

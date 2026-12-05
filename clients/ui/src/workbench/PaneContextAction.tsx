@@ -1,28 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 
 import { enqueuePaneContexts, enqueuePaneDraft, type PaneContextItem } from "../composer/pane-context.ts";
-import type { ResolvedLocation } from "../layout/resolve.ts";
+import { chatTabs } from "../chat/store.ts";
+import type { ContentAreaId } from "../layout/model.ts";
+import type { ResolvedLayout } from "../layout/resolve.ts";
 import { useRouter } from "../pages/router.tsx";
-import { sameRoute, type Route } from "../pages/routes.ts";
+import { sameRoute } from "../pages/routes.ts";
+import { CORE_CONTAINERS } from "../registry/core.ts";
 import { useWorkbench } from "./context.tsx";
 import { paneContextProvider, subscribePaneDrafts, usePaneContextVersion, type PaneContextScope } from "./pane-context.tsx";
 
-function visibleViews(location: ResolvedLocation): readonly string[] {
-    if (!location.visible || location.activeTab === undefined) return [];
-    const shown = location.activeTab.container.views.filter((view) => !view.hidden);
+function visibleViews(layout: ResolvedLayout, area: ContentAreaId): readonly string[] {
+    const pane = layout.panes[area];
+    if ((area === "rightPane" && !layout.locations.rightPane.visible) || pane.activeTab === undefined) return [];
+    const shown = pane.activeTab.container.views.filter((view) => !view.hidden);
     return shown.filter((view) => shown.length === 1 || !view.collapsed).map((view) => view.id);
 }
 
-function isVisibleScope(location: ResolvedLocation, scope: PaneContextScope): boolean {
-    return location.activeTab?.id === scope.tab && visibleViews(location).includes(scope.view)
+function isVisibleScope(layout: ResolvedLayout, area: ContentAreaId, scope: PaneContextScope): boolean {
+    return layout.panes[area].activeTab?.id === scope.tab && visibleViews(layout, area).includes(scope.view)
         && document.visibilityState !== "hidden";
 }
 
-function targetFor(route: Route): string {
-    return route.kind === "session" ? `session:${route.agentId}` : "new";
+function targetFor(layout: ResolvedLayout, area: ContentAreaId): string {
+    const other: ContentAreaId = area === "center" ? "rightPane" : "center";
+    const tab = layout.panes[other].activeTab;
+    if (tab?.container.id !== CORE_CONTAINERS.chat) return "new";
+    const entry = chatTabs.get(tab.id);
+    return entry === undefined ? "new" : `session:${entry.agentId}`;
 }
 
-export function PaneContextAction() {
+export function PaneContextAction({ area = "rightPane" }: { readonly area?: ContentAreaId }) {
     const { layout } = useWorkbench();
     const router = useRouter();
     const latest = useRef({ layout, router });
@@ -31,23 +39,21 @@ export function PaneContextAction() {
     const [busy, setBusy] = useState(false);
     const request = useRef(0);
     usePaneContextVersion();
-    const location = layout.locations.rightPane;
-    const tab = location.activeTab?.id;
-    const scopes = tab === undefined ? [] : visibleViews(location).map((view) => ({ tab, view }));
+    const tab = layout.panes[area].activeTab?.id;
+    const scopes = tab === undefined ? [] : visibleViews(layout, area).map((view) => ({ tab, view }));
     const available = scopes.filter((scope) => paneContextProvider(scope) !== undefined);
 
     useEffect(() => subscribePaneDrafts((scope, text) => {
         const current = latest.current;
-        if (current.router.route.kind === "settings" || !isVisibleScope(current.layout.locations.rightPane, scope)) return;
-        if (!enqueuePaneDraft(targetFor(current.router.route), text)) {
+        if (!isVisibleScope(current.layout, area, scope)) return;
+        const target = targetFor(current.layout, area);
+        if (!enqueuePaneDraft(target, text)) {
             setNotice("Could not add this draft to the composer.");
             return;
         }
         setNotice(undefined);
-        if (current.router.route.kind !== "session" && current.router.route.kind !== "home") {
-            current.router.navigate({ kind: "home" });
-        }
-    }), []);
+        if (target === "new" && current.router.route.kind !== "home") current.router.navigate({ kind: "home" });
+    }), [area]);
 
     useEffect(() => () => { request.current += 1; }, []);
 
@@ -65,20 +71,19 @@ export function PaneContextAction() {
                 if (item !== undefined) items.push(item);
             }
             const current = latest.current;
-            if (serial !== request.current || current.router.route.kind === "settings" || !sameRoute(initial.router.route, current.router.route)
-                || selected.some(({ scope, provider }) => !isVisibleScope(current.layout.locations.rightPane, scope) || paneContextProvider(scope) !== provider)) return;
+            if (serial !== request.current || !sameRoute(initial.router.route, current.router.route)
+                || targetFor(initial.layout, area) !== targetFor(current.layout, area)
+                || selected.some(({ scope, provider }) => !isVisibleScope(current.layout, area, scope) || paneContextProvider(scope) !== provider)) return;
             if (items.length === 0) {
                 setNotice("There is no item to add from this tab.");
                 return;
             }
-            const target = targetFor(current.router.route);
+            const target = targetFor(current.layout, area);
             if (!enqueuePaneContexts(target, items)) {
                 setNotice("This context is too large or the composer has too many pending items.");
                 return;
             }
-            if (current.router.route.kind !== "session" && current.router.route.kind !== "home") {
-                current.router.navigate({ kind: "home" });
-            }
+            if (target === "new" && current.router.route.kind !== "home") current.router.navigate({ kind: "home" });
         } catch (error) {
             if (serial === request.current) setNotice(error instanceof Error ? error.message : "Could not add this item to context.");
         } finally {

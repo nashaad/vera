@@ -2,7 +2,7 @@ import { ANNEX_BUILT_IN_PAGES } from "../../../../src/annex/built-in-pages.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
 import type { PaneKind } from "../registry/core.ts";
 
-// The most tabs one extension page keeps open in the right pane.
+// The most tabs one extension page keeps open across both content panes.
 export const PAGE_TAB_LIMIT = 3;
 // The most extension pages that get a pane; a host that lists more is cut here.
 export const PAGE_KIND_LIMIT = 8;

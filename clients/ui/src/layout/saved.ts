@@ -1,9 +1,10 @@
-import { isAnnexPath } from "../browser/address.ts";
 import type { ChatEntry } from "../chat/store.ts";
-import { pagePathOfKind } from "../pagepane/kinds.ts";
+import { parsePaneRoute, ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import {
     clampSize,
+    CONTENT_AREAS,
+    type ContentPaneState,
     defaultLayout,
     isLocationId,
     type GeneratedContainer,
@@ -12,9 +13,11 @@ import {
     LOCATIONS,
     MAX_TABS,
     type PaneTab,
+    type PaneItem,
     type SavedTabSession,
 } from "./model.ts";
 import { dropTabs, highestTabNumber } from "./tabs.ts";
+import { parsePageAreas } from "./page-areas.ts";
 
 // Caps keep a damaged or hostile file from growing the layout without bound.
 const MAX_IDS = 512;
@@ -64,6 +67,13 @@ function savedSession(value: unknown): SavedTabSession | undefined {
     };
 }
 
+function savedItem(value: unknown): PaneItem | undefined {
+    const item = record(value);
+    if (typeof item?.type !== "string" || item.type.length === 0 || item.type.length > 200
+        || typeof item.id !== "string" || item.id.length === 0 || item.id.length > 2048) return undefined;
+    return { type: item.type, id: item.id };
+}
+
 interface ParsedTabs {
     readonly tabs: readonly PaneTab[];
     readonly recentTabs: readonly string[];
@@ -74,10 +84,14 @@ interface ParsedTabs {
 
 // A layout saved before the pane had tabs names its active right-pane container, which opens as one tab.
 // With nothing active it loads with no tabs.
-function parseTabs(source: Record<string, unknown>, savedActive: string | undefined): ParsedTabs {
+function parseTabs(source: Record<string, unknown>, savedActive: string | undefined, seen: Set<string> = new Set(), rightPane = false): ParsedTabs {
     if (!Array.isArray(source.tabs)) {
         if (savedActive === undefined) return { tabs: [], recentTabs: [], tabSeq: 0, active: undefined };
-        return { tabs: [{ id: "tab.1", container: savedActive }], recentTabs: ["tab.1"], tabSeq: 1, active: "tab.1" };
+        let seq = 1;
+        while (seen.has(`tab.${seq}`)) seq++;
+        const id = `tab.${seq}`;
+        seen.add(id);
+        return { tabs: [{ id, container: savedActive }], recentTabs: [id], tabSeq: seq, active: id };
     }
     const tabs: PaneTab[] = [];
     for (const entry of source.tabs) {
@@ -85,13 +99,20 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
         const id = idOf(saved?.id);
         const container = idOf(saved?.container);
         if (id === undefined || container === undefined || tabs.length >= MAX_TABS) continue;
-        if (tabs.some((tab) => tab.id === id)) continue;
+        if (seen.has(id)) continue;
+        const route = container === ROUTE_PANE_KIND || container === SETTINGS_PANE_KIND ? parsePaneRoute(saved?.route) : undefined;
+        if (container === ROUTE_PANE_KIND && (route === undefined || route.kind === "settings")) continue;
+        if (container === SETTINGS_PANE_KIND && (rightPane || route?.kind !== "settings")) continue;
+        seen.add(id);
         const session = container === CORE_CONTAINERS.chat ? savedSession(saved?.session) : undefined;
+        const item = savedItem(saved?.item);
         tabs.push({
             id,
             container,
             ...(container === CORE_CONTAINERS.chat && saved?.restoreSession === true ? { restoreSession: true as const } : {}),
             ...(session === undefined ? {} : { session }),
+            ...(route === undefined ? {} : { route }),
+            ...(item === undefined ? {} : { item }),
         });
     }
     const ids = new Set(tabs.map((tab) => tab.id));
@@ -105,11 +126,6 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
     };
 }
 
-function isDurablePage(container: string): boolean {
-    const path = pagePathOfKind(container);
-    return path !== undefined && isAnnexPath(path) && !/[?#]/.test(path);
-}
-
 // What is written to disk: tabs of kinds that do not survive a restart are left out, and the pane's
 // active tab moves to a neighbour when it was one of them.
 export function forSave(
@@ -118,43 +134,33 @@ export function forSave(
     entries: ReadonlyMap<string, ChatEntry> = new Map(),
 ): LayoutState {
     const sessions = new Map<string, SavedTabSession>();
-    for (const tab of state.tabs) {
+    for (const tab of CONTENT_AREAS.flatMap((area) => state.panes[area].tabs)) {
         if (tab.container !== CORE_CONTAINERS.chat) continue;
         const entry = entries.get(tab.id);
         if (entry?.kind === "help" && entry.helpConfirmed !== true) continue;
-        const session = savedSession(entry);
+        const session = savedSession(entry ?? tab.session);
         if (session !== undefined) sessions.set(tab.id, session);
     }
     const withoutTransient = dropTabs(state, (tab) => tab.container === CORE_CONTAINERS.chat
         ? !sessions.has(tab.id)
         : transient(tab.container));
-    const tabs = withoutTransient.tabs.map((tab) => {
-        const session = sessions.get(tab.id);
-        return session === undefined ? tab : { ...tab, session };
-    });
-    const withSessions = sessions.size === 0 ? withoutTransient : { ...withoutTransient, tabs };
-    const center = withSessions.center;
-    if (center === undefined || (isDurablePage(center.container) && !transient(center.container))) {
-        return withSessions;
+    if (sessions.size === 0) return withoutTransient;
+    const panes = { ...withoutTransient.panes };
+    for (const area of CONTENT_AREAS) {
+        const pane = panes[area];
+        panes[area] = { ...pane, tabs: pane.tabs.map((tab) => {
+            const session = sessions.get(tab.id);
+            return session === undefined ? tab : { ...tab, session };
+        }) };
     }
-    const { center: _transient, ...saved } = withSessions;
-    return saved;
-}
-
-function parseCenter(value: unknown, tabs: readonly PaneTab[]): PaneTab | undefined {
-    const saved = record(value);
-    const id = idOf(saved?.id);
-    const container = idOf(saved?.container);
-    if (id === undefined || container === undefined || !isDurablePage(container)) return undefined;
-    if (tabs.some((tab) => tab.id === id)) return undefined;
-    return { id, container };
+    return { ...withoutTransient, panes };
 }
 
 // Returns undefined when the value is not a layout this build can read. Fields that are
 // wrong inside a readable layout fall back to their defaults one by one.
 export function parseLayout(value: unknown): LayoutState | undefined {
     const source = record(value);
-    if (source === undefined || source.version !== 1) return undefined;
+    if (source === undefined || (source.version !== 1 && source.version !== 2)) return undefined;
     const base = defaultLayout();
 
     const locations = { ...base.locations };
@@ -211,23 +217,42 @@ export function parseLayout(value: unknown): LayoutState | undefined {
             && (id !== CORE_CONTAINERS.chat || saved.location === "rightPane")) containerLocation[id] = saved.location;
     }
 
-    const { tabs, recentTabs, tabSeq, active } = parseTabs(source, locations.rightPane.active);
-    const center = parseCenter(source.center, tabs);
-    const { active: _saved, ...rightPane } = locations.rightPane;
-    locations.rightPane = active === undefined ? rightPane : { ...rightPane, active };
+    const seen = new Set<string>();
+    const savedPanes = record(source.panes);
+    let center: ParsedTabs;
+    let right: ParsedTabs;
+    if (source.version === 1) {
+        const savedCenter = record(source.center);
+        center = parseTabs({ tabs: savedCenter === undefined ? [] : [savedCenter] }, idOf(savedCenter?.id), seen);
+        right = parseTabs(source, locations.rightPane.active, seen, true);
+    } else {
+        const centerSource = record(savedPanes?.center) ?? {};
+        const rightSource = record(savedPanes?.rightPane) ?? {};
+        center = parseTabs({ tabs: centerSource.tabs ?? [] }, idOf(centerSource.active), seen);
+        right = parseTabs({ tabs: rightSource.tabs ?? [] }, idOf(rightSource.active), seen, true);
+    }
+    const pane = (parsed: ParsedTabs): ContentPaneState => parsed.active === undefined
+        ? { tabs: parsed.tabs }
+        : { tabs: parsed.tabs, active: parsed.active };
+    const ids = new Set([...center.tabs, ...right.tabs].map((tab) => tab.id));
+    const recentTabs = idList(source.recentTabs ?? (source.version === 1 ? right.recentTabs : []))
+        .filter((id) => ids.has(id)).slice(0, MAX_TABS * 2);
+    const savedSeq = typeof source.tabSeq === "number" && Number.isSafeInteger(source.tabSeq) && source.tabSeq > 0 ? source.tabSeq : 0;
+    const { active: _saved, ...rightLocation } = locations.rightPane;
+    locations.rightPane = rightLocation;
 
     return {
-        version: 1,
+        version: 2,
         locations,
         containerLocation,
+        pageAreas: source.version === 2 ? parsePageAreas(source.pageAreas) : {},
         containerOrder,
         viewContainer,
         viewOrder,
         hiddenContainers: idList(source.hiddenContainers),
-        ...(center === undefined ? {} : { center }),
-        tabs,
+        panes: { center: pane(center), rightPane: pane(right) },
         recentTabs,
-        tabSeq: Math.max(tabSeq, highestTabNumber(center === undefined ? [] : [center])),
+        tabSeq: Math.max(savedSeq, center.tabSeq, right.tabSeq),
         hiddenViews: idList(source.hiddenViews),
         collapsedViews: idList(source.collapsedViews),
         arcGroupCollapsed: source.arcGroupCollapsed === true,

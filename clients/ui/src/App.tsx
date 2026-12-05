@@ -21,7 +21,7 @@ import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
 import { CutShortContext } from "./pages/CutShortGroup.tsx";
 import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
 import { currentRoute } from "./pages/routes.ts";
-import { RouterProvider } from "./pages/router.tsx";
+import { RouterProvider, useRouter } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
 import { ReopenSession } from "./session/ReopenSession.tsx";
 import { SessionEvidenceReporter } from "./session/SessionEvidence.tsx";
@@ -37,10 +37,15 @@ import { useHostConnection } from "./state/useHostConnection.ts";
 import { useVisibility, useWindowEvidence } from "./state/useSurfaces.ts";
 import { ViewEnvContext } from "./views/env.tsx";
 import { Workbench } from "./workbench/Workbench.tsx";
-import { WorkbenchProvider } from "./workbench/WorkbenchProvider.tsx";
+import { WorkbenchProvider, type WorkbenchProviderProps } from "./workbench/WorkbenchProvider.tsx";
 
 function reportTitleBarHeight(height: number): void {
     window.veraDesktop?.setTitleBarHeight(height);
+}
+
+function GuardedWorkbenchProvider(props: Omit<WorkbenchProviderProps, "dispatch">) {
+    const { dispatchLayout } = useRouter();
+    return <WorkbenchProvider {...props} dispatch={dispatchLayout} />;
 }
 
 export function App() {
@@ -63,7 +68,7 @@ export function App() {
     const visible = useVisibility();
     const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
     const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
-    const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = useLayout(unavailable, pageKinds);
+    const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;
     const panelEmpty = layout.locations.panel.all.length === 0;
     const hidden = useMemo(
@@ -96,13 +101,14 @@ export function App() {
     }, [state.phase]);
     const banner = bannerFor(state);
     const route = currentRoute(workbench.router);
-    const centerPage = workbench.layout.center !== undefined && route.kind === "extension" ? route.path : undefined;
+    const center = workbench.layout.panes.center.tabs.find((tab) => tab.id === workbench.layout.panes.center.active);
+    const centerPage = center !== undefined && center.item === undefined && route.kind === "extension" ? route.path : undefined;
     return (
         <CutShortContext.Provider value={cutShort}>
         <ArcSourcesProvider sources={arcSources}>
-        <WorkbenchProvider layout={layout} dispatch={dispatch} run={run} hidden={hidden} centerPage={centerPage}>
+        <RouterProvider commands={commands} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
+            <GuardedWorkbenchProvider layout={layout} run={run} hidden={hidden} centerPage={centerPage}>
             <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
-            <RouterProvider commands={commands} layoutDispatch={dispatch} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>
                 <div className="app" data-platform={platform} data-sessions={state.sessions}>
@@ -134,9 +140,9 @@ export function App() {
                 </div>
             </ExtensionSystemContext.Provider>
             </ViewEnvContext.Provider>
-            </RouterProvider>
             </PageLinksProvider>
-        </WorkbenchProvider>
+            </GuardedWorkbenchProvider>
+        </RouterProvider>
         </ArcSourcesProvider>
         </CutShortContext.Provider>
     );

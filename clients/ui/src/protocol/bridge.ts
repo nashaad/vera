@@ -1,4 +1,5 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
+import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
     ArtifactListResult,
@@ -312,6 +313,7 @@ export interface AnnexPage {
     readonly about?: string;
     // True when the extension gave the page its own pane.
     readonly pane?: true;
+    readonly preferredArea?: VeraPageArea;
 }
 
 export interface AnnexPagesAnswer {

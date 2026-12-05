@@ -13,6 +13,7 @@ function isWebUrl(value: string): boolean {
 
 export class BrowserPane {
     private readonly tabs = new Map<number, WebContentsView>();
+    private readonly openers = new Map<number, number>();
     private active: number | null = null;
     private nextId = 1;
     private bounds: BrowserBounds | undefined;
@@ -46,6 +47,7 @@ export class BrowserPane {
             active: this.active,
             tabs: [...this.tabs].map(([id, view]) => ({
                 id,
+                ...(this.openers.has(id) ? { opener: this.openers.get(id)! } : {}),
                 title: view.webContents.getTitle().slice(0, 200) || "New tab",
                 url: view.webContents.getURL().slice(0, URL_LIMIT),
                 back: view.webContents.navigationHistory.canGoBack(),
@@ -67,12 +69,13 @@ export class BrowserPane {
         return id;
     }
 
-    private createTab(guest?: Electron.WebContents): { id: number; view: WebContentsView } {
+    private createTab(guest?: Electron.WebContents, opener?: number): { id: number; view: WebContentsView } {
         const view = guest === undefined
             ? new WebContentsView({ webPreferences: { session: this.session(), sandbox: true, contextIsolation: true, nodeIntegration: false } })
             : new WebContentsView({ webContents: guest });
         const id = this.nextId++;
         this.tabs.set(id, view);
+        if (opener !== undefined) this.openers.set(id, opener);
         view.webContents.on("before-input-event", (event, input) => {
             const command = shortcutCommand(input, process.platform);
             if (command !== "page.reload" && command !== BROWSER_HISTORY_COMMAND && command !== "window.find" && command !== "go.search") return;
@@ -95,6 +98,7 @@ export class BrowserPane {
                 this.active = null;
             }
             this.tabs.delete(id);
+            this.openers.delete(id);
             if (wasActive && this.tabs.size > 0) this.select(this.tabs.keys().next().value ?? null);
             else if (wasActive) this.targetChanged(undefined);
         });
@@ -104,7 +108,7 @@ export class BrowserPane {
                 action: "allow", outlivesOpener: true,
                 createWindow: (options) => {
                     const guestContents = (options as Electron.BrowserWindowConstructorOptions & { webContents?: Electron.WebContents }).webContents;
-                    const child = this.createTab(guestContents).view.webContents;
+                    const child = this.createTab(guestContents, id).view.webContents;
                     if (guestContents === undefined && target !== "about:blank") void child.loadURL(target).catch(() => {});
                     return child;
                 },
@@ -141,6 +145,7 @@ export class BrowserPane {
         const wasActive = this.active === id;
         if (wasActive) this.select(null);
         this.tabs.delete(id);
+        this.openers.delete(id);
         view.webContents.close();
         if (wasActive && this.tabs.size > 0) this.select(this.tabs.keys().next().value ?? null);
     }

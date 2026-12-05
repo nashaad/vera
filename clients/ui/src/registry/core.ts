@@ -1,6 +1,7 @@
 import { BROWSER_TAB_LIMIT } from "../browser/native-types.ts";
 import { CHAT_TAB_LIMIT } from "../chat/limits.ts";
 import { CHAT_COMMANDS } from "../commands/chat-commands.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import type { ContributionRegistry } from "./contributions.ts";
 
 export const CORE_VIEWS = {
@@ -27,7 +28,7 @@ export const CORE_CONTAINERS = {
     subagents: "core.subagents",
 } as const;
 
-// A kind of tab the right pane opens. Its container and its one view share the id.
+// A content-pane tab kind. Its container and its one view share the id.
 export interface PaneKind {
     readonly id: string;
     readonly title: string;
@@ -46,6 +47,8 @@ export interface PaneKind {
 // A new kind is an entry here, its renderer in views/registry.tsx and its icon in workbench/ContainerIcon.tsx.
 // Kinds that come from the pages extensions add join it at run time through registerPaneKind (see pagepane/).
 export const PANE_KINDS: readonly PaneKind[] = [
+    { id: ROUTE_PANE_KIND, title: "Page", icon: "files" },
+    { id: SETTINGS_PANE_KIND, title: "Settings", icon: "settings", maxTabs: 1 },
     { id: CORE_CONTAINERS.review, title: "Review", icon: "review" },
     { id: CORE_CONTAINERS.changes, title: "Changes", icon: "changes" },
     { id: CORE_CONTAINERS.plan, title: "Plan", icon: "plan" },

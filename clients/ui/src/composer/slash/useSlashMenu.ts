@@ -46,7 +46,7 @@ export function useSlashMenu({ text, setText, session, primary = session?.pane =
     const workbench = useWorkbench();
     const router = useRouter();
     const { run, hidden } = workbench;
-    const centerTab = router.workbench.layout.center?.id;
+    const centerTab = router.workbench.layout.panes.center.active;
     const host: ChatTabHost = {
         ...workbench,
         ...(centerTab === undefined ? {} : { centerTab }),

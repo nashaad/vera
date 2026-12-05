@@ -37,7 +37,7 @@ export function BrowserView({ visible }: ViewProps) {
     const historyRequest = useSyncExternalStore(subscribeHistoryRequest, historyRequestVersion, historyRequestVersion);
     const surface = useNativeSurface(visible && !historyOpen && page !== undefined);
     usePublishTabTitle(page?.title);
-    usePaneContextProvider(!historyOpen && page?.url ? () => {
+    usePaneContextProvider(visible && !historyOpen && page?.url ? () => {
         const snapshot = new PaneSnapshot("Browser URL");
         snapshot.add(page.url);
         return snapshot.item();

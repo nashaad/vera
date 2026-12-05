@@ -10,6 +10,7 @@ import { ArcBoard, type ArcBoardBinding } from "./ArcBoard.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
 import { AssignedAgent } from "./AgentPicker.tsx";
 import { PlusIcon, SidebarRightIcon } from "../../components/Icons.tsx";
+import { useOptionalDrag } from "../../workbench/drag.tsx";
 import { DesktopTaskTable, Inspector, StatusMark } from "./DesktopTaskTable.tsx";
 import { TaskViewNavigation, TaskViewNavigationContext } from "./TaskViewNavigation.tsx";
 import { ArcDisplay } from "./ArcDisplay.tsx";
@@ -84,6 +85,7 @@ interface TaskRowProps {
 
 function TaskRow({ row, display, onOpen, now, sessionUnavailable, alwaysShowPlace, selected }: TaskRowProps) {
     const desktop = useArcDesktop();
+    const drag = useOptionalDrag();
     if (desktop && display.layout === "board") {
         return <TaskBoardCard row={row} display={display} onOpen={onOpen} now={now} alwaysShowPlace={alwaysShowPlace} selected={selected} />;
     }
@@ -123,7 +125,8 @@ function TaskRow({ row, display, onOpen, now, sessionUnavailable, alwaysShowPlac
             {arcAge(row.createdAt, now)}
         </span> : null}
     </>;
-    return <button type="button" className="arc-task-row" data-arc-task={row.id} data-status={row.status} onClick={onOpen}>
+    return <button type="button" className="arc-task-row" data-arc-task={row.id} data-status={row.status}
+        draggable={drag !== undefined} onDragStart={(event) => drag?.start({ kind: "item", type: "arc.task", id: row.id }, event)} onClick={onOpen}>
         {marker}{title}{metadata}
     </button>;
 }
@@ -135,6 +138,7 @@ export function ArcTasksPage<Key, Query>({
     showMetadataMessages = true, sessionUnavailable = false, staleUnavailable = false, now = Date.now(),
 }: ArcTasksPageProps<Key, Query>) {
     const desktop = useArcDesktop();
+    const drag = useOptionalDrag();
     const navigation = useContext(TaskViewNavigationContext);
     const sessions = useContext(ViewEnvContext)?.connection.sessionRows;
     const workspace = desktop && !!navigation;
@@ -278,7 +282,8 @@ export function ArcTasksPage<Key, Query>({
         content = workspace ? empty : <div className="arc-empty">No tasks to show.</div>;
     } else if (navigation?.recent) {
         content = <div className="arc-recent-list" aria-label="Recent tasks">{items.map((row) =>
-            <button type="button" className="arc-recent-row" data-arc-task={row.id} key={row.id} onClick={() => openRow(row.id)}>
+            <button type="button" className="arc-recent-row" data-arc-task={row.id} key={row.id}
+                draggable={drag !== undefined} onDragStart={(event) => drag?.start({ kind: "item", type: "arc.task", id: row.id }, event)} onClick={() => openRow(row.id)}>
                 <StatusMark status={row.status} /><span>{row.title}</span>
                 <small title={new Date(row.updatedAt).toLocaleString()}>{arcAge(row.updatedAt, now)}</small>
             </button>)}</div>;

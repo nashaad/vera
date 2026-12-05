@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
-// The id of the right pane tab a view is drawn for; absent for a view in any other location.
+// The content tab a view is drawn for; absent in other locations.
 export const PaneTabContext = createContext<string | undefined>(undefined);
 
 export function usePaneTab(): string | undefined {

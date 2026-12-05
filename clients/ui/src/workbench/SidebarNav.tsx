@@ -40,7 +40,7 @@ const ENTRIES: readonly NavEntry[] = [
 export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?: ArcSavedFilterSource } = {}) {
     const { run, layout, dispatch } = useWorkbench();
     const { route, navigate } = useRouter();
-    const { annex } = usePageLinks();
+    const { annex, open } = usePageLinks();
     const { connection } = useViewEnvironment();
     const visible = useVisibility();
     const waiting = waitingCount(connection.sessionRows ?? []);
@@ -93,7 +93,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                         data-extension-page={page.path}
                         data-active={active}
                         aria-current={active ? "page" : undefined}
-                        onClick={() => navigate({ kind: "extension", path: page.path, title: page.label })}
+                        onClick={() => open({ page, path: page.path })}
                     >
                         <PageIcon className="nav-icon" />
                         <span className="nav-title">{page.label}</span>

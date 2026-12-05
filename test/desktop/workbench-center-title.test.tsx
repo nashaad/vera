@@ -45,21 +45,21 @@ async function fixture(run: (f: { window: Window; router: () => Router; publish:
         router = useRouter();
         const [title, update] = useState("");
         setTitle = update;
-        const center = router.workbench.layout.center;
+        const center = router.workbench.layout.panes.center.active;
         return <>
             <TitleBar title={<CenterContentTitle title={routeTitle(router.route)} />} sidebarShown showRightPaneToggle />
-            {center && title ? <PaneTabContext.Provider value={center.id}><Publish title={title} /></PaneTabContext.Provider> : null}
+            {center && title ? <PaneTabContext.Provider value={center}><Publish title={title} /></PaneTabContext.Provider> : null}
         </>;
     }
     function Fixture() {
         controller = useLayout(unavailable, kinds);
-        return <WorkbenchProvider layout={controller.layout} dispatch={controller.dispatch} run={controller.run} hidden={unavailable}>
-            <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
-                workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
-                dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
+        return <RouterProvider commands={controller.commands} loaded={controller.loaded}
+            workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
+            dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
+            <WorkbenchProvider layout={controller.layout} dispatch={controller.dispatch} run={controller.run} hidden={unavailable}>
                 <ViewEnvContext.Provider value={environment}><ContentMoveCommands /><Header /></ViewEnvContext.Provider>
-            </RouterProvider>
-        </WorkbenchProvider>;
+            </WorkbenchProvider>
+        </RouterProvider>;
     }
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
@@ -118,7 +118,7 @@ function drag(window: Window, title: Element): Map<string, string> {
 test("@core center Chat title publishes, drags, and moves by context menu", async () => {
     await fixture(async ({ window, router, publish }) => {
         await act(async () => router().navigate(session("chat-a")));
-        const id = router().workbench.layout.center!.id;
+        const id = router().workbench.layout.panes.center.active!;
         expect(window.document.querySelectorAll(".titlebar-title")).toHaveLength(1);
         const title = window.document.querySelector(".titlebar-title")!;
         expect(title.textContent).toBe("chat-a");
@@ -128,23 +128,23 @@ test("@core center Chat title publishes, drags, and moves by context menu", asyn
         expect(title.getAttribute("data-content-drag")).toBe("center");
         let data: Map<string, string> = new Map();
         await act(async () => { data = drag(window, title as unknown as Element); });
-        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "center", id });
+        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "item", type: "pane.tab", id });
         expect(data.has("text/plain")).toBe(false);
         expect(window.document.querySelector('[aria-label="Move to side pane"]')).toBeNull();
         await moveByMenu(window);
-        expect(router().workbench.layout.tabs.some((tab) => tab.id === id)).toBe(true);
-        expect(router().workbench.layout.center).toBeUndefined();
+        expect(router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === id)).toBe(true);
+        expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.id === id)).toBe(false);
     });
 });
 
 test("@core generic page swaps with a shown movable page through its context menu", async () => {
     await fixture(async ({ window, router, publish }) => {
         await act(async () => router().navigate(page));
-        const first = router().workbench.layout.center!.id;
+        const first = router().workbench.layout.panes.center.active!;
         pageTabs.show(first, page.path);
         await moveByMenu(window);
         await act(async () => router().navigate({ ...page, path: "/x/example/other", title: "Other page" }));
-        const second = router().workbench.layout.center!.id;
+        const second = router().workbench.layout.panes.center.active!;
         expect(window.document.querySelectorAll(".titlebar-title")).toHaveLength(1);
         const title = window.document.querySelector(".titlebar-title")!;
         expect(title.textContent).toBe("Other page");
@@ -153,7 +153,7 @@ test("@core generic page swaps with a shown movable page through its context men
         expect(title.getAttribute("draggable")).toBe("true");
         let data: Map<string, string> = new Map();
         await act(async () => { data = drag(window, title as unknown as Element); });
-        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "center", id: second });
+        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "item", type: "pane.tab", id: second });
         expect(data.has("text/plain")).toBe(false);
         await openTitleMenu(window);
         const menu = window.document.querySelector('[role="menu"]')!;
@@ -161,43 +161,54 @@ test("@core generic page swaps with a shown movable page through its context men
         await act(async () => {
             menu.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
         });
-        expect(router().workbench.layout.center?.id).toBe(first);
-        expect(router().workbench.layout.tabs.some((tab) => tab.id === second)).toBe(true);
+        expect(router().workbench.layout.panes.center.active).toBe(first);
+        expect(router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === second)).toBe(true);
     });
 });
 
 test("@core a stale center title menu does not move a replacement conversation", async () => {
     await fixture(async ({ window, router }) => {
         await act(async () => router().navigate(session("chat-a")));
+        const original = router().workbench.layout.panes.center.active!;
         await openTitleMenu(window);
         expect(menuItem(window).getAttribute("aria-disabled")).toBe("false");
         await act(async () => router().navigate(session("chat-b")));
-        const replacement = router().workbench.layout.center!.id;
+        const replacement = router().workbench.layout.panes.center.active!;
         await act(async () => menuItem(window).click());
-        expect(router().workbench.layout.center?.id).toBe(replacement);
-        expect(router().workbench.layout.tabs).toHaveLength(0);
+        expect(router().workbench.layout.panes.center.active).toBe(replacement);
+        expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.id === original)).toBe(true);
+        expect(router().workbench.layout.panes.rightPane.tabs).toHaveLength(0);
     });
 });
 
-test("@core Home and Settings have no move action or draggable title", async () => {
+test("@core Home is movable and Settings has no move action or draggable title", async () => {
     await fixture(async ({ window, router }) => {
-        for (const route of [{ kind: "home" }, { kind: "settings" }] as const) {
-            await act(async () => router().navigate(route));
-            const title = window.document.querySelector(".titlebar-title")!;
-            expect(window.document.querySelectorAll(".titlebar-title")).toHaveLength(1);
-            expect(window.document.querySelector('[aria-label="Move to side pane"]')).toBeNull();
-            await openTitleMenu(window);
-            expect(window.document.querySelector('[role="menu"]')).toBeNull();
-            expect(title.hasAttribute("draggable")).toBe(false);
-            expect(title.hasAttribute("data-content-drag")).toBe(false);
-        }
+        await act(async () => router().navigate({ kind: "home" }));
+        const home = window.document.querySelector(".titlebar-title")!;
+        expect(home.getAttribute("draggable")).toBe("true");
+        await openTitleMenu(window);
+        expect(menuItem(window).getAttribute("aria-disabled")).toBe("false");
+        await act(async () => window.document.querySelector('[role="menu"]')!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        await act(async () => router().navigate({ kind: "settings" }));
+        const settings = window.document.querySelector(".titlebar-title")!;
+        expect(window.document.querySelectorAll(".titlebar-title")).toHaveLength(1);
+        await openTitleMenu(window);
+        expect(window.document.querySelector('[role="menu"]') === null).toBe(true);
+        expect(settings.hasAttribute("draggable")).toBe(false);
+        expect(settings.hasAttribute("data-content-drag")).toBe(false);
     });
 });
 
 test("@core a refused move disables the menu item but leaves the title draggable", async () => {
     await fixture(async ({ window, router }) => {
         await act(async () => router().navigate(session("chat-a")));
-        const id = router().workbench.layout.center!.id;
+        const id = router().workbench.layout.panes.center.active!;
+        await act(async () => {
+            for (let index = 0; index < 16; index++) {
+                router().dispatchLayout({ type: "openTab", container: CORE_CONTAINERS.files, tab: `file.${index}` });
+            }
+            router().dispatchLayout({ type: "setLocationVisible", location: "rightPane", visible: false });
+        });
         const title = window.document.querySelector(".titlebar-title")!;
         await openTitleMenu(window);
         expect(menuItem(window).getAttribute("aria-disabled")).toBe("true");
@@ -205,8 +216,8 @@ test("@core a refused move disables the menu item but leaves the title draggable
         expect(title.getAttribute("data-content-drag")).toBe("center");
         let data: Map<string, string> = new Map();
         await act(async () => { data = drag(window, title as unknown as Element); menuItem(window).click(); });
-        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "center", id });
+        expect(JSON.parse(data.get("application/x-vera-layout")!)).toEqual({ kind: "item", type: "pane.tab", id });
         expect(data.has("text/plain")).toBe(false);
-        expect(router().workbench.layout.center?.id).toBe(id);
-    }, new Set([CORE_CONTAINERS.chat]));
+        expect(router().workbench.layout.panes.center.active).toBe(id);
+    });
 });
