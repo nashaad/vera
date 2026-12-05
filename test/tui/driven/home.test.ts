@@ -1,3 +1,4 @@
+import { parseColor } from "@opentui/core";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,8 @@ import {
 import { searchSessions } from "../../../src/store/session-search.ts";
 import { startTuiTestSession } from "../../support/tui-harness.ts";
 import { HOME_TYPING_HINT } from "../../../clients/tui/home-screen.ts";
+import { collectTuiConfigWarning } from "../../../clients/tui/config-warning.ts";
+import { TUI_MUTED, TUI_NOTICE } from "../../../clients/tui/state.ts";
 
 const providerEnv = new Map(configuredProviders(undefined).flatMap((provider) =>
     provider.envVar === undefined ? [] : [[provider.envVar, process.env[provider.envVar]] as const]));
@@ -91,6 +94,143 @@ function homeDependencies(
         },
     };
 }
+
+test("@core config warning collection keeps one detail and counts the rest", () => {
+    let warning = collectTuiConfigWarning(undefined, { label: "Host", status: "warn", detail: "other" });
+    expect(warning).toBeUndefined();
+    warning = collectTuiConfigWarning(warning, {
+        label: "Config", status: "warn", detail: "context_limit: expected a positive integer",
+    });
+    warning = collectTuiConfigWarning(warning, {
+        label: "Config", status: "warn", detail: "sandbox.enabled: expected a boolean",
+    });
+    warning = collectTuiConfigWarning(warning, { label: "Config", status: "ok" });
+    expect(warning).toEqual({ detail: "context_limit: expected a positive integer", count: 2 });
+});
+
+test("@core config warning stays visible on Home and in a conversation", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-config-warning-"));
+    const session = await startTuiTestSession({
+        home,
+        width: 80,
+        height: 24,
+        dependencies: () => ({
+            ...homeDependencies(home, true),
+            startupConfigWarning: {
+                detail: "context_limit: expected a positive integer",
+                count: 2,
+            },
+        }),
+    });
+
+    try {
+        const homePane = await session.waitForVisiblePane(HOME_TYPING_HINT);
+        expect(homePane).toContain("Config: context_limit: expected a positive integer");
+        expect(homePane).toContain("1 more. See vera doctor --config");
+        expect(homePane).toContain("❯ New conversation");
+        expect(homePane).toContain("All conversations");
+        const rows = homePane.split("\n");
+        const noticeRow = rows.findIndex((row) => row.includes("Config: context_limit"));
+        expect(rows[noticeRow]).toStartWith("  Config:");
+        const hintRow = rows.findIndex((row) => row.includes("1 more. See vera doctor --config"));
+        expect(hintRow).toBe(noticeRow + 1);
+        expect(rows[hintRow + 1]?.trim()).toBe("");
+        const spans = session.captureSpans().lines.flatMap((line) => line.spans);
+        expect(spans.find((span) => span.text.includes("Config: context_limit"))?.fg.equals(parseColor(TUI_NOTICE))).toBe(true);
+        expect(spans.find((span) => span.text.includes("See vera doctor --config"))?.fg.equals(parseColor(TUI_MUTED))).toBe(true);
+        session.resize(60, 20);
+        await session.settle();
+        const smallHome = session.captureVisiblePane();
+        expect(smallHome).toContain("Config: context_limit: expected a positive integer");
+        expect(smallHome).toContain("1 more. See vera doctor --config");
+        expect(smallHome).toContain("❯ New conversation");
+        expect(smallHome).toContain("All conversations");
+        expect(smallHome).toContain(HOME_TYPING_HINT);
+        session.sendKey("Enter");
+        const conversation = await session.waitForVisiblePane("Message Vera");
+        expect(conversation).toContain("Config: context_limit: expected a positive integer");
+        expect(conversation).toContain("1 more. See vera doctor --config");
+        session.sendText("working draft");
+        await session.waitForVisiblePane("working draft");
+        session.resize(60, 20);
+        await session.settle();
+        const resized = session.captureVisiblePane();
+        expect(resized).toContain("Config: context_limit: expected a positive integer");
+        expect(resized).toContain("1 more. See vera doctor --config");
+        expect(resized).toContain("working draft");
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
+for (const example of [
+    {
+        name: "retention minimum at 60 columns",
+        width: 60,
+        height: 20,
+        detail: "cut_short_max_age_days: expected a whole number of days, 1 or more. The file was not changed.",
+        expected: "Config: cut_short_max_age_days: expected a whole number of days, 1 or more",
+    },
+    {
+        name: "permission mode reason at 80 columns",
+        width: 80,
+        height: 24,
+        detail: "permission_modes.automated_release_review.reviewer_profile: reviewer_profile must be a name in reviewer_profiles. The file was not changed. Affected operations may be restricted.",
+        expected: "Config: permission_modes.automated_release_review.reviewer_profile: reviewer_profile must be a name in reviewer_profiles",
+    },
+]) {
+    test(`@core config warning wraps the ${example.name}`, async () => {
+        const home = mkdtempSync(join(tmpdir(), "vera-tui-config-wrap-"));
+        const session = await startTuiTestSession({
+            home,
+            width: example.width,
+            height: example.height,
+            dependencies: () => ({
+                ...homeDependencies(home, true),
+                startupConfigWarning: { detail: example.detail, count: 2 },
+            }),
+        });
+        const expectWarning = (pane: string) => {
+            const rows = pane.split("\n");
+            const first = rows.findIndex((row) => row.includes("Config:"));
+            expect(first).toBeGreaterThanOrEqual(0);
+            expect(rows.slice(first, first + 2).map((row) => row.trim()).join(" ")).toContain(example.expected);
+            expect(rows[first + 2]).toContain("1 more. See vera doctor --config");
+            expect(rows[first + 3]?.trim()).toBe("");
+        };
+        try {
+            const homePane = await session.waitForVisiblePane(HOME_TYPING_HINT);
+            expectWarning(homePane);
+            expect(homePane).toContain("❯ New conversation");
+            expect(homePane).toContain("All conversations");
+            expect(homePane).toContain("Search past work");
+            session.sendKey("Enter");
+            const emptyConversation = await session.waitForVisiblePane("Message Vera");
+            expectWarning(emptyConversation);
+            session.sendText("working draft");
+            const conversation = await session.waitForVisiblePane("working draft");
+            expectWarning(conversation);
+            expect(conversation).toContain("working draft");
+        } finally {
+            await session.close();
+        }
+    }, 15_000);
+}
+
+test("@core Home has no config warning on a healthy launch", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-config-healthy-"));
+    const session = await startTuiTestSession({
+        home,
+        dependencies: () => homeDependencies(home, true),
+    });
+    try {
+        const pane = await session.waitForVisiblePane(HOME_TYPING_HINT);
+        expect(pane).not.toContain("See vera doctor --config");
+        expect(pane).toContain("❯ New conversation");
+    } finally {
+        await session.close();
+    }
+}, 15_000);
 
 test("home paints the card with no composer behind it", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-home-"));

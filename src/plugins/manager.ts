@@ -9,10 +9,8 @@ import {
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
-import {
-    defaultVeraConfigPath,
-    loadOptionalVeraConfig,
-} from "../config.ts";
+import { defaultVeraConfigPath } from "../config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { includedExtensions } from "../extensions/included.ts";
 import { isIncludedExtensionOn } from "../extensions/included-state.ts";
 import {

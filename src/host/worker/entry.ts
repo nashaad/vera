@@ -22,15 +22,14 @@ import { createRemoteHostBoundary } from "./remote-boundary.ts";
 import type { WorkerAdapterSpec, WorkerStartNotification } from "./start.ts";
 import { installLiveProcess } from "../../live-process.ts";
 import { createHostLogger, defaultHostLogPath, type HostLog } from "../host-log.ts";
-import { DEFAULT_SANDBOX_CONFIG } from "../../config/sandbox.ts";
 import { SandboxManager } from "../../sandbox/manager.ts";
 import {
-    createLastGoodVeraConfigReader,
     defaultVeraConfigPath,
     sandboxConfigOf,
     searchToolOptionsOf,
-    type VeraConfig,
+    startingVeraConfig,
 } from "../../config.ts";
+import { createLiveEffectiveVeraConfigReader } from "../../config/live-effective.ts";
 import {
     createSessionBlockLatch,
     type SessionBlockLatch,
@@ -131,18 +130,13 @@ export async function runWorker(
         const hostLog: HostLog = createHostLogger({
             path: defaultHostLogPath(options.home),
         });
-        const readConfig = createLastGoodVeraConfigReader({
-            path: defaultVeraConfigPath(options.home),
-        });
-        const readWorkerConfig = (): VeraConfig | undefined => readConfig().config;
+        const readWorkerConfig = createLiveEffectiveVeraConfigReader({
+            ...startingVeraConfig(),
+            permission_rules: [{ name: "config_unavailable", when: {}, then: "deny" }],
+        }, { path: defaultVeraConfigPath(options.home) });
         const sandbox = new SandboxManager({
-            config: () => {
-                const config = readWorkerConfig();
-                return config === undefined
-                    ? DEFAULT_SANDBOX_CONFIG
-                    : sandboxConfigOf(config);
-            },
-            permissionRules: () => readWorkerConfig()?.permission_rules ?? [],
+            config: () => sandboxConfigOf(readWorkerConfig()),
+            permissionRules: () => readWorkerConfig().permission_rules ?? [],
             log: hostLog,
         });
         cleanupSandbox = sandbox;
@@ -326,8 +320,7 @@ export async function runWorker(
                         {
                             scratchDir: sessionScratchDir(remote.boundary.owned.sessionStore!.header.id, options.home),
                             readToolOptions: () => {
-                                const config = readWorkerConfig();
-                                return config === undefined ? {} : searchToolOptionsOf(config);
+                                return searchToolOptionsOf(readWorkerConfig());
                             },
                         },
                         remote.boundary,

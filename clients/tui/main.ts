@@ -62,7 +62,8 @@ import type {
     ReasoningLevel,
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
-import { loadOptionalVeraConfig, tipsEnabled as configuredTipsEnabled, type VeraExtensionConfig } from "../../src/config.ts";
+import { tipsEnabled as configuredTipsEnabled, type VeraExtensionConfig } from "../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import {
     loadPoolFile,
     poolFileIssueNotices,
@@ -248,6 +249,7 @@ import {
 import type { SubscriptionLimits } from "../../src/providers/subscription-limits.ts";
 import { readAnnexSubscriptionLimits, SubscriptionLimitsPoller } from "./subscription-limits.ts";
 import { createHomeState, createTuiHomeView } from "./home-screen.ts";
+import { collectTuiConfigWarning, createTuiConfigWarning, type TuiConfigWarning } from "./config-warning.ts";
 import { createTuiOnboardingView } from "./onboarding-screen.ts";
 import { wizardFieldIsOpen } from "./onboarding-wizard.ts";
 import { createTuiResumeOverlayView } from "./resume-overlay.ts";
@@ -659,6 +661,7 @@ export interface TuiDependencies {
     readonly onSessionEntered?: (agentId: string) => void;
     readonly initialDraft?: TuiDraft;
     readonly startupNotices?: readonly string[];
+    readonly startupConfigWarning?: TuiConfigWarning;
     readonly sessionSwitchTimeoutMs?: number;
     readonly shutdownTimeoutMs?: number;
     readonly trashSession?: (sessionId: string) => Promise<TrashSessionResult>;
@@ -800,10 +803,12 @@ export async function startConfiguredTui(
     const clientBuildId = thisProcessBuildId();
     // Optional: requiring config made attach fail against an already-running host.
     const config = loadOptionalVeraConfig();
+    let startupConfigWarning: TuiConfigWarning | undefined;
     let host = await findOrStartResidentHost({
         dispatchedHost: options.dispatchedHost,
         lockfile: options.hostLockfile,
         requester: hostRequester("tui", "startup", target.type === "attach" ? { id: target.agentId } : undefined),
+        boot: { onCheck: (check) => { startupConfigWarning = collectTuiConfigWarning(startupConfigWarning, check); } },
         ...(options.confirmBusyUpgrade === undefined
             ? {}
             : { confirmBusyUpgrade: options.confirmBusyUpgrade }),
@@ -942,6 +947,7 @@ export async function startConfiguredTui(
             ...(homeHasSessions === undefined ? {} : { homeHasSessions }),
             appearance: resolveTuiAppearance(config?.tui),
             ...(startupNotices.length === 0 ? {} : { startupNotices }),
+            ...(startupConfigWarning === undefined ? {} : { startupConfigWarning }),
             listAgents,
             restartRecords: hostRestartRecords(pairedSocket),
             listSessionPage,
@@ -2492,6 +2498,9 @@ export async function startTui(
     rt.upper.add(rt.transcript);
     rt.upper.add(rt.experimentalTuiHost.transcriptBottom);
     rt.app.add(rt.experimentalTuiHost.transcriptTop);
+    if (rt.dependencies.startupConfigWarning !== undefined) {
+        rt.app.add(createTuiConfigWarning(rt.renderer, rt.dependencies.startupConfigWarning));
+    }
     rt.app.add(rt.sidebar.body);
     rt.app.add(rt.jumpToBottom);
     rt.app.add(rt.sidebarJump);

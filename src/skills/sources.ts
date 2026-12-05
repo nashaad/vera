@@ -3,13 +3,13 @@ import { relative, resolve, isAbsolute } from "node:path";
 
 import {
     defaultVeraConfigPath,
-    loadOptionalVeraConfig,
     parseSkillPatterns,
     VeraConfigError,
     veraConfigProblem,
     type VeraConfig,
 } from "../config.ts";
 import { collectConfigProblem, describeConfigProblem } from "../config/diagnostic.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { includedExtensionConfigs } from "../extensions/included.ts";
 import { mergeExtensionScopes } from "../extensions/discovery.ts";
 import { withoutPluginExtensionPaths } from "../extensions/plugin-paths.ts";

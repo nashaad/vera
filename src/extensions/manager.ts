@@ -29,10 +29,10 @@ import {
 } from "../store/managed-directory.ts";
 
 import {
-    loadOptionalVeraConfig,
     updateVeraConfigDefaults,
     type LoadVeraConfigOptions,
 } from "../config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { includedExtensionIds, includedExtensions } from "./included.ts";
 import { installPlugin, listPlugins, removePluginForExtension, type PluginInstallPreview } from "../plugins/manager.ts";
 import { loadExtensionManifest } from "./manifest.ts";

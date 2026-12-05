@@ -94,7 +94,7 @@ test("@core setting aside a bad extension entry saves a backup, removes only tha
 
     expect(outcome).toEqual({ error: undefined, reported: true });
     expect(run.questions).toEqual([
-        'Set aside extensions[1] ({"enabled":true}) and start Vera?'
+        "Set aside extensions[1] and start Vera?"
         + " A copy of the whole file is saved first. [y/N] ",
     ]);
     const [backup] = backups();

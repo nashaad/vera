@@ -83,6 +83,7 @@ export type DesktopEvent =
         readonly home: string;
     }
     | { readonly type: "question"; readonly id: string; readonly text: string }
+    | { readonly type: "boot_warning"; readonly detail: string }
     | { readonly type: "frame"; readonly text: string }
     // False while the window is hidden or minimized.
     | { readonly type: "window_shown"; readonly shown: boolean }
