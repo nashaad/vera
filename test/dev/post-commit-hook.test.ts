@@ -46,8 +46,12 @@ describe("post-commit stale release scan", () => {
         expect(result.stderr).toContain(stalePrefix);
         expect(result.stderr).toContain(join(staleEntry, "y", "leg", ".local"));
         expect(result.stderr).toContain("Total:");
-        expect(result.stderr).toContain(`rm -rf '${stalePrefix}'`);
-        expect(result.stderr).toContain(`'${join(staleEntry, "y", "leg", ".local")}'`);
+        const secondPrefix = join(staleEntry, "y", "leg", ".local");
+        const removal = result.stderr.toString().split("\n").find(line => line.startsWith("  Remove with: "));
+        expect([
+            `  Remove with: rm -rf '${stalePrefix}' '${secondPrefix}'`,
+            `  Remove with: rm -rf '${secondPrefix}' '${stalePrefix}'`,
+        ]).toContain(removal ?? "");
         expect(result.stderr).not.toContain(join(root, "fresh"));
     });
 

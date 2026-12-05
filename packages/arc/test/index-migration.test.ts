@@ -209,7 +209,7 @@ test("@core legacy import retains destination indexes and source lookup keys", (
         expect(destination.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name)).toEqual({ name });
     }
     const eventPlan = destination.query<{ detail: string }, [string]>("EXPLAIN QUERY PLAN SELECT 1 FROM events WHERE task_ref = ? AND kind = 'create' LIMIT 1").all("crow/ship/1");
-    expect(eventPlan.map(row => row.detail).join(" | ")).toMatch(/SEARCH events USING INDEX events_create_task \(task_ref=\?/);
+    expect(eventPlan.map(row => row.detail).join(" | ")).toMatch(/SEARCH events USING (?:COVERING )?INDEX events_create_task \(task_ref=\?/);
     store.close();
     db = new Database(source, { readonly: true });
     expect(db.query("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name").all()).toEqual(sourceIndexes);
