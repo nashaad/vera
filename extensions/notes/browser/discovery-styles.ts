@@ -61,11 +61,11 @@ export const discoveryStyles = `
     .notes-branchbody { display: flex; flex: 1; min-height: 0; overflow: hidden; }
     .notes-tree { flex: none; display: flex; flex-direction: column; width: var(--notes-nav-width, 45%); min-width: 176px; padding: var(--vera-space); overflow: hidden; box-sizing: border-box; }
     .notes-tree > :not(.notes-tree-items) { flex: none; }
-    .notes-tree-items { flex: 1; min-height: 0; overflow: auto; overflow-x: clip; }
+    .notes-tree-items { flex: 1; min-height: 0; overflow: auto; overflow-x: clip; padding-top: calc(var(--vera-space) * 1.5); mask-image: linear-gradient(to bottom, transparent, var(--vera-text) calc(var(--vera-space) * 3)); }
     .notes-branchbody > .notes-divider { flex: 0 0 9px; background: linear-gradient(90deg, transparent 4px, var(--vera-border-input) 4px 5px, transparent 5px); }
     .notes-branchbody > .notes-divider:is(:hover, :focus-visible) { background: linear-gradient(90deg, transparent 4px, var(--vera-border-input) 4px 5px, transparent 5px); box-shadow: inset 2px 0 var(--vera-focus); }
     .notes-segmented { display: flex; gap: 2px; margin-bottom: calc(var(--vera-space) * 2); padding: 2px; border-radius: var(--vera-radius); background: var(--vera-surface-input, var(--vera-surface)); border: thin solid var(--vera-border); }
-    .notes-page .notes-segmented > button { flex: 1 1 0; min-width: 0; padding: calc(var(--vera-space) * 0.75) var(--vera-space); border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .notes-page .notes-segmented > button { flex: 1 1 auto; min-width: 0; padding: calc(var(--vera-space) * 0.75) calc(var(--vera-space) * 0.5); border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .notes-page .notes-segmented > button:hover { color: var(--vera-text); }
     .notes-page .notes-segmented > button[aria-selected=true] { background: var(--vera-surface-selected); color: var(--vera-text); }
     .notes-page .notes-tree-home { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); width: 100%; margin-bottom: calc(var(--vera-space) * 2); padding: calc(var(--vera-space) * 1.25) calc(var(--vera-space) * 2); border: 0; border-radius: var(--vera-radius); background: transparent; color: var(--vera-text-muted); text-align: left; }
@@ -126,7 +126,7 @@ export const discoveryStyles = `
     .notes-page .notes-dialog-actions button { padding: calc(var(--vera-space) * 1.25) calc(var(--vera-space) * 2.5); border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius); background: var(--vera-surface-raised); color: var(--vera-text); }
     .notes-page .notes-dialog-actions button:disabled { opacity: .45; }
     @container (max-width: 459px) {
-        .notes-tree { width: var(--notes-nav-width, 42%); min-width: 112px; }
+        .notes-tree { width: var(--notes-nav-width, 42%); min-width: 156px; }
     }
     @container (max-width: 299px) {
         .notes-branchbody > .notes-divider { display: none; }
