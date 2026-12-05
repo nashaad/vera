@@ -85,6 +85,7 @@ export interface BootDependencies {
     render(checks: readonly BootCheck[]): void;
     // Called for each check as it is decided, for clients that draw their own box.
     onCheck?(check: BootCheck): void;
+    readonly startupWarnings?: readonly BootCheck[];
     // Run every check and show the box even when a healthy host is already running.
     full?: boolean;
     // Runs the check and repair while no other boot for this home does.
@@ -109,12 +110,23 @@ export class BootFailedError extends Error {
 // Starts the resident host. Checks the home first, repairs what it can, and falls
 // back to single process mode and then to the previous release before giving up.
 export async function bootResidentHost(deps: BootDependencies): Promise<HostLockRecord> {
-    if (deps.full !== true) {
-        const host = await publishedHost(deps);
-        if (host !== undefined) return host;
+    const checks = new CheckList(deps.onCheck);
+    checks.push(...deps.startupWarnings ?? []);
+    let rendered = false;
+    const reporting: BootDependencies = {
+        ...deps,
+        render: (items) => { rendered = true; deps.render(items); },
+    };
+    try {
+        if (deps.full !== true) {
+            const host = await publishedHost(reporting);
+            if (host !== undefined) return host;
+        }
+        if (deps.exclusive === undefined) return await bootChecked(reporting, false, checks);
+        return await deps.exclusive(() => bootChecked(reporting, true, checks));
+    } finally {
+        if (!rendered && (deps.startupWarnings?.length ?? 0) > 0) deps.render(checks);
     }
-    if (deps.exclusive === undefined) return bootChecked(deps, false);
-    return deps.exclusive(() => bootChecked(deps, true));
 }
 
 async function publishedHost(deps: BootDependencies): Promise<HostLockRecord | undefined> {
@@ -129,8 +141,7 @@ async function publishedHost(deps: BootDependencies): Promise<HostLockRecord | u
     }
 }
 
-async function bootChecked(deps: BootDependencies, locked: boolean): Promise<HostLockRecord> {
-    const checks = new CheckList(deps.onCheck);
+async function bootChecked(deps: BootDependencies, locked: boolean, checks: CheckList): Promise<HostLockRecord> {
     // Another boot may have finished while this one waited for the lock.
     if (locked && deps.full !== true) {
         const host = await publishedHost(deps);

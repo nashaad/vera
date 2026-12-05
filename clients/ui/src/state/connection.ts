@@ -35,6 +35,7 @@ export interface UiState {
     readonly failure?: string;
     readonly checked?: readonly string[];
     readonly notice?: string;
+    readonly configWarnings?: readonly string[];
     readonly restarting?: PlannedRestart;
 }
 
@@ -90,13 +91,20 @@ export function reduceConnection(state: UiState, action: UiAction): UiState {
 function reduceEvent(state: UiState, event: DesktopEvent): UiState {
     switch (event.type) {
         case "phase":
-            return { ...state, phase: event.phase };
+            return {
+                ...state,
+                phase: event.phase,
+                ...(event.phase === "starting" ? { configWarnings: undefined } : {}),
+            };
         case "question":
             return { ...state, question: { id: event.id, text: event.text } };
+        case "boot_warning":
+            return { ...state, configWarnings: [...(state.configWarnings ?? []), event.detail] };
         case "ready":
             return {
                 phase: "attached",
                 ready: { pid: event.pid, buildId: event.buildId, home: event.home, attachedAt: Date.now() },
+                ...(state.configWarnings === undefined ? {} : { configWarnings: state.configWarnings }),
             };
         case "missing_cli":
             return {
@@ -145,7 +153,7 @@ export type BannerState =
         readonly detail: string;
     }
     | {
-        readonly kind: "failed" | "missing" | "disconnected" | "outdated" | "restarting";
+        readonly kind: "failed" | "missing" | "disconnected" | "outdated" | "restarting" | "config";
         readonly tone: Tone;
         readonly title: string;
         readonly detail: string;
@@ -207,6 +215,14 @@ export function bannerFor(state: UiState): BannerState | undefined {
             tone: "warning",
             title: "Connection to Vera lost",
             detail: state.failure ?? "The host stopped answering.",
+        };
+    }
+    if (state.phase === "attached" && state.configWarnings !== undefined && state.configWarnings.length > 0) {
+        return {
+            kind: "config",
+            tone: "warning",
+            title: "Some configuration was not used",
+            detail: `${state.configWarnings.join(" ")} Run vera doctor --config for details.`,
         };
     }
     return undefined;

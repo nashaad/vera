@@ -166,6 +166,60 @@ test("vera doctor --config --yes sets aside the failing entry and touches nothin
     expect(loadOptionalVeraConfig()?.model).toBe(GOOD.model);
 });
 
+test("@core explicit doctor repairs reported search indexes without losing siblings", async () => {
+    const secret = "relative-secret";
+    const path = writeConfig({
+        ...GOOD,
+        provider: "digitalocean",
+        providers: { digitalocean: {
+            protocol: "openai-chat", base_url: "https://inference.do-ai.run/v1", credential: "api_key",
+        } },
+        extensions: [{ path: "/opt/kept" }, { enabled: true }],
+        search: { skip_folders: ["~/kept", secret, "/workspace/kept", 42] },
+    });
+    const before = readFileSync(path, "utf8");
+    const readonly = capture({ interactive: false });
+    expect(await runCli(["doctor", "--config"], readonly.dependencies)).toBe(1);
+    expect(readonly.out).toContain("search.skip_folders[1]");
+    expect(readonly.out).toContain("search.skip_folders[3]");
+    expect(readonly.out).not.toContain(secret);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(backups()).toEqual([]);
+
+    const repair = capture({ interactive: false });
+    expect(await runCli(["doctor", "--config", "--yes"], repair.dependencies)).toBe(0);
+    expect(repair.out).toContain("Removed extensions[1]");
+    expect(repair.out).toContain("Removed search.skip_folders[1]");
+    expect(repair.out).toContain("Removed search.skip_folders[2]");
+    expect(repair.out).not.toContain(secret);
+    expect(repair.err).not.toContain(secret);
+    const disk = JSON.parse(readFileSync(path, "utf8"));
+    expect(disk.search.skip_folders).toEqual(["~/kept", "/workspace/kept"]);
+    expect(disk.extensions).toEqual([{ path: "/opt/kept" }]);
+    expect(backups()).toHaveLength(3);
+    expect(backups().some((name) => readFileSync(join(home, name), "utf8") === before)).toBe(true);
+});
+
+test.each([
+    ["a malformed exclusions field", { skip_folders: "relative-secret" }, "search.skip_folders", {}],
+    ["a malformed search section", "relative-secret", "search", undefined],
+])("@core explicit doctor repairs %s", async (_name, search, field, expected) => {
+    const path = writeConfig({ ...GOOD, search });
+    const before = readFileSync(path, "utf8");
+    const readonly = capture({ interactive: false });
+    expect(await runCli(["doctor", "--config"], readonly.dependencies)).toBe(1);
+    expect(readonly.out).toContain(field);
+    expect(readFileSync(path, "utf8")).toBe(before);
+
+    const repair = capture({ interactive: false });
+    expect(await runCli(["doctor", "--config", "--yes"], repair.dependencies)).toBe(0);
+    expect(repair.out).toContain(`Removed ${field}`);
+    expect(repair.out).not.toContain("relative-secret");
+    expect(JSON.parse(readFileSync(path, "utf8")).search).toEqual(expected);
+    expect(backups()).toHaveLength(1);
+    expect(readFileSync(join(home, backups()[0]!), "utf8")).toBe(before);
+});
+
 test("vera doctor --config on a healthy config only says it loads", async () => {
     writeConfig(GOOD);
     const run = capture({ interactive: false });
@@ -186,19 +240,41 @@ test("vera doctor --config without a terminal or --yes reports the failure and c
     expect(exitCode).toBe(1);
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(backups()).toEqual([]);
-    expect(run.err).toContain("extensions[1]: path is missing");
-    expect(run.err).toContain("vera doctor --config --yes");
+    expect(run.out).toContain("extensions[1]: path is missing");
+    expect(run.out).toContain("vera doctor --config --yes");
 });
 
-test("vera boot names the refused config field and the command that fixes it, and starts no host", async () => {
-    const path = writeConfig(BAD);
-    const run = capture({ interactive: false });
-
-    expect(await runCliMain(["boot"], run.dependencies)).toBe(1);
-
-    expect(run.err).toContain("extensions[1]: path is missing; it must be an absolute path");
-    expect(run.err).toContain(`Fix or remove ${path} and run Vera again.`);
-    expect(run.err).toContain(`VERA_HOME=${home} vera doctor --config --yes`);
-    expect(existsSync(join(home, "runtime", "host.json"))).toBe(false);
+test("@core doctor reports multiple invalid settings without values or writes", async () => {
+    const secret = "private-config-value";
+    const path = writeConfig({
+        ...GOOD,
+        context_limit: secret,
+        cut_short_max_age_days: secret,
+        extensions: [{ path: "/opt/valid" }, { path: secret }],
+    });
+    const before = readFileSync(path, "utf8");
+    const run = capture({ interactive: true, answers: [true] });
+    expect(await runCli(["doctor", "--config"], run.dependencies)).toBe(1);
+    expect(run.out).toContain("context_limit");
+    expect(run.out).toContain("cut_short_max_age_days");
+    expect(run.out).toContain("extensions[1]");
+    expect(run.out).not.toContain(secret);
+    expect(run.err).not.toContain(secret);
+    expect(run.questions).toEqual([]);
+    expect(readFileSync(path, "utf8")).toBe(before);
     expect(backups()).toEqual([]);
+});
+
+test("explicit provider repair removes only the entry without printing its value", async () => {
+    const secret = "private-provider-value";
+    const path = writeConfig({ ...GOOD, provider: secret });
+    const before = readFileSync(path, "utf8");
+    const run = capture({ interactive: false });
+    expect(await runCli(["doctor", "--config", "--yes"], run.dependencies)).toBe(0);
+    expect(run.out).not.toContain(secret);
+    expect(run.err).not.toContain(secret);
+    expect(backups()).toHaveLength(1);
+    expect(readFileSync(join(home, backups()[0]!), "utf8")).toBe(before);
+    expect(loadOptionalVeraConfig()?.model).toBe(GOOD.model);
+    expect(existsSync(path)).toBe(true);
 });

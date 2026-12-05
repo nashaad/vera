@@ -198,7 +198,7 @@ leaves it alone; stop it with `VERA_HOME="$H" "$P/bin/vera" host stop`.
 | --- | --- |
 | `vera` | Start daily Vera without killing existing processes. |
 | `vera doctor` | Inspect this home and clean eligible leftovers after confirmation, or with `--yes`. |
-| `vera doctor --config` | Check only `config.json`. With `--yes`, set aside what it fails on after saving a backup, without asking. |
+| `vera doctor --config` | Report `config.json` problems without changing the file. With `--yes`, set invalid entries aside after saving a backup. |
 | `vera prune` | List posted processes in this home and ask separately before stopping each. |
 | `vera host stop` | Stop this home's host after its running turns end. New turns are refused meanwhile. |
 | `vera host stop --force` | Cut the running turns and stop this home's host now. |
@@ -246,10 +246,16 @@ the check continues with these steps:
    whether to keep the fresh folder; answer no to stop that host and put the
    stash back.
 
-A fault that none of these steps can fix is reported as it is, in the box, and
-the check stops there: a `config.json` that fails to load, a home or runtime
-folder that is a file, or a home whose `runtime/host.sock` path is longer than a
-Unix socket allows. Each names its cause and the way out; see
+Invalid optional settings in Home config do not stop the host. Vera reports the
+fields, uses defaults or skips invalid entries, and keeps valid settings. If an
+invalid restriction cannot safely be omitted, it restricts the affected tools
+or commands. Startup leaves the file unchanged. See
+[config.json has invalid settings](troubleshooting.md#configjson-has-invalid-settings).
+
+A fault that none of these steps can fix is reported in the box and stops the
+check: a `config.json` that cannot be read as a config, a home or runtime folder
+that is a file, or a home whose `runtime/host.sock` path is longer than a Unix
+socket allows. Each names its cause and the way out; see
 [Vera does not start](troubleshooting.md#vera-does-not-start).
 
 Each step prints a line in a box on stderr. When every check passes, `vera`

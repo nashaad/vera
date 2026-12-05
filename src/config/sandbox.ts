@@ -6,6 +6,7 @@ export interface SandboxConfig {
     readonly enabled: boolean;
     readonly network: SandboxNetworkMode;
     readonly allowed_domains: readonly string[];
+    readonly recovery_block_commands?: true;
 }
 
 export const DEFAULT_SANDBOX_CONFIG: SandboxConfig = Object.freeze({
@@ -55,16 +56,17 @@ function parseDomainList(value: unknown): readonly string[] | undefined {
         );
     }
     const entries: string[] = [];
-    for (const entry of value) {
+    for (let index = 0; index < value.length; index += 1) {
+        const entry = value[index];
         if (typeof entry !== "string") {
             return configProblem(
-                "sandbox.allowed_domains",
-                expectedValue("an array of hosts", value),
+                `sandbox.allowed_domains[${index}]`,
+                expectedValue("a host", entry),
             );
         }
         if (entry.trim() !== entry || !isValidDomainEntry(entry)) {
             return configProblem(
-                "sandbox.allowed_domains",
+                `sandbox.allowed_domains[${index}]`,
                 keyValue("host", DOMAIN_RULE, entry),
             );
         }

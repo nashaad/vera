@@ -1,4 +1,5 @@
-import { loadOptionalVeraConfig, type VeraExtensionConfig } from "../../src/config.ts";
+import type { VeraExtensionConfig } from "../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import { PLUGIN_BROWSER_COMMAND, PLUGIN_BROWSER_EXTENSION } from "../../src/core-extensions/customize/commands.ts";
 import { hostExtensionConfigs } from "../../src/extensions/host-set.ts";
 import { readPluginExtensionSnapshot } from "../../src/extensions/plugin-parts.ts";

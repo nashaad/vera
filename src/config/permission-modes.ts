@@ -68,7 +68,7 @@ function parsePermissionMode(
     const field = `permission_modes.${name}`;
     if (!isConfigName(name)) {
         return configProblem(
-            "permission_modes",
+            `permission_modes.${name}`,
             `mode name ${JSON.stringify(name)} must use lowercase letters, digits, - and _`,
         );
     }
@@ -80,12 +80,12 @@ function parsePermissionMode(
     const rulesValue = value.rules;
     if (!isOutcome(defaultOutcome)) {
         return configProblem(
-            field,
+            `${field}.default`,
             keyValue("default", "allow, review, ask or deny", defaultOutcome),
         );
     }
     if (!Array.isArray(rulesValue)) {
-        return configProblem(field, keyValue("rules", "a list of rules", rulesValue));
+        return configProblem(`${field}.rules`, keyValue("rules", "a list of rules", rulesValue));
     }
     if (
         reviewerProfile !== undefined
@@ -93,14 +93,14 @@ function parsePermissionMode(
             || reviewerProfiles[reviewerProfile] === undefined)
     ) {
         return configProblem(
-            field,
+            `${field}.reviewer_profile`,
             keyValue("reviewer_profile", "a name in reviewer_profiles", reviewerProfile),
         );
     }
 
     const rules: PermissionRule[] = [];
     for (let index = 0; index < rulesValue.length; index += 1) {
-        const rule = parsePermissionRule(name, index, rulesValue[index]);
+        const rule = parsePermissionModeRule(name, index, rulesValue[index]);
         if (rule === undefined) {
             return undefined;
         }
@@ -110,13 +110,13 @@ function parsePermissionMode(
         || rules.some((rule) => rule.then === "review");
     if (canReview && reviewerProfile === undefined) {
         return configProblem(
-            field,
+            `${field}.reviewer_profile`,
             "can review an action, so it needs a reviewer_profile",
         );
     }
     if (!canReview && reviewerProfile !== undefined) {
         return configProblem(
-            field,
+            `${field}.reviewer_profile`,
             "has a reviewer_profile but nothing in it ends in review",
         );
     }
@@ -130,7 +130,7 @@ function parsePermissionMode(
     };
 }
 
-function parsePermissionRule(
+export function parsePermissionModeRule(
     modeName: string,
     index: number,
     value: unknown,

@@ -476,6 +476,31 @@ test("a published host is used without the full check", async () => {
     expect(rendered).toEqual([]);
 });
 
+test("@core startup warnings keep a published host on the fast path", async () => {
+    const warning: BootCheck = { label: "Config", status: "warn", detail: "host.workers: invalid setting" };
+    const { deps, calls, rendered } = harness(clean, [host(3)], { published: true });
+    const events: BootCheck[] = [];
+    expect((await bootResidentHost({
+        ...deps,
+        startupWarnings: [warning],
+        onCheck: (check) => events.push(check),
+        exclusive: async () => { throw new Error("fast path must not take the boot lock"); },
+    })).pid).toBe(3);
+    expect(calls).toEqual(["start:default"]);
+    expect(events).toEqual([warning]);
+    expect(rendered).toEqual([[warning]]);
+});
+
+test("@core a checked boot reports each startup warning once", async () => {
+    const warning: BootCheck = { label: "Config", status: "warn", detail: "host.workers: invalid setting" };
+    const { deps, rendered } = harness({ ...clean, hostAnswers: true, lock: "live" }, [host(3)]);
+    const events: BootCheck[] = [];
+    await bootResidentHost({ ...deps, full: true, startupWarnings: [warning], onCheck: (check) => events.push(check) });
+    expect(events.filter((check) => check.label === "Config")).toEqual([warning]);
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0]?.filter((check) => check.label === "Config")).toEqual([warning]);
+});
+
 test("a failed published host still checks and adopts surviving sessions", async () => {
     const { deps, calls } = harness({ ...clean, lock: "stale", orphans: 1 }, [fail], { published: true });
     const started = await bootResidentHost({

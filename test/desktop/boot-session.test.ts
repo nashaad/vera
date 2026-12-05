@@ -128,6 +128,20 @@ test("@core a declined boot reports failure and releases its child", async () =>
     }
 });
 
+test("@core desktop forwards config warnings from the boot check", () => {
+    const events: DesktopEvent[] = [];
+    const session = new BootSession("/tmp/home", (event) => events.push(event));
+    const receiver = session as unknown as { handleLine(line: string): void };
+    try {
+        receiver.handleLine(JSON.stringify({ type: "check", label: "Config", status: "warn", detail: "host.workers: expected a number" }));
+        receiver.handleLine(JSON.stringify({ type: "check", label: "Config", status: "warn", detail: 123 }));
+        receiver.handleLine(JSON.stringify({ type: "check", label: "Release", status: "ok", detail: "ok" }));
+        expect(events).toEqual([{ type: "boot_warning", detail: "host.workers: expected a number" }]);
+    } finally {
+        session.cancel();
+    }
+});
+
 const FAKE_READY = `
 import { appendFileSync } from "node:fs";
 console.log(JSON.stringify({ type: "ready", pid: 4242, socket_path: "/tmp/vera-fake.sock", build_id: "abcdef1234" }));

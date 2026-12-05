@@ -44,7 +44,7 @@ export function HostBanner({ banner, onAnswer, onReconnect }: HostBannerProps) {
                             No
                         </button>
                     </>
-                ) : banner.kind === "outdated" ? null : (
+                ) : banner.kind === "outdated" || banner.kind === "config" ? null : (
                     <>
                         <button type="button" className="button" onClick={onReconnect}>
                             {banner.kind === "disconnected" || banner.kind === "restarting" ? "Reconnect" : "Try again"}

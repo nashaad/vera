@@ -1,6 +1,6 @@
 
 import type { VeraConfig } from "../../src/config.ts";
-import { loadOptionalVeraConfig } from "../../src/config.ts";
+import { loadOptionalEffectiveVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import { admitModel } from "../../src/model/admission.ts";
 import { effectiveCatalog } from "../../src/model/catalog.ts";
 import type { ModelTurnSettings } from "../../src/engine/model-settings.ts";

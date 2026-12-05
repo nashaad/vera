@@ -10,13 +10,16 @@ import { randomUUID } from "node:crypto";
 
 import { checkVeraConfigValue, VeraConfigError } from "../config.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
+import { safeConfigField } from "./effective.ts";
+import {
+    formatConfigField as formatField,
+    locateConfigField as locate,
+    removeConfigField as removeAt,
+    type ConfigFieldSegment as Segment,
+} from "./fields.ts";
 
 // Without these Vera has nothing to run on, so a bad one is a whole-file matter.
-const REQUIRED_KEYS = new Set(["schema_version", "model", "provider"]);
-
-const MAX_PREVIEW = 80;
-
-type Segment = string | number;
+const REQUIRED_KEYS = new Set(["schema_version", "model"]);
 
 export interface ConfigSetAsidePlan {
     readonly path: string;
@@ -60,16 +63,16 @@ export function planConfigSetAside(
     }
     for (let length = located.length; length >= 1; length -= 1) {
         const segments = located.slice(0, length);
-        const field = formatField(segments);
-        if (typeof segments[length - 1] === "number" || improves(path, root, segments, field)) {
-            const removed = valueAt(root, segments);
+        const rawField = formatField(segments);
+        if (typeof segments[length - 1] === "number" || improves(path, root, segments, rawField)) {
+            const field = safeConfigField(segments, error.reason);
             return {
                 path,
                 kind: "entry",
                 field,
-                preview: preview(removed),
+                preview: "[redacted]",
                 segments,
-                question: `Set aside ${field} (${preview(removed)}) and start Vera?`
+                question: `Set aside ${field} and start Vera?`
                     + " A copy of the whole file is saved first.",
             };
         }
@@ -143,59 +146,6 @@ function improves(
     } catch (error) {
         return !(error instanceof VeraConfigError) || error.field !== field;
     }
-}
-
-function removeAt(root: unknown, segments: readonly Segment[]): void {
-    const parent = valueAt(root, segments.slice(0, -1));
-    const last = segments[segments.length - 1]!;
-    if (Array.isArray(parent) && typeof last === "number") {
-        parent.splice(last, 1);
-    } else if (isContainer(parent)) {
-        delete (parent as Record<string, unknown>)[String(last)];
-    }
-}
-
-function valueAt(root: unknown, segments: readonly Segment[]): unknown {
-    let current = root;
-    for (const segment of segments) {
-        current = (current as Record<string, unknown>)[String(segment)];
-    }
-    return current;
-}
-
-// A key can hold a dot, so a field is matched against the keys the file really has.
-function locate(root: unknown, field: string): readonly Segment[] | undefined {
-    if (field.length === 0) return [];
-    if (!isContainer(root)) return undefined;
-    if (Array.isArray(root)) {
-        const match = /^\[(\d+)\](.*)$/.exec(field);
-        if (match === null) return undefined;
-        const index = Number(match[1]);
-        if (index >= root.length) return undefined;
-        const rest = locate(root[index], match[2]!.replace(/^\./, ""));
-        return rest === undefined ? undefined : [index, ...rest];
-    }
-    const object = root as Record<string, unknown>;
-    for (const key of Object.keys(object).sort((a, b) => b.length - a.length)) {
-        if (!field.startsWith(key)) continue;
-        const rest = field.slice(key.length);
-        if (rest.length > 0 && rest[0] !== "." && rest[0] !== "[") continue;
-        const tail = locate(object[key], rest.replace(/^\./, ""));
-        if (tail !== undefined) return [key, ...tail];
-    }
-    return undefined;
-}
-
-function formatField(segments: readonly Segment[]): string {
-    return segments.reduce<string>((text, segment) =>
-        typeof segment === "number"
-            ? `${text}[${segment}]`
-            : text.length === 0 ? segment : `${text}.${segment}`, "");
-}
-
-function preview(value: unknown): string {
-    const text = JSON.stringify(value) ?? String(value);
-    return text.length > MAX_PREVIEW ? `${text.slice(0, MAX_PREVIEW - 3)}...` : text;
 }
 
 function isContainer(value: unknown): value is object {

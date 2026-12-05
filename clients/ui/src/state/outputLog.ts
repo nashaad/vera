@@ -84,6 +84,8 @@ export function describeEvent(event: DesktopEvent): OutputLine | undefined {
             };
         case "question":
             return { kind: "warning", text: `Vera asked: ${event.text}` };
+        case "boot_warning":
+            return { kind: "warning", text: event.detail };
         case "disconnected":
             return { kind: "warning", text: `Connection lost: ${event.reason}` };
         case "failed":

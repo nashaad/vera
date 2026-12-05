@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadOptionalVeraConfig, VeraConfigError } from "../../src/config.ts";
+import { loadEffectiveVeraConfig, type ConfigRecoveryDiagnostic } from "../../src/config/effective.ts";
 import {
     ensureResidentHost,
     HostStartDeadlineError,
@@ -216,6 +217,7 @@ export async function findOrStartResidentHost(
         stopHost: (record) => stopStartedHost(record),
         render: boot?.render ?? ((checks) => { process.stderr.write(renderBootBox(checks)); }),
         ...(boot?.onCheck === undefined ? {} : { onCheck: boot.onCheck }),
+        startupWarnings: configWarningChecks(),
         ...(boot?.full === true ? { full: true } : {}),
         exclusive: (run) => withBootLock(run, boot?.onWaiting),
     });
@@ -253,7 +255,7 @@ function adoptionComplete(
 }
 
 async function adoptableWorkers(): Promise<readonly WorkerRecord[] | undefined> {
-    if (loadOptionalVeraConfig()?.host?.workers === 0) return undefined;
+    if (loadEffectiveVeraConfig()?.config.host?.workers === 0) return undefined;
     const discovery = await discoverResetProcesses(realResetSystem());
     if (discovery.hostAnswer !== undefined) return undefined;
     if (discovery.unproven.length > 0) return undefined;
@@ -312,6 +314,8 @@ async function inspectHome(): Promise<BootInspection> {
 // A config the host would refuse, found before a start is tried and a repair that cannot help is offered.
 function configBlocker(): BootInspection["startBlocker"] {
     try {
+        const effective = loadEffectiveVeraConfig();
+        if (effective === undefined || !effective.setupRequired) return undefined;
         loadOptionalVeraConfig();
     } catch (error) {
         if (error instanceof VeraConfigError) return { label: "Config", error };
@@ -324,6 +328,24 @@ function configBlocker(): BootInspection["startBlocker"] {
         };
     }
     return undefined;
+}
+
+function configWarningChecks(): BootCheck[] {
+    try {
+        const effective = loadEffectiveVeraConfig();
+        if (effective === undefined || effective.setupRequired) return [];
+        return effective.diagnostics.map((diagnostic: ConfigRecoveryDiagnostic) => ({
+            label: "Config",
+            status: "warn",
+            detail: `${diagnostic.field}: ${diagnostic.detail ?? "invalid setting"}. The file was not changed.${
+                /^(?:sandbox|approval_mode|permission_)/.test(diagnostic.field)
+                    ? " Affected operations may be restricted."
+                    : ""
+            }`,
+        }));
+    } catch {
+        return [];
+    }
 }
 
 function environmentBlocker(home: string): BootInspection["startBlocker"] {
