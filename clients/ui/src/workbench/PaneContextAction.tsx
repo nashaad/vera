@@ -91,11 +91,14 @@ export function PaneContextAction({ area = "rightPane" }: { readonly area?: Cont
         }
     };
 
+    if (available.length === 0 && notice === undefined) return null;
     return (
         <div className="pane-context-control">
-            <button type="button" className="pane-context-action" disabled={busy || available.length === 0} onClick={() => void add()}>
-                Add to context
-            </button>
+            {available.length > 0 ? (
+                <button type="button" className="pane-context-action" disabled={busy} onClick={() => void add()}>
+                    Add to context
+                </button>
+            ) : null}
             {notice === undefined ? null : <div className="pane-context-notice" role="alert">{notice}</div>}
         </div>
     );

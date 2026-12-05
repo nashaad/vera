@@ -944,7 +944,8 @@ with the new choice.
 Choose `Add to context` in the right pane header to add the active tab to the
 main conversation's composer, or to New Chat when no main conversation is open.
 Your draft stays in place and nothing is sent until you send it. The button is
-disabled when the tab has no available context.
+shown only when a visible view in the active tab can provide context, and is
+disabled while it collects that context.
 
 An open file is added as a file attachment; save unsaved edits first. Browser
 adds the current URL, not the page contents. An open artifact adds its identity

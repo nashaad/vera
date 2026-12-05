@@ -73,9 +73,12 @@ try {
     await page.locator('.context-chips .chip-label:text-is("nest")').waitFor();
     await press(app, "B", [MODIFIER, "alt"]);
     const pane = page.locator('[data-location="rightPane"]');
-    await pane.locator('[data-pane-tile="core.files"]').click();
-    await pane.locator('.vera-file-tree').getByRole("treeitem", { name: /crow-report\.txt/ }).click();
-    await pane.locator('.files-code [data-line]', { hasText: "A crow report." }).waitFor();
+    const filesTile = pane.locator('[data-pane-tile="core.files"]');
+    await filesTile.waitFor();
+    check(await pane.locator("button.pane-context-action").count() === 0, "Empty pane has an Add to context button.");
+    await filesTile.click();
+    await page.locator('.vera-file-tree').getByRole("treeitem", { name: /crow-report\.txt/ }).click();
+    await page.locator('.files-code [data-line]', { hasText: "A crow report." }).waitFor();
     const add = pane.getByRole("button", { name: "Add to context" });
     await until("file context available", async () => await add.isEnabled());
     await add.click();

@@ -114,6 +114,11 @@
     border-radius: var(--vera-radius);
 }
 
+.pane-context-notice:only-child {
+    top: calc(var(--header-height) / 2 + var(--vera-space));
+    max-width: none;
+}
+
 .pane-launcher-menu {
     width: calc(var(--vera-space) * 68);
     max-height: min(calc(var(--vera-space) * 90), var(--popover-room));

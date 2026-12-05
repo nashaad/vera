@@ -146,7 +146,7 @@ try {
     await page.locator('[data-pane-option="core.chat"]').click();
     const chat = pane.locator('.chat-view[data-chat="help"]:visible');
     await chat.locator('[data-session][data-phase="attached"]').waitFor({ timeout: 45_000 });
-    await until("empty Chat has no context", async () => !(await add.isEnabled()));
+    await until("empty Chat has no context button", async () => await pane.locator("button.pane-context-action").count() === 0);
     const sideInput = chat.locator(".composer-input");
     await sideInput.fill("A side chat about the crow");
     await sideInput.press("Enter");
@@ -172,7 +172,7 @@ try {
     await page.locator("[data-pane-launcher]").click();
     await page.locator('[data-pane-option="core.subagents"]').click();
     await pane.getByText("No subagents in this session.").waitFor({ timeout: 15_000 });
-    await until("empty Subagents has no context", async () => !(await add.isEnabled()));
+    await until("empty Subagents has no context button", async () => await pane.locator("button.pane-context-action").count() === 0);
 
     await page.locator('[data-view-header="core.sessions"] .view-actions').click();
     await page.getByRole("menuitem", { name: "Move to Right Pane" }).click();
