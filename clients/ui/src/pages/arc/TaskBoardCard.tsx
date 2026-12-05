@@ -1,4 +1,5 @@
 import { AgentIcon, ChatIcon, FolderIcon, LayersIcon } from "../../components/Icons.tsx";
+import { useOptionalDrag } from "../../workbench/drag.tsx";
 import { AssignedAgent } from "./AgentPicker.tsx";
 import { arcAge } from "./ArcList.tsx";
 import { StatusMark } from "./DesktopTaskTable.tsx";
@@ -14,11 +15,15 @@ interface TaskBoardCardProps {
 }
 
 export function TaskBoardCard({ row, display, now, alwaysShowPlace, selected, onOpen }: TaskBoardCardProps) {
+    const drag = useOptionalDrag();
     const show = (key: ArcDisplaySettings["properties"][number]) => display.properties.includes(key);
     const sessions = row.sessionCount ?? (row.sessions.state === "ready" ? row.sessions.value.length : 0);
     const empty = "–";
     return <button type="button" className="arc-task-row" data-arc-task={row.id} data-status={row.status}
-        draggable={display.groupBy === "status"} onDragStart={(event) => event.dataTransfer.setData("application/x-vera-task", row.id)}
+        draggable onDragStart={(event) => {
+            drag?.start({ kind: "item", type: "arc.task", id: row.id }, event);
+            if (display.groupBy === "status") event.dataTransfer.setData("application/x-vera-task", row.id);
+        }}
         onClick={onOpen} title={row.title} aria-pressed={!!selected}>
         <span className="arc-card-header"><StatusMark status={row.status} />{show("id") && <code>{row.shortId}</code>}</span>
         <span className="arc-task-title">{row.title}</span>

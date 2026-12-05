@@ -1,4 +1,5 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
+import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
     ArtifactListResult,
@@ -327,6 +328,7 @@ export interface AnnexPage {
     readonly about?: string;
     // True when the extension gave the page its own pane.
     readonly pane?: true;
+    readonly preferredArea?: VeraPageArea;
 }
 
 export interface AnnexPagesAnswer {
@@ -382,7 +384,16 @@ export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
 
+export interface CutShortRecord {
+    readonly session_id: string;
+    readonly cause: "stop" | "update" | "crash";
+    readonly at: string;
+}
+
 export interface DesktopBridge {
+    listCutShort(): Promise<readonly CutShortRecord[]>;
+    dismissAllCutShort(): Promise<boolean>;
+    reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;

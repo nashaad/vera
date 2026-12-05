@@ -19,7 +19,7 @@ export interface RightPanePickerView {
     destroy(): void;
 }
 
-export function createRightPanePickerView(renderer: RenderContext, width: number, height: number): RightPanePickerView {
+export function createRightPanePickerView(renderer: RenderContext, width: number, height: number, notice?: string): RightPanePickerView {
     const surface = new BoxRenderable(renderer, { width, height, flexDirection: "column", backgroundColor: TUI_PANEL });
     let rows: readonly VeraClientPickerRow[] = [];
     let selected = 0;
@@ -36,6 +36,21 @@ export function createRightPanePickerView(renderer: RenderContext, width: number
         surface.height = h;
         hitRows = Array(h).fill(undefined);
         const lines: PickerLine[] = [];
+        if (notice) {
+            const max = Math.max(1, w - 2);
+            let line = "";
+            for (const word of notice.split(/\s+/)) {
+                const next = line ? `${line} ${word}` : word;
+                if (line && Bun.stringWidth(next) > max) {
+                    lines.push({ text: line, detail: true });
+                    line = word;
+                } else {
+                    line = next;
+                }
+            }
+            if (line) lines.push({ text: line, detail: true });
+            lines.push({ text: "" });
+        }
         rows.forEach((row, index) => {
             if (row.heading && (index === 0 || row.heading !== rows[index - 1]?.heading || row.group !== rows[index - 1]?.group)) {
                 if (lines.length) lines.push({ text: "" });

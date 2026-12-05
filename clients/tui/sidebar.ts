@@ -40,9 +40,12 @@ export interface TuiSidebarTab {
 export interface TuiSidebarOptions {
     readonly renderer: CliRenderer;
     readonly transcript: Renderable;
+    readonly homeSurface?: Renderable;
     readonly onSelectTab?: (id: string) => void;
     readonly onCloseTab?: (id: string) => void;
     readonly onAddTab?: () => void;
+    readonly onBack?: () => void;
+    readonly onHide?: () => void;
     readonly onPanelClick?: () => void;
     readonly onPanelRelease?: () => void;
     readonly onComposerFocus?: () => void;
@@ -235,6 +238,8 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
         onSelect: (id) => options.onSelectTab?.(id),
         onClose: (id) => options.onCloseTab?.(id),
         onAdd: () => options.onAddTab?.(),
+        onBack: () => options.onBack?.(),
+        onHide: () => options.onHide?.(),
     });
     sidebarColumn.add(sidebarFocusRail);
     sidebarColumn.add(tabStrip.box);
@@ -306,6 +311,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     mainColumn.add(mainFocusRail);
     mainColumn.add(mainHeader);
     mainColumn.add(options.transcript);
+    if (options.homeSurface) mainColumn.add(options.homeSurface);
     body.add(mainColumn);
     body.add(divider);
     body.add(sidebarColumn);

@@ -10,12 +10,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+    bundledSkillDirectory,
     findDisabledSkillByPath,
     findSkill,
     findSkillByPath,
     loadSkillCatalog,
     projectSkillDirectory,
 } from "../../src/skills/catalog.ts";
+import { invocationRefusal } from "../../src/skills/invocation-gate.ts";
 import { SKILL_FILENAME } from "../../src/skills/package.ts";
 
 test("catalog discovery reads immediate user and project skill packages", async () => {
@@ -100,13 +102,28 @@ test("bundled skills include guidance and explicit authoring", async () => {
     const catalog = await loadSkillCatalog({
         projectRoot: join(root, "project"),
         userDirectory: join(root, "user"),
+        disabledSkills: [],
+        extensionRoots: [],
+        pluginRoots: [],
     });
 
+    expect(catalog.warnings).toEqual([]);
     expect(catalog.skills.map((skill) => skill.metadata.name)).toEqual([
+        "arc",
         "create-agent",
         "create-skill",
         "vera-help",
     ]);
+    const arc = findSkill(catalog, "arc");
+    expect(arc?.scope).toBe("system");
+    expect(arc?.directory).toBe(join(bundledSkillDirectory(), "arc"));
+    expect(arc?.metadata.disableModelInvocation).toBe(false);
+    if (arc === undefined) throw new Error("Missing arc skill");
+    expect(invocationRefusal(arc.metadata, false)).toBeUndefined();
+    expect(invocationRefusal(arc.metadata, true)).toBeUndefined();
+    expect(arc.instructions).toContain("vera arc task list --q TEXT");
+    expect(arc.instructions).toContain("vera arc task show REF");
+    expect(arc.instructions).toContain("vera arc task comment list REF");
 });
 
 test("copyable example skills are valid opt-in packages", async () => {
@@ -198,6 +215,7 @@ test("a lone star disables every skill including bundled ones", async () => {
 
     expect(catalog.skills).toEqual([]);
     expect(catalog.disabledSkills.map((skill) => skill.metadata.name)).toEqual([
+        "arc",
         "create-agent",
         "create-skill",
         "vera-help",
@@ -224,6 +242,7 @@ test("a project's disabled_skills adds to the home list and covers every source"
     });
 
     expect(catalog.skills.map((skill) => skill.metadata.name)).toEqual([
+        "arc",
         "create-agent",
         "create-skill",
         "plunder",

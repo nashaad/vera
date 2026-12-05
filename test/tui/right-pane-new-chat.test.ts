@@ -9,6 +9,7 @@ function client(agentId: string) {
     const calls = { detach: 0, close: 0 };
     const value: IdentifiedTuiAgentClient = {
         agentId,
+        supportsHostCapability() { return true; },
         async send() {},
         receive: () => new Promise(() => {}),
         async detach() { calls.detach++; },
@@ -33,12 +34,14 @@ function fixture(branchAgent: NonNullable<TuiRuntime["dependencies"]["branchAgen
     return { rt, hooks, hostedSidebar };
 }
 
-test("fresh side chat branches primary durably with inherited defaults", async () => {
+test("fresh sidebar chat branches the primary readonly with hidden context", async () => {
     const next = client("crow");
     const args: unknown[][] = [];
     const { rt, hooks, hostedSidebar } = fixture(async (...values) => { args.push(values); return next.value; });
     expect(await newRightPaneChat(rt, hooks)).toEqual({ outcome: "opened", agentId: "crow" });
-    expect(args).toEqual([["primary", undefined, "durable"]]);
+    expect(args).toHaveLength(1);
+    expect(args[0]).toMatchObject(["primary", "readonly", "durable", [expect.objectContaining({ role: "user", internal: true, compactionBarrier: true })], true]);
+    expect(hostedSidebar.attachments[0]).toMatchObject({ owner: "vera.btw", mention: "sidekick", initialApprovalMode: "readonly", modeLabel: "btw" });
     expect(hostedSidebar.attachments.map((item) => item.pane.client)).toEqual([next.value]);
     expect(rt.rightPane.selectedId).toBe("chat:crow");
 });

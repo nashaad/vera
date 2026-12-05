@@ -36,7 +36,7 @@ test("@core router uses one snapshot and revalidates guarded moves", async () =>
         const ref = useRef(state);
         const propose = (action: WorkbenchAction) => reduceWorkbench(ref.current, action, registry);
         dispatch = (action) => { ref.current = propose(action); setState(ref.current); };
-        return <RouterProvider commands={commands} layoutDispatch={(action) => dispatch({ type: "layout", action })}
+        return <RouterProvider commands={commands}
             loaded workbench={state} restoredSessionId={undefined} dispatchWorkbench={dispatch}
             getWorkbench={() => ref.current} proposeWorkbench={propose}><Observe /></RouterProvider>;
     }
@@ -46,42 +46,45 @@ test("@core router uses one snapshot and revalidates guarded moves", async () =>
     const root = createRoot(container as unknown as HTMLElement);
     let discarded = 0;
     let dirty = true;
-    const unregister = registerArcDraft({ isDirty: () => dirty, isSaving: () => false, discard: () => { discarded += 1; dirty = false; } });
+    const unregister = registerArcDraft({ tab: start.layout.panes.center.active, isDirty: () => dirty, isSaving: () => false, discard: () => { discarded += 1; dirty = false; } });
     try {
         await act(async () => root.render(<Harness />));
         expect(router!.commands).toBe(commands);
         expect(router!.workbench).toBe(start);
-        const move = { type: "moveContent", from: "rightPane", tab: "chat", route: { kind: "session", agentId: "crow", title: "Crow" }, expectedRoute: { kind: "arcTask", taskId: "crow" } } as const;
+        const move = { type: "moveContent", from: "rightPane", tab: "chat", route: { kind: "session", agentId: "crow", title: "Crow" }, expectedCenter: start.layout.panes.center.active, expectedRoute: { kind: "arcTask", taskId: "crow" } } as const;
         expect(router!.canMoveContent(move)).toBe(true);
-        await act(async () => router!.moveContent(move));
-        expect(router!.workbench).toBe(start);
-        await act(async () => dispatch({ type: "layout", action: { type: "closeTab", tab: "chat" } }));
-        const button = Array.from(window.document.querySelectorAll("button")).find((entry) => entry.textContent?.includes("Discard"));
-        expect(button).toBeDefined();
-        await act(async () => button!.click());
-        expect(discarded).toBe(0);
-        expect(router!.route).toEqual({ kind: "arcTask", taskId: "crow" });
-        expect(router!.canMoveContent(move)).toBe(false);
-
         await act(async () => router!.navigate({ kind: "arcTasks" }));
-        expect(router!.route).toEqual({ kind: "arcTask", taskId: "crow" });
+        expect(discarded).toBe(0);
+        expect(router!.workbench.layout.panes.center.tabs.some((tab) => tab.id === start.layout.panes.center.active)).toBe(true);
+        await act(async () => router!.dispatchLayout({ type: "activateTab", tab: start.layout.panes.center.active! }));
+        await act(async () => router!.dispatchLayout({ type: "closeTab", tab: start.layout.panes.center.active! }));
         const keep = Array.from(window.document.querySelectorAll("button")).find((entry) => entry.textContent === "Keep editing");
         expect(keep).toBeDefined();
         await act(async () => keep!.click());
         expect(discarded).toBe(0);
-        expect(router!.route).toEqual({ kind: "arcTask", taskId: "crow" });
+        await act(async () => router!.dispatchLayout({ type: "closeTab", tab: start.layout.panes.center.active! }));
+        expect(router!.workbench.layout.panes.center.tabs.some((tab) => tab.id === start.layout.panes.center.active)).toBe(true);
+        await act(async () => dispatch({ type: "layout", action: { type: "closeTab", tab: start.layout.panes.center.active! } }));
+        const button = Array.from(window.document.querySelectorAll("button")).find((entry) => entry.textContent?.includes("Discard"));
+        expect(button).toBeDefined();
+        await act(async () => button!.click());
+        expect(discarded).toBe(0);
+        expect(router!.canMoveContent(move)).toBe(false);
+        expect(router!.workbench.layout.panes.center.tabs.some((tab) => tab.id === start.layout.panes.center.active)).toBe(false);
 
-        await act(async () => dispatch({ type: "layout", action: { type: "openTab", container: "core.chat", tab: "chat" } }));
-        await act(async () => router!.moveContent(move));
-        const confirm = Array.from(window.document.querySelectorAll("button")).find((entry) => entry.textContent === "Discard changes");
-        expect(confirm).toBeDefined();
-        await act(async () => confirm!.click());
-        expect(discarded).toBe(1);
-        expect(router!.route).toEqual(move.route);
-        expect(router!.workbench.layout.center?.id).toBe("chat");
-        expect(router!.workbench.layout.tabs).toEqual([]);
-        await act(async () => router!.navigate({ kind: "arcTasks" }));
-        expect(router!.route).toEqual({ kind: "arcTasks" });
+        await act(async () => router!.navigate({ kind: "arcTask", taskId: "crow" }));
+        const task = router!.workbench.layout.panes.center.active!;
+        const release = registerArcDraft({ tab: task, isDirty: () => dirty, isSaving: () => false, discard: () => { discarded += 1; dirty = false; } });
+        try {
+            await act(async () => router!.dispatchLayout({ type: "closeTab", tab: task }));
+            const confirm = Array.from(window.document.querySelectorAll("button")).find((entry) => entry.textContent === "Discard changes");
+            expect(confirm).toBeDefined();
+            await act(async () => confirm!.click());
+            expect(discarded).toBe(1);
+            expect(router!.workbench.layout.panes.center.tabs.some((tab) => tab.id === task)).toBe(false);
+        } finally {
+            release();
+        }
     } finally {
         unregister();
         await act(async () => root.unmount());

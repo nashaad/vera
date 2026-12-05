@@ -13,9 +13,9 @@ export function ChatCommands({ commands }: { readonly commands: CommandRegistry 
     latest.current = workbench;
 
     useEffect(() => registerChatCommands(commands, {
-        help: () => {
+        help: (area) => {
             const bridge = window.veraDesktop as DesktopBridge | undefined;
-            if (bridge !== undefined) void startHelpChat(bridge, () => latest.current);
+            if (bridge !== undefined) void startHelpChat(bridge, () => latest.current, area);
         },
     }), [commands]);
     return null;

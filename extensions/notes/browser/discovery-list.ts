@@ -2,6 +2,7 @@ import { button, marked, text } from "./discovery-dom.ts";
 import { attachRowMenu } from "./row-menu.ts";
 import type { ContextMenuItem } from "./context-menu.ts";
 import { PAGE_SIZE, type Row } from "./discovery-types.ts";
+import { attachNoteDrag, type NoteDragDesktop } from "./note-drag.ts";
 
 export interface ResultListEvents {
     open(row: Row, newTab?: boolean): void;
@@ -27,7 +28,7 @@ export class ResultList {
     private readonly count = document.createElement("span");
     private focusKey: string | undefined;
 
-    constructor(private readonly host: HTMLElement, private readonly events: ResultListEvents) {
+    constructor(private readonly host: HTMLElement, private readonly events: ResultListEvents, private readonly desktop: NoteDragDesktop) {
         this.element.className = "notes-list";
         this.element.append(text("p", "Loading notes...", "notes-empty notes-loading"));
         this.paging.className = "notes-paging";
@@ -107,6 +108,7 @@ export class ResultList {
     private row(row: Row, view: ListView): HTMLElement {
         const node = document.createElement("div");
         node.className = "notes-row";
+        if (row.kind === "note") attachNoteDrag(node, row.id, this.desktop);
         node.setAttribute("role", "button");
         node.dataset.key = row.id;
         node.dataset.kind = row.kind;

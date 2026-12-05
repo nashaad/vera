@@ -52,11 +52,11 @@ afterEach(() => {
 });
 
 // A layout that re-resolves after every action, the way the window's controller does.
-function harness(kinds = pageKinds(ANNEX.pages)) {
+function harness(kinds = pageKinds(ANNEX.pages), initial: LayoutState = defaultLayout()) {
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
     for (const kind of kinds) registerPaneKind(contributions, kind);
-    let state: LayoutState = defaultLayout();
+    let state: LayoutState = initial;
     const host: PageHost & { layout: ResolvedLayout; state(): LayoutState; contributions: ContributionRegistry } = {
         layout: resolveLayout(state, contributions.snapshot()),
         dispatch: (action: LayoutAction) => {
@@ -70,6 +70,10 @@ function harness(kinds = pageKinds(ANNEX.pages)) {
 }
 
 const tabsOf = (host: PageHost, kind: string) => host.layout.locations.rightPane.tabs.filter((tab) => tab.container.id === kind);
+
+function fillCenter(host: PageHost): void {
+    while (host.layout.paneTotals.center < MAX_TABS) host.dispatch({ type: "openTab", area: "center", container: CORE_CONTAINERS.files });
+}
 
 test("@core built-in pages and extension pages with panes become separate page kinds", () => {
     const kinds = pageKinds(ANNEX.pages);
@@ -155,6 +159,7 @@ test("page requests reuse the same dedicated or generic page across queries, eve
             expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=${index}`);
         }
         while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+        fillCenter(host);
         expect(openListedPage(host, page, `${page.path}?note=full`)).toBe(true);
         expect(tabsOf(host, kind)).toHaveLength(1);
         expect(pageTabs.get(tab!.id)).toBe(`${page.path}?note=full`);
@@ -168,13 +173,36 @@ test("@core a page the center shows is not opened again in the right pane", () =
     for (const page of [NEST, PLAIN]) {
         pageTabs.reset();
         const host = Object.assign(harness(), { centerPage: `${page.path}?note=one` });
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page" });
+        pageTabs.show("page", host.centerPage);
         const before = host.layout.tabTotal;
         expect(openPageTab(host, page, `${page.path}?note=one`)).toBe("shown");
         expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
         openAnnexPath(host, page, page.path);
         expect(host.layout.tabTotal).toBe(before);
         expect(openListedPage(host, page, `${page.path}?note=two`)).toBe(true);
-        expect(host.layout.tabTotal).toBe(before + 1);
+        expect(host.layout.tabTotal).toBe(before);
+        expect(pageTabs.get("page")).toBe(`${page.path}?note=two`);
+    }
+});
+
+test("a stale center page route does not hide a page request behind Browser", () => {
+    for (const page of [NEST, PLAIN]) {
+        for (const action of ["listed", "link"] as const) {
+            pageTabs.reset();
+            const path = `${page.path}?note=one`;
+            const host = Object.assign(harness(), { centerPage: path });
+            const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+            host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page" });
+            pageTabs.show("page", path);
+            host.dispatch({ type: "openTab", area: "center", container: CORE_CONTAINERS.browser, tab: "browser" });
+            expect(host.layout.panes.center.activeTab?.id).toBe("browser");
+            if (action === "listed") expect(openListedPage(host, page, path)).toBe(true);
+            else openAnnexPath(host, page, path);
+            expect(host.layout.panes.center.activeTab?.id).toBe("page");
+            expect(host.layout.panes.center.tabs).toHaveLength(2);
+        }
     }
 });
 
@@ -197,23 +225,36 @@ test("a page request never navigates its caller's tab", () => {
     }
 });
 
-test("a full pane refuses a request whose only matching page tab is its caller", () => {
+test("full panes refuse a request whose only matching page tab is its caller", () => {
     const host = harness();
     const firstPath = `${PLAIN.path}?note=first`;
     openAnnexPath(host, PLAIN, firstPath);
     const caller = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    fillCenter(host);
     expect(openListedPage(host, PLAIN, `${PLAIN.path}?note=second`, caller.id)).toBe(false);
     expect(pageTabs.get(caller.id)).toBe(firstPath);
 });
 
-test("at its tab limit a page opens on the pane's last tab instead of adding one", () => {
+test("at its shared tab limit a page leaves existing tabs unchanged", () => {
     const host = harness();
     for (let index = 0; index < PAGE_TAB_LIMIT; index++) openPageTab(host, NEST, `${NEST.path}?id=${index}`);
-    expect(openPageTab(host, NEST, `${NEST.path}?id=new`)).toBe("shown");
+    expect(openPageTab(host, NEST, `${NEST.path}?id=new`)).toBe("full");
     const tabs = tabsOf(host, NEST_KIND);
     expect(tabs).toHaveLength(PAGE_TAB_LIMIT);
-    expect(pageTabs.get(tabs.at(-1)!.id)).toBe(`${NEST.path}?id=new`);
+    expect(pageTabs.get(tabs.at(-1)!.id)).toBe(`${NEST.path}?id=${PAGE_TAB_LIMIT - 1}`);
+});
+
+test("opening a page does not reuse its dedicated item tab", () => {
+    const initial = { ...defaultLayout(), panes: {
+        center: { tabs: [{ id: "item", container: NEST_KIND, item: { type: "notes.note", id: "one" } }], active: "item" },
+        rightPane: { tabs: [] },
+    } };
+    const host = Object.assign(harness(pageKinds(ANNEX.pages), initial), { centerPage: NEST.path });
+    expect(openPageTab(host, NEST, NEST.path)).toBe("opened");
+    expect(host.layout.panes.center.tabs[0]?.item).toEqual({ type: "notes.note", id: "one" });
+    expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
+    expect(pageTabs.get(tabsOf(host, NEST_KIND)[0]!.id)).toBe(NEST.path);
 });
 
 test("@core app pages open in their own kinds and non-pane pages open in generic tabs", () => {
@@ -250,7 +291,7 @@ test("@core annex addresses route by their resolved path, including unknown path
     expect(openAnnexAddress(host, ANNEX, "https://example.com/path")).toBe(false);
 });
 
-test("@core typed annex addresses reuse a generic tab when the right pane is full", () => {
+test("@core typed annex addresses reuse a matching generic tab when both panes are full", () => {
     const opened: string[] = [];
     Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
     const host = harness();
@@ -260,6 +301,7 @@ test("@core typed annex addresses reuse a generic tab when the right pane is ful
     const first = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     expect(pageTabs.get(first.id)).toBe(path);
     for (let index = 1; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    fillCenter(host);
 
     expect(openAnnexAddress(host, ANNEX, address)).toBe(true);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first.id);
@@ -331,9 +373,10 @@ test("a link shows a notice when the generic page kind is unavailable", () => {
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull(PLAIN.label));
 });
 
-test("a page that cannot open because the right pane is full says so in a toast", () => {
+test("a page that cannot open because both panes are full says so in a toast", () => {
     const host = harness();
     for (let index = 0; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    fillCenter(host);
     expect(host.layout.tabTotal).toBe(MAX_TABS);
     openAnnexPath(host, NEST, NEST.path);
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull("Nests"));
@@ -388,7 +431,6 @@ function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof
     return renderToStaticMarkup(
         createElement(RouterProvider, {
             commands: new CommandRegistry(),
-            layoutDispatch: () => {},
             loaded: true,
             workbench: initialWorkbenchState(),
             restoredSessionId: undefined,
@@ -581,7 +623,7 @@ test("@core a page tab is saved with the layout", () => {
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     noticePage(host, noticeTarget(LINK, ANNEX)!);
     const saved = forSave(host.state(), (container) => host.contributions.keepsTabsOut(container));
-    expect(saved.tabs.map((tab) => tab.container)).toEqual([CORE_CONTAINERS.files, NEST_KIND]);
+    expect(saved.panes.rightPane.tabs.map((tab) => tab.container)).toEqual([CORE_CONTAINERS.files, NEST_KIND]);
 
     const restored = parseLayout(JSON.parse(JSON.stringify(saved)))!;
     const withKind = new ContributionRegistry();
@@ -593,7 +635,7 @@ test("@core a page tab is saved with the layout", () => {
     const without = new ContributionRegistry();
     registerCoreContributions(without);
     expect(resolveLayout(restored, without.snapshot()).locations.rightPane.tabs.map((tab) => tab.container.id)).toEqual([CORE_CONTAINERS.files]);
-    expect(restored.tabs).toHaveLength(2);
+    expect(restored.panes.rightPane.tabs).toHaveLength(2);
 });
 
 test("a tab added in the background leaves the recent order and the active tab alone", () => {
@@ -602,11 +644,11 @@ test("a tab added in the background leaves the recent order and the active tab a
     const before = host.state();
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.plan, tab: "tab.back", background: true });
     const after = host.state();
-    expect(after.tabs.map((tab) => tab.id)).toEqual([...before.tabs.map((tab) => tab.id), "tab.back"]);
+    expect(after.panes.rightPane.tabs.map((tab) => tab.id)).toEqual([...before.panes.rightPane.tabs.map((tab) => tab.id), "tab.back"]);
     expect(after.recentTabs).toEqual(before.recentTabs);
-    expect(after.locations.rightPane.active).toBe(before.locations.rightPane.active);
+    expect(after.panes.rightPane.active).toBe(before.panes.rightPane.active);
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.plan, tab: "tab.back", background: true });
-    expect(host.state().tabs).toHaveLength(after.tabs.length);
+    expect(host.state().panes.rightPane.tabs).toHaveLength(after.panes.rightPane.tabs.length);
 });
 
 test("the change marks are kept per window and clear by kind", () => {
@@ -663,11 +705,12 @@ test("@core generic tabs retain their individual paths and reuse only the same p
     expect(tabsOf(host, CORE_CONTAINERS.browser)).toHaveLength(0);
 });
 
-test("@core a full pane reuses an existing generic page but does not replace it for another path", () => {
+test("@core full panes reuse an existing generic page but do not replace it for another path", () => {
     const host = harness();
     openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
     const first = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     for (let index = 1; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
+    fillCenter(host);
     openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first.id);
     openAnnexPath(host, PLAIN, `${PLAIN.path}?item=two`);
@@ -684,17 +727,21 @@ test("a generic frame loads an unlisted path and preserves its query and fragmen
     expect(withLinks(ANNEX, createElement(PageFrame, { path: "/unknown" }))).toContain("Not found");
 });
 
-test("the generic kind is not an addable or movable pane", () => {
+test("generic page tabs move between content panes but not locations", () => {
     const host = harness();
     openAnnexPath(host, PLAIN, PLAIN.path);
     const tab = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     expect(switcherMenu(host.layout, "rightPane").some((entry) => entry.kind === "item" && entry.label === "Page")).toBe(false);
-    expect(tabMenu(host.layout, tab.id, PLAIN.label)).toMatchObject([{ kind: "item", label: "Close Plain" }]);
+    expect(tabMenu(host.layout, tab.id, PLAIN.label, true)).toMatchObject([
+        { kind: "item", label: "Move to center", disabled: false },
+        { kind: "separator" },
+        { kind: "item", label: "Close Plain" },
+    ]);
     expect(viewMenu(host.layout, GENERIC_PAGE_KIND)).toEqual([]);
     expect(viewMenu(host.layout, CORE_CONTAINERS.files).some((entry) => entry.kind === "item" && entry.label === "Move to Page (Right Pane)")).toBe(false);
-    expect(canDropInLocation({ kind: "tab", id: tab.id, container: GENERIC_PAGE_KIND }, "sidebar")).toBe(false);
-    expect(canDropInLocation({ kind: "tab", id: tab.id, container: GENERIC_PAGE_KIND }, "panel")).toBe(false);
-    expect(canDropInLocation({ kind: "tab", id: tab.id, container: GENERIC_PAGE_KIND }, "rightPane")).toBe(true);
+    expect(canDropInLocation({ kind: "item", type: "pane.tab", id: tab.id }, "sidebar")).toBe(false);
+    expect(canDropInLocation({ kind: "item", type: "pane.tab", id: tab.id }, "panel")).toBe(false);
+    expect(canDropInLocation({ kind: "item", type: "pane.tab", id: tab.id }, "rightPane")).toBe(false);
 });
 
 test("@core generic tabs are omitted from a real saved layout while dedicated tabs survive", () => {
@@ -708,7 +755,7 @@ test("@core generic tabs are omitted from a real saved layout while dedicated ta
         expect(store.save(saved)).toBe(true);
         const loaded = store.load();
         expect(loaded).toEqual(saved);
-        expect(loaded?.tabs.map((tab) => tab.container)).toEqual([NEST_KIND]);
+        expect(loaded?.panes.rightPane.tabs.map((tab) => tab.container)).toEqual([NEST_KIND]);
         const restored = resolveLayout(loaded!, host.contributions.snapshot());
         expect(restored.locations.rightPane.activeTab?.container.id).toBe(NEST_KIND);
         expect(restored.locations.rightPane.tabs.some((tab) => tab.container.id === GENERIC_PAGE_KIND)).toBe(false);

@@ -1,5 +1,5 @@
 import { TuiRightPaneState } from "./right-pane-state.ts";
-import { clearRightPane, closeRightPanePicker, closeRightPaneTab, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab } from "./main/right-pane.ts";
+import { clearRightPane, closeRightPanePicker, closeRightPaneTab, hideRightPane, openRightPanePicker, renderRightPaneTabs, resizeRightPanePicker, selectRightPaneTab, updateRightPaneChatTitle } from "./main/right-pane.ts";
 import { scheduleRightPaneImageResize } from "./main/right-pane-image.ts";
 import { listProvidersThroughHost, loginProviderThroughHost, saveKnownProviderKeyThroughHost, saveProviderThroughHost } from "../../src/host/provider-sign-in-client.ts";
 import { openUrl } from "../../src/url-opener.ts";
@@ -1269,6 +1269,7 @@ export async function startTui(
     rt.rightPane = new TuiRightPaneState();
     rt.rightPaneDocumentNode = undefined;
     rt.hostedSidebar = new TuiHostedSidebarAgent({
+        onTitle: (client, title) => updateRightPaneChatTitle(rt, client, title),
         onShow: (source, target, confirm) => { handleSidebarFileTarget(rt, source, target, confirm); },
         onUpdate(update, current) {
             if (isRetainingQueueRecall(rt, current.client)) {
@@ -1276,7 +1277,7 @@ export async function startTui(
                 return;
             }
             handleSidebarAgentUpdate(rt, update, current);
-            if (rt.rightPane.selected?.kind !== "chat" || rt.rightPane.selected.agentId !== current.agentId) {
+            if (!rt.sidebar.isShown() || rt.rightPane.selected?.kind !== "chat" || rt.rightPane.selected.agentId !== current.agentId) {
                 if (update.type === "ui_request" || update.type === "ui_request_closed") renderRightPaneTabs(rt);
                 return;
             }
@@ -1482,9 +1483,17 @@ export async function startTui(
             },
             agents: createTuiClientExtensionAgentsAdapter({
                 primary: () => rt.client,
-                sidebar: () => rt.hostedSidebar.pane,
-                sidebarMention: () => rt.hostedSidebar.mention,
-                attachments: () => rt.rightPane.tabs.flatMap((tab) => tab.kind === "chat" ? [tab] : []),
+                sidebar: () => rt.sidebar?.isShown() === true && rt.rightPane.selected?.kind === "chat"
+                    && rt.rightPane.selected.agentId === rt.hostedSidebar.pane?.agentId
+                    ? rt.hostedSidebar.pane : undefined,
+                sidebarMention: () => rt.sidebar?.isShown() === true && rt.rightPane.selected?.kind === "chat"
+                    && rt.rightPane.selected.agentId === rt.hostedSidebar.pane?.agentId
+                    ? rt.hostedSidebar.mention : undefined,
+                attachments: () => rt.hostedSidebar.attachments.map((attachment) => ({
+                    owner: attachment.owner,
+                    agentId: attachment.pane.agentId,
+                    mention: attachment.mention,
+                })),
                 createAgent: rt.dependencies.createAgent,
                 branchAgent: rt.dependencies.branchAgent,
             syncAgentContext: rt.dependencies.syncAgentContext,
@@ -2358,6 +2367,7 @@ export async function startTui(
     rt.sidebar = createTuiSidebar({
         renderer: rt.renderer,
         transcript: rt.upper,
+        homeSurface: rt.homeView.surface,
         theme: sidebarTheme(rt),
         syntaxStyle: rt.markdownStyle,
         ...(rt.sidebarWidth === undefined ? {} : { initialWidth: rt.sidebarWidth }),
@@ -2371,6 +2381,8 @@ export async function startTui(
         onSelectTab: (id) => selectRightPaneTab(rt, id),
         onCloseTab: (id) => closeRightPaneTab(rt, id),
         onAddTab: () => { void openRightPanePicker(rt); },
+        onBack: () => hideRightPane(rt),
+        onHide: () => hideRightPane(rt),
         onComposerFocus: () => {
             setSidebarFocused(rt, true);
             rt.composer.focus();
@@ -2414,6 +2426,8 @@ export async function startTui(
         },
         onLayoutChanged: () => {
             resizeRightPanePicker(rt);
+            rt.statusBand.visible = !(rt.sidebar.isShown() && rt.sidebar.layout() === "sidebar")
+                && !rt.approvalView.box.visible && !rt.questionView.box.visible;
             const splitWidth = rt.sidebar.layout() === "split" ? rt.sidebar.width() : 0;
             if (rt.clientSurfaceReady && previousSplitWidth !== splitWidth) {
                 previousSplitWidth = splitWidth;
@@ -2773,7 +2787,6 @@ export async function startTui(
     rt.app.add(rt.heldAddressText);
     rt.app.add(rt.dialCard);
     rt.app.add(rt.keysCardView.box);
-    rt.app.add(rt.homeView.surface);
     rt.app.add(rt.onboardingWizardView.surface);
     rt.app.add(rt.agentNoticeText);
     rt.app.add(rt.resumeOverlay.surface);

@@ -18,9 +18,7 @@ if (metadata.width !== 3 || metadata.height !== 2 || metadata.mediaType !== "ima
     throw new Error("installed Sharp native smoke returned invalid image data");
 }
 
-const openTuiUrl = pathToFileURL(
-    join(root, "node_modules", "@opentui", "core", "testing.bun.js"),
-).href;
+const openTuiUrl = pathToFileURL(Bun.resolveSync("@opentui/core/testing", root)).href;
 const { createTestRenderer } = await import(openTuiUrl);
 const setup = await createTestRenderer({ width: 20, height: 4 });
 setup.renderer.destroy();

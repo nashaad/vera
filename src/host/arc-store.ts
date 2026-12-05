@@ -30,24 +30,20 @@ function sameFile(left: FileIdentity | undefined, right: FileIdentity | undefine
     return left !== undefined && right !== undefined && left.device === right.device && left.inode === right.inode;
 }
 
-function wrapHostStore(path: string, identity: ArcDefaults, store: ArcStore, before: FileIdentity | undefined, recreatedAt: string | null = null, recreatedThisRun = false): HostArcDatabase {
+function wrapHostStore(path: string, store: ArcStore, before: FileIdentity | undefined, recreatedAt: string | null = null, recreatedThisRun = false): HostArcDatabase {
     const current = fileIdentity(path);
     if (current === undefined || (before !== undefined && !sameFile(before, current))) {
         store.close();
         throw new Error("Arc store file changed while opening");
     }
-    let place = identity.place;
     return {
-        account: identity.account,
-        get place() { return place; },
+        get account() { return store.identity().account; },
+        get place() { return store.identity().place; },
         path,
         recreatedAt,
         recreatedThisRun,
         store,
-        setPlace(name) {
-            store.setPlace(name);
-            place = name;
-        },
+        setPlace(name) { store.setPlace(name); },
         close() { store.close(); },
     };
 }
@@ -63,7 +59,7 @@ export async function openHostArcStore(
         const saved = readArcStoreIdentity(path);
         const identity = saved ?? await readDefaults();
         const store = openArcStore({ path, ...identity });
-        return wrapHostStore(path, identity, store, before);
+        return wrapHostStore(path, store, before);
     }
     const home = dirname(dirname(path));
     let record: ReturnType<typeof readArcStoreRecord> = null;
@@ -86,7 +82,7 @@ export async function openHostArcStore(
     const store = openArcStore({ path, ...identity });
     const recreatedThisRun = before === undefined && record !== null;
     const recreatedAt = recreatedThisRun ? new Date().toISOString() : record?.recreatedAt ?? null;
-    const handle = wrapHostStore(path, identity, store, before, recreatedAt, recreatedThisRun);
+    const handle = wrapHostStore(path, store, before, recreatedAt, recreatedThisRun);
     if (recordReadable && (record === null || recreatedThisRun)) {
         try {
             writeArcStoreRecord(home, { recreatedAt });

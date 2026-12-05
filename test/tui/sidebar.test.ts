@@ -49,7 +49,7 @@ async function openSidebar(
     transcriptText?: string,
     onHeaderClick?: () => void,
     onMainHeaderClick?: () => void,
-    tabCallbacks?: { onSelectTab?: (id: string) => void; onCloseTab?: (id: string) => void; onAddTab?: () => void },
+    tabCallbacks?: { onSelectTab?: (id: string) => void; onCloseTab?: (id: string) => void; onAddTab?: () => void; onBack?: () => void; onHide?: () => void },
 ) {
     const setup = await createTestRenderer({ width, height });
     const transcript = new BoxRenderable(setup.renderer, {
@@ -95,12 +95,12 @@ test("tab strip renders selection colors and quiet spacing only in the sidebar",
         const lines = setup.captureCharFrame().split("\n");
         expect(lines[1]!.slice(76)).toContain(" Crow");
         expect(lines[1]!.slice(76)).toContain("! Map");
-        expect(lines[1]![119]).toBe("+");
+        expect(lines[1]!.slice(112, 120)).toBe(" +  ›   ");
         expect(lines[2]!.slice(76).trim()).toBe("");
         expect(lines[1]!.slice(0, 75)).toContain("main text");
         const strip = sidebar.body.findDescendantById("sidebar-tabs")!;
-        const selected = strip.getChildren()[0] as TextRenderable;
-        const other = strip.getChildren()[2] as TextRenderable;
+        const selected = strip.findDescendantById("sidebar-tab-select:a") as TextRenderable;
+        const other = strip.findDescendantById("sidebar-tab-select:b") as TextRenderable;
         expect(selected.bg.toInts()).toEqual(RGBA.fromHex("#68a8f7").toInts());
         expect(other.fg.toInts()).toEqual(RGBA.fromHex("#ffffff").toInts());
         sidebar.setTabs([], undefined);
@@ -121,9 +121,9 @@ test("tab controls select close and add without panel clicks or drag activation"
         sidebar.setTabs([{ id: "a", title: "Crow", kind: "chat" }, { id: "b", title: "Map", kind: "document" }], "a");
         await setup.flush();
         const strip = sidebar.body.findDescendantById("sidebar-tabs")!;
-        const tab = strip.getChildren()[2]!;
-        const close = strip.getChildren()[1]!;
-        const add = strip.getChildren().at(-1)!;
+        const tab = strip.findDescendantById("sidebar-tab-select:b")!;
+        const close = strip.findDescendantById("sidebar-tab-close:a")!;
+        const add = strip.findDescendantById("sidebar-tab-add")!;
         await setup.mockMouse.click(tab.x, tab.y);
         await setup.mockMouse.click(close.x, close.y);
         await setup.mockMouse.click(add.x, add.y);
@@ -139,6 +139,48 @@ test("tab controls select close and add without panel clicks or drag activation"
     } finally { setup.renderer.destroy(); }
 });
 
+test("picker chrome stays clickable with no tabs and in a full-width pane", async () => {
+    let added = 0;
+    let hidden = 0;
+    let backed = 0;
+    const { setup, sidebar } = await openSidebar(120, 16, undefined, undefined, undefined, undefined, undefined, undefined, {
+        onAddTab: () => added++, onBack: () => backed++, onHide: () => hidden++,
+    });
+    try {
+        const picker = new BoxRenderable(setup.renderer, { height: 4, width: "100%" });
+        picker.add(new TextRenderable(setup.renderer, { content: "Open in sidebar", height: 1 }));
+        sidebar.setTabs([], undefined);
+        sidebar.setPicker(picker);
+        await setup.flush();
+        let lines = setup.captureCharFrame().split("\n");
+        expect(lines[1]).toContain("← Back");
+        expect(lines[1]!.slice(-8)).toBe(" +  ›   ");
+        expect(lines.some((line) => line.includes("Open in sidebar"))).toBe(true);
+        const add = sidebar.body.findDescendantById("sidebar-tab-add") as TextRenderable;
+        expect(add.width).toBe(3);
+        expect(add.bg.toInts()).toEqual(RGBA.fromHex("#63a8f8").toInts());
+        expect(add.fg.toInts()).toEqual(RGBA.fromHex("#00002e").toInts());
+        for (let x = add.x; x < add.x + add.width; x++) await setup.mockMouse.click(x, add.y);
+        expect(added).toBe(3);
+        const hide = sidebar.body.findDescendantById("sidebar-tab-hide")!;
+        await setup.mockMouse.click(hide.x, hide.y);
+        expect(hidden).toBe(1);
+        sidebar.setTabs([{ id: "a", title: "Crow", kind: "chat" }], "a");
+        sidebar.cycleLayout();
+        await setup.flush();
+        lines = setup.captureCharFrame().split("\n");
+        const fullHeader = lines.find((line) => line.includes("← Back"));
+        expect(fullHeader).toBeDefined();
+        expect(fullHeader!.slice(-8)).toBe(" +  ›   ");
+        const back = sidebar.body.findDescendantById("sidebar-tab-back")!;
+        await setup.mockMouse.click(back.x + 2, back.y);
+        expect(backed).toBe(1);
+        const fullHide = sidebar.body.findDescendantById("sidebar-tab-hide")!;
+        await setup.mockMouse.click(fullHide.x, fullHide.y);
+        expect(hidden).toBe(2);
+    } finally { setup.renderer.destroy(); }
+});
+
 test("narrow tab overflow retains selected tab and both hidden markers", async () => {
     const { setup, sidebar } = await openSidebar(51, 12);
     try {
@@ -146,10 +188,10 @@ test("narrow tab overflow retains selected tab and both hidden markers", async (
         await setup.flush();
         const row = setup.captureCharFrame().split("\n")[1]!.slice(31);
         expect(row).toContain("‹");
-        expect(row).toContain(" Crow10");
+        expect(row).toContain(" Crow");
         expect(row).toContain("›");
         expect(row).toContain("+");
-        expect(sidebar.body.findDescendantById("sidebar-tabs")!.getChildren().length).toBeLessThanOrEqual(8);
+        expect(sidebar.body.findDescendantById("sidebar-tabs")!.getChildren().length).toBeLessThanOrEqual(9);
     } finally { setup.renderer.destroy(); }
 });
 

@@ -1,5 +1,6 @@
 import {
     CodeRenderable,
+    TextAttributes,
     type MarkdownRenderable,
     type MouseEvent,
     TextTableRenderable,
@@ -12,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { isSupportedLink } from "../shared/link-policy.ts";
 import { spawnUrl } from "../../src/url-opener.ts";
+import { TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "./right-pane-documents.ts";
 
 export type TuiLinkOpener = (url: string) => void | Promise<void>;
 export type TuiLocalLinkOpener = (path: string) => void | Promise<void>;
@@ -125,13 +127,17 @@ export function installTuiMarkdownLinkHandlers(
     markdown: MarkdownRenderable,
     openLink: TuiLinkOpener,
     openLocalLink?: TuiLocalLinkOpener,
+    sourceReferences = false,
 ): void {
     for (const child of markdownDescendants(markdown)) {
         if (child instanceof CodeRenderable) {
+            const mentions = sourceReferences && openLocalLink !== undefined
+                && child.filetype === "markdown" && child.onChunks !== undefined;
+            if (mentions) decorateSourceReferences(child);
             child.onMouseUp = (event: MouseEvent) => {
                 if (event.button !== 0 || child.hasSelection()) return;
 
-                activateMouseLink(tuiMarkdownLinkAtMouse(child, event), event, openLink, openLocalLink);
+                activateMouseLink(tuiMarkdownLinkAtMouse(child, event, mentions), event, openLink, openLocalLink);
             };
             continue;
         }
@@ -170,10 +176,11 @@ function activateMouseLink(
 export function tuiMarkdownLinkAtMouse(
     renderable: TuiMarkdownRenderableForHitTesting,
     event: TuiMousePosition,
+    sourceReferences = false,
 ): string | undefined {
     return linkRegionAtMouse(
         renderable,
-        linkRegions(renderable.content, renderable.plainText),
+        linkRegions(renderable.content, renderable.plainText, sourceReferences),
         event,
     );
 }
@@ -312,7 +319,7 @@ function isRenderableWithChildren(
         && typeof value.getChildren === "function";
 }
 
-function linkRegions(content: string, renderedText: string): LinkRegion[] {
+function linkRegions(content: string, renderedText: string, sourceReferences: boolean): LinkRegion[] {
     const targets: LinkTarget[] = [];
     collectLinkTargets(Lexer.lex(content), targets);
 
@@ -333,12 +340,136 @@ function linkRegions(content: string, renderedText: string): LinkRegion[] {
         });
         searchFrom = hrefIndex + target.href.length;
     }
-    for (const region of bareLinkRegions(renderedText)) {
+    const additional = sourceReferences
+        ? [...bareLinkRegions(renderedText), ...sourceReferenceRegions(renderedText, content)]
+        : bareLinkRegions(renderedText);
+    for (const region of additional) {
         if (!regions.some((existing) => region.start < existing.end && existing.start < region.end)) {
             regions.push(region);
         }
     }
     return regions;
+}
+
+function sourceReferencePath(visible: string, spaces: boolean): string | undefined {
+    const path = visible.replace(/(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:-L?\d+)?)$/i, "");
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(path) || path !== path.trim()) return undefined;
+    const pattern = spaces
+        ? /^(?:~\/|\/|\.{1,2}\/)?[\p{L}\p{N}_@. ~-]+(?:\/[\p{L}\p{N}_@. ~-]+)*$/u
+        : /^(?:~\/|\/|\.{1,2}\/)?[\p{L}\p{N}_@.~-]+(?:\/[\p{L}\p{N}_@.~-]+)*$/u;
+    if (!pattern.test(path)) return undefined;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (!/\.[a-z\d]{1,16}$/i.test(name) && !/^(?:makefile|dockerfile)$/i.test(name)) return undefined;
+    if (!path.includes("/") && /^v?\d+(?:\.\d+)+$/i.test(name)) return undefined;
+    return path;
+}
+
+function spacedCodeRegions(content: string, text: string): LinkRegion[] {
+    const regions: LinkRegion[] = [];
+    let cursor = 0;
+    let visited = 0;
+    const walk = (tokens: readonly unknown[]): boolean => {
+        for (const token of tokens) {
+            if (++visited > 4096 || regions.length >= TUI_MARKDOWN_REFERENCE_LIMIT) return false;
+            if (!isObject(token)) continue;
+            if (token.type === "code") continue;
+            if (Array.isArray(token.tokens)) {
+                if (!walk(token.tokens)) return false;
+                if (token.type === "link" && typeof token.href === "string") {
+                    const suffix = ` (${token.href})`;
+                    if (text.startsWith(suffix, cursor)) cursor += suffix.length;
+                }
+                continue;
+            }
+            if (Array.isArray(token.items)) {
+                if (!walk(token.items)) return false;
+                continue;
+            }
+            if (token.type !== "text" && token.type !== "codespan") continue;
+            if (typeof token.text !== "string" || token.text.length === 0) continue;
+            const visible = token.type === "text" ? decodeMarkdownEntities(token.text) : token.text;
+            const start = text.indexOf(visible, cursor);
+            if (start === -1) return false;
+            cursor = start + visible.length;
+            if (token.type === "codespan" && visible.includes(" ")) {
+                const href = sourceReferencePath(visible, true);
+                if (href !== undefined) regions.push({ start, end: cursor, href });
+            }
+        }
+        return true;
+    };
+    walk(Lexer.lex(content.slice(0, TUI_MARKDOWN_SCAN_LIMIT)));
+    return regions;
+}
+
+function sourceReferenceRegions(text: string, content: string): LinkRegion[] {
+    const input = text.slice(0, TUI_MARKDOWN_SCAN_LIMIT);
+    const regions = content.includes("`") ? spacedCodeRegions(content, input) : [];
+    const reserved = [...regions];
+    const tokens = /[^\s`<>"'()[\]{},;]+/gu;
+    for (const match of input.matchAll(tokens)) {
+        const visible = match[0].replace(/^[*]+|[.,!?*]+$/g, "");
+        const path = sourceReferencePath(visible, false);
+        if (path === undefined) continue;
+        const start = match.index + match[0].indexOf(visible);
+        const end = start + visible.length;
+        if (reserved.some((item) => start < item.end && item.start < end)) continue;
+        const before = input.slice(Math.max(0, start - 1024), start);
+        const fragment = /(?:^|\s)([^\s]+)\s+$/u.exec(before)?.[1]?.replace(/[.,!?]+$/g, "");
+        if (fragment?.includes("/") && !/^[a-z][a-z\d+.-]*:/i.test(fragment)
+            && sourceReferencePath(fragment, false) === undefined) continue;
+        regions.push({ start, end, href: path });
+        if (regions.length >= TUI_MARKDOWN_REFERENCE_LIMIT) break;
+    }
+    return regions.sort((left, right) => left.start - right.start);
+}
+
+const decoratedSourceChunks = new WeakMap<CodeRenderable, NonNullable<CodeRenderable["onChunks"]>>();
+
+function decorateSourceReferences(code: CodeRenderable): void {
+    const previous = code.onChunks;
+    if (previous === undefined || decoratedSourceChunks.get(code) === previous) return;
+    const decorated: NonNullable<CodeRenderable["onChunks"]> = async (chunks, context) => {
+        const linked = await previous(chunks, context) ?? chunks;
+        const prefix: string[] = [];
+        let size = 0;
+        for (const chunk of linked) {
+            const part = chunk.text.slice(0, TUI_MARKDOWN_SCAN_LIMIT - size);
+            prefix.push(part);
+            size += part.length;
+            if (size >= TUI_MARKDOWN_SCAN_LIMIT) break;
+        }
+        const text = prefix.join("");
+        let offset = 0;
+        const occupied: LinkRegion[] = [];
+        for (const chunk of linked) {
+            if (offset >= text.length) break;
+            if (chunk.link !== undefined) occupied.push({ start: offset, end: offset + chunk.text.length, href: chunk.link.url });
+            offset += chunk.text.length;
+        }
+        const regions = sourceReferenceRegions(text, context.content).filter((region) =>
+            !occupied.some((link) => region.start < link.end && link.start < region.end));
+        if (regions.length === 0) return linked;
+        const result: TextChunk[] = [];
+        offset = 0;
+        for (const chunk of linked) {
+            const chunkEnd = offset + chunk.text.length;
+            let cursor = offset;
+            for (const region of regions) {
+                if (region.end <= cursor || region.start >= chunkEnd) continue;
+                const start = Math.max(cursor, region.start);
+                const end = Math.min(chunkEnd, region.end);
+                if (start > cursor) result.push({ ...chunk, text: chunk.text.slice(cursor - offset, start - offset) });
+                result.push({ ...chunk, text: chunk.text.slice(start - offset, end - offset), attributes: (chunk.attributes ?? 0) | TextAttributes.UNDERLINE });
+                cursor = end;
+            }
+            if (cursor < chunkEnd) result.push({ ...chunk, text: chunk.text.slice(cursor - offset) });
+            offset = chunkEnd;
+        }
+        return result;
+    };
+    decoratedSourceChunks.set(code, decorated);
+    code.onChunks = decorated;
 }
 
 // A trailing sentence mark is prose, not part of the address.

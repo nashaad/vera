@@ -44,8 +44,8 @@ export const SESSION_ROW_COMMANDS = {
 } as const;
 
 export function sessionViewPlacement(layout: LayoutState, contentId: string): "center" | "rightPane" | undefined {
-    if (layout.center?.id === contentId) return "center";
-    return layout.tabs.some((tab) => tab.id === contentId) ? "rightPane" : undefined;
+    if (layout.panes.center.tabs.some((tab) => tab.id === contentId)) return "center";
+    return layout.panes.rightPane.tabs.some((tab) => tab.id === contentId) ? "rightPane" : undefined;
 }
 
 export function sessionTarget(args: unknown): SessionTarget | undefined {

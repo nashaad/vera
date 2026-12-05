@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { defaultLayout } from "../../clients/ui/src/layout/model.ts";
 import { reduceLayout } from "../../clients/ui/src/layout/reducer.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../../clients/ui/src/pages/pane-route.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { CORE_CONTAINERS, CORE_VIEWS, registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
 
@@ -13,8 +14,12 @@ test("@core core contributions register through the same registry an extension w
     const registry = new ContributionRegistry();
     registerCoreContributions(registry);
     const snapshot = registry.snapshot();
-    expect(snapshot.containers.map((entry) => entry.id).sort()).toEqual(Object.values(CORE_CONTAINERS).sort());
-    expect(snapshot.views.map((entry) => entry.id).sort()).toEqual(Object.values(CORE_VIEWS).sort());
+    expect(snapshot.containers.map((entry) => entry.id).sort()).toEqual([
+        ...Object.values(CORE_CONTAINERS), ROUTE_PANE_KIND, SETTINGS_PANE_KIND,
+    ].sort());
+    expect(snapshot.views.map((entry) => entry.id).sort()).toEqual([
+        ...Object.values(CORE_VIEWS), ROUTE_PANE_KIND, SETTINGS_PANE_KIND,
+    ].sort());
     const files = snapshot.views.find((entry) => entry.id === CORE_VIEWS.files);
     expect(snapshot.containers.find((entry) => entry.id === files?.container)?.location).toBe("rightPane");
 });
@@ -144,10 +149,25 @@ test("@core a show flag that turns a right-pane container off removes it from th
     expect(right().containers.map((entry) => entry.id)).not.toContain(CORE_CONTAINERS.review);
     expect(right().tabs.map((tab) => tab.container.id)).toEqual([CORE_CONTAINERS.files]);
     expect(right().activeTab?.container.id).toBe(CORE_CONTAINERS.files);
-    expect(opened.tabs.map((tab) => tab.container)).toContain(CORE_CONTAINERS.review);
+    expect(opened.panes.rightPane.tabs.map((tab) => tab.container)).toContain(CORE_CONTAINERS.review);
 
     registry.setUnavailable(new Set());
     expect(right().tabs.map((tab) => tab.container.id)).toEqual([CORE_CONTAINERS.files, CORE_CONTAINERS.review]);
+});
+
+test("an unavailable active center tab falls back without losing its selection", () => {
+    const registry = new ContributionRegistry();
+    registerCoreContributions(registry);
+    const opened = [CORE_CONTAINERS.files, CORE_CONTAINERS.review].reduce(
+        (state, container) => reduceLayout(state, { type: "openTab", area: "center", container }, registry.snapshot()),
+        defaultLayout(),
+    );
+    const center = () => resolveLayout(opened, registry.snapshot()).panes.center;
+    expect(center().activeTab?.container.id).toBe(CORE_CONTAINERS.review);
+    registry.setUnavailable(new Set([CORE_CONTAINERS.review]));
+    expect(center().activeTab?.container.id).toBe(CORE_CONTAINERS.files);
+    registry.setUnavailable(new Set());
+    expect(center().activeTab?.container.id).toBe(CORE_CONTAINERS.review);
 });
 
 test("a new layout has no tab among the core right-pane containers", () => {

@@ -294,6 +294,8 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         p = envelope(params, ["ref", "session_id"]);
     } else if (name === "import") {
         p = envelope(params, ["source_path"]);
+    } else if (name === "export") {
+        p = envelope(params, ["destination_path"]);
     } else if (name === "set_place") {
         p = envelope(params, ["place"]);
     } else {
@@ -329,6 +331,7 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         }
     }
     if (name === "import" && !(p.source_path as string).trim()) return invalid("Invalid source path");
+    if (name === "export" && !(p.destination_path as string).trim()) return invalid("Invalid destination path");
     if (name === "set_place" && !/^[a-z][a-z0-9]{0,15}$/.test(p.place as string)) return invalid("Invalid place");
     if (name === "record_session" && !(p.session_id as string).trim()) return invalid("Invalid session ID");
     if (name === "transition_task" && !["publish", "breakdown", "start", "review", "done", "fail", "release", "block", "unblock"].includes(p.transition as string)) {

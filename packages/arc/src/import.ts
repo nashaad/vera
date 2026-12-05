@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { EXPORT_MARKER } from "./export.ts";
 import { ArcStoreError } from "./errors.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { checkFieldCap } from "./field-caps.ts";
@@ -10,6 +11,8 @@ import { copyImportSource } from "./import-copy.ts";
 import { importCounts, skipImport } from "./import-counts.ts";
 import { ensureImportedCreate } from "./import-events.ts";
 import { importLegacyFilters } from "./import-filters.ts";
+import { importArcExport } from "./import-file.ts";
+import { readHead } from "./import-lines.ts";
 import { bindLegacySource } from "./import-identity.ts";
 import { importLegacyRelations } from "./import-relations.ts";
 import { ImportSource } from "./import-source.ts";
@@ -65,6 +68,8 @@ export function importArcDatabase(store: ArcStore, sourcePath: string): ImportRe
         if (["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new ArcStoreError("invalid_request", `Cannot read Arc source: ${sourcePath}`);
         throw error;
     }
+    const head = readHead(sourcePath, 16);
+    if (head.startsWith(EXPORT_MARKER)) return importArcExport(context, sourcePath);
     const destination = context.db.filename;
     const directory = mkdtempSync(join(destination && destination !== ":memory:" ? dirname(destination) : tmpdir(), ".arc-import-"));
     let sourceDatabase: Database | undefined;

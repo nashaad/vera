@@ -490,6 +490,7 @@ export function createTuiHomeView(
     const surface = new BoxRenderable(renderer, {
         id: "home-surface",
         border: false,
+        overflow: "hidden",
         position: "absolute",
         top: 0,
         left: 0,

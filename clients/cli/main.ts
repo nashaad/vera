@@ -306,6 +306,7 @@ type RollbackInstallResult =
 export interface CliDependencies {
     readonly abortAgent?: (agentId: string) => Promise<void | "no_turn">;
     readonly sessionBlock?: Partial<SessionBlockCommandDependencies>;
+    readonly cutShort?: (json: boolean) => Promise<string>;
     readonly closeAgent?: (agentId: string) => Promise<CloseAgentResult>;
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
     readonly listAgentPage?: () => Promise<ListedAgentsPage>;
@@ -1066,6 +1067,21 @@ export async function runCli(
             output,
             errorOutput,
         );
+    }
+
+    if (args[0] === "cut-short") {
+        if (args.length > 2 || (args.length === 2 && args[1] !== "--json")) {
+            errorOutput.write("Usage: vera cut-short [--json]\n");
+            return 1;
+        }
+        const read = dependencies.cutShort ?? (async (json: boolean) => {
+            const { findOrStartResidentHost } = await import("../host/launch.ts");
+            const { cutShortOutput } = await import("./cut-short.ts");
+            const host = await findOrStartResidentHost(hostLaunch);
+            return cutShortOutput(host.socket_path, json);
+        });
+        output.write(`${await read(args[1] === "--json")}\n`);
+        return 0;
     }
 
     if (args[0] === "arc") {

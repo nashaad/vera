@@ -30,7 +30,6 @@ function fixture() {
                     <WorkbenchContext.Provider value={{} as WorkbenchApi}>
                         <RouterProvider
                             commands={commands}
-                            layoutDispatch={() => {}}
                             loaded
                             workbench={initialWorkbenchState()}
                             restoredSessionId={undefined}

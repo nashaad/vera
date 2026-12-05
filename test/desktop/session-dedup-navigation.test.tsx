@@ -63,7 +63,7 @@ async function fixture(run: (state: Fixture) => Promise<void>, options: FixtureO
     }
     function Harness() {
         controller = useLayout(unavailable);
-        return <RouterProvider commands={controller.commands} layoutDispatch={controller.dispatch} loaded={controller.loaded}
+        return <RouterProvider commands={controller.commands} loaded={controller.loaded}
             workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
             dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
             <Observe />
@@ -108,13 +108,14 @@ test("@core session openers focus active, background and hidden right Chats with
             await act(async () => router().navigate({ kind: "arcTask", taskId: "task-1" }));
             const before = router().workbench;
             let discarded = 0;
-            const unregister = registerArcDraft({ isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
+            const unregister = registerArcDraft({ tab: before.layout.panes.center.active, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
             try {
                 for (const title of ["Sidebar row", "Palette result"]) {
                     await act(async () => router().navigate({ ...session, title }));
                     expect(router().workbench.router).toBe(before.router);
-                    expect(router().workbench.layout.center).toBe(before.layout.center);
-                    expect(router().workbench.layout.locations.rightPane).toMatchObject({ visible: true, active: "right-chat" });
+                    expect(router().workbench.layout.panes.center).toBe(before.layout.panes.center);
+                    expect(router().workbench.layout.locations.rightPane.visible).toBe(true);
+                    expect(router().workbench.layout.panes.rightPane.active).toBe("right-chat");
                     expect(router().workbench.focus).toEqual({ tab: "right-chat" });
                     expect(window.document.querySelector('[role="dialog"]')).toBeNull();
                     expect(discarded).toBe(0);
@@ -131,53 +132,52 @@ test("@core an unrelated session still opens in the center", async () => {
         await openRight(controller(), "help");
         await act(async () => router().navigate({ kind: "session", agentId: "crow-b", title: "Crow B" }));
         expect(router().route).toMatchObject({ kind: "session", agentId: "crow-b" });
-        expect(router().workbench.layout.center?.container).toBe("core.chat");
-        expect(router().workbench.layout.tabs).toEqual([{ id: "right-chat", container: "core.chat" }]);
+        const center = router().workbench.layout.panes.center;
+        expect(center.tabs.find((tab) => tab.id === center.active)?.container).toBe("core.chat");
+        expect(router().workbench.layout.panes.rightPane.tabs).toEqual([{ id: "right-chat", container: "core.chat" }]);
     });
 });
 
 test("@core history skips session entries already in a right Chat tab", async () => {
     await fixture(async ({ router, controller }) => {
         await act(async () => router().navigate(session));
-        await act(async () => router().navigate({ kind: "home" }));
-        await act(async () => router().navigate(session));
-        const tab = router().workbench.layout.center!.id;
+        const tab = router().workbench.layout.panes.center.active!;
+        await act(async () => router().navigate({ kind: "search" }));
         await act(async () => {
             chatTabs.addCenter(tab, seed("session"));
-            router().moveContent({ type: "moveContent", from: "center", tab });
+            router().dropItem({ type: "pane.tab", id: tab }, "rightPane", 0);
         });
-        expect(router().workbench.layout.tabs.map((item) => item.id)).toContain(tab);
-        for (const [command, cursor] of [
-            [NAVIGATION_COMMANDS.back, 2], [NAVIGATION_COMMANDS.back, 0],
-            [NAVIGATION_COMMANDS.forward, 2], [NAVIGATION_COMMANDS.forward, 3],
-        ] as const) {
-            await act(async () => controller().commands.execute(command));
-            expect(router().route.kind).not.toBe("session");
-            expect(router().workbench.router.cursor).toBe(cursor);
-            expect(router().workbench.layout.center).toBeUndefined();
-            expect(router().workbench.layout.tabs.map((item) => item.id)).toContain(tab);
-        }
+        expect(router().workbench.layout.panes.rightPane.tabs.map((item) => item.id)).toContain(tab);
+        await act(async () => controller().commands.execute(NAVIGATION_COMMANDS.back));
+        expect(router().route).toEqual({ kind: "home" });
+        await act(async () => controller().commands.execute(NAVIGATION_COMMANDS.forward));
+        expect(router().route).toEqual({ kind: "search" });
+        expect(router().workbench.layout.panes.rightPane.tabs.map((item) => item.id)).toContain(tab);
         expect(router().canForward).toBe(false);
     });
 });
 
-test("@core history availability follows right Chat identity changes", async () => {
+test("@core history follows right Chat identity changes", async () => {
     await fixture(async ({ router, controller }) => {
+        await act(async () => router().navigate(session));
+        const tab = router().workbench.layout.panes.center.active!;
         await act(async () => router().navigate({ kind: "search" }));
-        await openRight(controller(), "session");
-        expect(router().canBack).toBe(false);
-        await act(async () => chatTabs.retarget("right-chat", "crow-b"));
+        await act(async () => {
+            chatTabs.addCenter(tab, seed("session"));
+            router().dropItem({ type: "pane.tab", id: tab }, "rightPane", 0);
+        });
+        await act(async () => chatTabs.retarget(tab, "crow-b"));
         expect(router().canBack).toBe(true);
         await act(async () => controller().commands.execute(NAVIGATION_COMMANDS.back));
         expect(router().route).toMatchObject({ kind: "session", agentId: "crow-a" });
-    }, { restored: session });
+    });
 });
 
 test("@core a right session can be revealed without leaving Settings", async () => {
     await fixture(async ({ router, controller }) => {
         await openRight(controller(), "help");
         await act(async () => router().navigate({ kind: "settings" }));
-        expect(rightPaneAllowed(router().workbench)).toBe(false);
+        expect(rightPaneAllowed(router().workbench)).toBe(true);
         await act(async () => router().navigate(session));
         expect(router().route).toEqual({ kind: "settings" });
         expect(rightPaneAllowed(router().workbench)).toBe(true);
@@ -189,36 +189,33 @@ test("@core a right session can be revealed without leaving Settings", async () 
     });
 });
 
-test("@core restoring a known right Chat prefers it over the stored center session", async () => {
+test("@core restoring a known right Chat preserves the old center session too", async () => {
     const base = defaultLayout();
     const saved = {
         ...base,
-        tabs: [{ id: "restored-chat", container: "core.chat" }],
+        panes: { ...base.panes, rightPane: { tabs: [{ id: "restored-chat", container: "core.chat", session: seed("help") }], active: "restored-chat" } },
         locations: { ...base.locations, rightPane: { ...base.locations.rightPane, visible: false } },
     };
     await fixture(async ({ router }) => {
-        expect(router().route).toEqual({ kind: "home" });
-        expect(router().workbench.layout.center).toBeUndefined();
-        expect(router().workbench.layout.locations.rightPane).toMatchObject({ visible: true, active: "restored-chat" });
-        expect(router().workbench.focus).toEqual({ tab: "restored-chat" });
-    }, { saved, restored: session, tabs: [{ id: "restored-chat", seed: seed("help") }] });
+        expect(router().route).toEqual(session);
+        const center = router().workbench.layout.panes.center;
+        expect(center.tabs.find((tab) => tab.id === center.active)?.session?.agentId).toBe(session.agentId);
+        expect(router().workbench.layout.panes.rightPane.active).toBe("restored-chat");
+    }, { saved, restored: session });
 });
 
-test("@core a guarded session request revalidates to right-tab focus without discarding the task", async () => {
-    await fixture(async ({ router, controller, window }) => {
+test("@core opening a session keeps an inactive dirty task tab", async () => {
+    await fixture(async ({ router, window }) => {
         await act(async () => router().navigate({ kind: "arcTask", taskId: "task-1" }));
+        const task = router().workbench.layout.panes.center.active!;
         let discarded = 0;
-        const unregister = registerArcDraft({ isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
+        const unregister = registerArcDraft({ tab: task, isDirty: () => true, isSaving: () => false, discard: () => { discarded += 1; } });
         try {
             await act(async () => router().navigate(session));
-            expect(window.document.querySelector('[role="dialog"]')).not.toBeNull();
-            await openRight(controller(), "help");
-            const confirm = Array.from(window.document.querySelectorAll("button")).find((button) => button.textContent === "Discard changes");
-            expect(confirm).toBeDefined();
-            await act(async () => confirm!.click());
+            expect(window.document.querySelector('[role="dialog"]')).toBeNull();
+            expect(router().route).toEqual(session);
+            expect(router().workbench.layout.panes.center.tabs.some((tab) => tab.id === task)).toBe(true);
             expect(discarded).toBe(0);
-            expect(router().route).toEqual({ kind: "arcTask", taskId: "task-1" });
-            expect(router().workbench.focus).toEqual({ tab: "right-chat" });
         } finally {
             unregister();
         }
@@ -242,12 +239,14 @@ test("@core sidebar row navigation reveals the retained primary's right Chat", a
         try {
             await act(async () => controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: false }));
             const before = router().workbench.router;
+            const center = router().workbench.layout.panes.center;
             const row = { id: session.agentId, name: session.title, workspace: "", chat: true };
             await act(async () => router().navigate({ kind: "session", agentId: row.id, title: row.name, ...sessionPlace(row.workspace, row.chat) }));
             expect(router().workbench.router).toBe(before);
-            expect(router().workbench.layout.center).toBeUndefined();
-            expect(router().workbench.layout.tabs).toEqual([{ id: "right-chat", container: "core.chat" }]);
-            expect(router().workbench.layout.locations.rightPane).toMatchObject({ visible: true, active: "right-chat" });
+            expect(router().workbench.layout.panes.center).toBe(center);
+            expect(router().workbench.layout.panes.rightPane.tabs).toEqual([{ id: "right-chat", container: "core.chat" }]);
+            expect(router().workbench.layout.locations.rightPane.visible).toBe(true);
+            expect(router().workbench.layout.panes.rightPane.active).toBe("right-chat");
             expect(router().workbench.focus).toEqual({ tab: "right-chat" });
         } finally {
             clearActiveSession("right-chat");

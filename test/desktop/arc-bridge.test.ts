@@ -132,7 +132,7 @@ test("arc bridge validates recreation status", () => {
 
 test("@core arc bridge refuses host-only operations before connecting", async () => {
     const refused = arcOperationNames.filter((name) => !(desktopArcOperations as readonly string[]).includes(name)).sort();
-    expect(refused).toEqual(["get_event_tail", "import", "resolve_task_ref", "set_place"]);
+    expect(refused).toEqual(["export", "get_event_tail", "import", "resolve_task_ref", "set_place"]);
     for (const name of refused) {
         expect(isArcArgument({ name, params: {} })).toBe(false);
         const result = await callArc(undefined, name as never, {});

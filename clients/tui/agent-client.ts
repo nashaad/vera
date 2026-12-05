@@ -24,6 +24,7 @@ export interface TuiAgentClient {
     onBackgroundAgents?: AttachedAgentClient["onBackgroundAgents"];
     readonly workIndex?: AttachedAgentClient["workIndex"];
     onWorkIndex?: AttachedAgentClient["onWorkIndex"];
+    readonly sessionTitle?: AttachedAgentClient["sessionTitle"];
     onSessionTitle?: AttachedAgentClient["onSessionTitle"];
     onSessionShow?: AttachedAgentClient["onSessionShow"];
     readonly stopWait?: AttachedAgentClient["stopWait"];

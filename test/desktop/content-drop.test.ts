@@ -2,11 +2,9 @@ import { expect, test } from "bun:test";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { MAX_TABS, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
-import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { currentRoute } from "../../clients/ui/src/pages/routes.ts";
 import { contentDropIntent, type ContentDropDestination, type ContentMove } from "../../clients/ui/src/workbench/content-drop.ts";
-import { moveToCenter, moveToSide } from "../../clients/ui/src/workbench/content-moves.ts";
 import { canDropInLocation, draggedContainer, type DragPayload } from "../../clients/ui/src/workbench/drag.tsx";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 
@@ -15,7 +13,8 @@ const FILES = "core.files";
 const BROWSER = "core.browser";
 const USAGE = "page:/usage";
 const GENERIC = "page.generic";
-const ids = [CHAT, FILES, BROWSER, USAGE, GENERIC];
+const SETTINGS = "core.settings";
+const ids = [CHAT, FILES, BROWSER, USAGE, GENERIC, SETTINGS, "core.route", "core.review", "core.changes", "core.plan", "core.subagents"];
 const registry: RegistrySnapshot = {
     containers: ids.map((id) => ({ id, title: id, icon: "page", location: "rightPane" as const, ...(id === CHAT ? { maxTabs: 2 } : {}) })),
     views: ids.map((id) => ({ id, title: id, container: id })),
@@ -25,137 +24,168 @@ const session = { kind: "session", agentId: "crow", title: "Crow" } as const;
 function apply(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
     return reduceWorkbench(state, action, registry);
 }
-function open(state: WorkbenchState, container: string, tab: string): WorkbenchState {
-    return apply(state, { type: "layout", action: { type: "openTab", container, tab } });
+function open(state: WorkbenchState, container: string, tab: string, area: "center" | "rightPane" = "rightPane"): WorkbenchState {
+    return apply(state, { type: "layout", action: { type: "openTab", container, tab, area } });
 }
 function start(): WorkbenchState {
     return apply(initialWorkbenchState(), { type: "router", action: { type: "navigate", route: session } });
 }
-function decide(state: WorkbenchState, payload: DragPayload, destination: ContentDropDestination, visible = true, browserShown = false): ContentMove | undefined {
-    const layout = resolveLayout(state.layout, registry);
-    const candidate = payload.kind === "center" ? moveToSide(state, layout)
-        : payload.kind === "tab" ? moveToCenter(state, layout, payload.id) : undefined;
-    return contentDropIntent(payload, { destination, visible, browserShown, candidate, accepted: candidate !== undefined && apply(state, candidate) !== state });
+function item(id: string): DragPayload {
+    return { kind: "item", type: "pane.tab", id };
+}
+function decide(state: WorkbenchState, payload: DragPayload, destination: ContentDropDestination, visible = true): ContentMove | undefined {
+    const area = destination === "center" ? "center" : "rightPane";
+    const candidate = payload.kind === "item" ? { type: "openItem" as const, itemType: payload.type, id: payload.id, area: area as "center" | "rightPane" } : undefined;
+    return contentDropIntent(payload, { destination, visible, accepted: candidate !== undefined && apply(state, candidate) !== state });
 }
 
 test("@core content drop source destination matrix returns exact guarded action", () => {
     const state = open(start(), USAGE, "usage");
-    const center: DragPayload = { kind: "center", id: state.layout.center!.id };
-    const tab: DragPayload = { kind: "tab", id: "usage", container: USAGE };
-    const side = moveToSide(state, resolveLayout(state.layout, registry))!;
-    const middle = moveToCenter(state, resolveLayout(state.layout, registry), "usage")!;
+    const center = item(state.layout.panes.center.active!);
+    const tab = item("usage");
     for (const destination of ["rightBody", "rightHeader"] as const) {
-        expect(contentDropIntent(center, { destination, visible: true, browserShown: false, candidate: side, accepted: true })).toBe(side);
+        expect(decide(state, center, destination)).toEqual({ type: "openItem", itemType: "pane.tab", id: state.layout.panes.center.active!, area: "rightPane" });
         expect(decide(state, tab, destination)).toBeUndefined();
     }
-    expect(contentDropIntent(tab, { destination: "center", visible: true, browserShown: false, candidate: middle, accepted: true })).toBe(middle);
+    expect(decide(state, tab, "center")).toEqual({ type: "openItem", itemType: "pane.tab", id: "usage", area: "center" });
     expect(decide(state, center, "center")).toBeUndefined();
-    expect(decide(state, tab, "center")).toEqual(middle);
-    const hidden = apply(state, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } });
-    expect(decide(hidden, center, "rightHeader", false)).toBeUndefined();
-    expect(decide(hidden, tab, "center")).toBeUndefined();
+    expect(decide(state, center, "rightHeader", false)).toBeUndefined();
 });
 
 test("content drop rejects invisible refused stale and unsupported sources", () => {
     const state = open(start(), USAGE, "usage");
-    const center: DragPayload = { kind: "center", id: state.layout.center!.id };
-    const candidate = moveToSide(state, resolveLayout(state.layout, registry))!;
-    const context = { destination: "rightHeader" as const, visible: true, browserShown: false, candidate, accepted: true };
-    expect(contentDropIntent(center, { ...context, visible: false })).toBeUndefined();
-    expect(contentDropIntent(center, { ...context, accepted: false })).toBeUndefined();
-    expect(contentDropIntent(center, { ...context, candidate: undefined })).toBeUndefined();
-    expect(contentDropIntent({ kind: "center", id: "stale" }, context)).toBeUndefined();
-    expect(decide(state, { kind: "tab", id: "missing", container: USAGE }, "center")).toBeUndefined();
-    for (const payload of [{ kind: "view", id: center.id }, { kind: "container", id: center.id }] as const) {
-        expect(contentDropIntent(payload, context)).toBeUndefined();
+    const payload = item(state.layout.panes.center.active!);
+    const context = { destination: "rightHeader" as const, visible: true, accepted: true };
+    expect(contentDropIntent(payload, { ...context, visible: false })).toBeUndefined();
+    expect(contentDropIntent(payload, { ...context, accepted: false })).toBeUndefined();
+    expect(decide(state, item("stale"), "rightHeader")).toBeUndefined();
+    expect(decide(state, item("missing"), "center")).toBeUndefined();
+    for (const source of [{ kind: "view", id: "usage" }, { kind: "container", id: USAGE }] as const) {
+        expect(contentDropIntent(source, context)).toBeUndefined();
     }
-    const stale = apply(state, { type: "layout", action: { type: "closeTab", tab: "usage" } });
-    expect(apply(stale, candidate)).toBe(stale);
-    expect(contentDropIntent(center, { ...context, accepted: apply(stale, candidate) !== stale })).toBeUndefined();
-    expect(draggedContainer(center)).toBeUndefined();
-    for (const location of ["sidebar", "panel", "rightPane"] as const) expect(canDropInLocation(center, location)).toBe(false);
+    const stale = apply(state, { type: "layout", action: { type: "closeTab", tab: state.layout.panes.center.active! } });
+    expect(decide(stale, payload, "rightHeader")).toBeUndefined();
+    expect(draggedContainer(payload)).toBeUndefined();
+    for (const location of ["sidebar", "panel", "rightPane"] as const) expect(canDropInLocation(payload, location)).toBe(false);
 });
 
-test("@core content drop excludes Browser body but accepts its header", () => {
+test("@core Browser body and header drops exchange visible content", () => {
     const state = open(start(), BROWSER, "browser");
-    const payload: DragPayload = { kind: "center", id: state.layout.center!.id };
-    expect(decide(state, payload, "rightBody", true, true)).toBeUndefined();
-    expect(decide(state, payload, "rightHeader", true, true)).toEqual({ type: "moveContent", from: "center", tab: payload.id, shown: { tab: "browser" } });
-    const action = decide(state, payload, "rightHeader", true, true)!;
-    const moved = apply(state, action);
-    expect(moved.layout.tabs.map((tab) => tab.id)).toEqual(["browser", payload.id]);
-    expect(moved.layout.center).toBeUndefined();
+    const center = state.layout.panes.center.tabs[0]!;
+    for (const destination of ["rightBody", "rightHeader"] as const) {
+        const action = decide(state, item(center.id), destination)!;
+        expect(action).toEqual({ type: "openItem", itemType: "pane.tab", id: center.id, area: "rightPane" });
+        const moved = apply(state, action);
+        expect(moved.layout.panes.rightPane.tabs).toEqual([center]);
+        expect(moved.layout.panes.center.tabs).toEqual([{ id: "browser", container: BROWSER }]);
+    }
 });
 
-test("content drop rejects nonmovable tab and generic tab without its distinct path", () => {
+test("content drop moves Files and generic tabs without requiring a page path", () => {
     let state = open(start(), FILES, "files");
     state = open(state, GENERIC, "map");
-    expect(decide(state, { kind: "tab", id: "files", container: FILES }, "center")).toBeUndefined();
-    const payload: DragPayload = { kind: "tab", id: "map", container: GENERIC };
-    expect(decide(state, payload, "center")).toBeUndefined();
+    for (const id of ["files", "map"]) expect(decide(state, item(id), "center")).toBeDefined();
     pageTabs.show("map", "/x/crow/map?view=1");
     try {
-        const action = decide(state, payload, "center");
-        expect(action).toMatchObject({ route: { kind: "extension", path: "/x/crow/map?view=1" } });
+        const moved = apply(state, decide(state, item("map"), "center")!);
+        expect(currentRoute(moved.router)).toMatchObject({ kind: "extension", path: "/x/crow/map?view=1" });
         pageTabs.drop(["map"]);
-        expect(decide(state, payload, "center")).toBeUndefined();
+        expect(decide(state, item("map"), "center")).toBeDefined();
     } finally {
         pageTabs.drop(["map"]);
     }
-    expect(canDropInLocation(payload, "sidebar")).toBe(false);
-    expect(canDropInLocation(payload, "panel")).toBe(false);
+    expect(canDropInLocation(item("map"), "sidebar")).toBe(false);
+    expect(canDropInLocation(item("map"), "panel")).toBe(false);
 });
 
 test("@core content drop reducer swaps inactive tab and preserves focus and history", () => {
     let state = open(start(), USAGE, "usage");
     state = open(state, FILES, "files");
-    const original = state.layout.center!;
-    const payload: DragPayload = { kind: "tab", id: "usage", container: USAGE };
-    const action = decide(state, payload, "center")!;
-    const moved = apply(state, action);
-    expect(moved.layout.center).toEqual({ id: "usage", container: USAGE });
-    expect(moved.layout.tabs).toEqual([original, { id: "files", container: FILES }]);
-    expect(moved.layout.locations.rightPane.active).toBe(original.id);
+    const original = state.layout.panes.center.tabs[0]!;
+    const moved = apply(state, decide(state, item("usage"), "center")!);
+    expect(moved.layout.panes.center.tabs).toEqual([{ id: "usage", container: USAGE }]);
+    expect(moved.layout.panes.rightPane.tabs).toEqual([original, { id: "files", container: FILES }]);
+    expect(moved.layout.panes.rightPane.active).toBe(original.id);
     expect(moved.focus).toEqual({ tab: "usage" });
-    expect(moved.router.cursor).toBe(state.router.cursor);
-    expect(moved.router.history).toEqual([{ kind: "home" }, { kind: "extension", path: "/usage", title: USAGE }]);
+    expect(moved.router.history.slice(0, -1)).toEqual(state.router.history.slice(0, -1));
+    expect(moved.router.history).toHaveLength(state.router.history.length);
+    expect(currentRoute(moved.router)).toEqual({ kind: "extension", path: "/usage", title: USAGE });
 });
 
-test("@core content drop cannot place a session in center while another right tab has it", () => {
-    let state = open(start(), CHAT, "first");
+test("@core content drop moves an existing session without discarding a migrated duplicate", () => {
+    let state = open(initialWorkbenchState(), CHAT, "first");
     state = open(state, CHAT, "second");
     state = apply(state, { type: "router", action: { type: "navigate", route: { kind: "home" } } });
     const seed = { kind: "session" as const, agentId: "same-session", title: "Same", folder: undefined, chat: false };
     chatTabs.add("first", seed);
     chatTabs.add("second", seed);
     try {
-        const action = moveToCenter(state, resolveLayout(state.layout, registry), "first");
-        expect(action).toBeDefined();
-        expect(reduceWorkbench(state, action!, registry, chatTabs.snapshot())).toBe(state);
-        const closed = reduceWorkbench(state, { type: "layout", action: { type: "closeTab", tab: "second" } }, registry, chatTabs.snapshot());
-        const repaired = moveToCenter(closed, resolveLayout(closed.layout, registry), "first");
-        const moved = reduceWorkbench(closed, repaired!, registry, chatTabs.snapshot());
-        expect(moved.layout.center?.id).toBe("first");
+        const action = { type: "openItem" as const, itemType: "pane.tab", id: "first", area: "center" as const };
+        const moved = reduceWorkbench(state, action, registry, chatTabs.snapshot());
+        expect(moved.layout.panes.center.active).toBe("first");
+        expect(moved.layout.panes.rightPane.tabs.some((tab) => tab.id === "second")).toBe(true);
         expect(currentRoute(moved.router)).toMatchObject({ kind: "session", agentId: "same-session" });
     } finally {
         chatTabs.drop(["first", "second"]);
     }
 });
 
-test("@core move to side reveals hidden pane and enforces capacity", () => {
+test("@core move to side reveals hidden pane and enforces pane capacity, not shared kind caps", () => {
     let state = open(start(), USAGE, "usage");
     state = apply(state, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } });
-    const center = state.layout.center!;
-    const moved = apply(state, moveToSide(state, resolveLayout(state.layout, registry))!);
-    expect(moved.layout.tabs).toEqual([{ id: "usage", container: USAGE }, center]);
-    expect(moved.layout.locations.rightPane).toMatchObject({ visible: true, active: center.id });
+    const center = state.layout.panes.center.tabs[0]!;
+    const moved = apply(state, decide(state, item(center.id), "rightHeader")!);
+    expect(moved.layout.panes.rightPane.tabs).toEqual([{ id: "usage", container: USAGE }, center]);
+    expect(moved.layout.locations.rightPane.visible).toBe(true);
+    expect(moved.layout.panes.rightPane.active).toBe(center.id);
     expect(moved.focus).toEqual({ tab: center.id });
-    expect(currentRoute(moved.router)).toEqual({ kind: "home" });
     let full = start();
     for (let index = 0; index < MAX_TABS; index++) full = open(full, FILES, `file.${index}`);
-    expect(decide(full, { kind: "center", id: full.layout.center!.id }, "rightHeader")).toBeUndefined();
+    full = apply(full, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: false } });
+    expect(decide(full, item(full.layout.panes.center.active!), "rightHeader")).toBeUndefined();
     let limited = open(start(), CHAT, "chat.1");
-    limited = open(limited, CHAT, "chat.2");
     limited = open(limited, USAGE, "usage");
-    expect(decide(limited, { kind: "center", id: limited.layout.center!.id }, "rightHeader")).toBeUndefined();
+    expect(decide(limited, item(limited.layout.panes.center.active!), "rightHeader")).toBeDefined();
+    const relocated = apply(limited, decide(limited, item(limited.layout.panes.center.active!), "rightHeader")!);
+    expect(relocated.layout.panes.rightPane.tabs.some((tab) => tab.id === limited.layout.panes.center.active)).toBe(true);
+});
+
+test("@core generic item drops name their destination and respect acceptance", () => {
+    const payload: DragPayload = { kind: "item", type: "pane.tab", id: "crow-map" };
+    for (const [destination, area] of [["center", "center"], ["rightBody", "rightPane"], ["rightHeader", "rightPane"]] as const) {
+        expect(contentDropIntent(payload, { destination, visible: true, accepted: true })).toEqual({ type: "openItem", itemType: "pane.tab", id: "crow-map", area });
+        expect(contentDropIntent(payload, { destination, visible: false, accepted: true })).toBeUndefined();
+        expect(contentDropIntent(payload, { destination, visible: true, accepted: false })).toBeUndefined();
+    }
+    expect(contentDropIntent({ kind: "item", type: "arc.task", id: "crow-1" }, { destination: "center", visible: true, accepted: true }))
+        .toEqual({ type: "openItem", itemType: "arc.task", id: "crow-1", area: "center" });
+});
+
+test("@core every pane kind except Settings moves between center and right", () => {
+    for (const kind of [FILES, BROWSER, "core.review", "core.changes", "core.plan", "core.subagents", GENERIC, CHAT]) {
+        const initial = open(initialWorkbenchState(), kind, "tool");
+        const centered = apply(initial, { type: "openItem", itemType: "pane.tab", id: "tool", area: "center", index: 0 });
+        expect(centered.layout.panes.center.tabs).toEqual([{ id: "tool", container: kind }]);
+        expect(centered.layout.panes.rightPane.tabs).toEqual([]);
+        const returned = apply(centered, { type: "openItem", itemType: "pane.tab", id: "tool", area: "rightPane", index: 0 });
+        expect(returned.layout.panes.rightPane.tabs).toEqual([{ id: "tool", container: kind }]);
+        expect(returned.layout.panes.center.tabs).toEqual([]);
+    }
+    const settings = open(initialWorkbenchState(), SETTINGS, "settings", "center");
+    expect(apply(settings, { type: "openItem", itemType: "pane.tab", id: "settings", area: "rightPane" })).toBe(settings);
+    expect(open(initialWorkbenchState(), SETTINGS, "settings").layout.panes.rightPane.tabs).toEqual([]);
+});
+
+test("@core tab-strip insertion and reordering do not exchange pane instances", () => {
+    let state = open(start(), USAGE, "usage");
+    state = open(state, FILES, "files");
+    const center = state.layout.panes.center.tabs[0]!;
+    const moved = apply(state, { type: "openItem", itemType: "pane.tab", id: "usage", area: "center", index: 0 });
+    expect(moved.layout.panes.center.tabs).toEqual([{ id: "usage", container: USAGE }, center]);
+    expect(moved.layout.panes.center.active).toBe("usage");
+    expect(moved.layout.panes.rightPane.tabs).toEqual([{ id: "files", container: FILES }]);
+    expect(moved.layout.panes.rightPane.active).toBe("files");
+    const reordered = apply(moved, { type: "openItem", itemType: "pane.tab", id: center.id, area: "center", index: 0 });
+    expect(reordered.layout.panes.center.tabs).toEqual([center, { id: "usage", container: USAGE }]);
+    expect(reordered.layout.panes.rightPane.tabs).toEqual([{ id: "files", container: FILES }]);
 });

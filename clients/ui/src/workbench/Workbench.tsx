@@ -1,14 +1,13 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { TitleBar } from "../components/TitleBar.tsx";
-import { MainPage } from "../pages/MainPage.tsx";
 import { ArcTaskTitleContext, arcTaskTitleFallback } from "../pages/arc/task/ArcTaskTitleContext.ts";
 import { useRouter } from "../pages/router.tsx";
 import { routeTitle, sameRoute } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { LOCATION_SIZES, MAIN_MIN_WIDTH, type LocationId } from "../layout/model.ts";
 import { CenterContentTitle, ContentMoveCommands } from "./ContentControls.tsx";
-import { contentElementId } from "./content-id.ts";
+import { ContentPane } from "./ContentPane.tsx";
 import { DropStrip } from "./DropStrip.tsx";
 import { LiveContent } from "./LiveContent.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
@@ -88,7 +87,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
             )}
             <div className="stage" style={{ minWidth: MAIN_MIN_WIDTH }}>
                 <TitleBar
-                    title={<CenterContentTitle title={route.kind === "arcTask" ? (arcTitle?.taskId === route.taskId ? arcTitle.title : arcFallback) : routeTitle(route, active)} />}
+                    title={<CenterContentTitle title={layout.panes.center.activeTab === undefined ? "Main" : route.kind === "arcTask" ? (arcTitle?.taskId === route.taskId ? arcTitle.title : arcFallback) : routeTitle(route, active)} />}
                     sidebarShown={sidebar}
                     showRightPaneToggle={showRightPane}
                     dropTarget={centerDrop}
@@ -98,9 +97,8 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                 {banner ? <div className="center-banner" data-content-drop-region="center" {...centerDrop.props}>{banner}</div> : null}
                 <div className="stage-body">
                     <div className="center" style={{ minWidth: MAIN_MIN_WIDTH }}>
-                        <main className="main" aria-label="Main" data-page={route.kind} ref={setCenter}
-                            aria-owns={workbench.layout.center === undefined ? undefined : contentElementId(workbench.layout.center.id)}>
-                            <MainPage route={route} platform={platform} renderContent={false} />
+                        <main className="main" aria-label="Main" data-page={route.kind}>
+                            <ContentPane area="center" bodyRef={setCenter} contentDrop={centerDrop} platform={platform} />
                         </main>
                         {panel ? (
                             <>
@@ -116,11 +114,11 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
             {rightPane ? (
                 <div className="right-pane-slot" hidden={!showRightPane}>
                     {showRightPane ? <SizedSash location="rightPane" direction={-1} /> : null}
-                    <LocationPane location="rightPane" bodyRef={setRightBody} paneRef={setRightFrame} contentDrop={rightDrop} />
+                    <ContentPane area="rightPane" bodyRef={setRightBody} paneRef={setRightFrame} contentDrop={rightDrop} platform={platform} />
                 </div>
             ) : null}
             <LiveContent root={root} center={center} rightPane={rightBody} rightVisible={showRightPane}
-                titlebar={titlebar} rightFrame={rightFrame} centerDrop={centerDrop} rightDrop={rightDrop} />
+                titlebar={titlebar} rightFrame={rightFrame} centerDrop={centerDrop} rightDrop={rightDrop} platform={platform} />
         </div></ArcTaskTitleContext.Provider>
     );
 }

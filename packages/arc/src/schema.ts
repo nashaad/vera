@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { ArcStoreError } from "./errors.ts";
 
-const VERSION = 8;
+export const VERSION = 8;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);

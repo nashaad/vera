@@ -3,34 +3,26 @@ import { CORE_CONTAINERS } from "../registry/core.ts";
 import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
 import { pageFramePath } from "../pagepane/resolve-request.ts";
 import { pageTabs } from "../pagepane/store.ts";
-import { defaultLayout, MAX_TABS, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
+import { CONTENT_AREAS, defaultLayout, MAX_TABS, type ContentAreaId, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
-import { findContainer, resolveLayout } from "../layout/resolve.ts";
-import { dropTabs, nextTabId } from "../layout/tabs.ts";
+import { resolveLayout } from "../layout/resolve.ts";
+import { nextTabId } from "../layout/tabs.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
+import { itemRoute } from "./item-registry.ts";
 import {
-    currentRoute,
-    INITIAL_ROUTER,
-    initialRouterState,
-    reduceRouter,
-    sameRoute,
-    serializeSessionRoute,
-    type ExtensionRoute,
-    type Route,
-    type RouterAction,
-    type RouterState,
-    type SessionRoute,
+    currentRoute, INITIAL_ROUTER, initialRouterState, reduceRouter, sameRoute, serializeSessionRoute,
+    type Route, type RouterAction, type RouterState, type SessionRoute,
 } from "../pages/routes.ts";
 
-export type ContentRoute = SessionRoute | ExtensionRoute;
+export type ContentRoute = Route;
 
 export interface WorkbenchState {
     readonly layout: LayoutState;
     readonly router: RouterState;
-    readonly focus?: { readonly tab: string };
+    readonly focus?: { readonly tab: string; readonly item?: true };
 }
 
 export type SessionTabEntries = ReadonlyMap<string, { readonly agentId: string }>;
-
 const NO_SESSION_TABS: SessionTabEntries = new Map();
 
 export interface ShownDestination {
@@ -42,7 +34,7 @@ export interface MoveToCenter {
     readonly type: "moveContent";
     readonly from: "rightPane";
     readonly tab: string;
-    readonly route: ContentRoute;
+    readonly route?: ContentRoute;
     readonly expectedCenter?: string;
     readonly expectedRoute: Route;
 }
@@ -54,42 +46,82 @@ export interface MoveToSide {
     readonly shown?: ShownDestination;
 }
 
+export interface OpenItem {
+    readonly type: "openItem";
+    readonly itemType: string;
+    readonly id: string;
+    readonly area: ContentAreaId;
+    readonly index?: number;
+}
+
 export type WorkbenchAction =
     | { readonly type: "layout"; readonly action: LayoutAction }
     | { readonly type: "router"; readonly action: RouterAction }
-    | MoveToCenter
-    | MoveToSide;
+    | MoveToCenter | MoveToSide | OpenItem;
 
 export function isMovableContent(container: string): boolean {
-    return container === CORE_CONTAINERS.chat || container === GENERIC_PAGE_KIND || pagePathOfKind(container) !== undefined;
+    return container !== SETTINGS_PANE_KIND;
 }
 
-function routeMatches(tab: PaneTab, route: Route): route is ContentRoute {
-    if (tab.container === CORE_CONTAINERS.chat) return route.kind === "session" && route.agentId.length > 0;
-    return isMovableContent(tab.container) && route.kind === "extension" && isAnnexPath(route.path);
+function activeTab(layout: LayoutState, area: ContentAreaId): PaneTab | undefined {
+    const pane = layout.panes[area];
+    return pane.tabs.find((tab) => tab.id === pane.active);
 }
 
-function uniquePlacements(layout: LayoutState): boolean {
-    const ids = new Set(layout.tabs.map((tab) => tab.id));
-    return ids.size === layout.tabs.length && (layout.center === undefined || !ids.has(layout.center.id));
-}
-
-function withoutCenter(layout: LayoutState): LayoutState {
-    if (layout.center === undefined) return layout;
-    const { center: _center, ...rest } = layout;
-    return rest;
-}
-
-function newCenter(layout: LayoutState, route: Route, registry: RegistrySnapshot): LayoutState {
-    const cleared = withoutCenter(layout);
-    if (route.kind !== "session" && route.kind !== "extension") return cleared;
-    const fresh = nextTabId(layout);
-    if (route.kind === "session") {
-        return { ...cleared, tabSeq: fresh.seq, center: { id: fresh.id, container: CORE_CONTAINERS.chat, restoreSession: true } };
+function tabRoute(tab: PaneTab, registry: RegistrySnapshot, entries: SessionTabEntries, legacy?: SessionRoute): Route | undefined {
+    if (tab.route !== undefined) return tab.route;
+    if (tab.container === CORE_CONTAINERS.chat) {
+        const saved = tab.session;
+        const agentId = entries.get(tab.id)?.agentId;
+        if (agentId !== undefined && saved?.agentId !== agentId && !(tab.restoreSession && legacy?.agentId === agentId)) {
+            return { kind: "session", agentId, title: agentId };
+        }
+        if (saved !== undefined && (agentId === undefined || saved.agentId === agentId)) return {
+            kind: "session", agentId: saved.agentId, title: saved.title,
+            ...(saved.folder === undefined ? {} : { workspace: saved.folder }),
+            ...(saved.chat ? { chat: true } : {}),
+        };
+        if (tab.restoreSession && legacy !== undefined) return legacy;
+        return agentId === undefined ? undefined : { kind: "session", agentId, title: agentId };
     }
-    const dedicated = pageKindId(route.path);
-    const container = registry.containers.some((entry) => entry.id === dedicated) ? dedicated : GENERIC_PAGE_KIND;
-    return { ...cleared, tabSeq: fresh.seq, center: { id: fresh.id, container } };
+    const path = pageTabs.get(tab.id) ?? pagePathOfKind(tab.container);
+    if (path === undefined || !isAnnexPath(path)) return undefined;
+    return { kind: "extension", path, title: registry.containers.find((entry) => entry.id === tab.container)?.title ?? path };
+}
+
+function matchingTab(layout: LayoutState, route: Route, registry: RegistrySnapshot, entries: SessionTabEntries): { area: ContentAreaId; tab: PaneTab } | undefined {
+    for (const area of CONTENT_AREAS) {
+        for (const tab of layout.panes[area].tabs) {
+            if (tab.item !== undefined) continue;
+            const shown = tabRoute(tab, registry, entries);
+            if (shown !== undefined && (sameRoute(shown, route) || (shown.kind === "extension" && route.kind === "extension"
+                && route.path === pageFramePath(route.path) && pageFramePath(shown.path) === route.path))) return { area, tab };
+        }
+    }
+    return undefined;
+}
+
+function openRoute(layout: LayoutState, route: Route, registry: RegistrySnapshot, area: ContentAreaId = "center"): LayoutState {
+    let container: string;
+    if (route.kind === "session") container = CORE_CONTAINERS.chat;
+    else if (route.kind === "extension") {
+        const dedicated = pageKindId(route.path);
+        container = registry.containers.some((entry) => entry.id === dedicated) ? dedicated : GENERIC_PAGE_KIND;
+    } else container = route.kind === "settings" ? SETTINGS_PANE_KIND : ROUTE_PANE_KIND;
+    const pagePath = route.kind === "extension" && container === GENERIC_PAGE_KIND ? pageFramePath(route.path) : undefined;
+    const opened = reduceLayout(layout, { type: "openTab", area, container, ...(pagePath === undefined ? {} : { pagePath }) }, registry);
+    if (opened === layout) return layout;
+    const pane = opened.panes[area];
+    const tabs = pane.tabs.map((tab): PaneTab => {
+        if (tab.id !== pane.active) return tab;
+        if (route.kind === "session") return { ...tab, restoreSession: true, session: {
+            kind: "session", agentId: route.agentId, title: route.title,
+            ...(route.workspace === undefined ? {} : { folder: route.workspace }), chat: route.chat === true,
+        } };
+        if (route.kind === "extension") return tab;
+        return { ...tab, route };
+    });
+    return { ...opened, panes: { ...opened.panes, [area]: { ...pane, tabs } } };
 }
 
 export function initialWorkbenchState(
@@ -98,118 +130,68 @@ export function initialWorkbenchState(
     registry: RegistrySnapshot = { containers: [], views: [] },
     entries: SessionTabEntries = NO_SESSION_TABS,
 ): WorkbenchState {
-    const center = layout.center;
-    const path = center === undefined ? undefined : pagePathOfKind(center.container);
-    if (center !== undefined && path !== undefined && uniquePlacements(layout)) {
-        const title = registry.containers.find((container) => container.id === center.container)?.title ?? path;
-        return { layout, router: { history: [{ kind: "extension", path, title }], cursor: 0 } };
+    const center = activeTab(layout, "center");
+    const route = center === undefined ? undefined : tabRoute(center, registry, entries, session);
+    if (route !== undefined) {
+        if (center?.restoreSession === true && center.session === undefined && route.kind === "session") {
+            const pane = layout.panes.center;
+            const tabs = pane.tabs.map((tab): PaneTab => tab.id !== center.id ? tab : { ...tab, session: {
+                kind: "session", agentId: route.agentId, title: route.title,
+                ...(route.workspace === undefined ? {} : { folder: route.workspace }), chat: route.chat === true,
+            } });
+            layout = { ...layout, panes: { ...layout.panes, center: { ...pane, tabs } } };
+        }
+        return { layout, router: { history: [route], cursor: 0 } };
     }
-    const cleared = withoutCenter(layout);
-    const right = session === undefined ? undefined : rightSessions(cleared, registry, entries).get(session.agentId);
-    if (right !== undefined) return { layout: withActive(cleared, right), router: INITIAL_ROUTER, focus: { tab: right } };
+    if (center !== undefined) return { layout, router: initialRouterState(session) };
+    if (session !== undefined) {
+        const fresh = nextTabId(layout);
+        const tab: PaneTab = { id: fresh.id, container: CORE_CONTAINERS.chat, restoreSession: true, session: {
+            kind: "session", agentId: session.agentId, title: session.title,
+            ...(session.workspace === undefined ? {} : { folder: session.workspace }), chat: session.chat === true,
+        } };
+        return {
+            layout: {
+                ...layout,
+                panes: { ...layout.panes, center: { tabs: [...layout.panes.center.tabs, tab], active: tab.id } },
+                recentTabs: [tab.id, ...layout.recentTabs.filter((id) => id !== tab.id)].slice(0, MAX_TABS * 2),
+                tabSeq: fresh.seq,
+            },
+            router: initialRouterState(session),
+        };
+    }
     const router = initialRouterState(session);
-    return { layout: newCenter(cleared, currentRoute(router), registry), router };
+    return { layout: openRoute(layout, currentRoute(router), registry), router };
 }
 
-export function rightPaneAllowed(state: WorkbenchState): boolean {
-    if (currentRoute(state.router).kind !== "settings") return true;
-    return state.focus !== undefined && state.layout.tabs.some((tab) => tab.id === state.focus?.tab);
+export function rightPaneAllowed(_state: WorkbenchState): boolean {
+    return true;
 }
 
 export function storedWorkbenchSession(state: WorkbenchState): string | undefined {
-    return state.layout.center?.restoreSession === true ? serializeSessionRoute(currentRoute(state.router)) : undefined;
+    const center = activeTab(state.layout, "center");
+    return center === undefined || center.restoreSession === true ? serializeSessionRoute(currentRoute(state.router)) : undefined;
 }
 
-function canInsert(layout: LayoutState, tab: PaneTab, registry: RegistrySnapshot): boolean {
-    const resolved = resolveLayout(layout, registry);
-    const container = findContainer(resolved, tab.container);
-    if (container === undefined || !container.shown || container.location !== "rightPane") return false;
-    if (layout.tabs.length + 1 > MAX_TABS) return false;
-    return container.maxTabs === undefined || container.tabCount + 1 <= container.maxTabs;
-}
-
-function withActive(layout: LayoutState, tab: string): LayoutState {
-    return {
-        ...layout,
-        recentTabs: [tab, ...layout.recentTabs.filter((id) => id !== tab)].slice(0, MAX_TABS),
-        locations: { ...layout.locations, rightPane: { ...layout.locations.rightPane, visible: true, active: tab } },
-    };
-}
-
-function rightSessions(layout: LayoutState, registry: RegistrySnapshot, entries: SessionTabEntries): ReadonlyMap<string, string> {
-    const sessions = new Map<string, string>();
-    if (entries.size === 0) return sessions;
-    const right = resolveLayout(layout, registry).locations.rightPane;
-    for (const tab of right.tabs) {
-        if (tab.container.id !== CORE_CONTAINERS.chat) continue;
-        const agentId = entries.get(tab.id)?.agentId;
-        if (agentId === undefined) continue;
-        if (!sessions.has(agentId) || right.activeTab?.id === tab.id) sessions.set(agentId, tab.id);
-    }
-    return sessions;
-}
-
-// The right pane's tab already showing the page at `path`. With `anyQuery`, a bare path matches the page whatever query it shows.
 export function rightPageTab(layout: LayoutState, registry: RegistrySnapshot, path: string, anyQuery: boolean): string | undefined {
     const bare = anyQuery && path === pageFramePath(path);
-    for (const tab of resolveLayout(layout, registry).locations.rightPane.tabs) {
-        const kindPath = pagePathOfKind(tab.container.id);
-        if (tab.container.id !== GENERIC_PAGE_KIND && kindPath === undefined) continue;
-        const shown = pageTabs.get(tab.id) ?? kindPath;
-        if (shown === undefined) continue;
-        if (shown === path || (bare && pageFramePath(shown) === path)) return tab.id;
+    for (const tab of layout.panes.rightPane.tabs) {
+        if (tab.item !== undefined) continue;
+        const route = tabRoute(tab, registry, NO_SESSION_TABS);
+        if (route?.kind === "extension" && (route.path === path || (bare && pageFramePath(route.path) === path))) return tab.id;
     }
     return undefined;
 }
 
-function replaceRoute(state: WorkbenchState, layout: LayoutState, route: Route, focused: string): WorkbenchState {
-    return {
-        layout,
-        router: reduceRouter(state.router, { type: "replace", route }),
-        focus: { tab: focused },
-    };
-}
-
-function moveToCenter(state: WorkbenchState, action: MoveToCenter, registry: RegistrySnapshot): WorkbenchState {
-    const { layout } = state;
-    const right = resolveLayout(layout, registry).locations.rightPane;
-    const center = layout.center;
-    if (!right.visible || center?.id !== action.expectedCenter) return state;
-    const current = currentRoute(state.router);
-    if (!sameRoute(current, action.expectedRoute)) return state;
-    if (center === undefined && (current.kind === "session" || current.kind === "extension")) return state;
-    if (center !== undefined && !routeMatches(center, current)) return state;
-    const source = layout.tabs.find((tab) => tab.id === action.tab);
-    if (source === undefined || !right.tabs.some((tab) => tab.id === source.id) || !routeMatches(source, action.route)) return state;
-    const removed = dropTabs(layout, (tab) => tab.id === source.id);
-    if (center === undefined) {
-        return replaceRoute(state, { ...removed, center: source }, action.route, source.id);
-    }
-    if (!isMovableContent(center.container) || !canInsert(removed, center, registry)) return state;
-    const tabs = [...layout.tabs];
-    tabs.splice(layout.tabs.indexOf(source), 1, center);
-    const next = withActive({ ...removed, tabs, center: source }, center.id);
-    return replaceRoute(state, next, action.route, source.id);
-}
-
-function moveToSide(state: WorkbenchState, action: MoveToSide, registry: RegistrySnapshot): WorkbenchState {
-    const { layout } = state;
-    const center = layout.center;
-    if (center === undefined || center.id !== action.tab || !routeMatches(center, currentRoute(state.router))) return state;
-    const right = resolveLayout(layout, registry).locations.rightPane;
-    const shown = right.visible ? right.activeTab : undefined;
-    if (shown?.id !== action.shown?.tab) return state;
-    const destination = shown === undefined ? undefined : layout.tabs.find((tab) => tab.id === shown.id);
-    const swap = destination !== undefined && isMovableContent(destination.container);
-    if (swap && (action.shown?.route === undefined || !routeMatches(destination, action.shown.route))) return state;
-    const removed = swap ? dropTabs(layout, (tab) => tab.id === destination.id) : layout;
-    if (!canInsert(removed, center, registry)) return state;
-    const tabs = [...layout.tabs];
-    if (swap) tabs.splice(layout.tabs.indexOf(destination), 1, center);
-    else tabs.push(center);
-    const next = withActive({ ...withoutCenter(removed), tabs, ...(swap ? { center: destination } : {}) }, center.id);
-    const route = swap ? action.shown!.route! : INITIAL_ROUTER.history[0]!;
-    return replaceRoute(state, next, route, center.id);
+function syncCenter(state: WorkbenchState, layout: LayoutState, registry: RegistrySnapshot, entries: SessionTabEntries,
+    change: "navigate" | "replace" = "navigate"): WorkbenchState {
+    const before = activeTab(state.layout, "center");
+    const after = activeTab(layout, "center");
+    if (before?.id === after?.id) return { ...state, layout };
+    const route = after === undefined ? INITIAL_ROUTER.history[0] : tabRoute(after, registry, entries);
+    if (route === undefined || sameRoute(currentRoute(state.router), route)) return { ...state, layout };
+    const router = reduceRouter(state.router, change === "replace" ? { type: "replace", route } : { type: "navigate", route });
+    return { ...state, layout, router };
 }
 
 export function reduceWorkbench(
@@ -218,43 +200,112 @@ export function reduceWorkbench(
     registry: RegistrySnapshot,
     entries: SessionTabEntries = NO_SESSION_TABS,
 ): WorkbenchState {
-    let next: WorkbenchState;
     if (action.type === "layout") {
         const layout = reduceLayout(state.layout, action.action, registry);
-        next = layout === state.layout ? state : { ...state, layout };
-    } else if (action.type === "router") {
-        const sessions = rightSessions(state.layout, registry, entries);
-        const requested = action.action;
-        const route = requested.type === "navigate" || requested.type === "replace" ? requested.route : undefined;
-        const tab = route?.kind === "session" ? sessions.get(route.agentId)
-            : route?.kind === "extension" ? rightPageTab(state.layout, registry, route.path, true) : undefined;
-        if (tab !== undefined) {
-            next = { ...state, layout: withActive(state.layout, tab), focus: { tab } };
-        } else {
-            let router = reduceRouter(state.router, requested);
-            if (requested.type === "back" || requested.type === "forward") {
-                while (router !== state.router) {
-                    const current = currentRoute(router);
-                    if (current.kind !== "session" || !sessions.has(current.agentId)) break;
-                    const following = reduceRouter(router, requested);
-                    if (following === router) {
-                        router = state.router;
-                        break;
-                    }
-                    router = following;
-                }
-            }
-            next = router === state.router ? state : { layout: newCenter(state.layout, currentRoute(router), registry), router };
+        if (layout === state.layout) {
+            if (action.action.type !== "activateTab") return state;
+            const tab = action.action.tab;
+            const visible = resolveLayout(layout, registry).panes;
+            if (!CONTENT_AREAS.some((area) => visible[area].activeTab?.id === tab)) return state;
+            return { ...state, focus: { tab } };
         }
-    } else {
-        next = action.from === "rightPane" ? moveToCenter(state, action, registry) : moveToSide(state, action, registry);
+        const next = syncCenter(state, layout, registry, entries);
+        if (action.action.type === "activateTab") return { ...next, focus: { tab: action.action.tab } };
+        return next;
     }
-    const centerRoute = currentRoute(next.router);
-    const duplicateSession = next.layout.center?.container === CORE_CONTAINERS.chat
-        && centerRoute.kind === "session"
-        && rightSessions(next.layout, registry, entries).has(centerRoute.agentId);
-    const duplicatePage = next.layout.center !== undefined && centerRoute.kind === "extension"
-        && next.layout.center.container !== CORE_CONTAINERS.chat
-        && rightPageTab(next.layout, registry, centerRoute.path, false) !== undefined;
-    return uniquePlacements(next.layout) && !duplicateSession && !duplicatePage ? next : state;
+    if (action.type === "router") {
+        let router = reduceRouter(state.router, action.action);
+        if (action.action.type === "back" || action.action.type === "forward") {
+            while (router !== state.router && matchingTab(state.layout, currentRoute(router), registry, entries)?.area === "rightPane") {
+                const next = reduceRouter(router, action.action);
+                if (next === router) return state;
+                router = next;
+            }
+        }
+        const route = currentRoute(router);
+        const found = matchingTab(state.layout, route, registry, entries);
+        if (found !== undefined) {
+            const layout = reduceLayout(state.layout, { type: "activateTab", tab: found.tab.id }, registry);
+            if (layout === state.layout && router === state.router && state.focus?.tab === found.tab.id) return state;
+            return { layout, router: found.area === "center" ? router : state.router, focus: { tab: found.tab.id } };
+        }
+        const layout = openRoute(state.layout, route, registry);
+        if (layout === state.layout) return state;
+        return { layout, router };
+    }
+    if (action.type === "openItem") {
+        if (action.area !== "center" && action.area !== "rightPane") return state;
+        if (action.itemType === "pane.tab") {
+            const from = CONTENT_AREAS.find((area) => state.layout.panes[area].tabs.some((tab) => tab.id === action.id));
+            if (from === undefined) return state;
+            let layout = state.layout;
+            if (from === action.area) {
+                if (action.index === undefined && layout.panes[from].active === action.id
+                    && (from !== "rightPane" || layout.locations.rightPane.visible)) return state;
+                if (action.index !== undefined) layout = reduceLayout(layout, { type: "moveTab", tab: action.id, index: action.index }, registry);
+                layout = reduceLayout(layout, { type: "activateTab", tab: action.id }, registry);
+            } else {
+                const destination = activeTab(layout, action.area);
+                const exchange = action.index === undefined && destination !== undefined
+                    && (action.area !== "rightPane" || layout.locations.rightPane.visible)
+                    && isMovableContent(destination.container) ? destination.id : undefined;
+                layout = reduceLayout(layout, { type: "moveTabToPane", tab: action.id, area: action.area, exchange, index: action.index }, registry);
+            }
+            if (layout === state.layout) return state;
+            return { ...syncCenter(state, layout, registry, entries, from === action.area ? "navigate" : "replace"), focus: { tab: action.id } };
+        }
+        const route = itemRoute(action.itemType, action.id);
+        if (route === undefined || (route.kind === "settings" && action.area === "rightPane")) return state;
+        let found: { area: ContentAreaId; tab: PaneTab } | undefined;
+        if (route.kind === "annexItem") {
+            for (const area of CONTENT_AREAS) {
+                const tab = state.layout.panes[area].tabs.find((candidate) => candidate.container === pageKindId(route.path)
+                    && candidate.item?.type === action.itemType && candidate.item.id === action.id);
+                if (tab !== undefined) { found = { area, tab }; break; }
+            }
+        } else found = matchingTab(state.layout, route, registry, entries);
+        let layout: LayoutState;
+        if (found !== undefined) {
+            layout = reduceLayout(state.layout, found.area === action.area
+                ? { type: "activateTab", tab: found.tab.id }
+                : { type: "moveTabToPane", tab: found.tab.id, area: action.area, index: action.index }, registry);
+        } else if (route.kind === "annexItem") {
+            layout = reduceLayout(state.layout, { type: "openTab", area: action.area, container: pageKindId(route.path) }, registry);
+            if (layout !== state.layout) {
+                const pane = layout.panes[action.area];
+                const tabs = pane.tabs.map((tab): PaneTab => tab.id === pane.active
+                    ? { ...tab, item: { type: action.itemType, id: action.id } } : tab);
+                layout = { ...layout, panes: { ...layout.panes, [action.area]: { ...pane, tabs } } };
+            }
+        } else layout = openRoute(state.layout, route, registry, action.area);
+        if (layout === state.layout) {
+            if (found === undefined || found.area !== action.area || activeTab(layout, action.area)?.id !== found.tab.id) return state;
+            if (action.index === undefined) return { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+        }
+        const placed = found?.tab.id ?? activeTab(layout, action.area)?.id;
+        if (action.index !== undefined && placed !== undefined && (found === undefined || found.area === action.area)) {
+            layout = reduceLayout(layout, { type: "moveTab", tab: placed, index: action.index }, registry);
+        }
+        if (layout === state.layout) return found === undefined ? state : { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+        const next = syncCenter(state, layout, registry, entries,
+            found !== undefined && found.area !== action.area ? "replace" : "navigate");
+        const active = activeTab(layout, action.area);
+        return active === undefined ? next : { ...next, focus: { tab: active.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+    }
+    if (action.from === "rightPane") {
+        if (state.layout.panes.center.active !== action.expectedCenter || !sameRoute(currentRoute(state.router), action.expectedRoute)) return state;
+    }
+    if (!state.layout.panes[action.from].tabs.some((tab) => tab.id === action.tab)) return state;
+    const area = action.from === "center" ? "rightPane" : "center";
+    const destination = activeTab(state.layout, area);
+    const exchange = destination !== undefined && (area !== "rightPane" || state.layout.locations.rightPane.visible)
+        && isMovableContent(destination.container) ? destination.id : undefined;
+    if (action.from === "center" && action.shown?.tab !== (state.layout.locations.rightPane.visible ? destination?.id : undefined)) return state;
+    const layout = reduceLayout(state.layout, { type: "moveTabToPane", tab: action.tab, area, exchange }, registry);
+    if (layout === state.layout) return state;
+    let next = syncCenter(state, layout, registry, entries, "replace");
+    if (action.from === "rightPane" && action.route !== undefined && activeTab(layout, "center")?.id === action.tab) {
+        next = { ...next, router: reduceRouter(state.router, { type: "replace", route: action.route }) };
+    }
+    return { ...next, focus: { tab: action.tab } };
 }

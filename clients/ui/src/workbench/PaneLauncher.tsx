@@ -4,7 +4,8 @@ import { isAnnexPath, resolveAddress } from "../browser/address.ts";
 import { openAnnexAddress } from "../browser/annex-address.ts";
 import { openAddressInTab, BROWSER_CONTAINER } from "../browser/open.ts";
 import { typedAddress } from "../browser/url.ts";
-import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
+import type { ContentAreaId } from "../layout/model.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { PlusIcon } from "../components/Icons.tsx";
 import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
 import { useMenuDismiss } from "../composer/useMenuDismiss.ts";
@@ -20,9 +21,7 @@ type Row =
     | { readonly kind: "address"; readonly address: string; readonly container: ResolvedContainer }
     | { readonly kind: "container"; readonly container: ResolvedContainer };
 
-// The "+" in the right pane's top row. Its popover lists the kinds of tab, and a typed web address
-// comes first as a Browser tab. Every pick opens a new tab.
-export function PaneLauncher() {
+export function PaneLauncher({ area = "rightPane", platform: suppliedPlatform }: { readonly area?: ContentAreaId; readonly platform?: string }) {
     const workbench = useWorkbench();
     const { layout, dispatch, run } = workbench;
     const { annex } = usePageLinks();
@@ -35,17 +34,17 @@ export function PaneLauncher() {
     useMenuDismiss(open, root, close);
     const placed = usePopoverPlacement(open, root);
 
-    const platform = window.veraDesktop?.platform ?? "";
+    const platform = suppliedPlatform ?? window.veraDesktop?.platform ?? "";
     const needle = query.trim().toLowerCase();
     const browser = findContainer(layout, BROWSER_CONTAINER);
     const annexAddress = annex !== undefined && isAnnexPath(resolveAddress(query, annex.url));
-    const address = browser !== undefined && (annexAddress || canOpenTab(layout, BROWSER_CONTAINER)) && typedAddress(query) !== undefined
+    const address = browser !== undefined && (annexAddress || canOpenTab(layout, BROWSER_CONTAINER, area)) && typedAddress(query) !== undefined
         ? query.trim()
         : undefined;
     const rows: Row[] = [
         ...(address === undefined || browser === undefined ? [] : [{ kind: "address", address, container: browser } as const]),
         ...layout.locations.rightPane.containers
-            .filter((container) => container.id !== GENERIC_PAGE_KIND && paneEntry(container.id, container).title.toLowerCase().includes(needle))
+            .filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND && paneEntry(container.id, container).title.toLowerCase().includes(needle))
             .map((container) => ({ kind: "container", container }) as const),
     ];
     const current = Math.min(focus, Math.max(0, rows.length - 1));
@@ -53,13 +52,13 @@ export function PaneLauncher() {
     const pick = (row: Row): void => {
         setOpen(false);
         if (row.kind === "address") {
-            if (!openAnnexAddress(workbench, annex, row.address)) void openAddressInTab(dispatch, row.address);
+            if (!openAnnexAddress(workbench, annex, row.address, area)) void openAddressInTab(dispatch, row.address, area);
         }
-        else if (!canOpenTab(layout, row.container.id)) return;
+        else if (!canOpenTab(layout, row.container.id, area)) return;
         else {
             const { command } = paneEntry(row.container.id, row.container);
-            if (command === undefined) run(LAYOUT_COMMANDS.tabOpen, { container: row.container.id });
-            else run(command);
+            if (command === undefined) dispatch({ type: "openTab", container: row.container.id, area });
+            else run(command, { area });
         }
     };
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -111,7 +110,7 @@ export function PaneLauncher() {
                     </label>
                     {rows.map((row, index) => {
                         const keys = row.kind === "address" ? [] : containerShortcutKeys(row.container.id, platform);
-                        const disabled = row.kind === "container" && !canOpenTab(layout, row.container.id);
+                        const disabled = row.kind === "container" && !canOpenTab(layout, row.container.id, area);
                         const entry = paneEntry(row.container.id, row.container);
                         return (
                             <button

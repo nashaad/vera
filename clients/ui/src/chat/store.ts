@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { LayoutState } from "../layout/model.ts";
+import { CONTENT_AREAS, type LayoutState } from "../layout/model.ts";
 import { dropTabs } from "../layout/tabs.ts";
 import { CHAT_PANE_LIMIT, chatPane, type ChatPane } from "../protocol/panes.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
@@ -103,14 +103,16 @@ export const chatTabs = {
 };
 
 export function restoreChatTabs(layout: LayoutState): LayoutState {
-    const tabs = layout.tabs.filter((tab) => tab.container === CORE_CONTAINERS.chat);
-    const ids = new Set(tabs.map((tab) => tab.id));
+    const tabs = CONTENT_AREAS.flatMap((area) => layout.panes[area].tabs
+        .filter((tab) => tab.container === CORE_CONTAINERS.chat)
+        .map((tab) => ({ tab, area })));
+    const ids = new Set(tabs.map(({ tab }) => tab.id));
     chatTabs.drop([...entries.keys()].filter((id) => !ids.has(id)));
-    const active = layout.locations.rightPane.active;
-    const ordered = [...tabs].sort((a, b) => Number(b.id === active) - Number(a.id === active));
-    const seen = new Set<string>();
+    const priority = (id: string): number => id === layout.panes.rightPane.active ? 2
+        : id === layout.panes.center.active ? 1 : 0;
+    const ordered = [...tabs].sort((a, b) => priority(b.tab.id) - priority(a.tab.id));
     const discarded = new Set<string>();
-    for (const tab of ordered) {
+    for (const { tab, area } of ordered) {
         let entry = chatTabs.get(tab.id);
         const saved = tab.session;
         if (entry?.kind === "sidekick" || (saved !== undefined && entry !== undefined
@@ -119,20 +121,20 @@ export function restoreChatTabs(layout: LayoutState): LayoutState {
             entry = undefined;
         }
         if (entry === undefined && saved !== undefined) {
-            entry = chatTabs.add(tab.id, {
+            const seed = {
                 ...saved,
                 folder: saved.folder,
                 ...(saved.kind === "help" ? { helpConfirmed: true as const } : {}),
-            });
+            };
+            entry = area === "center" ? chatTabs.addCenter(tab.id, seed) : chatTabs.add(tab.id, seed);
         } else if (entry?.kind === "help" && saved?.kind === "help") {
             chatTabs.confirmHelp(tab.id, entry.agentId);
             entry = chatTabs.get(tab.id);
         }
-        if (entry === undefined || seen.has(entry.agentId)) {
+        if (entry === undefined && saved === undefined && area === "center" && tab.restoreSession === true) continue;
+        if (entry === undefined) {
             discarded.add(tab.id);
             chatTabs.drop([tab.id]);
-        } else {
-            seen.add(entry.agentId);
         }
     }
     return dropTabs(layout, (tab) => discarded.has(tab.id));

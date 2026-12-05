@@ -19,14 +19,14 @@ test("sidebar picker renders grouped two-line rows and a monochrome cursor", asy
         view.update(rows);
         await setup.renderOnce();
         const frame = setup.captureCharFrame();
-        const first = frame.split("\n").findIndex((line) => line.includes("+ New side chat"));
+        const first = frame.split("\n").findIndex((line) => line.includes("+ New BTW"));
         for (const line of setup.captureSpans().lines.slice(first, first + 2)) {
             const highlighted = line.spans.filter((span) => span.bg.toInts().join() === parseColor(TUI_ELEMENT).toInts().join());
             expect(highlighted.reduce((width, span) => width + Bun.stringWidth(span.text), 0)).toBe(44);
         }
         expect(frame).toContain("Open in sidebar");
-        expect(frame).toContain("› + New side chat");
-        expect(frame).toContain("Start from this conversation");
+        expect(frame).toContain("› + New BTW");
+        expect(frame).toContain("Read-only chat with this conversation");
         expect(frame).toContain("Side chats  1");
         expect(frame).toContain("Subagents  1");
         expect(frame).toContain("Files  1");
@@ -70,8 +70,25 @@ test("sidebar picker click selects only rows and preserves opaque ids", async ()
         expect(view.click(2, lines.findIndex((line) => line.includes("Side chats  1")))).toBeUndefined();
         expect(view.click(2, lines.findIndex((line) => line.includes("Chart the reef")))).toBe("side-chat:crow");
         expect(view.select()).toBe("side-chat:crow");
-        expect(view.click(2, lines.findIndex((line) => line.includes("+ New side chat")))).toBe("new-chat");
+        expect(view.click(2, lines.findIndex((line) => line.includes("+ New BTW")))).toBe("new-chat");
         view.update([]);
         expect(view.select()).toBeUndefined();
+    } finally { view.destroy(); setup.renderer.destroy(); }
+});
+
+test("welcome guidance is nonselectable and leaves the path action usable", async () => {
+    const setup = await createTestRenderer({ width: 70, height: 12 });
+    const notice = "You can start a BTW after your first message in the main chat.";
+    const view = createRightPanePickerView(setup.renderer, 70, 12, notice);
+    setup.renderer.root.add(view.surface);
+    try {
+        view.update([{ id: "path", label: "Enter a local path" }]);
+        await setup.renderOnce();
+        const lines = setup.captureCharFrame().split("\n");
+        const row = lines.findIndex((line) => line.includes(notice));
+        expect(row).toBeGreaterThanOrEqual(0);
+        expect(view.click(2, row)).toBeUndefined();
+        expect(view.select()).toBe("path");
+        expect(setup.captureCharFrame()).not.toContain("New BTW");
     } finally { view.destroy(); setup.renderer.destroy(); }
 });

@@ -41,6 +41,12 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         return false;
     }
 
+    startItemDrag(): boolean {
+        return false;
+    }
+
+    endItemDrag(): void {}
+
     setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void {
         this.openHandler = handler;
     }

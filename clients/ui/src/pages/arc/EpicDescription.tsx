@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArcEpicSummary } from "../../../../../packages/arc/src/types.ts";
+import { usePaneTab } from "../../workbench/tab-context.tsx";
 import { ArcDocument } from "./ArcDocument.tsx";
 import type { ProjectEpicsSource } from "./ProjectEpics.tsx";
 import { notifyArcDraft, registerArcDraft } from "./draft-guard.ts";
 
 export function EpicDescription({ epic, source, refresh }: { epic: ArcEpicSummary; source: ProjectEpicsSource; refresh: () => void }) {
+    const tab = usePaneTab();
     const [body, setBody] = useState<string>();
     const [original, setOriginal] = useState("");
     const [busy, setBusy] = useState(false);
@@ -13,10 +15,11 @@ export function EpicDescription({ epic, source, refresh }: { epic: ArcEpicSummar
     const current = useRef({ dirty: false, busy: false });
     current.current = { dirty: body !== undefined && body !== original, busy };
     useEffect(() => registerArcDraft({
+        tab,
         isDirty: () => current.current.dirty,
         isSaving: () => current.current.busy && current.current.dirty,
         discard: () => setBody(undefined),
-    }), []);
+    }), [tab]);
     useEffect(() => { notifyArcDraft(); }, [body, original, busy]);
     async function load(edit: boolean) {
         if (busy) return;

@@ -88,6 +88,9 @@ const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
 
 const bridge: DesktopBridge = {
     platform: process.platform,
+    listCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortList),
+    dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
+    reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),
     arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,

@@ -90,6 +90,17 @@ test("clearing by session id removes only that session's records", async () => {
         .toEqual(["crow-2"]);
 });
 
+test("@core widening the age limit cannot restore an expired crash", async () => {
+    const path = await recordPath();
+    appendRestartRecord({ session_id: "older", cause: "crash", at }, path);
+    const cutoff = Date.parse(at) + 1;
+    appendRestartRecord({ session_id: "boundary", cause: "stop", at: new Date(cutoff).toISOString() }, path);
+    expect(listRestartRecords(path, cutoff).map((row) => row.session_id)).toEqual(["boundary"]);
+    expect(listRestartRecords(path, cutoff - 2).map((row) => row.session_id)).toEqual(["boundary"]);
+    expect(clearRestartRecordsForSession(null, path)).toBe(1);
+    expect(listRestartRecords(path)).toEqual([]);
+});
+
 test("the file holds at most 500 records and drops the oldest", async () => {
     const path = await recordPath();
     for (let index = 0; index < MAX_RESTART_RECORDS + 3; index += 1) {

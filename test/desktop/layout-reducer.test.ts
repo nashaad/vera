@@ -321,7 +321,7 @@ test("@core a new layout lists every right-pane container and has no tab", () =>
     expect(right.tabs).toEqual([]);
     expect(right.activeTab).toBeUndefined();
     expect(right.active).toBeUndefined();
-    expect(defaultLayout().tabs).toEqual([]);
+    expect(defaultLayout().panes.rightPane.tabs).toEqual([]);
 });
 
 test("@core opening a tab shows the pane, makes the tab active, and always adds a new one", () => {
@@ -415,10 +415,18 @@ test("moving a tab reorders the strip", () => {
 test("a container with a tab limit refuses another tab, and so does a full pane", () => {
     const limited = onPanes(defaultLayout(), open("c.c"), open("c.c"));
     expect(onPanes(limited, open("c.c"))).toBe(limited);
-    expect(onPanes(limited, activate("c.c")).tabs).toHaveLength(2);
+    expect(onPanes(limited, activate("c.c")).panes.rightPane.tabs).toHaveLength(2);
     const full = Array.from({ length: MAX_TABS }).reduce<LayoutState>((next) => onPanes(next, open("c.a")), defaultLayout());
-    expect(full.tabs).toHaveLength(MAX_TABS);
+    expect(full.panes.rightPane.tabs).toHaveLength(MAX_TABS);
     expect(onPanes(full, open("c.b"))).toBe(full);
+    const center = onPanes(full, { type: "openTab", container: "c.c", area: "center" });
+    expect(center.panes.center.tabs).toHaveLength(1);
+    const shared = onPanes(center, open("c.c"));
+    expect(shared.panes.rightPane.tabs).toHaveLength(MAX_TABS);
+    const oneEach = onPanes(limited, { type: "moveTabToPane", tab: "tab.1", area: "center" });
+    expect(oneEach.panes.center.tabs).toHaveLength(1);
+    expect(oneEach.panes.rightPane.tabs).toHaveLength(1);
+    expect(onPanes(oneEach, { type: "openTab", container: "c.c", area: "center" })).toBe(oneEach);
 });
 
 test("opening a tab for a container outside the right pane, or an unknown one, changes nothing", () => {
@@ -467,9 +475,9 @@ test("@core a view dragged into the right pane opens the container it lands in",
 
 test("a generated container that goes away takes its tabs with it", () => {
     const moved = onPanes(defaultLayout(), { type: "moveView", view: "v.output", to: { location: "rightPane" } });
-    expect(moved.tabs).toHaveLength(1);
+    expect(moved.panes.rightPane.tabs).toHaveLength(1);
     const home = onPanes(moved, { type: "resetView", view: "v.output" });
-    expect(home.tabs).toEqual([]);
+    expect(home.panes.rightPane.tabs).toEqual([]);
     expect(activeTab(home)).toBeUndefined();
 });
 
@@ -484,7 +492,7 @@ test("hiding a container closes its tabs, and showing it opens one tab", () => {
 
 test("resetting the layout closes every tab, and resetting a container sent elsewhere closes its tabs", () => {
     const state = onPanes(defaultLayout(), open("c.a"), open("c.b"));
-    expect(onPanes(state, { type: "resetLayout" }).tabs).toEqual([]);
+    expect(onPanes(state, { type: "resetLayout" }).panes.rightPane.tabs).toEqual([]);
     const moved = onPanes(state, { type: "moveContainer", container: "c.output", location: "rightPane" });
     expect(strip(onPanes(moved, { type: "resetContainer", container: "c.output" }))).toEqual(["tab.1:c.a", "tab.2:c.b"]);
 });
@@ -498,6 +506,6 @@ test("tabs of a container whose flag is off stay in the layout without being sho
     const right = resolveLayout(state, without).locations.rightPane;
     expect(right.tabs.map((tab) => tab.id)).toEqual(["tab.1"]);
     expect(right.activeTab?.id).toBe("tab.1");
-    expect(state.tabs.map((tab) => tab.id)).toEqual(["tab.1", "tab.2"]);
+    expect(state.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["tab.1", "tab.2"]);
     expect(resolveLayout(state, PANES).locations.rightPane.tabs.map((tab) => tab.id)).toEqual(["tab.1", "tab.2"]);
 });

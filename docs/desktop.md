@@ -77,7 +77,9 @@ and closing the last window when that closes the app.
 
 ## Pages
 
-The main area shows one page at a time. Its title is in the main header. The
+The center and right pane are tab containers. Each shows its active tab, except
+that only one Browser page is visible across both panes. Settings opens only in
+the center. The
 pages are New Chat, Search, Work, Plugins, Settings, Devices, Tour, Coverage, a
 workspace and a session. Search, Work, Plugins, Devices, Tour and Coverage are
 parts of the window that Settings > Show can hide; see Showing parts of the
@@ -153,20 +155,16 @@ window.
   machine, with the connection state and host build. Picking it shows the host's
   state, its home and the newest sessions on it.
 - A page an extension gives a pane, such as Artifacts, has its own row under
-  the page rows in the sidebar, labelled with the page's label. It opens the page
-  at full size in the main area with no query, so Artifacts lists the artifacts
-  of every session in the home, newest first, in a group for each session, 50 at
-  a time with Show more up to 200. The page loads in the same frame as a pane
-  tab, with Reload and Open in your browser. When the annex is down or does not
-  list the page, the page says so. The row is filled while the page is shown.
+  the page rows in the sidebar, labelled with the page's label. The row focuses
+  a matching open tab, or opens a new tab using the page placement rules under
+  Browser. A new Artifacts page lists the artifacts of every session in the
+  home, newest first, in a group for each session, 50 at a time with Show more
+  up to 200. The page has Reload and Open in your browser. When the annex is
+  down or does not list the page, the page says so.
 - A session page opens when you pick a row in the Sessions view, on Work, on
   Search or on a workspace or device page. Its title is the session's title, as
-  its sidebar row shows it. It is described under Session view. A desktop window
-  reload restores an open session page when that session still exists; otherwise
-  it opens New Chat. An app page with its own pane returns when it was open in
-  the main area, taking precedence over a saved conversation. A generic page is
-  not restored; the window shows a saved main-area conversation if one is
-  available, or New Chat.
+  its sidebar row shows it. It is described under Session view. See Layout for
+  which tabs return when the desktop window reloads.
 - Plugins shows plugin packages, extensions and skills available for a session
   in one folder. The folder menu picks the
   folder; it starts on the folder of the session last open, stays on it until
@@ -324,12 +322,16 @@ you. Tour, Devices, Feedback and Settings open from the buttons in the
 sidebar's footer, where Tour and Devices show only when their parts are on. Help
 in the same footer opens a Chat tab.
 
-Right-click the title of a conversation or app page in the main area and choose
-Move to side pane to move it to the right pane. Right-click a Chat or app page
-tab there and choose Move to center to move it back. You can also drag the main
-title to the open right pane or a right-pane tab to the main area. When both places
-show movable content, the items exchange places. A move is disabled when the
-destination cannot accept it. Home and Settings do not move.
+Move tabs between the center and right pane using their move actions or by
+dragging them. This includes New Chat, conversations, app pages, Review, Changes,
+Plan, Files and Browser. A content move onto a pane body exchanges visible active
+content when both items can move. Dropping on a tab strip instead inserts or
+reorders the tab. A move is disabled when the destination cannot accept it.
+Settings stays in the center.
+
+Registered items can also be dragged to a pane. Drag an Arc task or note to open
+or focus its own tab there. If it already has a tab, that tab moves to the target
+instead of being duplicated.
 
 Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.
@@ -359,6 +361,14 @@ fails, it stays on the button you pressed.
 Choose New note to create a note. Rename it from its Discovery row menu.
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
+Returning to Notes in the main area reopens its active note, including after
+quitting and reopening the desktop. When the desktop restores Notes as the
+main page, it reopens that note. If another page was open, the desktop keeps
+its usual startup page and restores the note when you open Notes. Closing the note or
+leaving an empty tab active keeps it closed after a restart. The desktop keeps
+only the active note's identity for each home, not its other note tabs. A
+right-pane Notes tab keeps its own selection while open; a new right-pane tab
+starts empty.
 
 Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
 to edit the same draft as source, or Live preview to switch back. Reading view
@@ -495,14 +505,15 @@ one or more views stacked on top of each other, and each view has a header that
 collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
-The right pane holds tabs. A tab is one open copy of a kind of pane: Review,
+The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
 Changes, Plan, Files, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
 button that shows while the pointer is over the tab and on the active tab. The
-same kind can be open any number of times, up to 16 tabs in the pane; Browser and
-Chat each have a limit of their own, Chat tabs are limited to 6, Subagents has one tab, and an extension page with its own pane has up to 3. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
+same kind can be open multiple times, up to 16 tabs in each pane. Kind limits are
+shared across both panes: 12 Browser tabs, 6 Chat tabs, one Subagents tab and up
+to 3 tabs of an extension page with its own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
 tile and launcher row are titled Help and start a new Help chat. With no tabs the
 pane shows a search field, recent pages and a New section with one tile for each
 kind that can be opened. The field filters tiles and recent pages; it also opens a
@@ -654,7 +665,9 @@ Eight views ship with the app:
   hidden until it is first shown.
 
 The right pane is closed in the default layout and opens with the button at
-the right of the main header, Cmd+Alt+B, the View menu or a command; a saved layout keeps whichever state you left it in. Settings hides the right pane and its header button without changing its tabs or size. The toggle does nothing there; leaving Settings restores the pane's previous state.
+the right of the main header, Cmd+Alt+B, the View menu or a command; a saved
+layout keeps whichever state you left it in. Settings leaves the right pane and
+its controls available.
 Moving a view or container into a closed location opens it. A new window has no
 right pane tabs.
 
@@ -683,10 +696,10 @@ You can:
 - Right-click a view header, or use its actions button, to hide the view, move it
   to the sidebar, right pane or panel, move it into another container, move it to
   a new container, or reset its location. Right-click a sidebar row or a panel tab
-  for the same choices on the whole container. Right-click a right pane tab for
-  Close, then the same choices on its kind's container; hiding or moving the
-  container closes every tab of that kind. A generic page tab offers Close only. Right-click an empty part of a strip to
-  show or hide any container placed there.
+  for the same choices on the whole container. Right-click a content tab to move
+  it to the other pane or close it. A tab can also offer choices for its kind's
+  container; hiding or moving the container closes its tabs. Right-click an empty
+  part of a strip to show or hide any container placed there.
 - Collapse a view by clicking its header, when its container shows more than one
   view.
 - Resize the sidebar, right pane and panel by dragging the sash on their inner
@@ -725,15 +738,16 @@ entry is ignored and the rest applies; when the view is registered again it
 returns to where you last put it. A file that cannot be read is moved to
 `layout.json.bad` and the defaults apply.
 
-The file also holds the right pane's tabs: each tab's kind and order, and which
-one is active. Chat tabs holding conversations are saved and return after a
-restart. Help tabs are saved after the host confirms the switch to the help
-agent. Browser, Subagents, `/btw` and generic page tabs are not saved. A tab of
-an extension page with its own pane is saved and comes back showing the page's
-list. A layout saved before the right pane held tabs opens with one tab, of the
-container that was active in the
-pane. A tab saved for a kind that is not registered is ignored, and a tab list
-that cannot be read is dropped and the pane opens with no tabs.
+The file holds both panes' tabs, their order and active tabs, including inactive
+tabs. Built-in pages, individual Arc task tabs, Chat tabs with valid metadata and
+durable annex pages return after a restart in either pane. Help tabs are saved
+after the host confirms the switch to the help agent. Browser, Subagents, `/btw`
+and generic page tabs are not saved. A restored dedicated page comes back showing
+its page's list; a dedicated note tab reopens its note. A version 1 layout retains
+its existing right tabs and makes the
+old center content the active center tab, even above kind limits. A tab saved for
+a kind that is not registered is ignored, and a tab list that cannot be read is
+dropped.
 
 ## Showing parts of the window
 
@@ -768,7 +782,7 @@ doctor on the host banner works whether or not the health check is shown.
 Auto shows a part once it has something to show:
 
 - Search, once the host lists a session.
-- Work, once the host lists two sessions.
+- Work, once the host lists two sessions or while the cut-short list is not empty.
 - Plugins, once the window has connected to the host.
 - Review, once the open session has changed files.
 - Changes, in a session that has a folder.
@@ -840,7 +854,7 @@ right. Under each message:
 - A tool that returns a link to a page, as `artifact_write` and `artifact_edit`
   do, shows a card under its run: the page's icon, the title the tool gave and a
   chevron. The card shows whether or not the run line is open, and clicking it
-  opens that page in its pane, or in the right pane when the page has no pane. A
+  opens that page in a content pane using the page placement rules under Browser. A
   notice without a link shows its text, with any address to one of Vera's pages
   opening the same way. The terminal shows the notice's text and ignores the link.
 - While the turn runs, the plan it wrote shows as a checklist under the newest
@@ -1257,7 +1271,7 @@ reuses it. The terminal also catches the sidekick up on every message to the mai
 conversation, and the desktop does so only when `/btw` sends a question. A
 sidekick tab is titled `Btw`.
 
-Chat tabs are limited to 6. At the limit, Help and `/btw` say `Close a Chat tab
+Chat tabs are limited to 6 across both panes. At the limit, Help and `/btw` say `Close a Chat tab
 to open another.` and start nothing, and the launcher disables the Chat row. A
 conversation moved into a Chat tab returns after a restart. A Help tab returns
 once the host has confirmed the switch to the help agent; a Help tab whose switch
@@ -1571,8 +1585,8 @@ The right pane's top-row hide toggle is hidden during fill. Selecting another
 right-pane tab, closing the filled tab, moving its view or container out, hiding
 the view or container, collapsing the view, using Reset Location, or hiding the
 pane with a shortcut, the View menu or a command restores the window. Settings
-hides the pane without clearing the fill; switching between sessions keeps it,
-while opening another page restores the window.
+and switching between sessions keep fill, while opening another page restores
+the window.
 
 Plan shows the newest checklist
 Vera wrote in its scratch folder: the title, how many items are done, a bar and
@@ -1675,15 +1689,21 @@ model was swapped. Retries and failures show as strips in the column.
 
 ## Browser
 
-The Browser opens websites in the right pane, one page to a tab. Each Browser tab has
-a top row of Back, Forward, the address bar, Reload and Open in your browser. A
-site popup opens in a new Browser tab, and `+` or the Browser tile opens a new,
-empty one; the launcher also opens a typed web address in a new Browser tab. The
-command palette's `Open a web page` opens the Browser or selects its most recent
-tab and focuses its address bar. A tab shows the page's title in the strip, and
-closing the tab closes the page.
+The Browser opens websites in the center or right pane, one page to a tab. Each
+Browser tab has a top row of Back, Forward, the address bar, Reload and Open in
+your browser. A site popup opens in a new Browser tab in the originating pane
+when known, otherwise in the right pane. If that pane has no room, the tab opens
+in the other pane when possible. `+` or the Browser tile opens a new, empty tab;
+the launcher also opens a typed web address in a new Browser tab. The command
+palette's `Open a web page` opens the Browser or selects its most recent tab and
+focuses its address bar. A tab shows the page's title in the strip, and closing
+the tab closes the page.
 
-At most 12 Browser tabs are open at once. At that point the Browser tile and the
+Only one Browser page is visible across the two panes. Selecting a Browser tab
+in one pane hides the Browser page in the other. Select the other tab to show its
+page again. Browser tools act on the selected page.
+
+At most 12 Browser tabs are open across both panes at once. At that point the Browser tile and the
 launcher's Browser row are disabled, and a site that asks for another window is
 refused.
 
@@ -1709,12 +1729,21 @@ A notice stays at the bottom of the window while the tools are on, with Turn off
 to switch them off without returning to the pane. See [Browser use](browser-use.md).
 
 A link to one of Vera's pages in a reply or a tool notice opens inside the window.
-A page that has its own pane opens there, reusing a tab that already shows the same
-address. Other pages open in a generic framed page tab in the right pane. These
-generic page tabs are temporary and are not restored from the saved layout.
-Typing a Vera address in the Browser address field also opens a page tab. Open in
-your browser opens the page in the system browser. If the right pane cannot take
-another page, Vera shows a notice instead. Links to websites are not opened.
+Pages with their own pane open in their own kind of tab; other pages open in a
+generic framed page tab. Typing a Vera address in the Browser address field also
+opens a page tab. Generic page tabs are temporary and are not restored from the
+saved layout. Open in your browser opens the page in the system browser. Links to
+websites are not opened.
+
+The sidebar row, page links and page open requests focus a matching tab wherever
+it is already open. For a new extension page tab, Vera uses the area where you
+last moved a tab of that page kind. If you have not moved one, an extension may
+suggest an area; otherwise the page opens in the right pane. If the chosen area
+cannot accept the tab, Vera tries the other, and opening fails if neither can
+accept it. Sidebar and link opens show a notice when there is no room. The choice
+applies to the page kind, regardless of its query. Reset Layout clears the
+remembered choices. The New tab launcher and tiles create a
+new tab in the pane where they are used.
 
 The command palette's Pages group lists Vera's pages. `/usage` opens Usage in
 the right pane. Usage and Workflow runs have Reload and Open in your browser.

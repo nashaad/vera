@@ -16,6 +16,9 @@ async function start(visible: readonly {
     const notices: { text: string; tone?: string }[] = [];
     let mentions: readonly string[] = [];
     let created = 0;
+    let currentVisible = [...visible];
+    let attached = visible.filter((agent) => agent.pane === "sidebar")
+        .map((agent) => ({ agentId: agent.agentId, mention: agent.mention }));
     const mounted: any[] = [];
     const rawMounted: any[] = [];
     let layoutCycles = 0;
@@ -92,15 +95,22 @@ async function start(visible: readonly {
         },
         agents: {
             visible() {
-                return visible;
+                return currentVisible;
+            },
+            attached() {
+                return attached;
             },
             async create(extensionId, request) {
                 created += 1;
                 calls.push({ operation: "create", extensionId, request });
-                return { agentId: `side-${created}` };
+                const agentId = `side-${created}`;
+                attached.push({ agentId, mention: request.mention });
+                currentVisible = [...currentVisible.filter((agent) => agent.pane !== "sidebar"), { agentId, pane: "sidebar", mention: request.mention }];
+                return { agentId };
             },
             async open(extensionId, request) {
                 calls.push({ operation: "open", extensionId, request });
+                currentVisible = [...currentVisible.filter((agent) => agent.pane !== "sidebar"), { agentId: request.agentId, pane: "sidebar", mention: request.mention }];
             },
             async syncContext(_extensionId, agentId) {
                 syncs.push(agentId);
@@ -124,6 +134,23 @@ async function start(visible: readonly {
         layoutCycles: () => layoutCycles,
         focus(pane: "primary" | "secondary") {
             focused = pane;
+        },
+        remove(agentId: string) {
+            attached = attached.filter((agent) => agent.agentId !== agentId);
+            currentVisible = currentVisible.filter((agent) => agent.agentId !== agentId);
+        },
+        clearSidebars() {
+            attached = [];
+            currentVisible = currentVisible.filter((agent) => agent.pane !== "sidebar");
+        },
+        hideSidebar() {
+            currentVisible = currentVisible.filter((agent) => agent.pane !== "sidebar");
+        },
+        attach(agentId: string, mention: string) {
+            attached.push({ agentId, mention });
+        },
+        select(agentId: string, mention: string) {
+            currentVisible = [...currentVisible.filter((agent) => agent.pane !== "sidebar"), { agentId, pane: "sidebar", mention }];
         },
     };
 }
@@ -472,6 +499,7 @@ test("pair reuses a restored visible peer", async () => {
 test("a new main conversation gets a new sidekick", async () => {
     const harness = await start();
     await harness.registry.invokeCommand("btw", "first", "/workspace");
+    harness.clearSidebars();
     harness.registry.conversationChanged();
     expect(harness.mentions()).toEqual([]);
     await harness.registry.invokeCommand("btw", "second", "/workspace");
@@ -517,5 +545,35 @@ test("a stale cursor on a primary prompt while btw is open branches again", asyn
         { operation: "create", request: { source: { type: "branch", agentId: "main" } } },
     ]);
     expect(harness.failures).toEqual([]);
+    await harness.registry.close();
+});
+
+test("an ended sidebar is not synchronized or reopened from a cached id", async () => {
+    const harness = await start();
+    await harness.registry.invokeCommand("btw", "", "/workspace");
+    harness.remove("side-1");
+    harness.calls.length = 0;
+    await harness.registry.interceptMessage({ text: "main prompt", workspace: "/workspace", imageCount: 0 });
+    expect(harness.syncs).toEqual([]);
+    expect(harness.calls).toEqual([]);
+    await harness.registry.invokeCommand("btw", "", "/workspace");
+    expect(harness.calls).toMatchObject([{ operation: "create" }]);
+    expect(harness.calls.filter((call: any) => call.operation === "open")).toEqual([]);
+    await harness.registry.close();
+});
+
+test("the selected sidebar is synchronized and reopened even when another was cached", async () => {
+    const harness = await start();
+    await harness.registry.invokeCommand("btw", "", "/workspace");
+    harness.attach("side-2", "sidekick");
+    harness.select("side-2", "sidekick");
+    harness.calls.length = 0;
+    await harness.registry.interceptMessage({ text: "question", workspace: "/workspace", imageCount: 0 });
+    expect(harness.syncs).toEqual(["side-2"]);
+    await harness.registry.invokeCommand("btw", "", "/workspace");
+    expect(harness.calls).toContainEqual(expect.objectContaining({ operation: "open", request: expect.objectContaining({ agentId: "side-2" }) }));
+    harness.hideSidebar();
+    await harness.registry.invokeCommand("btw", "", "/workspace");
+    expect(harness.calls.filter((call: any) => call.operation === "open")).toHaveLength(2);
     await harness.registry.close();
 });

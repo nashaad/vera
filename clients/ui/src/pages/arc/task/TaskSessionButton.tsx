@@ -6,6 +6,7 @@ import { usePopoverPlacement } from "../../../components/usePopoverPlacement.ts"
 import type { Task } from "../../../../../../packages/arc/src/types.ts";
 import { sessionTitle } from "../../../composer/rules.ts";
 import { useRouter } from "../../router.tsx";
+import { usePaneTab } from "../../../workbench/tab-context.tsx";
 import type { SessionRoute } from "../../routes.ts";
 import type { DesktopBridge } from "../../../protocol/bridge.ts";
 import { offerDraft } from "../../../session/drafts.ts";
@@ -57,6 +58,7 @@ function DesktopTaskSession({ task, bridge }: { readonly task: Task | null; read
 }
 
 export function TaskSessionControl({ task, bridge, navigate }: TaskSessionControlProps) {
+    const paneTab = usePaneTab();
     const [busy, setBusy] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [pending, setPending] = useState<PendingStart | null>(null);
@@ -176,7 +178,7 @@ export function TaskSessionControl({ task, bridge, navigate }: TaskSessionContro
                 return;
             }
             const next = { task: selected, folder };
-            if (arcDraftIsDirty()) {
+            if (paneTab === undefined && arcDraftIsDirty()) {
                 setPending(next);
                 return;
             }

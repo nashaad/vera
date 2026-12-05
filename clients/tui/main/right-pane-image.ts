@@ -191,7 +191,7 @@ export async function showRightPaneImage(rt: TuiRuntime, tab: TuiRightPaneImage)
     rt.rightPaneDocumentNode = undefined;
     rt.sidebar.clear();
     setSidebarFocused(rt, false);
-    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) rt.sidebar.open();
     if (!terminalShowsImagePreview(rt.renderer)) {
         tab.unavailable = "This terminal cannot show an image preview.";
         showImageFallback(rt, tab);
@@ -250,7 +250,7 @@ function showImageFallback(rt: TuiRuntime, tab: TuiRightPaneImage): void {
     clearSidebarEntryNodes(rt);
     rt.sidebar.clear();
     setSidebarFocused(rt, false);
-    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) rt.sidebar.open();
     rt.sidebar.append(
         "Unavailable",
         `${tab.unavailable ?? "The image could not be shown."}\nOpen this file in an image viewer:\n${tab.path}`,

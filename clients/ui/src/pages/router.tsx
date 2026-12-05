@@ -4,10 +4,11 @@ import { chatTabs } from "../chat/store.ts";
 import { registerLayoutCommands } from "../commands/layout-commands.ts";
 import { registerNavigationCommands } from "../commands/navigation-commands.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
+import type { ContentAreaId } from "../layout/model.ts";
 import type { CommandRegistry } from "../commands/registry.ts";
 import { ArcDraftWarning } from "./arc/ArcDraftWarning.tsx";
 import { discardArcDraft } from "./arc/draft-guard.ts";
-import { arcNavigationNeedsWarning } from "./arc/guard-navigation.ts";
+import { arcWorkbenchNeedsWarning, removedDirtyArcTabs } from "./arc/guard-navigation.ts";
 import { writeStoredSessionRoute } from "./session-storage.ts";
 import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
 import {
@@ -24,6 +25,9 @@ export interface Router {
     readonly getWorkbench: () => WorkbenchState;
     readonly moveContent: (action: MoveToCenter | MoveToSide) => void;
     readonly canMoveContent: (action: MoveToCenter | MoveToSide) => boolean;
+    readonly dispatchLayout: (action: LayoutAction) => void;
+    readonly dropItem: (item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) => void;
+    readonly canDropItem: (item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) => boolean;
     readonly route: Route;
     readonly canBack: boolean;
     readonly canForward: boolean;
@@ -48,11 +52,10 @@ export interface RouterProviderProps {
     readonly dispatchWorkbench: (action: WorkbenchAction) => void;
     readonly getWorkbench: () => WorkbenchState;
     readonly proposeWorkbench: (action: WorkbenchAction) => WorkbenchState;
-    readonly layoutDispatch: (action: LayoutAction) => void;
     readonly children: ReactNode;
 }
 
-export function RouterProvider({ commands, layoutDispatch, loaded, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, children }: RouterProviderProps) {
+export function RouterProvider({ commands, loaded, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, children }: RouterProviderProps) {
     const restored = useRef<string | undefined>(undefined);
     const initialized = useRef(false);
     if (loaded && !initialized.current) {
@@ -71,16 +74,22 @@ export function RouterProvider({ commands, layoutDispatch, loaded, workbench, re
         const proposed = proposeWorkbench(action);
         const current = getWorkbench();
         if (proposed === current) return;
-        if (arcNavigationNeedsWarning(current.router, proposed.router)) {
+        if (arcWorkbenchNeedsWarning(current, proposed)) {
             setPending(action);
             return;
         }
         apply(action);
     }, [apply, getWorkbench, proposeWorkbench]);
     const navigate = useCallback((action: RouterAction) => request({ type: "router", action }), [request]);
+    const guardedLayout = useCallback((action: LayoutAction) => request({ type: "layout", action }), [request]);
     const moveContent = useCallback((action: MoveToCenter | MoveToSide) => request(action), [request]);
     const canMoveContent = useCallback((action: MoveToCenter | MoveToSide) => proposeWorkbench(action) !== getWorkbench(), [getWorkbench, proposeWorkbench]);
-    useEffect(() => registerLayoutCommands(commands, layoutDispatch, undefined, () => rightAllowed.current), [commands, layoutDispatch]);
+    const dropItem = useCallback((item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) => {
+        request({ type: "openItem", itemType: item.type, id: item.id, area, index });
+    }, [request]);
+    const canDropItem = useCallback((item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) =>
+        proposeWorkbench({ type: "openItem", itemType: item.type, id: item.id, area, index }) !== getWorkbench(), [getWorkbench, proposeWorkbench]);
+    useEffect(() => registerLayoutCommands(commands, guardedLayout, undefined, () => rightAllowed.current), [commands, guardedLayout]);
     useEffect(() => registerNavigationCommands(commands, navigate), [commands, navigate]);
     useEffect(() => {
         if (!loaded) return;
@@ -91,31 +100,35 @@ export function RouterProvider({ commands, layoutDispatch, loaded, workbench, re
     const missingRestoredSession = useCallback((agentId: string) => {
         if (restored.current !== agentId) return;
         restored.current = undefined;
-        dispatchWorkbench({ type: "router", action: { type: "reset" } });
-    }, [dispatchWorkbench]);
+        request({ type: "router", action: { type: "reset" } });
+    }, [request]);
     const router = useMemo<Router>(() => ({
         commands,
         workbench,
         getWorkbench,
         moveContent,
         canMoveContent,
+        dispatchLayout: guardedLayout,
+        dropItem,
+        canDropItem,
         route: currentRoute(workbench.router),
         canBack: proposeWorkbench({ type: "router", action: { type: "back" } }) !== getWorkbench(),
         canForward: proposeWorkbench({ type: "router", action: { type: "forward" } }) !== getWorkbench(),
         lastSession: lastSession(workbench.router),
         navigate: (route) => navigate({ type: "navigate", route }),
         missingRestoredSession,
-    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, missingRestoredSession, navigate, entries]);
+    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, guardedLayout, dropItem, canDropItem, missingRestoredSession, navigate, entries]);
     return <RouterContext.Provider value={router}>
         {children}
-        {pending === undefined ? null : <ArcDraftWarning title="Leave task?" onCancel={() => setPending(undefined)} onDiscard={() => {
+        {pending === undefined ? null : <ArcDraftWarning title="Leave task?" tabs={removedDirtyArcTabs(workbench, proposeWorkbench(pending))} onCancel={() => setPending(undefined)} onDiscard={() => {
             const proposed = proposeWorkbench(pending);
             const current = getWorkbench();
             if (proposed === current) {
                 setPending(undefined);
                 return;
             }
-            if (arcNavigationNeedsWarning(current.router, proposed.router) && !discardArcDraft()) return;
+            const removed = removedDirtyArcTabs(current, proposed);
+            if (removed.size > 0 && !discardArcDraft(removed)) return;
             setPending(undefined);
             apply(pending);
         }} />}

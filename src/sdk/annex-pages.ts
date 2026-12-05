@@ -2,7 +2,8 @@ import type { VeraAnnexDesktopContext } from "./annex-page-context.ts";
 import type { VeraExtensionStorage } from "./extensions.ts";
 import type { JsonValue } from "./hooks.ts";
 
-export type { VeraAnnexContextItem, VeraAnnexContextProvider, VeraAnnexDesktopContext } from "./annex-page-context.ts";
+export type { VeraAnnexContextItem, VeraAnnexContextProvider, VeraAnnexDesktopContext, VeraAnnexDraggedItem } from "./annex-page-context.ts";
+export type { VeraPageArea } from "./annex-page-open.ts";
 
 /** One top-level markdown block. Each list item is its own `list_item` block. */
 export interface VeraMarkdownBlock {

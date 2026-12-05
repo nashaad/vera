@@ -357,12 +357,20 @@ export interface ArcStore {
     unarchiveEpic(ref: EpicRef): Epic;
     listEpics(options?: EpicListOptions): Page<ArcEpicSummary>;
     epicProgress(refs: EpicRef[]): EpicProgress[];
+    exportArc(destinationPath: string): ArcExportResult;
+    identity(): { account: string; place: string };
 }
 
 export interface ImportCount {
     imported: number;
     skipped: number;
     skippedByReason: Record<string, number>;
+}
+
+export interface ArcExportResult {
+    projects: number;
+    tasks: number;
+    todos: number;
 }
 
 export interface ImportResult {

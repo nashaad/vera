@@ -238,13 +238,14 @@ describe("the Subagents kind", () => {
     test("@core opening it shows the tab and the detail, and opening again reuses the tab", () => {
         const { host, state, actions } = fakeHost();
         openSubagents(host, "main", "child-1");
-        const tabs = state().tabs.filter((tab) => tab.container === CORE_CONTAINERS.subagents);
+        const tabs = state().panes.rightPane.tabs.filter((tab) => tab.container === CORE_CONTAINERS.subagents);
         expect(tabs).toHaveLength(1);
-        expect(state().locations.rightPane).toMatchObject({ visible: true, active: tabs[0]?.id });
+        expect(state().locations.rightPane.visible).toBe(true);
+        expect(state().panes.rightPane.active).toBe(tabs[0]?.id);
         expect(subagentsTab.snapshot()).toEqual({ parentId: "main", childId: "child-1" });
 
         openSubagents(host, "main");
-        expect(state().tabs.filter((tab) => tab.container === CORE_CONTAINERS.subagents)).toHaveLength(1);
+        expect(state().panes.rightPane.tabs.filter((tab) => tab.container === CORE_CONTAINERS.subagents)).toHaveLength(1);
         expect(subagentsTab.snapshot()).toEqual({ parentId: "main" });
         expect(actions.every((action) => action.type === "activateContainer")).toBe(true);
     });

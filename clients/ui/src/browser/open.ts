@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 
+import type { ContentAreaId } from "../layout/model.ts";
 import type { LayoutAction } from "../layout/reducer.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { nativeCommand } from "./native.ts";
@@ -28,13 +29,13 @@ export function openBrowserTab(dispatch: Dispatch, seed: { readonly page?: numbe
 }
 
 // Opens a web address in a new Browser tab. The tab exists only when the shell opened the page.
-export async function openAddressInTab(dispatch: Dispatch, address: string): Promise<void> {
+export async function openAddressInTab(dispatch: Dispatch, address: string, area: ContentAreaId = "rightPane"): Promise<void> {
     browserSlots.claim();
     try {
         const answer = await nativeCommand("open", address);
         if (answer?.opened === undefined) return;
         const id = newBrowserTabId();
-        flushSync(() => dispatch({ type: "openTab", container: BROWSER_CONTAINER, tab: id }));
+        flushSync(() => dispatch({ type: "openTab", container: BROWSER_CONTAINER, tab: id, area }));
         browserSlots.bind(id, answer.opened);
     } finally {
         browserSlots.release();

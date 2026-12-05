@@ -118,9 +118,11 @@ describe("window session commands", () => {
     test("@core a closed primary view is resolved at its current placement", () => {
         const layout = defaultLayout();
         const session = { id: "crow-1", container: "core.chat" };
-        expect(sessionViewPlacement({ ...layout, center: session }, "crow-1")).toBe("center");
-        expect(sessionViewPlacement({ ...layout, tabs: [session] }, "crow-1")).toBe("rightPane");
-        expect(sessionViewPlacement({ ...layout, tabs: [session] }, "other")).toBeUndefined();
+        const center = { ...layout, panes: { ...layout.panes, center: { tabs: [session], active: session.id } } };
+        const right = { ...layout, panes: { ...layout.panes, rightPane: { tabs: [session], active: session.id } } };
+        expect(sessionViewPlacement(center, "crow-1")).toBe("center");
+        expect(sessionViewPlacement(right, "crow-1")).toBe("rightPane");
+        expect(sessionViewPlacement(right, "other")).toBeUndefined();
     });
 
     test("@core uncertain background count closes without a warning", async () => {

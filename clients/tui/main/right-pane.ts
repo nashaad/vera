@@ -1,4 +1,4 @@
-import { MarkdownRenderable, TextRenderable } from "@opentui/core";
+import { MarkdownRenderable } from "@opentui/core";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { requireIdentifiedTuiAgentClient } from "../agent-client.ts";
@@ -24,7 +24,9 @@ import { requestAgentSettings } from "./diagnostics-ops.ts";
 import { blockQueueRecallDeparture } from "./queue-recall.ts";
 import { closeComposerContext, openComposerContext } from "./composer-context.ts";
 import { showRightPaneImage } from "./right-pane-image.ts";
+import { createTuiSourceView } from "../source-view.ts";
 import { newRightPaneChat } from "./right-pane-new-chat.ts";
+import { INCLUDED_SIDEBAR_CHAT, isIncludedSidebarChat } from "../../../src/extensions/included-sidebar-chat.ts";
 import { renderStatus } from "./render-status.ts";
 import { showStatusNotice } from "./notices.ts";
 import type { TuiRuntime } from "./runtime.ts";
@@ -38,6 +40,7 @@ interface OpenPanePicker {
 }
 const openPickers = new WeakMap<TuiRuntime, OpenPanePicker>();
 const pickerRequests = new WeakSet<TuiRuntime>();
+const pendingBtwClose = new WeakSet<TuiRuntime>();
 
 export function closeRightPanePicker(rt: TuiRuntime, id?: string): void {
     const picker = openPickers.get(rt);
@@ -77,18 +80,18 @@ export function handleRightPanePickerKey(rt: TuiRuntime, key: KeyEvent): boolean
     return true;
 }
 
-function requestRightPanePicker(rt: TuiRuntime, rows: readonly VeraClientPickerRow[]): Promise<string | undefined> {
+function requestRightPanePicker(rt: TuiRuntime, rows: readonly VeraClientPickerRow[], notice?: string): Promise<string | undefined> {
     const wasShown = rt.sidebar.isShown();
-    rt.sidebar.open();
+    if (!wasShown) rt.sidebar.open();
     if (!rt.sidebar.isShown()) {
         if (!wasShown) rt.sidebar.close();
         return requestExtensionPicker(rt, {
-            title: "Open in sidebar", rows,
+            title: "Open in sidebar", rows, ...(notice === undefined ? {} : { subtitle: notice }),
             actions: [{ id: "open", label: "Open", keys: ["enter"] }],
         }, new AbortController().signal).then((result) => result.outcome === "selected" ? result.rowId : undefined);
     }
     const bounds = rt.sidebar.pickerBounds();
-    const view = createRightPanePickerView(rt.renderer, bounds.width || rt.sidebar.width(), bounds.height || Math.max(1, rt.renderer.terminalHeight - 4));
+    const view = createRightPanePickerView(rt.renderer, bounds.width || rt.sidebar.width(), bounds.height || Math.max(1, rt.renderer.terminalHeight - 4), notice);
     view.update(rows);
     return new Promise((resolve) => {
         openPickers.set(rt, { view, wasShown, resolve });
@@ -121,6 +124,18 @@ function saveScroll(rt: TuiRuntime): void {
     if (tab !== undefined && rt.sidebar.isShown()) tab.scrollTop = rt.sidebar.content.scrollTop;
 }
 
+export function hideRightPane(rt: TuiRuntime): void {
+    saveScroll(rt);
+    closeRightPanePicker(rt);
+    rt.rightPane.generation += 1;
+    rt.rightPane.documentFocused = false;
+    rt.sidebar.setDocumentFocused(false);
+    setSidebarFocused(rt, false);
+    rt.sidebar.close();
+    rt.composer.focus();
+    renderState(rt);
+}
+
 function destroyDocument(rt: TuiRuntime): void {
     rt.rightPaneDocumentNode?.destroyRecursively();
     rt.rightPaneDocumentNode = undefined;
@@ -139,6 +154,10 @@ export function renderRightPaneTabs(rt: TuiRuntime): void {
 export function registerRightPaneChat(rt: TuiRuntime, agentId: string, title: string): void {
     saveScroll(rt);
     const attachment = rt.hostedSidebar.attachments.find((item) => item.pane.agentId === agentId);
+    const previous = rt.rightPane.tabs.find((item) => item.kind === "chat" && item.agentId === agentId);
+    if (attachment !== undefined && isIncludedSidebarChat({ ...attachment, statusLabel: attachment.modeLabel })) {
+        title = attachment.pane.client.sessionTitle ?? previous?.title ?? INCLUDED_SIDEBAR_CHAT.emptyTitle;
+    }
     const tab = rt.rightPane.openChat(agentId, title, attachment === undefined ? undefined : {
         owner: attachment.owner,
         attachmentLifetime: attachment.attachmentLifetime,
@@ -151,13 +170,24 @@ export function registerRightPaneChat(rt: TuiRuntime, agentId: string, title: st
     persistRightPane(rt);
 }
 
+export function updateRightPaneChatTitle(rt: TuiRuntime, client: TuiRuntime["client"], title: string | undefined): void {
+    const tab = rt.rightPane.tabs.find((entry) => entry.kind === "chat" && entry.agentId === client.agentId);
+    const attachment = rt.hostedSidebar.attachments.find((entry) => entry.pane.client === client);
+    if (tab?.kind !== "chat" || attachment === undefined || !isIncludedSidebarChat(tab)) return;
+    const next = title?.trim() || INCLUDED_SIDEBAR_CHAT.emptyTitle;
+    if (tab.title === next) return;
+    tab.title = next;
+    renderRightPaneTabs(rt);
+    rt.renderer.requestRender();
+}
+
 function showUnavailable(rt: TuiRuntime, message: string): void {
     rt.sidebar.setComposer?.(undefined);
     destroyDocument(rt);
     clearSidebarEntryNodes(rt);
     rt.sidebar.clear();
     setSidebarFocused(rt, false);
-    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) rt.sidebar.open();
     const shortcut = `${tuiKeyChordLabel("open_model_prefix")} then ${tuiKeyChordLabel("model_prefix_tab_retry")}`;
     rt.sidebar.append("Unavailable", `${message}\n\nPress ${shortcut} to retry.`, "notice");
     rt.renderer.requestRender();
@@ -174,7 +204,7 @@ async function showDocument(rt: TuiRuntime, tab: Extract<TuiRightPaneTab, { kind
     destroyDocument(rt);
     rt.sidebar.clear();
     setSidebarFocused(rt, false);
-    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) rt.sidebar.open();
     rt.sidebar.setDocumentFocused(rt.rightPane.documentFocused);
     renderRightPaneTabs(rt);
     try {
@@ -198,14 +228,7 @@ async function showDocument(rt: TuiRuntime, tab: Extract<TuiRightPaneTab, { kind
                     });
                 },
             })
-            : new TextRenderable(rt.renderer, {
-                content: text,
-                fg: rt.theme.text,
-                alignSelf: "stretch",
-                marginRight: 1,
-                wrapMode: "word",
-                selectable: true,
-            });
+            : createTuiSourceView(rt.renderer, tab.path, text, rt.markdownStyle, rt.theme);
         tab.unavailable = undefined;
         rt.rightPaneDocumentNode = node;
         rt.sidebar.replaceRendered([{ node, speaker: "document" }]);
@@ -249,7 +272,7 @@ function showSelected(rt: TuiRuntime, focusChat = true): void {
     rt.sidebar.setDocumentFocused(false);
     const pane = rt.hostedSidebar.select(tab.agentId);
     rt.sidebar.setComposer?.(openComposerContext(rt, tab).composer);
-    rt.sidebar.open();
+    if (!rt.sidebar.isShown()) rt.sidebar.open();
     rememberOpenPaneGroup(rt);
     setSidebarFocused(rt, focusChat);
     renderSidebarAgent(rt, pane);
@@ -266,7 +289,10 @@ function showSelected(rt: TuiRuntime, focusChat = true): void {
 
 export function selectRightPaneTab(rt: TuiRuntime, id: string): void {
     closeRightPanePicker(rt);
-    if (rt.rightPane.selectedId === id) return;
+    if (rt.rightPane.selectedId === id) {
+        if (!rt.sidebar.isShown()) showSelected(rt);
+        return;
+    }
     saveScroll(rt);
     if (rt.rightPane.select(id)) {
         persistRightPane(rt);
@@ -345,12 +371,13 @@ async function restoreRightPaneChat(rt: TuiRuntime, tab: TuiRightPaneChat): Prom
             return;
         }
         tab.unavailable = undefined;
+        updateRightPaneChatTitle(rt, next, next.sessionTitle);
     } catch (error) {
         if (!currentRestoredChat(rt, tab, client, generation)) return;
         tab.unavailable = (error instanceof Error ? error.message : String(error)).slice(0, 512);
     } finally {
         tab.restoring = false;
-        if (currentRestoredChat(rt, tab, client, generation) && rt.rightPane.selectedId === tab.id) {
+        if (currentRestoredChat(rt, tab, client, generation) && rt.rightPane.selectedId === tab.id && rt.sidebar.isShown()) {
             showSelected(rt, rt.sidebar.isFocused());
         }
     }
@@ -399,9 +426,64 @@ export function retryRightPaneTab(rt: TuiRuntime): void {
 export function closeRightPaneTab(rt: TuiRuntime, id = rt.rightPane.selectedId): void {
     closeRightPanePicker(rt);
     if (id === undefined) return;
-    const wasSelected = id === rt.rightPane.selectedId;
     const tab = rt.rightPane.tabs.find((entry) => entry.id === id);
     if (tab === undefined) return;
+    if (tab.kind === "chat" && isIncludedSidebarChat(tab)) {
+        if (pendingBtwClose.has(rt)) return;
+        const target = rt.hostedSidebar.attachments.find((item) => item.pane.agentId === tab.agentId);
+        if (target !== undefined && blockQueueRecallDeparture(rt, [target.pane.client])) return;
+        pendingBtwClose.add(rt);
+        void confirmAndCloseBtw(rt, tab).finally(() => pendingBtwClose.delete(rt));
+        return;
+    }
+    removeRightPaneTab(rt, tab);
+}
+
+export async function confirmAndCloseBtw(
+    rt: TuiRuntime,
+    tab: TuiRightPaneChat,
+    requestPicker = requestExtensionPicker,
+): Promise<void> {
+    const source = rt.client;
+    const generation = rt.clientGeneration;
+    const current = (): boolean => !rt.shuttingDown && rt.client === source && rt.clientGeneration === generation
+        && rt.rightPane.tabs.includes(tab);
+    try {
+        if (tab.agentId === source.agentId) throw new Error("The primary conversation cannot be ended here");
+        const result = await requestPicker(rt, {
+            title: "End this BTW chat?",
+            subtitle: `${tab.title} · The transcript will be kept.`,
+            selectedId: "cancel",
+            rows: [{ id: "cancel", label: "Cancel" }, { id: "end", label: "End BTW chat" }],
+            actions: [{ id: "select", label: "Select", keys: ["enter"] }],
+        }, new AbortController().signal);
+        if (result.outcome !== "selected" || result.rowId !== "end" || !current()) return;
+        const target = rt.hostedSidebar.attachments.find((item) => item.pane.agentId === tab.agentId);
+        if (target !== undefined && blockQueueRecallDeparture(rt, [target.pane.client])) return;
+        if (rt.dependencies.closeSession === undefined) throw new Error("Reconnect to the host and try again");
+        const closed = await rt.dependencies.closeSession(tab.agentId);
+        if (!current()) return;
+        if (closed.status === "rejected" && closed.reason !== "not_found") throw new Error(`The host refused the request (${closed.reason}). Reconnect or wait for the chat to finish`);
+        if (closed.status === "closed" && !closed.sessionRetained) throw new Error("The host did not confirm the transcript was retained. Check your conversations.");
+        removeRightPaneTab(rt, tab);
+    } catch (error) {
+        if (!current()) return;
+        const message = `${tab.title}: ${error instanceof Error ? error.message : String(error)}. Try again.`;
+        rt.state = appendTuiError(rt.state, `Could not end BTW chat: ${message}`);
+        renderState(rt);
+        await requestPicker(rt, {
+            title: "Could not end BTW chat",
+            subtitle: message,
+            selectedId: "ok",
+            rows: [{ id: "ok", label: "OK" }],
+            actions: [{ id: "select", label: "Select", keys: ["enter"] }],
+        }, new AbortController().signal).catch(() => undefined);
+    }
+}
+
+function removeRightPaneTab(rt: TuiRuntime, tab: TuiRightPaneTab): void {
+    const id = tab.id;
+    const wasSelected = id === rt.rightPane.selectedId;
     if (tab.kind === "chat") {
         const target = rt.hostedSidebar.attachments.find((item) => item.pane.agentId === tab.agentId);
         if (target !== undefined && blockQueueRecallDeparture(rt, [target.pane.client])) return;
@@ -416,7 +498,7 @@ export function closeRightPaneTab(rt: TuiRuntime, id = rt.rightPane.selectedId):
     }
     rt.rightPane.remove(id);
     persistRightPane(rt);
-    if (wasSelected) showSelected(rt);
+    if (wasSelected && rt.sidebar.isShown()) showSelected(rt);
     else renderRightPaneTabs(rt);
 }
 
@@ -506,29 +588,61 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     }
     if (rt.shuttingDown || rt.clientGeneration !== generation) return;
     const primary = rt.client.agentId;
+    const hasBtw = rt.clientExtensionRegistry?.commands().some((command) => command.name === INCLUDED_SIDEBAR_CHAT.command && command.source === INCLUDED_SIDEBAR_CHAT.owner) === true;
+    const canStartBtw = primary !== undefined && primary.length > 0 && !rt.client.home;
     const project = (agent: typeof sessions[number]) => ({ id: agent.id, title: agent.title ?? agent.name ?? agent.id, description: agent.status });
     const model = buildRightPanePicker({
         sideChats: sessions.filter((agent) => primary !== undefined && agent.forked_from === primary && agent.parent_id === undefined).map(project),
         subagents: sessions.filter((agent) => primary !== undefined && agent.parent_id === primary).map(project),
         workspace,
         files: files.filter((path) => path !== undefined),
+        newChatAvailable: hasBtw && canStartBtw,
     });
     const rows = [...model.request.rows, { id: ENTER_PATH, label: "Enter a path", description: "Open another local file" }];
     if (moreSessions) showStatusNotice(rt, "Sidebar lists related conversations from the 100 most recent");
-    const selected = await requestRightPanePicker(rt, rows);
+    const selected = await requestRightPanePicker(rt, rows, hasBtw && !canStartBtw
+        ? "You can start a BTW after your first message in the main chat." : undefined);
     if (rt.shuttingDown || rt.clientGeneration !== generation || selected === undefined) return;
     if (selected === ENTER_PATH) { openPathPrompt(rt); return; }
     const target = model.targets.get(selected);
     if (target === undefined) return;
     if (target.kind === "file") { await openRightPaneLocalFile(rt, target.path); return; }
     if (target.kind === "new-chat") {
+        const registry = rt.clientExtensionRegistry;
+        if (!registry?.commands().some((command) => command.name === INCLUDED_SIDEBAR_CHAT.command && command.source === INCLUDED_SIDEBAR_CHAT.owner)) {
+            showStatusNotice(rt, "Enable the BTW extension to create a BTW chat");
+            return;
+        }
+        const paneGeneration = rt.rightPane.generation;
         const created = await newRightPaneChat(rt, {
             activate(pane) { pane.start(); requestAgentSettings(rt, pane.client); },
-            present(id) { registerRightPaneChat(rt, id, "Side chat"); showSelected(rt); },
+            present(id) {
+                const changed = rt.rightPane.generation !== paneGeneration;
+                const selectedId = rt.rightPane.selectedId;
+                registerRightPaneChat(rt, id, INCLUDED_SIDEBAR_CHAT.emptyTitle);
+                if (changed) {
+                    if (selectedId === undefined) rt.rightPane.selectedId = undefined;
+                    else rt.rightPane.select(selectedId);
+                    const selected = rt.rightPane.selected;
+                    rt.sidebar.setComposer?.(selected?.kind === "chat" ? openComposerContext(rt, selected).composer : undefined);
+                    renderRightPaneTabs(rt);
+                    persistRightPane(rt);
+                } else {
+                    showSelected(rt);
+                }
+            },
         });
         if (created.outcome === "failed" && !rt.shuttingDown && rt.clientGeneration === generation) {
             rt.state = appendTuiError(rt.state, created.message);
             renderState(rt);
+        } else if (created.outcome === "opened" && !rt.shuttingDown && rt.clientGeneration === generation
+            && rt.rightPane.selected?.kind === "chat" && rt.rightPane.selected.agentId === created.agentId && rt.sidebar.isShown()) {
+            try {
+                await registry.invokeCommand(INCLUDED_SIDEBAR_CHAT.command, "", workspace);
+            } catch (error) {
+                rt.state = appendTuiError(rt.state, `BTW chat ${created.agentId} opened, but its extension could not activate: ${error instanceof Error ? error.message : String(error)}`);
+                renderState(rt);
+            }
         }
         return;
     }
@@ -540,7 +654,7 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
         showSelected(rt);
         if (!rt.hostedSidebar.attachments.some((attachment) => attachment.pane.agentId === target.id)) {
             await restoreRightPaneChat(rt, tab);
-            if (!rt.shuttingDown && rt.clientGeneration === generation && rt.rightPane.selectedId === tab.id
+            if (!rt.shuttingDown && rt.clientGeneration === generation && rt.rightPane.selectedId === tab.id && rt.sidebar.isShown()
                 && rt.hostedSidebar.attachments.some((attachment) => attachment.pane.agentId === target.id)) {
                 showSelected(rt);
             }

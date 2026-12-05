@@ -29,7 +29,8 @@ import { createTuiThinkingWindow } from "../thinking-window.ts";
 import { createTuiToolHeader, createTuiToolRow } from "../tool-row.ts";
 import { createTuiUserEntry } from "../user-entry.ts";
 import type { TuiRuntime } from "./runtime.ts";
-import { BoxRenderable, MarkdownRenderable, TextRenderable, type Renderable } from "@opentui/core";
+import { BoxRenderable, LineNumberRenderable, MarkdownRenderable, TextRenderable, type Renderable } from "@opentui/core";
+import { repaintTuiSourceView } from "../source-view.ts";
 
 export function hostedAgentAddressing(rt: TuiRuntime, attachment?: TuiHostedSidebarAttachment): TuiHostedAgentAddressing {
     const pane = attachment === undefined ? rt.hostedSidebar.pane : attachment.pane;
@@ -211,11 +212,11 @@ export function repaintSidebarForTheme(rt: TuiRuntime): void {
     rt.sidebar.setTheme(sidebarTheme(rt), rt.markdownStyle);
     if (rt.rightPane.selected?.kind === "document") {
         const node = rt.rightPaneDocumentNode;
-        if (node !== undefined && "fg" in node) {
+        if (node instanceof LineNumberRenderable) {
+            repaintTuiSourceView(node, rt.markdownStyle, rt.theme);
+        } else if (node instanceof MarkdownRenderable) {
             node.fg = rt.theme.text;
-            if (node instanceof MarkdownRenderable) {
-                node.syntaxStyle = rt.markdownStyle;
-            }
+            node.syntaxStyle = rt.markdownStyle;
         }
         return;
     }
@@ -228,7 +229,8 @@ export function handleSidebarAgentUpdate(rt: TuiRuntime,
     update: AgentUpdate,
     pane: TuiAgentPane<IdentifiedTuiAgentClient>,
 ): void {
-    const visible = pane === rt.hostedSidebar.pane
+    const visible = rt.sidebar.isShown?.() !== false
+        && pane === rt.hostedSidebar.pane
         && rt.rightPane.selected?.kind === "chat"
         && rt.rightPane.selected.agentId === pane.agentId;
     if (update.type === "history") {

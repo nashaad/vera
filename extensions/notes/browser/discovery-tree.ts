@@ -3,6 +3,7 @@ import type { ContextMenuItem } from "./context-menu.ts";
 import { button, select, text } from "./discovery-dom.ts";
 import { PAGE_SIZE, type Entry, type FolderStep, type Pin, type Row, type TagCount } from "./discovery-types.ts";
 import { attachRowMenu } from "./row-menu.ts";
+import { attachNoteDrag, type NoteDragDesktop } from "./note-drag.ts";
 
 type TreeMode = "folders" | "tags" | "pins";
 
@@ -38,7 +39,7 @@ export class Tree {
     private ticket = 0;
     private stale = false;
 
-    constructor(private readonly api: NotesApi, private readonly host: HTMLElement, private readonly owner: TreeHost) {
+    constructor(private readonly api: NotesApi, private readonly host: HTMLElement, private readonly owner: TreeHost, private readonly desktop: NoteDragDesktop) {
         this.element.className = "notes-tree";
         this.element.setAttribute("aria-label", "Discovery navigation");
         this.items.className = "notes-tree-items";
@@ -111,6 +112,7 @@ export class Tree {
         for (const pin of pins.slice(0, PAGE_SIZE)) {
             const entry = button(pin.title, () => this.owner.pin(pin));
             entry.dataset.key = pin.id;
+            if (pin.kind === "note") attachNoteDrag(entry, pin.value, this.desktop);
             attachRowMenu({ row: entry, title: pin.title, container: this.host, items: () => this.owner.pinMenu(pin) });
             fragment.append(entry);
         }
@@ -164,6 +166,7 @@ export class Tree {
             wrap.append(toggle);
         } else wrap.append(document.createElement("span"));
         const line = button(row.title, event => this.owner.open(row, event.metaKey || event.ctrlKey), "notes-tree-item");
+        if (row.kind === "note") attachNoteDrag(line, row.id, this.desktop);
         line.dataset.kind = row.kind;
         line.dataset.key = row.id;
         line.dataset.parent = row.parent;

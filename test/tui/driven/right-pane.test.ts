@@ -8,6 +8,7 @@ import { startTuiTestSession } from "../../support/tui-harness.ts";
 import { createSettingsAnsweringClient } from "../../support/settings-answering-client.ts";
 import { AsyncQueue } from "../../../src/engine/async-queue.ts";
 import type { AgentUpdate, ClientCommand } from "../../../src/engine/protocol.ts";
+import { createHomeClient } from "../../../clients/tui/home-client.ts";
 
 test("opens and closes a local Markdown path in the right pane", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-right-pane-"));
@@ -45,6 +46,56 @@ test("opens and closes a local Markdown path in the right pane", async () => {
         await session.settle();
         expect(session.captureVisiblePane()).not.toContain("Harbor notes");
         expect(session.captureVisiblePane()).not.toContain("ship.md");
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
+test("the welcome picker explains BTW eligibility without a dead action", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-right-pane-welcome-"));
+    const session = await startTuiTestSession({ home, width: 100, height: 36, dependencies: () => createTuiCatalogRefreshDependencies() });
+    try {
+        await session.waitForVisiblePane("Start a conversation");
+        session.sendKey("C-x");
+        session.sendText("f");
+        await session.waitForVisiblePane("You can start a BTW after your first");
+        expect(session.captureVisiblePane()).toContain("message in the main chat.");
+        expect(session.captureVisiblePane()).not.toContain("New BTW");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("Open local file");
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
+test("welcome sidebar controls remain clickable over an open file", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-right-pane-welcome-click-"));
+    const path = join(home, "map.md");
+    writeFileSync(path, "# Crow's map\n\nA reef lies ahead.\n");
+    const session = await startTuiTestSession({
+        home, width: 120, height: 36,
+        dependencies: () => ({ client: createHomeClient(home), listAgents: async () => [] }),
+    });
+    try {
+        await session.waitForVisiblePane("New conversation");
+        session.sendKey("C-x");
+        session.sendText("f");
+        await session.waitForVisiblePane("Open in sidebar");
+        session.sendText("p");
+        await session.waitForVisiblePane("Open local file");
+        session.sendText(path);
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("A reef lies ahead.");
+        const lines = session.captureVisiblePane().split("\n");
+        const row = lines.findIndex((line) => line.includes("Back") && line.includes("+"));
+        expect(row).toBeGreaterThanOrEqual(0);
+        await session.sendMouseClick(lines[row]!.lastIndexOf("+") - 1, row);
+        await session.waitForVisiblePane("Open in sidebar");
+        await session.sendMouseClick(lines[row]!.lastIndexOf("›"), row);
+        await session.settle();
+        expect(session.captureVisiblePane()).toContain("New conversation");
+        expect(session.captureVisiblePane()).not.toContain("Open in sidebar");
+        expect(session.captureVisiblePane()).not.toContain("← Back");
     } finally {
         await session.close();
     }
@@ -98,7 +149,7 @@ test("offers a Markdown file mentioned in the conversation", async () => {
     }
 }, 15_000);
 
-test("opens and focuses a new side chat while a document is open", async () => {
+test("opens and focuses a new BTW chat while a document is open", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-right-pane-chat-"));
     const path = join(home, "reference.md");
     writeFileSync(path, "# Harbor reference\n");
@@ -110,12 +161,15 @@ test("opens and focuses a new side chat while a document is open", async () => {
         dependencies: () => ({
             client: createSettingsAnsweringClient({
                 agentId: "primary", workspace: home, model: "one/model", mode: "auto",
+                supportsHostCapability: () => true,
                 initialUpdates: [{ type: "history", entries: [{ kind: "user", text: `Read ${path}` }], seq: 0 }],
             }),
             branchAgent: async () => createSettingsAnsweringClient({
                 agentId: "side-chat", workspace: home, model: "one/model", mode: "auto",
                 onCommand(command) { if (command.type === "prompt") received.push(command.content); },
             }),
+            attachAgent: async () => createSettingsAnsweringClient({ agentId: "side-chat", workspace: home, model: "one/model", mode: "auto" }),
+            syncAgentContext: async () => ({ outcome: "unchanged", turns: 0 }),
         }),
     });
     try {
@@ -130,13 +184,63 @@ test("opens and focuses a new side chat while a document is open", async () => {
         session.sendText("f");
         await session.waitForVisiblePane("Open in sidebar");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("Ask a follow-up question");
-        expect(session.captureVisiblePane()).toContain("Side chat");
+        await session.waitForVisiblePane("Message sidekick");
+        expect(session.captureVisiblePane()).toContain("BTW");
         session.sendText("Question for the side chat");
         session.sendKey("Enter");
         await session.settle();
         expect(received).toEqual(["Question for the side chat"]);
         expect(session.captureVisiblePane()).toContain("reference.md");
+        session.sendKey("C-\\");
+        await session.settle();
+        const full = session.captureVisiblePane();
+        expect(full).toContain("Message sidekick");
+        expect(full).not.toContain("Ctrl+P commands");
+        expect(full.split("\n").some((line) => line.includes("ready") && line.includes("[DEV"))).toBe(false);
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
+test("a refused BTW end remains open and reports a retry", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-right-pane-refused-"));
+    const requests: string[] = [];
+    const session = await startTuiTestSession({
+        home, width: 120, height: 36,
+        dependencies: () => ({
+            client: createSettingsAnsweringClient({ agentId: "primary", workspace: home, model: "one/model", mode: "auto", supportsHostCapability: () => true }),
+            branchAgent: async () => createSettingsAnsweringClient({ agentId: "side-chat", workspace: home, model: "one/model", mode: "auto" }),
+            attachAgent: async () => createSettingsAnsweringClient({ agentId: "side-chat", workspace: home, model: "one/model", mode: "auto" }),
+            syncAgentContext: async () => ({ outcome: "unchanged", turns: 0 }),
+            closeSession: async (id: string) => { requests.push(id); return { status: "rejected", reason: "failed" } as const; },
+        }),
+    });
+    try {
+        await session.waitForVisiblePane("Message Vera");
+        session.sendKey("C-x");
+        session.sendText("f");
+        await session.waitForVisiblePane("New BTW");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("Message sidekick");
+        session.sendKey("C-\\");
+        await session.settle();
+        session.sendKey("C-x");
+        session.sendText("w");
+        await session.waitForVisiblePane("End this BTW chat?");
+        session.sendKey("Enter");
+        await session.settle();
+        expect(requests).toEqual([]);
+        session.sendKey("C-x");
+        session.sendText("w");
+        await session.waitForVisiblePane("End this BTW chat?");
+        session.sendKey("Down");
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("Could not end BTW chat");
+        expect(session.captureVisiblePane()).toContain("Try again");
+        expect(requests).toEqual(["side-chat"]);
+        session.sendKey("Enter");
+        await session.waitForVisiblePane("Message sidekick");
+        expect(session.captureVisiblePane()).toContain("BTW");
     } finally {
         await session.close();
     }
@@ -227,7 +331,7 @@ test("a narrow terminal can still use the picker", async () => {
         session.sendKey("C-x");
         session.sendText("f");
         await session.waitForVisiblePane("Open in sidebar");
-        expect(session.captureVisiblePane()).toContain("New side chat");
+        expect(session.captureVisiblePane()).toContain("New BTW");
         session.sendKey("Escape");
         await session.settle();
         expect(session.captureVisiblePane()).not.toContain("Open in sidebar");
@@ -400,7 +504,7 @@ test("btw reopens the restored side chat when a document is selected", async () 
         expect(branches).toBe(1);
         expect(attaches).toBeGreaterThanOrEqual(2);
         expect(second.captureVisiblePane()).toContain("reference.md");
-        expect(second.captureVisiblePane()).toContain("btw");
+        expect(second.captureVisiblePane()).toContain("BTW");
     } finally {
         await second.close();
     }
