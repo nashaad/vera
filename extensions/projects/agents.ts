@@ -9,6 +9,8 @@ export const COORDINATOR_AGENT: AgentDefinition = {
         "read_thread",
         "thread_status",
         "close_thread",
+        "read_description",
+        "write_description",
         "read",
         "list",
         "grep",
@@ -20,7 +22,7 @@ export const COORDINATOR_AGENT: AgentDefinition = {
     skills: [],
     instructions:
         "You coordinate this project. You do not call subagents; start a "
-        + "thread for any work.",
+        + "thread for any work. The project description holds the goals, scope, budget and decisions. Read it before you start work. Write down each decision the person makes. Tell the person before work goes past the scope or the budget.",
 };
 
 export const THREAD_AGENT: AgentDefinition = {
