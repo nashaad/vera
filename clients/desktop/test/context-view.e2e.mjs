@@ -180,29 +180,35 @@ try {
     await app.evaluate(({ ipcMain }) => {
         let generation = 1;
         let staleOnce = false;
-        const fixture = { unsupported: false, projectionAvailable: true };
+        const fixture = { unsupported: false, projectionAvailable: true, snapshot: undefined, summaryReads: 0, pageReads: 0 };
         globalThis.contextReportFixture = fixture;
+        const snapshot = () => fixture.snapshot ?? `fixture-${generation}`;
         ipcMain.removeHandler("vera:context-report");
         ipcMain.handle("vera:context-report", (_event, _agent, request) => {
             if (fixture.unsupported) return { ok: false, kind: "unsupported" };
-            if (request.part === "summary") return { ok: true, part: "summary", snapshot: `fixture-${generation}`, projection_available: fixture.projectionAvailable, inventory: { extension_tools: 2, custom_agents: 1 }, categories: fixture.projectionAvailable ? [
-                { label: "Instructions", tokens: 8000, count: 4 },
-                { label: "Skills", tokens: 400, count: 1 },
-                { label: "System tools", tokens: 900, count: 10 },
-                { label: "Messages", tokens: 6500, count: 650 },
-                { label: "System prompt", tokens: 800, count: 1 },
-                { label: "Extension tools", tokens: 700, count: 2 },
-                { label: "Custom agents", tokens: 600, count: 1 },
-            ] : [] };
+            if (request.part === "summary") {
+                fixture.summaryReads += 1;
+                return { ok: true, part: "summary", snapshot: snapshot(), projection_available: fixture.projectionAvailable, inventory: { extension_tools: 2, custom_agents: 1 }, categories: fixture.projectionAvailable ? [
+                    { label: "Instructions", tokens: 8000, count: 4 },
+                    { label: "Skills", tokens: 400, count: 1 },
+                    { label: "System tools", tokens: 900, count: 10 },
+                    { label: "Messages", tokens: 6500, count: 650 },
+                    { label: "System prompt", tokens: 800, count: 1 },
+                    { label: "Extension tools", tokens: 700, count: 2 },
+                    { label: "Custom agents", tokens: 600, count: 1 },
+                ] : [] };
+            }
             if (request.cursor !== undefined && !staleOnce) {
                 staleOnce = true;
                 generation += 1;
                 return { ok: false, kind: "stale" };
             }
-            if (request.part === "extension-tool-inventory") return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: [{ name: "arc_task_list", description: "List saved tasks", estimatedTokens: 0 }, { name: "skill_script", estimatedTokens: 0 }] };
-            if (request.part === "custom-agent-inventory") return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: [{ name: "explorer", description: "Read-only investigation", estimatedTokens: 0 }] };
-            const name = request.cursor === undefined ? `snapshot ${generation} first` : `snapshot ${generation} next`;
-            return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: Array.from({ length: 40 }, (_, index) => ({ name: `${name} ${index + 1}`, id: `item-${index}`, estimatedTokens: 10 })), ...(request.cursor === undefined ? { next: { component: 40, part: 0 } } : {}) };
+            fixture.pageReads += 1;
+            if (request.part === "extension-tool-inventory") return { ok: true, part: request.part, snapshot: snapshot(), items: [{ name: "arc_task_list", description: "List saved tasks", estimatedTokens: 0 }, { name: "skill_script", estimatedTokens: 0 }] };
+            if (request.part === "custom-agent-inventory") return { ok: true, part: request.part, snapshot: snapshot(), items: [{ name: "explorer", description: "Read-only investigation", estimatedTokens: 0 }] };
+            const label = fixture.snapshot ?? `snapshot ${generation}`;
+            const name = request.cursor === undefined ? `${label} first` : `${label} next`;
+            return { ok: true, part: request.part, snapshot: snapshot(), items: Array.from({ length: 40 }, (_, index) => ({ name: `${name} ${index + 1}`, id: `item-${index}`, estimatedTokens: 10 })), ...(request.cursor === undefined ? { next: { component: 40, part: 0 } } : {}) };
         });
     });
     await page.locator(".context-view").getByRole("button", { name: /Skills/ }).first().click();
@@ -298,31 +304,7 @@ try {
     await page.setViewportSize({ width: 760, height: 700 });
     await checkSurfaces();
     await screenshot("context-uat-dark-narrow.png");
-    await page.setViewportSize({ width: 1280, height: 700 });
-    await popover.getByRole("button", { name: "List every message" }).click();
-    await popover.getByText("snapshot 1 first 1", { exact: true }).waitFor();
-    await popover.getByRole("button", { name: "List prompt contributions" }).click();
-    await until("the popover detail lists", async () => (await popover.locator(".context-messages").count()) === 4);
-    const listHeights = await popover.locator(".context-messages").evaluateAll((lists) => lists.map((list) => ({ visible: list.clientHeight, content: list.scrollHeight })));
-    if (listHeights.some((list) => list.visible < Math.min(120, list.content))) throw new Error(`Context lists were squeezed: ${JSON.stringify(listHeights)}`);
-    await popover.getByRole("button", { name: "Compact", exact: true }).scrollIntoViewIfNeeded();
-    const compactVisible = await popover.getByRole("button", { name: "Compact", exact: true }).evaluate((button) => {
-        const bounds = button.getBoundingClientRect();
-        const parent = button.closest(".context-pop").getBoundingClientRect();
-        return bounds.top >= parent.top && bounds.bottom <= parent.bottom;
-    });
-    if (!compactVisible) throw new Error("The compact action is not reachable in the context popover.");
-    await popover.getByRole("button", { name: "Hide prompt contributions" }).click();
     await page.setViewportSize({ width: 1280, height: 900 });
-    await popover.getByRole("button", { name: "Next page" }).click();
-    await popover.getByText("snapshot 2 first 1", { exact: true }).waitFor();
-    if (await popover.getByText("snapshot 1 first 1", { exact: true }).count() !== 0) throw new Error("Stale page remained after reload.");
-    await popover.getByRole("button", { name: "Next page" }).click();
-    await popover.getByText("snapshot 2 next 1", { exact: true }).waitFor();
-    if (await popover.locator(".context-message").count() !== 40) throw new Error("The detail page is not bounded.");
-    await screenshot("context-long-list.png");
-    await popover.getByRole("button", { name: "First page" }).click();
-    await popover.getByText("snapshot 2 first 1", { exact: true }).waitFor();
     await page.locator(".context-pill").click();
     await page.locator(".composer-input:visible").first().fill("Count the crow's messages.");
     await page.locator(".composer-input:visible").first().press("Enter");
@@ -330,7 +312,7 @@ try {
     const messages = pane.getByRole("button", { name: /Messages/ }).first();
     await until("the long-list summary", async () => (await messages.innerText()).includes("6.5K"));
     await messages.click();
-    await pane.getByText("snapshot 2 first 1", { exact: true }).waitFor();
+    await pane.getByText("snapshot 1 first 1", { exact: true }).waitFor();
     const alignedWithPercentages = await pane.evaluate((element) => {
         const category = element.querySelector(".context-view-category.context-view-row");
         const item = element.querySelector(".context-view-detail-row");
@@ -340,12 +322,34 @@ try {
     });
     if (alignedWithPercentages.percentage === undefined || alignedWithPercentages.categoryRight === undefined || alignedWithPercentages.itemRight === undefined || Math.abs(alignedWithPercentages.categoryRight - alignedWithPercentages.itemRight) >= 1) throw new Error(`Child tokens do not align when percentages are shown: ${JSON.stringify(alignedWithPercentages)}`);
     await pane.getByRole("button", { name: "Next page" }).click();
+    // The first page request after a new snapshot is refused as stale, so the tab reloads its first page.
+    await pane.getByText("snapshot 2 first 1", { exact: true }).waitFor();
+    if (await pane.getByText("snapshot 1 first 1", { exact: true }).count() !== 0) throw new Error("Stale page remained after reload.");
+    await pane.getByRole("button", { name: "Next page" }).click();
     await pane.getByText("snapshot 2 next 1", { exact: true }).waitFor();
+    if (await pane.locator(".context-view-detail-row").count() !== 40) throw new Error("The detail page is not bounded.");
     await screenshot("context-long-pane.png");
     await messages.click();
     if (await pane.getByText("snapshot 2 next 1", { exact: true }).count() !== 0) throw new Error("Collapsed details remained mounted.");
     await messages.click();
     await pane.getByText("snapshot 2 first 1", { exact: true }).waitFor();
+    // Repeated context updates replace the open page in place and keep one bounded list.
+    const readsBefore = await app.evaluate(() => ({ summaries: globalThis.contextReportFixture.summaryReads, pages: globalThis.contextReportFixture.pageReads }));
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+        const label = `bounded-${cycle + 1}`;
+        const pagesBefore = await app.evaluate(() => globalThis.contextReportFixture.pageReads);
+        await app.evaluate((_, snapshot) => { globalThis.contextReportFixture.snapshot = snapshot; }, label);
+        await page.locator(".composer-input:visible").first().fill(`Refresh the crow's context ${cycle + 1}.`);
+        await page.locator(".composer-input:visible").first().press("Enter");
+        await pane.getByText(`${label} first 1`, { exact: true }).waitFor({ timeout: 30_000 });
+        if (await app.evaluate(() => globalThis.contextReportFixture.pageReads) <= pagesBefore) throw new Error(`Update ${cycle + 1} did not replace the open page.`);
+        if (await pane.locator(".context-view-detail-row").count() !== 40) throw new Error(`Update ${cycle + 1} retained a different page size.`);
+        if (await pane.locator(".context-view-detail").count() !== 1) throw new Error(`Update ${cycle + 1} mounted another detail list.`);
+        if ((await pane.textContent()).includes("Loading details.")) throw new Error(`Update ${cycle + 1} blanked the expanded rows.`);
+    }
+    const readsAfter = await app.evaluate(() => ({ summaries: globalThis.contextReportFixture.summaryReads, pages: globalThis.contextReportFixture.pageReads }));
+    if (readsAfter.pages - readsBefore.pages !== 3) throw new Error(`Repeated updates read ${readsAfter.pages - readsBefore.pages} pages.`);
+    if (readsAfter.summaries - readsBefore.summaries > 6) throw new Error(`Repeated updates read ${readsAfter.summaries - readsBefore.summaries} summaries.`);
     await app.evaluate(() => { globalThis.contextReportFixture.projectionAvailable = false; });
     await page.locator(".composer-input:visible").first().fill("Check a snapshot without a category split.");
     await page.locator(".composer-input:visible").first().press("Enter");

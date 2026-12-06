@@ -7,9 +7,16 @@ import type { ActiveSession } from "../../clients/ui/src/session/activeSession.t
 import { ContextPill } from "../../clients/ui/src/session/ContextPill.tsx";
 import type { ContextState } from "../../clients/ui/src/session/model.ts";
 import { initialWatch } from "../../clients/ui/src/session/transcript.ts";
+import { CORE_CONTAINERS } from "../../clients/ui/src/registry/core.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
-test("context popover pages the older host's partial messages and prompts independently", async () => {
+interface Mounted {
+    readonly container: HTMLElement;
+    readonly dispatched: readonly unknown[];
+    readonly close: () => Promise<void>;
+}
+
+async function mountPill(context: ContextState | undefined): Promise<Mounted> {
     const window = new Window();
     const saved = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
@@ -30,74 +37,105 @@ test("context popover pages the older host's partial messages and prompts indepe
     window.document.body.appendChild(container);
     const { createRoot } = await import("react-dom/client");
     const root = createRoot(container as unknown as HTMLElement);
-    const context: ContextState = {
-        tokens: 500,
-        capacity: 4000,
-        estimated: true,
-        components: [
-            ...Array.from({ length: 90 }, (_, index) => ({
-                kind: "message" as const,
-                id: `message-${index}`,
-                source: "user",
-                displayName: `message-${index}`,
-                estimatedTokens: 1,
-            })),
-            ...Array.from({ length: 85 }, (_, index) => ({
-                kind: "prompt_contribution" as const,
-                id: `prompt-${index}`,
-                source: "core",
-                displayName: `prompt-${index}`,
-                estimatedTokens: 1,
-            })),
-        ],
-    };
+    const dispatched: unknown[] = [];
     const session = {
         agentId: "session",
         bridge: { contextReport: async () => ({ ok: false, kind: "unsupported" }) } as unknown as DesktopBridge,
-        watch: { ...initialWatch("session"), context },
+        watch: { ...initialWatch("session"), phase: "closed", ...(context === undefined ? {} : { context }) },
     } as ActiveSession;
-    const click = async (element: Element | null) => {
-        if (element === null) throw new Error("Expected a context control");
-        await act(async () => { (element as unknown as HTMLElement).click(); });
+    await act(async () => root.render(
+        <WorkbenchContext.Provider value={{ dispatch: (action: unknown) => { dispatched.push(action); } } as unknown as WorkbenchApi}>
+            <ContextPill session={session} />
+        </WorkbenchContext.Provider>,
+    ));
+    return {
+        container,
+        dispatched,
+        close: async () => {
+            await act(async () => root.unmount());
+            await window.happyDOM.close();
+            for (const [key, descriptor] of saved) {
+                if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+                else Reflect.deleteProperty(globalThis, key);
+            }
+        },
     };
-    const toggle = (label: string) => [...container.querySelectorAll(".context-toggle")].find((element) => element.textContent?.includes(label)) ?? null;
-    const rows = (index: number) => [...(container.querySelectorAll(".context-messages")[index]?.querySelectorAll(".context-message") ?? [])].map((element) => element.textContent);
-    const pageButton = (index: number, label: string) => [...(container.querySelectorAll(".context-page")[index]?.querySelectorAll("button") ?? [])].find((element) => element.textContent?.startsWith(label)) ?? null;
+}
+
+async function click(element: Element | null): Promise<void> {
+    if (element === null) throw new Error("Expected a context control");
+    await act(async () => { (element as unknown as HTMLElement).click(); });
+}
+
+const measurement: ContextState = {
+    tokens: 500,
+    capacity: 4000,
+    triggerFraction: 0.8,
+    estimated: true,
+    components: [
+        ...Array.from({ length: 90 }, (_, index) => ({
+            kind: "message" as const,
+            id: `message-${index}`,
+            source: "user",
+            displayName: `message-${index}`,
+            estimatedTokens: 1,
+        })),
+        ...Array.from({ length: 85 }, (_, index) => ({
+            kind: "prompt_contribution" as const,
+            id: `prompt-${index}`,
+            source: "core",
+            displayName: `prompt-${index}`,
+            estimatedTokens: 1,
+        })),
+    ],
+};
+
+test("context popover keeps the meter and legend and opens the context view", async () => {
+    const mounted = await mountPill(measurement);
+    const { container, dispatched } = mounted;
     try {
-        await act(async () => root.render(<WorkbenchContext.Provider value={{ dispatch: () => {} } as WorkbenchApi}><ContextPill session={session} onCompact={() => {}} /></WorkbenchContext.Provider>));
         await click(container.querySelector(".context-pill"));
+        expect(container.querySelector(".context-headline")?.textContent).toBe("500 of 4.0K tokens");
+        expect(container.querySelector(".context-basis")?.textContent).toBe("estimated");
+        expect(container.querySelectorAll(".context-bar .context-seg").length).toBeGreaterThanOrEqual(4);
+        const labels = [...container.querySelectorAll(".context-legend-label")].map((element) => element.textContent);
+        expect(labels).toContain("Messages");
+        expect(labels).toContain("Other");
+        expect(labels).toContain("Free space");
+        expect(labels).toContain("Compaction reserve");
+        expect(container.textContent).toContain("Automatic compaction is checked at 3.2K");
         expect(container.textContent).toContain("Breakdown is partial, earlier items may be missing.");
-        await click(toggle("List every message"));
-        expect(rows(0)).toHaveLength(40);
-        expect(rows(0)[0]).toContain("message-0");
-        expect(rows(0)[39]).toContain("message-39");
-        await click(pageButton(0, "Next"));
-        expect(rows(0)).toHaveLength(40);
-        expect(rows(0)[0]).toContain("message-40");
-        await click(toggle("List prompt contributions"));
-        expect(rows(0)[0]).toContain("message-40");
-        expect(rows(1)).toHaveLength(40);
-        expect(rows(1)[0]).toContain("prompt-0");
-        await click(pageButton(1, "Next"));
-        expect(rows(1)[0]).toContain("prompt-40");
-        expect(rows(0)[0]).toContain("message-40");
-        await click(toggle("Hide messages"));
-        await click(toggle("List every message"));
-        expect(rows(0)[0]).toContain("message-0");
-        expect(rows(1)[0]).toContain("prompt-40");
-        await click(pageButton(0, "Next"));
-        await click(pageButton(0, "Next"));
-        expect(rows(0)).toHaveLength(10);
-        expect(rows(0)[0]).toContain("message-80");
-        expect((pageButton(0, "Next") as HTMLButtonElement).disabled).toBe(true);
-        await click(pageButton(0, "First"));
-        expect(rows(0)[0]).toContain("message-0");
+        expect(container.textContent).not.toContain("List every message");
+        expect(container.textContent).not.toContain("List prompt contributions");
+        expect([...container.querySelectorAll("button")].map((element) => element.textContent?.trim())).not.toContain("Compact");
+        expect(container.querySelector(".context-messages")).toBeNull();
+        expect(container.querySelector("[data-start-session]")).toBeNull();
+        const open = container.querySelector(".context-open-view");
+        expect(open?.textContent).toBe("Open context view");
+        expect(open?.querySelector("svg")).not.toBeNull();
+        await click(open);
+        expect(dispatched).toEqual([{ type: "activateContainer", container: CORE_CONTAINERS.context }]);
+        expect(container.querySelector(".context-pop")).toBeNull();
     } finally {
-        await act(async () => root.unmount());
-        await window.happyDOM.close();
-        for (const [key, descriptor] of saved) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-            else Reflect.deleteProperty(globalThis, key);
-        }
+        await mounted.close();
+    }
+});
+
+test("context popover without a measurement keeps the open row", async () => {
+    const mounted = await mountPill(undefined);
+    const { container, dispatched } = mounted;
+    try {
+        await click(container.querySelector(".context-pill"));
+        expect(container.querySelector(".context-empty")?.textContent).toBe("No measurement yet.");
+        expect(container.querySelector(".context-legend")).toBeNull();
+        expect(container.querySelector("[data-start-session]")).toBeNull();
+        expect(container.textContent).not.toContain("This session is not running.");
+        const open = container.querySelector(".context-open-view");
+        expect(open?.textContent).toBe("Open context view");
+        await click(open);
+        expect(dispatched).toEqual([{ type: "activateContainer", container: CORE_CONTAINERS.context }]);
+        expect(container.querySelector(".context-pop")).toBeNull();
+    } finally {
+        await mounted.close();
     }
 });

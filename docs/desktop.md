@@ -1489,17 +1489,16 @@ measurement it shows a dash, except while a session is opening, when the label
 is blank. Under Auto the pill is not drawn until the session has reported its
 context use, or while the session is stopped; Context use On draws it always
 and Off never. It opens a popover with the total, whether it was
-measured or estimated, a bar split by context category, anything else the total
-holds (`Other`), free space and compaction reserve, a mark for the automatic
-compaction check, and the token count at that mark. `List every message` lists messages with their
-estimated sizes; `List prompt contributions` lists the available prompt parts.
-Long lists are paged, and the window says when an older host can provide only a
-partial breakdown. `Open context view` opens the detailed Context tab. `Compact` compacts
-the conversation. When the session is not running, the popover says
-`This session is not running.` and offers `Start session` in place of
-`Compact`. With the pill hidden, `Compact` stays in the session menu and as
-`/compact`, and a stopped session keeps the `Start session` strip under its
-conversation.
+measured or estimated, a bar split by context category, a legend with each
+category's token count, anything else the total holds (`Other`), free space and
+compaction reserve, a mark for the automatic compaction check, and the token
+count at that mark. The window says when an older host can provide only a
+partial breakdown. A full-width `Open context view` row closes the popover and
+opens the detailed Context tab. The popover has no compact action and no
+lists; `Compact` stays in the Context tab, the session menu and as `/compact`,
+and a stopped session keeps the `Start session` strip under its conversation.
+Before the first measurement the popover says `No measurement yet.` and keeps
+the `Open context view` row.
 
 The list button after the context pill opens the session overview. It shows
 Changes, Subagents and Sources, and hides a section with nothing to show.
@@ -1541,8 +1540,14 @@ the items; the lists are paged and their items carry no token estimates
 because they are not part of measured usage. Category and item counts
 are estimates even when the used total is measured. If the host cannot provide
 the full report, the tab and popover say the available breakdown is partial. A
-changed snapshot reloads the report rather than combining pages from different
-measurements.
+changed snapshot reloads page-one sections rather than combining pages from
+different measurements. While the newer measurement is read, the tab keeps the
+current summary and the open page's rows, then replaces each when that
+snapshot's answer lands, so an expanded section does not blank while a turn
+runs. A section you have paged past the first page keeps showing that page
+through these refreshes. Paging changes it as you ask, collapsing releases it,
+and the turn ending returns it to the first page. Context changes during a turn
+are read about once a second, with one more read when the turn ends.
 
 The session menu (the `…` button) has:
 

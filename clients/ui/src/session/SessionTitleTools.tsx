@@ -7,7 +7,6 @@ import { MoreIcon } from "../components/Icons.tsx";
 import { useSurface } from "../state/useSurfaces.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { useActiveSession, type ActiveSession } from "./activeSession.ts";
-import { requestCompaction } from "./compact.ts";
 import { ContextPill } from "./ContextPill.tsx";
 import { SessionOverviewButton } from "./SessionOverview.tsx";
 import { RenameSheet } from "./RenameSheet.tsx";
@@ -38,7 +37,7 @@ export function SessionTitleTools() {
     return (
         <span className="title-tools">
             <SubagentsIndicator session={session} onOpen={() => openSessionSheet("subagents")} />
-            {contextPill ? <ContextPill session={session} onCompact={() => requestCompaction(session)} /> : null}
+            {contextPill ? <ContextPill key={session.agentId} session={session} /> : null}
             <SessionOverviewButton key={session.agentId} session={session} />
             <button
                 type="button"
