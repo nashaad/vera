@@ -39,6 +39,31 @@ test("message_thread still requires a message or forwarded words", async () => {
     })).rejects.toThrow("Give message or forwarded.");
 });
 
+test("start_thread rejects a whitespace-only brief", async () => {
+    await expect(run(startThreadTool, {
+        title: "Crow fix",
+        brief: "   ",
+    })).rejects.toThrow("brief must be 1 to 32768 bytes.");
+});
+
+test("message_thread rejects a whitespace-only message when nothing is forwarded", async () => {
+    await expect(run(messageThreadTool, {
+        thread_id: "thread-1",
+        message: "  \n  ",
+    })).rejects.toThrow("Give message or forwarded.");
+});
+
+test("thread tools commit trimmed message and brief", async () => {
+    expect(effect(await run(startThreadTool, {
+        title: "Crow fix",
+        brief: "  Do the work.  ",
+    }))).toMatchObject({ brief: "Do the work." });
+    expect(effect(await run(messageThreadTool, {
+        thread_id: "thread-1",
+        message: "  Carry on.  ",
+    }))).toMatchObject({ message: "Carry on." });
+});
+
 test("thread tools commit trimmed forwarded words", async () => {
     expect(effect(await run(startThreadTool, {
         title: "Crow fix",

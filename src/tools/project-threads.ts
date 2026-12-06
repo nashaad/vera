@@ -40,7 +40,7 @@ export const startThreadTool: RegisteredTool = {
     },
     async execute(input) {
         const title = text(input.title, "title", 200);
-        const brief = text(input.brief, "brief", MAX_TEXT_BYTES);
+        const brief = text(trimmed(input.brief), "brief", MAX_TEXT_BYTES);
         const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
         const folder = optionalText(input.folder, "folder", 4_096);
         return {
@@ -89,7 +89,7 @@ export const messageThreadTool: RegisteredTool = {
     },
     async execute(input) {
         const threadId = text(input.thread_id, "thread_id", 200);
-        const message = optionalText(input.message, "message", MAX_TEXT_BYTES);
+        const message = optionalText(trimmed(input.message), "message", MAX_TEXT_BYTES);
         const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
         if (message === undefined && forwarded === undefined) {
             throw new Error("Give message or forwarded.");
@@ -220,6 +220,10 @@ export const closeThreadTool: RegisteredTool = {
         };
     },
 };
+
+function trimmed(value: unknown): unknown {
+    return typeof value === "string" ? value.trim() : value;
+}
 
 function text(value: unknown, field: string, maxBytes: number): string {
     if (typeof value !== "string") {
