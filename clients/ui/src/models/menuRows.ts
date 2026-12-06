@@ -1,3 +1,4 @@
+import { brandName } from "../../../../src/model/model-names.ts";
 import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from "./catalog.ts";
 import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
@@ -110,7 +111,7 @@ export function moveFocus(count: number, current: number | undefined, step: 1 | 
 }
 
 export function providerLabel(settings: ModelSettings, provider: string): string {
-    return settings.providers?.find((entry) => entry.id === provider)?.label ?? provider;
+    return settings.providers?.find((entry) => entry.id === provider)?.label ?? brandName(provider) ?? provider;
 }
 
 export function rowTitle(settings: ModelSettings, entry: ModelEntry): string {

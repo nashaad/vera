@@ -259,7 +259,7 @@ test("a pooled model that cannot run right now stays in the list, flagged", () =
         {
             provider: "gone",
             model: "forgotten",
-            label: "forgotten",
+            label: "Forgotten",
             available: false,
             verified: false,
             levels: [],

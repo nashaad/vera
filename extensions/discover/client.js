@@ -85,6 +85,14 @@
         return Array.isArray(models) && models.some((model) => model !== null && typeof model === "object" && model.model === id);
     }
 
+    function modelProvider(id) {
+        if (!Array.isArray(models)) return undefined;
+        const entry = models.find((model) => model !== null && typeof model === "object" && model.model === id);
+        if (entry === undefined) return undefined;
+        const name = typeof entry.providerName === "string" && entry.providerName !== "" ? entry.providerName : entry.provider;
+        return typeof name === "string" && name !== "" ? name : "your provider";
+    }
+
     function defaultSelection(post) {
         return post.picks[0]?.model ?? post.points[0]?.id;
     }
@@ -160,11 +168,16 @@
 
         const picks = node("div", "picks");
         for (const pick of post.picks) {
+            if (onlyMine && connected && !hasModel(pick.model)) continue;
             const button = node("button", "pick");
             button.type = "button";
             button.setAttribute("aria-pressed", String(selected === pick.model));
             button.append(node("span", "pick-role", pick.role));
             button.append(node("span", "pick-name", pointFor(post, pick.model)?.name ?? pick.model));
+            const provider = modelProvider(pick.model);
+            const availability = node("span", "pick-avail", provider === undefined ? "Not on your providers yet" : `You have this via ${provider}`);
+            if (provider !== undefined) availability.setAttribute("data-on", "true");
+            button.append(availability);
             if (pick.blurb !== "") button.append(node("span", "pick-blurb", pick.blurb));
             button.addEventListener("click", () => choose(pick.model, true));
             picks.append(button);

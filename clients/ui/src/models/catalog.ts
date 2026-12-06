@@ -1,3 +1,4 @@
+import { modelNameFromId } from "../../../../src/model/model-names.ts";
 import type { ModelEntry, ModelSettings, Pricing } from "./settings.ts";
 
 export interface ModelRef {
@@ -33,13 +34,13 @@ export function currentModel(settings: ModelSettings): ModelEntry | undefined {
 }
 
 export function modelName(settings: ModelSettings, ref: ModelRef): string {
-    return findModel(settings, ref)?.label ?? ref.model;
+    return findModel(settings, ref)?.label ?? modelNameFromId(ref.model);
 }
 
 // The composer pill's name: the model without its vendor prefix.
 export function shortModelName(settings: ModelSettings, ref: ModelRef): string {
     const entry = findModel(settings, ref);
-    return entry?.shortLabel ?? entry?.label ?? ref.model;
+    return entry?.shortLabel ?? entry?.label ?? modelNameFromId(ref.model);
 }
 
 // Every model either list holds, shortlist first, one row per provider and model.

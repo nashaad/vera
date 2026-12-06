@@ -102,7 +102,7 @@ describe("model settings", () => {
         expect(shortModelName(settings, { provider: "openrouter", model: "z-ai/glm-4.6" })).toBe("Crow: night shift");
         expect(shortModelName(settings, { provider: "deepseek", model: "flash" })).toBe("Flash");
         expect(shortModelName(settings, { provider: "openrouter", model: "odd" })).toBe("Odd:");
-        expect(shortModelName(settings, { provider: "openrouter", model: "unlisted" })).toBe("unlisted");
+        expect(shortModelName(settings, { provider: "openrouter", model: "unlisted" })).toBe("Unlisted");
     });
 
     test("finds the shortlist copy first and merges both lists", () => {

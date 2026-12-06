@@ -133,7 +133,7 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         description: "",
         terms: "update upgrade version release check new now",
     },
-    ...FLAG_SPECS.filter((spec) => spec.group !== "privacy").map((spec): SettingsRowEntry => {
+    ...FLAG_SPECS.map((spec): SettingsRowEntry => {
         const row = SHOW_ROWS.find((candidate) => candidate.key === spec.key);
         if (row === undefined) throw new Error(`No Show row for ${spec.key}.`);
         return {

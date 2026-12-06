@@ -12,7 +12,6 @@ import { GitSection } from "../../clients/ui/src/pages/settings/GitSection.tsx";
 import { KeyboardSection } from "../../clients/ui/src/pages/settings/KeyboardSection.tsx";
 import { ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
 import { ProviderCards } from "../../clients/ui/src/pages/settings/ProviderCards.tsx";
-import { PrivacySection } from "../../clients/ui/src/pages/settings/PrivacySection.tsx";
 import { ProvidersSection } from "../../clients/ui/src/pages/settings/ProvidersSection.tsx";
 import { followStopped, nextRowHighlight, RowHighlightContext } from "../../clients/ui/src/pages/settings/RowHighlight.tsx";
 import { nextActiveIndex, searchSettings, SETTINGS_ROWS } from "../../clients/ui/src/pages/settings/rows.ts";
@@ -182,7 +181,6 @@ describe("settings rows and their rendering", () => {
         browser: (rowId) => withHighlight(rowId, createElement(BrowserSection)),
         agents: (rowId) => withEnvironment(highlight(rowId, createElement(AgentsSection))),
         approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
-        privacy: (rowId) => withHighlight(rowId, createElement(PrivacySection)),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
         models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),
         search: (rowId) => withHighlight(rowId, createElement(SearchProvidersSection)),
@@ -197,7 +195,7 @@ describe("settings rows and their rendering", () => {
 
     test("@core every listed row is rendered by its section, matches the list text, and every rendered id is listed", () => {
         // Rows whose description is live window state; SETTINGS_ROWS leaves those empty and keeps their words in terms.
-        const liveDescriptionRows = new Set(["updates.check-now", "data.desktop-folder", "privacy.discover-share"]);
+        const liveDescriptionRows = new Set(["updates.check-now", "data.desktop-folder"]);
         const listed = new Set(SETTINGS_ROWS.map((row) => row.rowId));
         const rendered = new Set<string>();
         const renderedText = new Map<string, RenderedRowText>();

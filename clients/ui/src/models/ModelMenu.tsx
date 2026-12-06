@@ -3,9 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ChevronRightIcon, RefreshIcon } from "../components/Icons.tsx";
 import type { ProviderStatus } from "../protocol/bridge.ts";
 import { useDiscover } from "../pagepane/useDiscover.ts";
-import { NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
+import { NUMBERED_ROWS, type ModelRef } from "./catalog.ts";
 import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
 import type { ModelControls } from "./controls.ts";
+import { favoriteKey, setFavoriteEntry, useFavoriteEntries } from "./favorites.ts";
 import {
     allFavoritesUnavailable,
     buildMenuRows,
@@ -28,7 +29,7 @@ import { useWindowedSpans } from "./useWindowedRows.ts";
 // Heights in --vera-space units; the stylesheet uses the same numbers.
 const LABEL_SPAN = 7;
 const GROUP_SPAN = 8;
-const ROW_SPAN = 9;
+const ROW_SPAN = 12;
 const MORE_SPAN = 7;
 const EMPTY_SPAN = 9;
 
@@ -90,8 +91,10 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         setRefreshingProvider(undefined);
     };
     const choice = controls.choice;
+    const favorites = useFavoriteEntries(settings);
+    const liveSettings = favorites === settings.shortlist ? settings : { ...settings, shortlist: favorites };
     const connectedProviders = new Set(providers.filter((provider) => provider.connected && provider.enabled).map((provider) => provider.id));
-    const rows = buildMenuRows(settings, choice, query, { connectedProviders, recent });
+    const rows = buildMenuRows(liveSettings, choice, query, { connectedProviders, recent });
     const order = pickOrder(rows, tab, openGroups, recommendedOpen);
     const focused = focus === undefined ? undefined : order[focus];
     const toggleGroup = (provider: string): void => {
@@ -112,18 +115,18 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         }));
     };
     if (rows.searching) {
-        items.push({ kind: "group", id: "search", label: "Search results", count: rows.search.length, open: true, recommended: false, refreshable: false });
+        items.push({ kind: "label", id: "search", text: "Search results" });
         if (rows.search.length === 0) items.push({ kind: "empty", id: "search-empty", text: "No model matches" });
-        addRows("search", rows.search, () => "");
+        addRows("search", rows.search, (row) => providerLabel(liveSettings, row.entry.provider));
     } else if (tab === "favorites") {
         items.push({ kind: "label", id: "favorites", text: "Favorites" });
-        if (settings.shortlist.length === 0) items.push({ kind: "empty", id: "favorites-empty", text: "Star a model to keep it here" });
-        if (allFavoritesUnavailable(settings)) items.push({ kind: "empty", id: "favorites-unavailable", text: "None of your favorites is offered now. Manage them in All models." });
-        addRows("favorite", rows.shortlist, (row) => providerLabel(settings, row.entry.provider));
+        if (favorites.length === 0) items.push({ kind: "empty", id: "favorites-empty", text: "Star a model to keep it here" });
+        if (allFavoritesUnavailable(liveSettings)) items.push({ kind: "empty", id: "favorites-unavailable", text: "None of your favorites is offered now. Manage them in All models." });
+        addRows("favorite", rows.shortlist, (row) => providerLabel(liveSettings, row.entry.provider));
     } else {
         if (rows.recent.length > 0) {
             items.push({ kind: "label", id: "recent", text: "Recent" });
-            addRows("recent", rows.recent, (row) => providerLabel(settings, row.entry.provider), RECENT_LIMIT);
+            addRows("recent", rows.recent, (row) => providerLabel(liveSettings, row.entry.provider), RECENT_LIMIT);
         }
         if (rows.recommended.length > 0) {
             items.push({ kind: "group", id: "recommended", label: "Recommended", count: rows.recommended.length, open: recommendedOpen, recommended: true, refreshable: false });
@@ -135,7 +138,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             const open = openGroups.has(group.provider);
             items.push({
                 kind: "group", id: `group:${group.provider}`, provider: group.provider,
-                label: providerLabel(settings, group.provider), count: group.total, open, recommended: false,
+                label: providerLabel(liveSettings, group.provider), count: group.total, open, recommended: false,
                 refreshable: targetById.has(group.provider),
             });
             if (!open) continue;
@@ -188,8 +191,11 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         controls.actions.pick({ provider: entry.provider, model: entry.model });
         onClose();
     };
-    const pin = (entry: ModelEntry): void => {
-        void controls.actions.shortlist({ provider: entry.provider, model: entry.model }, true);
+    const toggleFavorite = (entry: ModelEntry, on: boolean): void => {
+        setFavoriteEntry(entry, on);
+        void controls.actions.shortlist({ provider: entry.provider, model: entry.model }, on).then((reason) => {
+            if (reason !== undefined) setFavoriteEntry(entry, !on);
+        });
     };
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         const slot = tab === "all" ? numberKeySlot(event.key, rows.searching) : undefined;
@@ -213,12 +219,13 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         <ModelMenuRow
             entry={row.entry}
             sub={sub}
-            title={rowTitle(settings, row.entry)}
+            title={rowTitle(liveSettings, row.entry)}
             current={row.current}
             focused={focused === row}
             hint={hint}
+            favorite={favorites.some((entry) => favoriteKey(entry) === favoriteKey(row.entry))}
             onPick={() => pick(row.entry)}
-            onPin={!onShortlist(settings, row.entry) ? () => pin(row.entry) : undefined}
+            onPin={(on) => toggleFavorite(row.entry, on)}
         />
     );
     const renderItem = (item: MenuItem): ReactNode => {
@@ -237,13 +244,6 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                 </button>
             );
         }
-        const header = (
-            <span className="model-group-label">
-                {item.provider === undefined ? null : <ProviderLogo provider={item.provider} name={item.label} />}
-                <span className="model-group-name">{item.label}</span>
-                <span className="model-group-count">{item.count}</span>
-            </span>
-        );
         const provider = item.provider;
         const toggle = (): void => {
             if (item.recommended) {
@@ -254,15 +254,25 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             }
         };
         return (
-            <div className="model-group" data-open={item.open}>
+            <div
+                className="model-group"
+                data-open={item.open}
+                onClick={(event) => {
+                    if ((event.target as HTMLElement).closest?.("button") != null) return;
+                    toggle();
+                }}
+            >
                 <button
                     type="button"
                     className="model-group-toggle"
                     aria-expanded={item.open}
                     onClick={toggle}
                 >
-                    {header}
                     <ChevronRightIcon className="model-group-chevron" />
+                    {item.recommended
+                        ? <span className="model-group-logo model-group-sparkle" aria-hidden="true">✦</span>
+                        : provider === undefined ? null : <ProviderLogo provider={provider} name={item.label} className="model-group-logo" />}
+                    <span className="model-group-name">{item.label}</span>
                 </button>
                 {item.refreshable && provider !== undefined ? (
                     <button
@@ -274,9 +284,11 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                         data-spinning={refreshingProvider === provider}
                         onClick={() => { void refresh(provider); }}
                     >
-                        <RefreshIcon />
+                        <RefreshIcon className="model-group-refresh-icon" />
+                        <span>Refresh</span>
                     </button>
                 ) : null}
+                <span className="model-group-count">{item.count}</span>
             </div>
         );
     };
@@ -289,6 +301,23 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                     <div key={item.id} className={item.kind === "row" ? "model-window-row" : undefined}>{renderItem(item)}</div>
                 ))}
                 <div style={{ height: windowed.bottom }} />
+            </div>
+            <div className="model-menu-footers">
+                <button
+                    type="button"
+                    className="menu-item model-item model-menu-footer"
+                    onClick={() => {
+                        onClose();
+                        onBrowse();
+                    }}
+                >
+                    <span className="model-item-name">More models · Settings</span>
+                    <ChevronRightIcon className="model-chevron" />
+                </button>
+                <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
+                    <span className="model-item-name">Discover models · Open pane</span>
+                    <ChevronRightIcon className="model-chevron" />
+                </button>
             </div>
             <div className="model-menu-tools">
                 <label className="model-search">
@@ -325,23 +354,6 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                         Favorites
                     </button>
                 </div>
-            </div>
-            <div className="model-menu-footers">
-                <button
-                    type="button"
-                    className="menu-item model-item model-menu-footer"
-                    onClick={() => {
-                        onClose();
-                        onBrowse();
-                    }}
-                >
-                    <span className="model-item-name">More models · Settings</span>
-                    <ChevronRightIcon className="model-chevron" />
-                </button>
-                <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
-                    <span className="model-item-name">Discover models · Open pane</span>
-                    <ChevronRightIcon className="model-chevron" />
-                </button>
             </div>
         </div>
     );

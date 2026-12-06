@@ -11,7 +11,6 @@ import { GitSection } from "./settings/GitSection.tsx";
 import { KeyboardSection } from "./settings/KeyboardSection.tsx";
 import { ModelsSection } from "./settings/ModelsSection.tsx";
 import { ProvidersSection } from "./settings/ProvidersSection.tsx";
-import { PrivacySection } from "./settings/PrivacySection.tsx";
 import { RowHighlightContext, useRowHighlight } from "./settings/RowHighlight.tsx";
 import { ShowSection } from "./settings/ShowSection.tsx";
 import { SearchProvidersSection } from "./settings/SearchProvidersSection.tsx";
@@ -195,7 +194,6 @@ export function SettingsPage({ visible = true }: { readonly visible?: boolean })
                         {current?.id === "appearance" ? <AppearanceSection /> : null}
                         {current?.id === "agents" ? <AgentsSection /> : null}
                         {current?.id === "approvals" ? <ApprovalsSection /> : null}
-                        {current?.id === "privacy" ? <PrivacySection /> : null}
                         {current?.id === "providers" ? <ProvidersSection /> : null}
                         {current?.id === "models" ? <ModelsSection visible={visible} onProviders={() => pick("providers")} /> : null}
                         {current?.id === "search" ? <SearchProvidersSection /> : null}

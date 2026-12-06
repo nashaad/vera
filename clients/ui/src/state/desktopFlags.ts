@@ -2,7 +2,7 @@
 // Core parts (new chat, the session list, the composer, Settings, Feedback) have no flag.
 export type FlagChoice = "auto" | "on" | "off";
 
-export type FlagGroup = "window" | "developer" | "privacy";
+export type FlagGroup = "window" | "developer";
 
 export interface FlagSpec {
     readonly key: FlagKey;

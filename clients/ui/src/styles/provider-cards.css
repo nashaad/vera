@@ -69,7 +69,9 @@
     line-height: 1.4;
 }
 
-.provider-row-logo {
+/* A 36-pixel tile around a 22-pixel mark; the picker's groups keep the smaller logo. */
+.provider-row-logo.provider-logo {
+    box-sizing: border-box;
     width: calc(var(--vera-space) * 9);
     height: calc(var(--vera-space) * 9);
     padding: calc(var(--vera-space) * 1.5);
@@ -79,7 +81,12 @@
     border-radius: calc(var(--vera-space) * 2.25);
 }
 
-.provider-row-logo[data-letter="true"] {
+.provider-row-logo.provider-logo svg {
+    width: calc(var(--vera-space) * 5.5);
+    height: calc(var(--vera-space) * 5.5);
+}
+
+.provider-row-logo.provider-logo[data-letter="true"] {
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size-body);
     background: var(--vera-surface-selected);

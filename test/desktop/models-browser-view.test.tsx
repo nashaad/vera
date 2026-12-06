@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
+import { resetFavoriteEntries } from "../../clients/ui/src/models/favorites.ts";
 import { ModelsBrowser } from "../../clients/ui/src/models/browser/ModelsBrowser.tsx";
 import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 
 test("selection, keyboard, double click and offered filter in Settings browser", async () => {
+    resetFavoriteEntries();
     const window = new Window({ url: "https://example.test/" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = { window, document: window.document, navigator: window.navigator, Node: window.Node, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, Event: window.Event, MouseEvent: window.MouseEvent, KeyboardEvent: window.KeyboardEvent, IS_REACT_ACT_ENVIRONMENT: true };
@@ -49,10 +51,10 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         expect(rows()).toHaveLength(2);
         const many = Array.from({ length: 100 }, (_, index) => make(`item-${index}`, true));
         await act(async () => { root.render(<ModelsBrowser hasTargetChat choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
-        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to new chats · now on alpha");
+        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to new chats · now on Alpha");
         expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "+ Add provider")).toBe(true);
         await act(async () => { root.render(<ModelsBrowser hasTargetChat chatTitle="Planning" choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
-        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to chat Planning · now on alpha");
+        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to chat Planning · now on Alpha");
         const list = container.querySelector(".models-list")!;
         for (let index = 0; index < 70; index += 1) {
             await act(async () => { list.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });

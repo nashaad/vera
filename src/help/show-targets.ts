@@ -41,7 +41,6 @@ export const SHOW_TARGETS: readonly ShowTarget[] = [
     settings("browser", "Browser", false),
     settings("agents", "Agents", true),
     settings("approvals", "Approvals", true),
-    settings("privacy", "Privacy", false),
     settings("providers", "Providers", true),
     settings("models", "Models", false),
     settings("search", "Web search", false),

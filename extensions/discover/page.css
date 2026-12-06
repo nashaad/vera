@@ -143,6 +143,16 @@ summary {
     line-height: 1.3;
 }
 
+.pick-avail {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--discover-dim);
+}
+
+.pick-avail[data-on="true"] {
+    color: var(--discover-success);
+}
+
 .pick-blurb {
     font-size: 11px;
     line-height: 1.4;

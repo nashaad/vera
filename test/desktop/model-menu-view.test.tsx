@@ -9,6 +9,7 @@ import { ModelMenu } from "../../clients/ui/src/models/ModelMenu.tsx";
 import { ModelPill } from "../../clients/ui/src/models/ModelPill.tsx";
 import { createRecentModelLoader } from "../../clients/ui/src/models/recent.ts";
 import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
+import { publishFavoriteEntries, resetFavoriteEntries } from "../../clients/ui/src/models/favorites.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 
@@ -54,8 +55,10 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
-    const state = { loads: 0, closes: 0, browses: 0, refreshes: 0, reloads: 0, picks: [] as ModelChoice[] };
+    const state = { loads: 0, closes: 0, browses: 0, refreshes: 0, reloads: 0, picks: [] as ModelChoice[], shortlist: [] as { model: ModelChoice; on: boolean }[] };
     const settings = fixtureSettings(plainRecommended);
+    resetFavoriteEntries();
+    publishFavoriteEntries(settings.shortlist);
     const providerResult = { ok: true, providers: [{ id: "one", name: "Provider One", connected: true, enabled: true }] };
     let connectProviders = (): void => {};
     const deferredProviders = new Promise<typeof providerResult>((resolve) => {
@@ -68,7 +71,10 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
             refreshCatalog: async () => { state.refreshes += 1; return { ok: true }; },
         },
         reloadCatalog: async () => { state.reloads += 1; },
-        actions: { pick: (choice: ModelChoice) => state.picks.push(choice) },
+        actions: {
+            pick: (choice: ModelChoice) => state.picks.push(choice),
+            shortlist: async (model: ModelChoice, on: boolean) => { state.shortlist.push({ model, on }); return undefined; },
+        },
     } as unknown as ModelControls;
     const environment = {
         listAgents: async (options: unknown) => {
@@ -151,6 +157,7 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
     expect(footers.textContent).not.toContain("Refresh models");
     expect(footers.textContent).toContain("More models · Settings");
     expect(footers.textContent).toContain("Discover models · Open pane");
+    expect(Array.from(menu.children).indexOf(footers)).toBeLessThan(Array.from(menu.children).indexOf(tools));
     const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
     expect(css).toContain("    border: thin solid transparent;\n");
     expect(css).toContain(".model-menu .model-item:not([aria-disabled=\"true\"]):hover {\n    background: color-mix(in srgb, var(--vera-surface-selected) 92%, var(--vera-text));\n    border-color: var(--vera-border-input);\n}");
@@ -185,6 +192,17 @@ test("search, windowed keyboard navigation, provider refresh and the settings fo
     await act(async () => { footer!.click(); });
     expect(state.browses).toBe(1);
     expect(state.closes).toBe(2);
+});
+
+test("search results are flat, named by provider, and have no fold control", async () => {
+    const { container, fill } = await setup();
+    await fill("Item 00");
+    expect(Array.from(container.querySelectorAll(".model-label")).map((node) => node.textContent)).toEqual(["Search results"]);
+    expect(container.querySelector(".model-group")).toBeNull();
+    expect(container.querySelector(".model-group-chevron")).toBeNull();
+    const row = Array.from(container.querySelectorAll("button.model-item")).find((item) => item.querySelector(".model-item-name")?.textContent === "Item 00");
+    expect(row?.querySelector(".model-item-sub")?.textContent).toBe("Provider One");
+    expect(row?.parentElement?.querySelector(".model-star")).not.toBeNull();
 });
 
 test("closing the focused menu sends focusout before its input is removed", async () => {
@@ -225,6 +243,21 @@ test("the favorites tab lists saved models with stars and empty copy without pin
     expect(container.textContent).toContain("Favorite");
     const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
     expect(css).not.toContain(".model-pin");
+});
+
+test("every row has a star, favorites are filled and a star clears the favorite", async () => {
+    const { state, container, click } = await setup();
+    const rows = Array.from(container.querySelectorAll(".model-row"));
+    expect(rows.every((row) => row.querySelector(".model-star") !== null)).toBe(true);
+    const favorite = rows.find((row) => row.querySelector(".model-item-name")?.textContent === "Favorite");
+    const star = favorite?.querySelector(".model-star") as HTMLButtonElement;
+    expect(star.getAttribute("data-on")).toBe("true");
+    expect(star.getAttribute("aria-pressed")).toBe("true");
+    const other = rows.find((row) => row.querySelector(".model-item-name")?.textContent === "Recent model");
+    expect(other?.querySelector(".model-star")?.getAttribute("data-on")).toBeNull();
+    await act(async () => { star.click(); });
+    expect(state.shortlist).toEqual([{ model: { provider: "one", model: "Favorite" }, on: false }]);
+    expect(container.querySelector(".model-star[data-on=\"true\"]")).toBeNull();
 });
 
 test("every picker row keeps a check slot before its number and star", async () => {

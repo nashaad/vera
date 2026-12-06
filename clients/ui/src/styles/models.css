@@ -132,9 +132,9 @@
 
 /* The catalog list grows inside the menu's scrolling middle. */
 
-/* Heights match ROW_SPAN in ModelMenu.tsx. */
+/* Heights match ROW_SPAN in ModelMenu.tsx. A provider or role line needs both lines to fit. */
 .model-window-row {
-    height: calc(var(--vera-space) * 9);
+    height: calc(var(--vera-space) * 12);
     overflow: hidden;
 }
 
@@ -150,11 +150,13 @@
     padding: 0 var(--vera-space);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
+    cursor: pointer;
 }
 
 .model-group-toggle {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    max-width: 100%;
     gap: calc(var(--vera-space) * 1.5);
     align-items: center;
     min-width: 0;
@@ -177,18 +179,20 @@
     outline: none;
 }
 
-.model-group-label {
-    display: flex;
-    flex: 1 1 auto;
-    gap: calc(var(--vera-space) * 1.5);
-    align-items: center;
-    min-width: 0;
-}
-
 .model-group-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.model-group-sparkle {
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+    color: var(--vera-accent);
+    font-size: var(--vera-font-size-label);
+    background: var(--vera-surface-selected);
+    border-radius: 50%;
 }
 
 .provider-logo {
@@ -215,6 +219,7 @@
 
 .model-group-count {
     flex: 0 0 auto;
+    margin-left: auto;
     color: var(--vera-text-disabled);
 }
 
@@ -230,20 +235,27 @@
     transform: rotate(90deg);
 }
 
+/* Beside the name, not at the far edge of the row. */
 .model-group-refresh {
     display: inline-flex;
     flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 0.75);
     align-items: center;
-    justify-content: center;
-    width: calc(var(--vera-space) * 6);
     height: calc(var(--vera-space) * 6);
-    padding: 0;
+    padding: 0 calc(var(--vera-space) * 1.5);
     color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
     background: transparent;
     border: 0;
     border-radius: var(--vera-radius-sm);
     cursor: pointer;
     opacity: 0;
+}
+
+.model-group-refresh-icon {
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
 }
 
 .model-group:hover .model-group-refresh,
@@ -299,9 +311,18 @@
 
 .model-menu-tools .model-search {
     flex: 1 1 auto;
+    height: calc(var(--vera-space) * 9);
     margin: 0;
-    padding: var(--vera-space);
-    border-bottom: 0;
+    padding: 0 calc(var(--vera-space) * 2.5);
+    background: var(--vera-surface-input);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+}
+
+.model-menu-tools .model-search:focus-within {
+    border-color: var(--vera-accent);
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
 }
 
 .model-tabs {
@@ -428,8 +449,13 @@
 }
 
 .model-row:hover .model-star,
-.model-star:focus-visible {
+.model-star:focus-visible,
+.model-star[data-on="true"] {
     opacity: 1;
+}
+
+.model-star[data-on="true"] {
+    color: var(--vera-warning);
 }
 
 .model-star:hover {

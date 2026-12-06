@@ -21,6 +21,7 @@ import {
     providerOf,
 } from "./pool-file.ts";
 import { resolveImageSupportFromSources } from "./image-support.ts";
+import { modelNameFromId } from "./model-names.ts";
 import { poolNameOf } from "./pool-names.ts";
 import { isSelectable, supportedEfforts } from "./pool-policy.ts";
 import { verifiedReasoningEfforts, type SuggestedModel } from "./supported-models.ts";
@@ -223,7 +224,7 @@ function buildPooledModels(
             return [{
                 provider,
                 model: name,
-                label: entry.displayName ?? known?.label ?? name,
+                label: entry.displayName ?? known?.label ?? modelNameFromId(name),
                 ...named,
                 available: false,
                 verified,

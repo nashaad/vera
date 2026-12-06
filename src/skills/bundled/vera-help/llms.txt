@@ -177,7 +177,7 @@ In Switch model, Ctrl+R refreshes enabled refreshable catalogs without closing t
 The desktop model pill offers recently used, recommended and favorite models, searches the catalog, and opens Settings > Models from More models.
 A provider's group in the desktop model pill's menu refreshes that provider's models, and Settings > Providers offers the same per provider.
 Open Discover from the desktop model picker or model details to compare models in a post, pick one, and add it to the current chat or set New Chat's model without changing the new-chat default; with no chat open, Add to chat is disabled. The Add to chat bar starts collapsed and expands when you pick a model, and its status names the page you are on: In this chat, In New Chat, Via a provider, or No chat open.
-Discover compares the post's models against the models available on this device and offers Only models I have in the page; nothing is sent to the Vera server. Manual: `docs/desktop.md`.
+Discover compares the post's models against the models available on this device and offers Only models I have in the page, which filters both the picks and the chart; each pick card says whether you have it and through which provider. Nothing is sent to the Vera server. Manual: `docs/desktop.md`.
 Settings > Models lets you search and filter models, manage favorites and defaults, probe a model, and use a model in the originating chat or New Chat. It counts the models no connected provider offers and leaves them out of the pickers.
 The model picker reports catalogs that need a refresh or whose latest refresh failed.
 Every row in Switch model names the provider it is connected through.

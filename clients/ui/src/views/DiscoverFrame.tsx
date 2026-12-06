@@ -105,9 +105,13 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         frame.current?.contentWindow?.postMessage({
             channel: DISCOVER_CHANNEL,
             type: "model-list",
-            models: available,
+            models: available.map((entry) => ({
+                model: entry.model,
+                provider: entry.provider,
+                providerName: providerName(entry.provider),
+            })),
         }, "*");
-    }, [loaded, availabilityReady, visible, suspended, available]);
+    }, [loaded, availabilityReady, visible, suspended, available, providers]);
 
     useEffect(() => {
         setChosenProvider(undefined);

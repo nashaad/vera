@@ -907,20 +907,45 @@
     color: var(--vera-text-dim);
 }
 
+/* Beside the title when the two fit; the whole line wraps below when they do not. */
 .models-target {
-    flex: 1 1 100%;
-    min-width: 0;
-    margin: calc(var(--vera-space) * 0.5) 0 0;
-    overflow: hidden;
+    display: flex;
+    flex: 1 1 calc(var(--vera-space) * 40);
+    flex-wrap: nowrap;
+    align-items: baseline;
+    min-width: min(100%, calc(var(--vera-space) * 64));
+    margin: 0;
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .models-target strong {
     color: var(--vera-text-muted);
     font-weight: 500;
+}
+
+.models-target-lead {
+    flex: 0 0 auto;
+    white-space: pre;
+}
+
+.models-target-plain {
+    flex: 0 1 auto;
+    white-space: normal;
+}
+
+.models-target-now {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+/* A long chat title gives up its end; the model name after it never does. */
+.models-target-chat {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .models-head-main {
@@ -1024,22 +1049,22 @@
         flex: 0 0 auto;
     }
 
-    /* Two rows leave room for the panel top and its first button in an 800-tall window. */
+    /* Six rows stay visible; the page scrolls to the panel below. */
     .models-list {
         flex: 0 0 auto;
-        height: calc(var(--vera-space) * 28);
-    }
-
-    /* A wrapped header costs a row, so the list gives one back. */
-    @container models-section (max-width: 18lh) {
-        .models-list {
-            height: calc(var(--vera-space) * 14);
-        }
+        height: calc(var(--vera-space) * 84);
     }
 
     /* The note cannot sit beside wrapped tabs without clipping. */
     .models-tab-note {
         display: none;
+    }
+
+    /* Too narrow for one line with a truncated chat title: the model part wraps whole. */
+    @container models-section (max-width: 15lh) {
+        .models-target {
+            flex-wrap: wrap;
+        }
     }
 
     .models-detail {

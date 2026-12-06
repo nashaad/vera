@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { modelRows, ModelsEmptyState, ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
 import { ModelsBrowser } from "../../clients/ui/src/models/browser/ModelsBrowser.tsx";
 import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
+import { resetFavoriteEntries } from "../../clients/ui/src/models/favorites.ts";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
@@ -46,6 +47,7 @@ describe("Settings Models section", () => {
     });
 
     test("exposes browser controls and pages the catalog", () => {
+        resetFavoriteEntries();
         const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
         Object.defineProperty(globalThis, "window", { configurable: true, value: { veraDesktop: undefined } });
         const html = renderToStaticMarkup(createElement(ModelsSection, { onProviders: () => undefined }));

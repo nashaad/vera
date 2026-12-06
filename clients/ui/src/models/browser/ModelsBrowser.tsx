@@ -4,6 +4,7 @@ import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, SearchIcon } from "../../components/Icons.tsx";
 import { allModels, matchesQuery, shortModelName } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
+import { setFavoriteEntry, useFavoriteEntries } from "../favorites.ts";
 import type { ModelEntry } from "../settings.ts";
 import { DefaultsTab } from "./DefaultsTab.tsx";
 import { HelpTab } from "./HelpTab.tsx";
@@ -53,14 +54,16 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
     const splitRef = useRef<HTMLDivElement>(null);
     const detailRef = useRef<HTMLElement>(null);
     const { settings, enabled, choice, actions } = controls;
+    const favorites = useFavoriteEntries(settings);
+    const liveSettings = settings === undefined || favorites === settings.shortlist ? settings : { ...settings, shortlist: favorites };
 
-    const everything = useMemo(() => (settings === undefined ? [] : allModels(settings)), [settings]);
+    const everything = useMemo(() => (liveSettings === undefined ? [] : allModels(liveSettings)), [liveSettings]);
     const pinned = useMemo(
-        () => new Set((settings?.shortlist ?? []).map(entryKey)),
-        [settings],
+        () => new Set(favorites.map(entryKey)),
+        [favorites],
     );
-    const providers = useMemo(() => (settings === undefined ? [] : providerOrder(settings)), [settings]);
-    const pool = useMemo(() => (settings === undefined ? [] : tabRows(tab, settings)), [settings, tab]);
+    const providers = useMemo(() => (liveSettings === undefined ? [] : providerOrder(liveSettings)), [liveSettings]);
+    const pool = useMemo(() => (liveSettings === undefined ? [] : tabRows(tab, liveSettings)), [liveSettings, tab]);
     // A provider that left the catalog falls back to Any rather than emptying the list.
     const shownProvider = providers.includes(provider) ? provider : ANY_PROVIDER;
     const rows = useMemo(
@@ -76,8 +79,12 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
 
     const pin = async (entry: ModelEntry, on: boolean) => {
         setProblem(undefined);
+        setFavoriteEntry(entry, on);
         const reason = await actions.shortlist({ provider: entry.provider, model: entry.model }, on);
-        if (reason !== undefined) setProblem(reason);
+        if (reason !== undefined) {
+            setFavoriteEntry(entry, !on);
+            setProblem(reason);
+        }
     };
 
     const probe = async (entry: ModelEntry) => {
@@ -102,8 +109,8 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
         });
     };
 
-    const providerName = (provider: string): string => (settings === undefined ? provider : providerLabel(settings, provider));
-    const chatName = choice === undefined ? "no model yet" : settings === undefined ? choice.model : shortModelName(settings, choice);
+    const providerName = (provider: string): string => (liveSettings === undefined ? provider : providerLabel(liveSettings, provider));
+    const chatName = choice === undefined ? "no model yet" : liveSettings === undefined ? choice.model : shortModelName(liveSettings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
@@ -115,8 +122,12 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                         <h2 className="models-title">Models</h2>
                         <p className="models-target">
                             {hasTargetChat && chatTitle !== undefined
-                                ? <>Changes apply to chat <strong>{chatTitle}</strong> · now on <strong>{chatName}</strong></>
-                                : <>Changes apply to new chats · now on <strong>{chatName}</strong></>}
+                                ? <>
+                                    <span className="models-target-lead">Changes apply to chat </span>
+                                    <strong className="models-target-chat" title={chatTitle}>{chatTitle}</strong>
+                                    <span className="models-target-now"> · now on <strong>{chatName}</strong></span>
+                                </>
+                                : <span className="models-target-plain">Changes apply to new chats · now on <strong>{chatName}</strong></span>}
                         </p>
                     </div>
                     <div className="models-head-actions">
@@ -136,10 +147,10 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                             onClick={() => setTab(name)}
                         >
                             {name}
-                            {name === "Favorites" && settings !== undefined && (
-                                <span className="models-tab-count">{settings.shortlist.length}</span>
+                            {name === "Favorites" && liveSettings !== undefined && (
+                                <span className="models-tab-count">{favorites.length}</span>
                             )}
-                            {name === "All models" && settings !== undefined && (
+                            {name === "All models" && liveSettings !== undefined && (
                                 <span className="models-tab-count" title={modelCountText(everything.length, everything.filter((entry) => !entry.available).length)}>{everything.length}</span>
                             )}
                         </button>
@@ -149,11 +160,11 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
 
                 <div className="sheet-body">
                     {tab === "Help" && <HelpTab />}
-                    {tab !== "Help" && settings === undefined && (
+                    {tab !== "Help" && liveSettings === undefined && (
                         <div className="models-empty">Vera has not listed its models yet.</div>
                     )}
-                    {tab === "Defaults" && settings !== undefined && <DefaultsTab controls={controls} settings={settings} onSubagentsChanged={onSubagentsChanged} />}
-                    {showsList && settings !== undefined && (
+                    {tab === "Defaults" && liveSettings !== undefined && <DefaultsTab controls={controls} settings={liveSettings} onSubagentsChanged={onSubagentsChanged} />}
+                    {showsList && liveSettings !== undefined && (
                         <>
                             <div className="models-toolbar">
                                 <label className="models-search">

@@ -12,7 +12,6 @@ export const SHOW_CHOICE_LABELS: Readonly<Record<FlagChoice, string>> = { auto: 
 export const SHOW_GROUP_TITLES: Readonly<Record<FlagGroup, string>> = {
     window: "Parts of the window",
     developer: "For developers",
-    privacy: "Privacy",
 };
 
 const AUTO = "Auto shows";

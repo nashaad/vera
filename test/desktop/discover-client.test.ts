@@ -22,7 +22,7 @@ function loadPage() {
     return { window, document: window.document, sent, message };
 }
 
-function modelList(models: readonly { readonly model: string; readonly provider: string }[]) {
+function modelList(models: readonly { readonly model: string; readonly provider: string; readonly providerName?: string }[]) {
     return { channel: DISCOVER_CHANNEL, type: "model-list", models };
 }
 
@@ -113,7 +113,8 @@ test("only models I have filters the chart locally and moves the selection", () 
     const checkbox = document.querySelector('.only-mine input[type="checkbox"]') as unknown as { checked: boolean; dispatchEvent(event: Event): boolean };
     checkbox.checked = true;
     checkbox.dispatchEvent(new window.Event("change") as unknown as Event);
-    expect([...document.querySelectorAll(".pick")].map((pick) => pick.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    expect([...document.querySelectorAll(".pick")].map((pick) => pick.getAttribute("aria-pressed"))).toEqual(["true"]);
+    expect([...document.querySelectorAll(".pick-avail")].map((node) => node.textContent)).toEqual(["You have this via Example provider one"]);
     expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "select", model: "example-model", provider: "Example provider one" });
     expect(document.querySelectorAll("circle.point")).toHaveLength(1);
     window.close();

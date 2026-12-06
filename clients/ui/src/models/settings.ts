@@ -1,6 +1,8 @@
 // A session's model, effort, shortlist and catalog, read from `model_settings` updates
 // and from the host's own `model_settings` answer.
 
+import { modelNameFromId } from "../../../../src/model/model-names.ts";
+
 export interface Pricing {
     // Dollars per million tokens.
     readonly input: number;
@@ -189,7 +191,7 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
     const model = str(raw.model);
     if (provider === undefined || model === undefined) return undefined;
     const named = pooled ? str(raw.displayName) : undefined;
-    const label = named ?? str(raw.label) ?? model;
+    const label = named ?? str(raw.label) ?? modelNameFromId(model);
     const shortLabel = named === undefined ? withoutVendor(label) : undefined;
     const maker = shortLabel === undefined ? undefined : label.slice(0, label.length - shortLabel.length).replace(/:\s+$/, "");
     const description = str(raw.description);
