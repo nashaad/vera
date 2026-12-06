@@ -415,13 +415,18 @@ export function SessionsView({ visible }: ViewProps) {
         for (const project of [...projects.projects, ...pinnedProjectRows]) byId.set(project.id, project);
         return [...byId.values()];
     }, [projects.projects, pinnedProjectRows]);
+    // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
+    const visibleExpandedProjects = useMemo(() => {
+        if (!projectsCollapsed) return expandedProjects;
+        const pinnedIds = new Set(pinnedProjectRows.map((project) => project.id));
+        return new Set([...expandedProjects].filter((id) => pinnedIds.has(id)));
+    }, [expandedProjects, pinnedProjectRows, projectsCollapsed]);
     const projectNames = useProjectNames({
         projects: allProjects,
-        expanded: expandedProjects,
+        expanded: visibleExpandedProjects,
         threadLimits: projectThreadLimits,
         loaded: rawProjectRows,
         attached: state.phase === "attached",
-        active: !projectsCollapsed,
         request: getWorkRows,
     });
     const projectRows = useMemo(() => ({

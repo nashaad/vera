@@ -5,50 +5,56 @@ import type { ProjectSummary } from "../protocol/projects.ts";
 import { fetchWorkDetails, type GetWorkRows, type WorkDetails } from "../state/useWorkDetails.ts";
 import { PROJECT_THREAD_PAGE, projectCoordinator, projectThreads } from "./threadRows.ts";
 
-export const MAX_PROJECT_NAMES = 100;
-
 interface CachedName {
     readonly projectId: string;
     readonly facts: WorkRowFacts;
 }
 
-// Session names outside the loaded sidebar rows, oldest evicted past 100.
+// Names read for expanded projects. It holds only ids on screen; release follows the visible set.
 export class ProjectNameCache {
     private readonly entries = new Map<string, CachedName>();
+    // Ids asked for in this expansion that the host did not return. Cleared by retain or a reload.
+    private readonly attempted = new Map<string, string>();
 
     remember(projectId: string, id: string, facts: WorkRowFacts): void {
-        this.entries.delete(id);
         this.entries.set(id, { projectId, facts });
-        while (this.entries.size > MAX_PROJECT_NAMES) {
-            const oldest = this.entries.keys().next().value;
-            if (oldest === undefined) break;
-            this.entries.delete(oldest);
-        }
+        this.attempted.delete(id);
     }
 
-    dropProject(projectId: string): boolean {
+    // True when this id still needs its one read in the current expansion.
+    claim(projectId: string, id: string): boolean {
+        if (this.entries.has(id) || this.attempted.has(id)) return false;
+        this.attempted.set(id, projectId);
+        return true;
+    }
+
+    // Retrying unresolved ids is allowed when a reload brings the project rows back.
+    retryUnresolved(): boolean {
+        if (this.attempted.size === 0) return false;
+        this.attempted.clear();
+        return true;
+    }
+
+    // Drops names and attempts for anything no longer visible, including collapsed projects.
+    retain(visible: ReadonlySet<string>): boolean {
         let dropped = false;
-        for (const [id, entry] of this.entries) {
-            if (entry.projectId !== projectId) continue;
+        for (const id of this.entries.keys()) {
+            if (visible.has(id)) continue;
             this.entries.delete(id);
             dropped = true;
         }
-        return dropped;
-    }
-
-    dropExcept(projectIds: ReadonlySet<string>): boolean {
-        let dropped = false;
-        for (const [id, entry] of this.entries) {
-            if (projectIds.has(entry.projectId)) continue;
-            this.entries.delete(id);
+        for (const id of this.attempted.keys()) {
+            if (visible.has(id)) continue;
+            this.attempted.delete(id);
             dropped = true;
         }
         return dropped;
     }
 
     clear(): boolean {
-        if (this.entries.size === 0) return false;
+        if (this.entries.size === 0 && this.attempted.size === 0) return false;
         this.entries.clear();
+        this.attempted.clear();
         return true;
     }
 
@@ -69,11 +75,11 @@ export class ProjectNameCache {
 
 export interface ProjectNamesInput {
     readonly projects: readonly ProjectSummary[];
+    // Expanded projects that are on screen, including pinned projects while the Projects group is closed.
     readonly expanded: ReadonlySet<string>;
     readonly threadLimits: ReadonlyMap<string, number>;
     readonly loaded: ReadonlyMap<string, unknown>;
     readonly attached: boolean;
-    readonly active: boolean;
     readonly request: GetWorkRows;
 }
 
@@ -99,43 +105,54 @@ export function useProjectNames(input: ProjectNamesInput): WorkDetails {
     const [details, setDetails] = useState<WorkDetails>(() => cache.current!.snapshot());
     const loading = useRef(new Set<string>());
     const wantedProjects = useRef(new Set<string>());
+    const onScreen = useRef(new Set<string>());
     const lastProjects = useRef(input.projects);
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; }, []);
 
-    const { projects, expanded, threadLimits, loaded, attached, active, request } = input;
+    const { projects, expanded, threadLimits, loaded, attached, request } = input;
     useEffect(() => {
         const names = cache.current!;
         const wanted = new Set(expanded);
         wantedProjects.current = wanted;
-        let changed = false;
-        if (!active) changed = names.clear();
-        else changed = names.dropExcept(wanted);
-        if (changed && alive.current) setDetails(names.snapshot());
-        if (!attached || !active) return;
+        const visible = new Set<string>();
+        for (const project of projects) {
+            if (!wanted.has(project.id)) continue;
+            for (const id of visibleIds(project, threadLimits, loaded)) visible.add(id);
+        }
+        onScreen.current = visible;
+        if (names.retain(visible) && alive.current) setDetails(names.snapshot());
+        if (!attached) return;
 
-        const refreshAll = lastProjects.current !== projects;
-        lastProjects.current = projects;
+        if (lastProjects.current !== projects) {
+            lastProjects.current = projects;
+            names.retryUnresolved();
+        }
         for (const project of projects) {
             if (!wanted.has(project.id)) continue;
             const missing = visibleIds(project, threadLimits, loaded)
-                .filter((id) => !loading.current.has(id) && (refreshAll || !names.has(id)));
+                .filter((id) => !loading.current.has(id) && names.claim(project.id, id));
             if (missing.length === 0) continue;
             for (const id of missing) loading.current.add(id);
             void (async () => {
                 try {
                     const next = await fetchWorkDetails(missing, request, () => alive.current && wantedProjects.current.has(project.id));
                     if (!alive.current || !wantedProjects.current.has(project.id)) return;
-                    for (const [id, facts] of Object.entries(next)) names.remember(project.id, id, facts);
-                    setDetails(names.snapshot());
+                    let changed = false;
+                    for (const [id, facts] of Object.entries(next)) {
+                        if (!onScreen.current.has(id)) continue;
+                        names.remember(project.id, id, facts);
+                        changed = true;
+                    }
+                    if (changed) setDetails(names.snapshot());
                 } catch {
-                    // A failed read stays uncached, so the next trigger can try it again.
+                    // The attempted id stays unresolved until the project is expanded again or reloads.
                 } finally {
                     for (const id of missing) loading.current.delete(id);
                 }
             })();
         }
-    }, [projects, expanded, threadLimits, loaded, attached, active, request]);
+    }, [projects, expanded, threadLimits, loaded, attached, request]);
 
     return details;
 }
