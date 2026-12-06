@@ -70,7 +70,7 @@ import type { WorkerAdapterSpec } from "./worker/start.ts";
 import { createFailedRequestCapture } from "../providers/failed-request-capture.ts";
 import { type AgentAttachment, ResidentAgent } from "./resident-agent.ts";
 import { type StopWaitTarget, TURNS_HELD_REFUSAL } from "./stop-when-idle.ts";
-import { historyPageFromStore } from "./history-page.ts";
+import { historyPageFromStore, overviewFromStore } from "./history-page.ts";
 import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts";
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
@@ -927,6 +927,7 @@ export class AgentRegistry {
         let transferring = ownershipTransfer;
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
             historyPageSource: (before) => historyPageFromStore(store, before),
+            overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,
             ...(this.options.prepareModelCatalog === undefined ? {} : {
                 prepareModelCatalog: this.options.prepareModelCatalog,

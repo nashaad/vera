@@ -1,14 +1,14 @@
-export const COMPOSER_ATTACH_EVENT = "vera:composer-attach";
+export const COMPOSER_PICK_EVENT = "vera:composer-pick";
 
-export interface ComposerAttachRequest {
+export interface ComposerPickRequest {
     readonly agentId: string;
-    readonly paths: readonly string[];
 }
 
-// The title bar's Source picker hands files to the composer mounted for this session.
-export function requestComposerAttach(agentId: string, paths: readonly string[]): void {
-    if (typeof window === "undefined" || paths.length === 0) return;
-    window.dispatchEvent(new CustomEvent<ComposerAttachRequest>(COMPOSER_ATTACH_EVENT, {
-        detail: { agentId, paths },
+// The overview asks the composer mounted for this session to open its own picker,
+// so whatever it picks joins the draft instead of being handed to nothing.
+export function requestComposerPick(agentId: string): void {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent<ComposerPickRequest>(COMPOSER_PICK_EVENT, {
+        detail: { agentId },
     }));
 }

@@ -142,6 +142,7 @@ import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
 const MAX_PENDING_EXTENSION_REQUESTS = 16;
 const MAX_PENDING_HISTORY_PAGES = 1;
+const MAX_PENDING_OVERVIEW_REQUESTS = 2;
 const MAX_PENDING_BACKGROUND_COMMAND_COUNTS = 4;
 // Idle time, not elapsed time: a frame carrying a large transcript or an attachment streams for longer than this and must not be mistaken for a stalled client.
 const REQUEST_TIMEOUT_MS = 1_000;
@@ -1131,6 +1132,7 @@ function receiveConnection(
     let forwardBlocked = false;
     let attachedAgent: ResidentAgent | undefined;
     let pendingHistoryPages = 0;
+    let pendingOverviewRequests = 0;
     const lines = new LineBuffer({ maxLineBytes: limits.maxRequestBytes });
     let finished = false;
     let initialRequestPending = false;
@@ -1280,6 +1282,45 @@ function receiveConnection(
                 type: "history_page_failed",
                 request_id: requestId,
                 reason: result.kind,
+            }).catch(() => undefined);
+    }
+
+    async function sendSessionOverview(
+        requestId: string,
+        request: {
+            readonly sourceOffset: number;
+            readonly sourceLimit: number;
+            readonly editLimit: number;
+        },
+    ): Promise<void> {
+        const overviewAgent = attachedAgent;
+        if (overviewAgent === undefined) {
+            await send({
+                type: "session_overview_failed",
+                request_id: requestId,
+                reason: "unavailable",
+            }).catch(() => undefined);
+            return;
+        }
+        let result: Awaited<ReturnType<ResidentAgent["sessionOverview"]>>;
+        try {
+            result = await overviewAgent.sessionOverview(request);
+        } catch {
+            result = undefined;
+        }
+        await send(result === undefined
+            ? {
+                type: "session_overview_failed",
+                request_id: requestId,
+                reason: "unavailable",
+            }
+            : {
+                type: "session_overview",
+                request_id: requestId,
+                sources: result.sources,
+                source_total: result.sourceTotal,
+                edited_paths: result.editedPaths,
+                edited_path_total: result.editedPathTotal,
             }).catch(() => undefined);
     }
 
@@ -1594,6 +1635,25 @@ function receiveConnection(
                 extensionRequests.delete(controller);
                 extensionRequestIds.delete(message.request_id);
                 operationClosed();
+            });
+            return;
+        }
+        if (message.type === "session_overview") {
+            if (pendingOverviewRequests >= MAX_PENDING_OVERVIEW_REQUESTS) {
+                void send({
+                    type: "session_overview_failed",
+                    request_id: message.request_id,
+                    reason: "busy",
+                });
+                return;
+            }
+            pendingOverviewRequests += 1;
+            void sendSessionOverview(message.request_id, {
+                sourceOffset: message.source_offset,
+                sourceLimit: message.source_limit,
+                editLimit: message.edit_limit,
+            }).finally(() => {
+                pendingOverviewRequests -= 1;
             });
             return;
         }

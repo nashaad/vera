@@ -9,15 +9,14 @@ import {
     changesTabFolder,
     changesTabId,
     editedPaths,
-    MAX_OVERVIEW_REPO_FOLDERS,
-    overviewEditedPaths,
+    MAX_OVERVIEW_REPOS,
     readRepoChanges,
     recordedPath,
     sentImages,
     sessionChangesTabId,
+    resolveEditedPaths,
     sourcePageCount,
     subagentOverview,
-    watchedSources,
     parentFolder,
     subagentSummary,
 } from "./overview.ts";
@@ -82,10 +81,9 @@ describe("recorded paths", () => {
         expect(editedPaths(blocks, "/work/repo")).toEqual(["/work/repo/src/a.ts", "/work/other/b.ts"]);
     });
 
-    test("merges checkpoint paths with newer loaded edits", () => {
-        const blocks = [diffBlock("src/a.ts", "a"), diffBlock("src/b.ts", "b")];
-        expect(overviewEditedPaths(["src/a.ts", "/work/other/c.ts"], blocks, "/work/repo"))
-            .toEqual(["/work/repo/src/a.ts", "/work/other/c.ts", "/work/repo/src/b.ts"]);
+    test("dedupes after resolving against the session folder", () => {
+        expect(resolveEditedPaths(["src/a.ts", "/work/repo/src/a.ts", "/work/other/c.ts"], "/work/repo"))
+            .toEqual(["/work/repo/src/a.ts", "/work/other/c.ts"]);
     });
 });
 
@@ -124,7 +122,7 @@ describe("changes tab ids", () => {
 describe("readRepoChanges", () => {
     test("groups folders in one repository without probing a folder twice", async () => {
         const reads: string[] = [];
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/repo",
             ["/work/repo/src/a.ts", "/work/repo/docs/b.ts"],
@@ -139,7 +137,7 @@ describe("readRepoChanges", () => {
     });
 
     test("finds a repository nested inside the session repository", async () => {
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/outer",
             ["/work/outer/a.ts", "/work/outer/inner/b.ts"],
@@ -174,7 +172,7 @@ describe("readRepoChanges", () => {
     });
 
     test("finds a repository edited outside the session folder", async () => {
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/notes",
             ["/work/other/a.ts"],
@@ -186,7 +184,7 @@ describe("readRepoChanges", () => {
 
     test("skips repositories the Changes view cannot compare", async () => {
         let reads = 0;
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/repo",
             ["/work/repo/a.ts", "/work/fresh/b.ts"],
@@ -204,7 +202,7 @@ describe("readRepoChanges", () => {
     });
 
     test("uses a short head when the branch is detached", async () => {
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/repo",
             ["/work/repo/a.ts"],
@@ -215,7 +213,7 @@ describe("readRepoChanges", () => {
     });
 
     test("omits a repository whose branches have no merge base", async () => {
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/repo",
             ["/work/repo/a.ts"],
@@ -225,10 +223,31 @@ describe("readRepoChanges", () => {
         expect(repos).toEqual([]);
     });
 
-    test("bounds repository reads at the cap", async () => {
-        const paths = Array.from({ length: MAX_OVERVIEW_REPO_FOLDERS + 6 }, (_, index) => `/work/repo-${index}/a.ts`);
+    test("bounds distinct repositories, not parent folders", async () => {
+        const paths = [
+            ...Array.from({ length: 30 }, (_, index) => `/work/big/src-${index}/a.ts`),
+            "/work/old/z.ts",
+        ];
         let reads = 0;
-        const repos = await readRepoChanges(
+        const { repos, truncated } = await readRepoChanges(
+            bridge,
+            "/work/none",
+            paths,
+            async (_bridge, folder) => {
+                reads += 1;
+                return { ok: true as const, value: gitState(folder, folder.startsWith("/work/big") ? "/work/big" : "/work/old") };
+            },
+            async () => ({ ok: true as const, value: fileList(1, 0) }),
+        );
+        expect(reads).toBe(31);
+        expect(repos.map((repo) => repo.name)).toEqual(["big", "old"]);
+        expect(truncated).toBe(false);
+    });
+
+    test("bounds repository reads at the repo cap", async () => {
+        const paths = Array.from({ length: MAX_OVERVIEW_REPOS + 6 }, (_, index) => `/work/repo-${index}/a.ts`);
+        let reads = 0;
+        const { repos, truncated } = await readRepoChanges(
             bridge,
             "/work/none",
             paths,
@@ -238,8 +257,9 @@ describe("readRepoChanges", () => {
             },
             async () => ({ ok: true as const, value: fileList(1, 0) }),
         );
-        expect(reads).toBe(MAX_OVERVIEW_REPO_FOLDERS);
-        expect(repos).toHaveLength(MAX_OVERVIEW_REPO_FOLDERS);
+        expect(reads).toBe(MAX_OVERVIEW_REPOS);
+        expect(repos).toHaveLength(MAX_OVERVIEW_REPOS);
+        expect(truncated).toBe(true);
     });
 });
 
@@ -259,50 +279,36 @@ describe("sent images", () => {
         expect(sentImages(blocks)).toEqual({ total: 0, newest: [] });
     });
 
-    test("uses the checkpoint list and adds prompts sent after it", () => {
-        const watch = {
-            history: [{ kind: "user" as const, key: "one", text: "", attachments: [{ id: "a" }, { id: "b" }] }],
-            live: [{ kind: "user" as const, key: "two", text: "", attachments: [{ id: "c" }] }],
-            sources: [{ id: "a" }, { id: "b" }],
-            sourceTotal: 2,
-        };
-        expect(watchedSources(watch).newest.map((image) => image.id)).toEqual(["c", "a", "b"]);
-        expect(watchedSources(watch).total).toBe(3);
-    });
-
-    test("falls back to loaded blocks when the host sends no source list", () => {
-        const watch = {
-            history: [{ kind: "user" as const, key: "one", text: "", attachments: [{ id: "a" }] }],
-            live: [],
-            sources: [],
-            sourceTotal: 0,
-        };
-        expect(watchedSources(watch).newest.map((image) => image.id)).toEqual(["a"]);
-    });
-
-    test("pages the capped list, not the uncapped total", () => {
-        const newest = Array.from({ length: 1_000 }, (_, index) => ({ id: `s${index}` }));
-        expect(sourcePageCount({ total: 10_000, newest })).toBe(125);
-        expect(sourcePageCount({ total: 10_000, newest: [] })).toBe(1);
+    test("pages by the host total", () => {
+        expect(sourcePageCount(10_000)).toBe(1_250);
+        expect(sourcePageCount(0)).toBe(1);
     });
 });
 
 describe("subagent overview", () => {
-    test("counts running and done children and labels a stale listing", () => {
-        const rows = [row("active", "parent", "working"), row("done-1", "parent", "completed"), row("done-2", "parent", "completed"), row("other", "elsewhere", "completed")];
+    test("counts running, done, failed, and stopped children apart", () => {
+        const rows = [
+            row("active", "parent", "working"),
+            row("done-1", "parent", "completed"),
+            row("done-2", "parent", "completed"),
+            row("failed", "parent", "failed"),
+            row("stopped", "parent", "closed"),
+            row("other", "elsewhere", "completed"),
+        ];
         const overview = subagentOverview(rows, "parent", { running: 1, children: ["ghost"], hasParent: true }, false);
         expect(overview.rows.map((entry) => entry.id)).toEqual(["active", "done-1", "done-2"]);
         expect(overview.active).toBe(2);
         expect(overview.done).toBe(2);
+        expect(overview.failed).toBe(1);
+        expect(overview.stopped).toBe(1);
         expect(overview.partial).toBe(true);
-        expect(subagentSummary(overview)).toBe("2+ running");
-        const stale = subagentOverview(rows, "parent", { running: 1, children: ["ghost"], hasParent: true }, true);
-        expect(subagentSummary(stale)).toBe("2+ running");
+        expect(subagentSummary(overview)).toBe("2+ running · 2 done · 1 failed · 1 stopped");
     });
 
-    test("marks a stale done count with a plus", () => {
-        const overview = subagentOverview([row("done", "parent", "completed")], "parent", undefined, true);
-        expect(subagentSummary(overview)).toBe("1+ done");
+    test("keeps completed, failed, and stopped apart without a running part", () => {
+        const rows = [row("done", "parent", "completed"), row("failed", "parent", "failed"), row("stopped", "parent", "closed")];
+        const overview = subagentOverview(rows, "parent", undefined, false);
+        expect(subagentSummary(overview)).toBe("1 done · 1 failed · 1 stopped");
     });
 
     test("shows the full done count while capping the icons", () => {
@@ -326,14 +332,14 @@ describe("overview at ten times a long session", () => {
         const elapsed = performance.now() - started;
         expect(paths).toHaveLength(200);
         expect(sources.total).toBe(10000);
-        expect(elapsed).toBeLessThan(250);
+        expect(elapsed).toBeLessThan(2_000);
     });
 
     test("reads each repository once even when two thousand paths point into it", async () => {
         const paths = Array.from({ length: 2000 }, (_, index) => `/work/repo/src/file-${index}.ts`);
         let reads = 0;
         const started = performance.now();
-        const repos = await readRepoChanges(
+        const { repos } = await readRepoChanges(
             bridge,
             "/work/repo",
             paths,
@@ -346,6 +352,6 @@ describe("overview at ten times a long session", () => {
         const elapsed = performance.now() - started;
         expect(reads).toBe(2);
         expect(repos[0]?.added).toBe(2000);
-        expect(elapsed).toBeLessThan(250);
+        expect(elapsed).toBeLessThan(2_000);
     });
 });

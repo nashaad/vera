@@ -612,17 +612,6 @@ export interface HistoryUpdate {
     readonly unsentPrompts?: readonly UnsentPrompt[];
     /** Present only on a bounded page sent to a paging client. */
     readonly page?: HistoryPageInfo;
-    /**
-     * The host adds these to a checkpoint built from the full transcript:
-     * sent image refs, newest first, capped at HISTORY_SOURCES_MAX.
-     */
-    readonly sources?: readonly AttachmentRef[];
-    /** The full number of sent images, which can exceed `sources`. */
-    readonly sourceTotal?: number;
-    /** Edited file paths, newest first, unique, capped by the host's limit. */
-    readonly editedPaths?: readonly string[];
-    /** The full number of unique edited paths, which can exceed `editedPaths`. */
-    readonly editedPathTotal?: number;
 }
 
 export interface PromptQueueUpdate {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { projectTranscript } from "../../src/engine/protocol.ts";
-import { historyPageFromEntries, historyPageFromStore } from "../../src/host/history-page.ts";
+import { historyPageFromEntries, historyPageFromStore, overviewFromStore } from "../../src/host/history-page.ts";
 import { walkSessionTranscript } from "../../src/session-transcript.ts";
 
 const temporaryDirectories: string[] = [];
@@ -276,6 +276,29 @@ test("indexed pages preserve turn grouping at the byte limit", async () => {
         const expected = historyPageFromEntries(full.slice(0, end), cursor, { headId: "entry-419" });
         expect(await historyPageFromStore(store, cursor)).toEqual(expected);
     }
+});
+
+test("@core overview reads the active branch, so a rewound image is gone", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "overview-rewind.jsonl"), {
+        sessionId: "overview-rewind",
+        cwd: directory,
+        now: () => new Date("2026-11-04T12:00:00.000Z"),
+        createId: scripted("message-1", "message-2", "message-3"),
+    });
+    const sha256 = "b".repeat(64);
+    const attachmentId = `${sha256}.png`;
+    await store.appendAttachment({ id: attachmentId, name: "old.png", mediaType: "image/png", bytes: 10, width: 1, height: 1, sha256 });
+    await store.appendMessage(userMessage("start"));
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "look" }, { type: "image_attachment", attachmentId }] });
+    await store.appendMessage(assistantMessage("done"));
+    const before = await overviewFromStore(store, { sourceOffset: 0, sourceLimit: 8, editLimit: 10 });
+    expect(before.sources.map((image) => image.name)).toEqual(["old.png"]);
+    expect(before.sourceTotal).toBe(1);
+    await store.rewindBefore("message-2");
+    const after = await overviewFromStore(store, { sourceOffset: 0, sourceLimit: 8, editLimit: 10 });
+    expect(after.sources).toEqual([]);
+    expect(after.sourceTotal).toBe(0);
 });
 
 test("indexed pages render attachment names and deliveries from disk", async () => {

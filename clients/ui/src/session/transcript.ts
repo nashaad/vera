@@ -174,10 +174,6 @@ export function initialWatch(agentId: string): SessionWatch {
         loaded: false,
         history: [],
         live: [],
-        sources: [],
-        sourceTotal: 0,
-        editedPaths: [],
-        editedPathTotal: 0,
         status: "idle",
         hasOlder: false,
         loadingOlder: false,
@@ -215,10 +211,6 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                 loaded: true,
                 history: entriesToBlocks(message.entries).slice(-MAX_HISTORY_BLOCKS),
                 live: failure === undefined ? [] : [failure],
-                sources: message.sources ?? [],
-                sourceTotal: message.sourceTotal ?? message.sources?.length ?? 0,
-                editedPaths: message.editedPaths ?? [],
-                editedPathTotal: message.editedPathTotal ?? message.editedPaths?.length ?? 0,
                 status: message.status ?? "idle",
                 loadingOlder: false,
                 queue: message.queue ?? [],
@@ -230,6 +222,30 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                 ...(message.usage === undefined ? {} : { usage: message.usage }),
             };
         }
+        case "session_overview":
+            return {
+                ...state,
+                overview: {
+                    requestId: message.requestId,
+                    sources: message.sources,
+                    sourceTotal: message.sourceTotal,
+                    editedPaths: message.editedPaths,
+                    editedPathTotal: message.editedPathTotal,
+                    failed: false,
+                },
+            };
+        case "session_overview_failed":
+            return {
+                ...state,
+                overview: {
+                    requestId: message.requestId,
+                    sources: [],
+                    sourceTotal: 0,
+                    editedPaths: [],
+                    editedPathTotal: 0,
+                    failed: true,
+                },
+            };
         case "history_page":
             return prependPage(state, entriesToBlocks(message.entries, `p${state.olderBefore ?? ""}:`), message.page);
         case "history_page_failed":

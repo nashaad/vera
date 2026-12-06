@@ -1503,24 +1503,25 @@ conversation.
 
 The list button after the context pill opens the session overview. It shows
 Changes, Subagents and Sources, and hides a section with nothing to show.
-Changes lists one row per repository the session's recorded edits touched in
-the conversation the running host has seen, including messages that
-compaction later removes from the model context, as `repository · branch`
-with the added and removed line totals of the same branch comparison the
-Changes tab shows. It finds a repository by checking the session folder and
-the folder containing each edited file, at most 24 folders each time the
-overview opens; a repository whose comparison branch has no merge base has no
-row. Up to four repositories show; `View all` opens the session's Changes tab.
-A repository row opens a `Changes · repository` tab for that repository when
-Changes is available in the content area, without changing the session folder;
-it does nothing while Changes is hidden or docked outside the content area.
-Subagents counts the direct children and opens the Subagents view. Sources
-lists the newest 1,000 images sent in the session as seen by the running
-host, newest first, with a note when more exist; `View all` pages the loaded
-list, and `+` stages images into the composer. Both lists keep entries from
-turns that a rewind later sets aside, and a restarted host begins them again
-from the resumed conversation, so items from a compacted-away part of the
-conversation can be missing.
+Changes lists one row per repository the session's recorded edits touched, as
+`repository · branch` with the added and removed line totals of the same branch
+comparison the Changes tab shows. The rows are read from the session's current
+transcript when the overview opens. It finds a repository by checking the
+session folder and the folder containing each edited file, at most 24
+repositories and 96 folders each time the overview opens; a repository whose
+comparison branch has no merge base has no row. Up to four repositories show;
+`View all` opens the session's Changes tab. A repository row opens a
+`Changes · repository` tab for that repository without changing the session
+folder. A hidden Changes view is shown first; while Changes is docked outside
+the content area the row does nothing, and when its pane is full it says to
+close a tab. Subagents counts the direct children and opens the Subagents view.
+Sources lists the images sent in the session, newest first, three at a time,
+with a note when more exist; `View all` pages the host's list eight at a time,
+and `+` opens the composer's image picker so the files join its draft, and is
+disabled when the composer is not ready. Both lists are read from the current
+transcript when the overview opens or a page is requested. A rewind or
+compaction is reflected the next time they are read, and a restarted host
+returns the same lists.
 
 The Context tab shows the machine, session folder or Chat, and git branch as
 read-only environment information. Above the bar it shows `NN% used` and the

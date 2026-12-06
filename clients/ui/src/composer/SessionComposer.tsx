@@ -38,7 +38,7 @@ import { useDiffComments } from "./useDiffComments.ts";
 import { useFolderMissing } from "./useFolderMissing.ts";
 import { useMoveToFolder } from "./useMoveToFolder.ts";
 import { useMessageAll } from "./useMessageAll.ts";
-import { COMPOSER_ATTACH_EVENT, type ComposerAttachRequest } from "./attachRequest.ts";
+import { COMPOSER_PICK_EVENT, type ComposerPickRequest } from "./attachRequest.ts";
 import { usePromptHistory } from "./usePromptHistory.ts";
 import { ComposerDraftState, composerDraft, useComposerDraftValue } from "./draft-state.ts";
 import { useSessionImages } from "./useImages.ts";
@@ -136,13 +136,13 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
     const selected = useFiles(bridge, folder, chat, images.length + contextItems.length, add, setNotice, draft);
     useEffect(() => {
         const receive = (event: Event): void => {
-            const detail = (event as CustomEvent<ComposerAttachRequest>).detail;
-            if (detail?.agentId !== agentId || !attachEnabled || detail.paths.length === 0) return;
-            void selected.add(detail.paths);
+            const detail = (event as CustomEvent<ComposerPickRequest>).detail;
+            if (detail?.agentId !== agentId || !attachEnabled) return;
+            void bridge.chooseImages().then((paths) => selected.add(paths));
         };
-        window.addEventListener(COMPOSER_ATTACH_EVENT, receive);
-        return () => window.removeEventListener(COMPOSER_ATTACH_EVENT, receive);
-    }, [agentId, attachEnabled, selected.add]);
+        window.addEventListener(COMPOSER_PICK_EVENT, receive);
+        return () => window.removeEventListener(COMPOSER_PICK_EVENT, receive);
+    }, [agentId, attachEnabled, bridge, selected.add]);
     usePaneOffers({
         target: pane === "main" ? `session:${agentId}` : undefined,
         active: captureReady && attached && hold === undefined && !autoSend && !preparing,

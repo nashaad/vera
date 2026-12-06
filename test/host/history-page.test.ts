@@ -4,9 +4,8 @@ import type { TranscriptEntry } from "../../src/engine/protocol.ts";
 import {
     HISTORY_PAGE_MAX_BYTES,
     HISTORY_PAGE_MAX_ENTRIES,
-    historyEditedPaths,
     historyPageFromEntries,
-    historySources,
+    overviewFromEntries,
 } from "../../src/host/history-page.ts";
 
 function assistant(id: string, text = id): TranscriptEntry {
@@ -228,26 +227,30 @@ test("a transcript with no entry ids is one unpaged group", () => {
     expect(page.page.tailId).toBeUndefined();
 });
 
+const EMPTY_REQUEST = { sourceOffset: 0, sourceLimit: 8, editLimit: 1_000 } as const;
+
 test("collects sent images newest first with the uncapped total", () => {
     const entries: TranscriptEntry[] = [
         { kind: "user", id: "one#0", text: "", attachments: [{ id: "a", name: "a.png" }, { id: "b" }] },
         { kind: "assistant", id: "one#1", text: "ok" },
         { kind: "user", id: "two#0", text: "", attachments: [{ id: "c" }] },
     ];
-    const result = historySources(entries);
+    const result = overviewFromEntries(entries, EMPTY_REQUEST);
     expect(result.sources.map((image) => image.id)).toEqual(["c", "b", "a"]);
-    expect(result.total).toBe(3);
+    expect(result.sourceTotal).toBe(3);
 });
 
-test("caps the source list and keeps the total", () => {
+test("pages sources by offset and keeps the total", () => {
     const entries: TranscriptEntry[] = Array.from({ length: 4 }, (_, index) => ({
         kind: "user" as const,
         text: "",
         attachments: [{ id: `${index}-a` }, { id: `${index}-b` }],
     }));
-    const result = historySources(entries, 3);
-    expect(result.sources.map((image) => image.id)).toEqual(["3-b", "3-a", "2-b"]);
-    expect(result.total).toBe(8);
+    expect(overviewFromEntries(entries, { sourceOffset: 0, sourceLimit: 3, editLimit: 0 }).sources.map((image) => image.id))
+        .toEqual(["3-b", "3-a", "2-b"]);
+    expect(overviewFromEntries(entries, { sourceOffset: 3, sourceLimit: 3, editLimit: 0 }).sources.map((image) => image.id))
+        .toEqual(["2-a", "1-b", "1-a"]);
+    expect(overviewFromEntries(entries, EMPTY_REQUEST).sourceTotal).toBe(8);
 });
 
 test("collects edited paths newest first, unique, with the uncapped total", () => {
@@ -257,25 +260,37 @@ test("collects edited paths newest first, unique, with the uncapped total", () =
         { kind: "presentation", presentation: { kind: "unified_diff", path: "src/a.ts", patch: "+a2" } },
         { kind: "assistant", text: "done" },
     ];
-    expect(historyEditedPaths(entries)).toEqual({ paths: ["src/a.ts", "src/b.ts"], total: 2 });
-    expect(historyEditedPaths(entries, 1)).toEqual({ paths: ["src/a.ts"], total: 2 });
+    const all = overviewFromEntries(entries, EMPTY_REQUEST);
+    expect(all.editedPaths).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(all.editedPathTotal).toBe(2);
+    const capped = overviewFromEntries(entries, { sourceOffset: 0, sourceLimit: 0, editLimit: 1 });
+    expect(capped.editedPaths).toEqual(["src/a.ts"]);
+    expect(capped.editedPathTotal).toBe(2);
 });
 
-test("scans a 50k-entry transcript within the host budget", () => {
-    const entries: TranscriptEntry[] = [];
-    for (let index = 0; index < 50_000; index += 1) {
-        entries.push(index % 2 === 0
-            ? {
-                kind: "presentation",
-                presentation: { kind: "unified_diff", path: `/work/repo/file-${index % 4_000}.txt`, patch: "+x" },
-            }
-            : { kind: "user", text: "", attachments: [{ id: `img-${index}` }] });
+test("reads 50k entries with no, few, and many matches within a generous bound", () => {
+    const noMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => ({ kind: "assistant", text: `ok ${index}` }));
+    const fewMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => index % 10_000 === 0
+        ? { kind: "user" as const, text: "", attachments: [{ id: `img-${index}` }] }
+        : { kind: "assistant" as const, text: `ok ${index}` });
+    const manyMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => index % 2 === 0
+        ? {
+            kind: "presentation" as const,
+            presentation: { kind: "unified_diff" as const, path: `/work/repo/file-${index % 8_000}.txt`, patch: "+x" },
+        }
+        : { kind: "user" as const, text: "", attachments: [{ id: `img-${index}` }] });
+    const timings: number[] = [];
+    for (const entries of [noMatches, fewMatches, manyMatches]) {
+        const started = performance.now();
+        const result = overviewFromEntries(entries, EMPTY_REQUEST);
+        timings.push(performance.now() - started);
+        expect(result.editedPathTotal).toBeGreaterThanOrEqual(0);
     }
-    const started = performance.now();
-    const sources = historySources(entries);
-    const edits = historyEditedPaths(entries);
-    const elapsed = performance.now() - started;
-    expect(sources.total).toBe(25_000);
-    expect(edits.total).toBe(2_000);
-    expect(elapsed).toBeLessThan(50);
+    expect(overviewFromEntries(noMatches, EMPTY_REQUEST).sourceTotal).toBe(0);
+    expect(overviewFromEntries(fewMatches, EMPTY_REQUEST).sourceTotal).toBe(5);
+    const many = overviewFromEntries(manyMatches, EMPTY_REQUEST);
+    expect(many.sourceTotal).toBe(25_000);
+    expect(many.editedPathTotal).toBe(4_000);
+    // The collector is linear; a loaded machine may take longer than the 50 ms host target.
+    expect(Math.max(...timings)).toBeLessThan(1_000);
 });

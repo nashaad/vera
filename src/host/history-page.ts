@@ -10,43 +10,80 @@ export const HISTORY_PAGE_VERSION = 1;
 export const HISTORY_PAGE_MAX_ENTRIES = 240;
 export const HISTORY_PAGE_MAX_BYTES = 1_024 * 1_024;
 export const HISTORY_PAGE_MAX_ENTRY_BYTES = 8 * 1_024 * 1_024;
-export const HISTORY_SOURCES_MAX = 1_000;
-export const HISTORY_EDITED_PATHS_MAX = 1_000;
-
-/** Sent image refs across a full transcript, newest first, with the uncapped total. */
-export function historySources(
-    entries: readonly TranscriptEntry[],
-    limit = HISTORY_SOURCES_MAX,
-): { readonly sources: readonly AttachmentRef[]; readonly total: number } {
-    const sources: AttachmentRef[] = [];
-    let total = 0;
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-        const entry = entries[index]!;
-        if (entry.kind !== "user" || entry.attachments === undefined) continue;
-        for (let at = entry.attachments.length - 1; at >= 0; at -= 1) {
-            total += 1;
-            if (sources.length < limit) sources.push(entry.attachments[at]!);
-        }
-    }
-    return { sources, total };
+export interface OverviewRequest {
+    readonly sourceOffset: number;
+    readonly sourceLimit: number;
+    readonly editLimit: number;
 }
 
-/** Edited file paths across a full transcript, newest first, unique, with the uncapped total. */
-export function historyEditedPaths(
-    entries: readonly TranscriptEntry[],
-    limit = HISTORY_EDITED_PATHS_MAX,
-): { readonly paths: readonly string[]; readonly total: number } {
-    const paths: string[] = [];
-    const seen = new Set<string>();
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-        const entry = entries[index]!;
-        if (entry.kind !== "presentation" || entry.presentation.kind !== "unified_diff") continue;
-        const path = entry.presentation.path;
-        if (seen.has(path)) continue;
-        seen.add(path);
-        if (paths.length < limit) paths.push(path);
+export interface OverviewData {
+    readonly sources: readonly AttachmentRef[];
+    readonly sourceTotal: number;
+    readonly editedPaths: readonly string[];
+    readonly editedPathTotal: number;
+}
+
+class OverviewCollector {
+    private readonly sources: AttachmentRef[] = [];
+    private readonly editedPaths: string[] = [];
+    private readonly seenPaths = new Set<string>();
+    private sourceTotal = 0;
+
+    constructor(private readonly request: OverviewRequest) {}
+
+    add(entry: TranscriptEntry): void {
+        if (entry.kind === "presentation" && entry.presentation.kind === "unified_diff") {
+            const path = entry.presentation.path;
+            if (!this.seenPaths.has(path)) {
+                this.seenPaths.add(path);
+                if (this.editedPaths.length < this.request.editLimit) this.editedPaths.push(path);
+            }
+        }
+        if (entry.kind !== "user" || entry.attachments === undefined) return;
+        for (let at = entry.attachments.length - 1; at >= 0; at -= 1) {
+            const offset = this.sourceTotal;
+            this.sourceTotal += 1;
+            if (offset < this.request.sourceOffset) continue;
+            if (this.sources.length < this.request.sourceLimit) this.sources.push(entry.attachments[at]!);
+        }
     }
-    return { paths, total: seen.size };
+
+    result(): OverviewData {
+        return {
+            sources: this.sources,
+            sourceTotal: this.sourceTotal,
+            editedPaths: this.editedPaths,
+            editedPathTotal: this.seenPaths.size,
+        };
+    }
+}
+
+/** Reads the newest-first page of images and edited paths from already-projected entries. */
+export function overviewFromEntries(
+    entries: readonly TranscriptEntry[],
+    request: OverviewRequest,
+): OverviewData {
+    const collector = new OverviewCollector(request);
+    for (let index = entries.length - 1; index >= 0; index -= 1) collector.add(entries[index]!);
+    return collector.result();
+}
+
+/** Reads the active branch at request time, so a rewind or restart cannot return stale items. */
+export async function overviewFromStore(
+    store: SessionStore,
+    request: OverviewRequest,
+): Promise<OverviewData> {
+    return store.exclusively(async () => {
+        const collector = new OverviewCollector(request);
+        const head = store.activeHeadId();
+        if (head !== null) {
+            for await (const message of store.walkMessageAncestors(head)) {
+                const entries = await projectIndexedMessage(store, message);
+                for (let index = entries.length - 1; index >= 0; index -= 1) collector.add(entries[index]!);
+            }
+        }
+        return collector.result();
+    });
 }
 
 export type HistoryPageResult =

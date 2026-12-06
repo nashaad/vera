@@ -81,7 +81,7 @@ function expectStableWindow(entry, baseline, label) {
 }
 try {
     await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
-    configureFauxHome(trial.home, provider.address().port, "auto");
+    configureFauxHome(trial.home, provider.address().port, "auto", [], 1_000_000);
     const app = await trial.launch({ args: ["--js-flags=--expose-gc"] });
     const page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
@@ -150,7 +150,7 @@ try {
     await page.locator(".context-view").getByRole("button", { name: "Compact session" }).click();
     await until("the compaction request", async () => providerRequests > requestsBeforeCompact, 15_000);
     await page.getByText(/Compacted the conversation/).waitFor({ timeout: 15_000 });
-    await until("the model window after compaction", async () => (await page.locator(".context-view-summary").innerText()).includes("32K"));
+    await until("the model window after compaction", async () => (await page.locator(".context-view-summary").innerText()).includes("1.0M"));
     const matchingColors = await page.locator(".context-view").evaluate((pane) => {
         const bar = pane.querySelector(".context-view-bar");
         if (bar === null) return false;
@@ -167,7 +167,7 @@ try {
     });
     if (!matchingColors) throw new Error("A category square does not match its bar segment.");
     await screenshot("context-window.png");
-    promptTokens = 25_800;
+    promptTokens = 810_000;
     await page.locator(".composer-input:visible").first().fill("Measure the crow's long voyage.");
     await page.locator(".composer-input:visible").first().press("Enter");
     await until("near-compaction usage", async () => {

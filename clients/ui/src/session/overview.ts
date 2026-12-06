@@ -2,7 +2,7 @@ import type { GitState } from "../../../shared/git-wire.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { collectChanges } from "./changes.ts";
 import { readGitFiles, readGitState } from "./gitChanges.ts";
-import type { BackgroundAgents, Block, SentImage, SessionWatch } from "./model.ts";
+import type { BackgroundAgents, Block, SentImage } from "./model.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import { splitChildren, unlistedChildTitles } from "./subagents.ts";
 import { uiPlatform } from "./windows-paths.ts";
@@ -10,7 +10,9 @@ import { uiPlatform } from "./windows-paths.ts";
 export const MAX_OVERVIEW_CHANGE_ROWS = 4;
 export const MAX_OVERVIEW_SOURCE_ROWS = 3;
 export const OVERVIEW_SOURCE_PAGE = 8;
-export const MAX_OVERVIEW_REPO_FOLDERS = 24;
+export const MAX_OVERVIEW_REPOS = 24;
+// A repo may span many parent folders; this bounds the git reads that find its root.
+export const MAX_OVERVIEW_REPO_READS = 96;
 
 export const CHANGES_TAB_PREFIX = "changes:";
 
@@ -76,11 +78,9 @@ export function editedPaths(blocks: readonly Block[], folder: string | undefined
     return collectChanges(blocks).map((change) => recordedPath(folder, change.path));
 }
 
-// The checkpoint carries every edited path; the loaded blocks add edits made after it.
-export function overviewEditedPaths(recorded: readonly string[], blocks: readonly Block[], folder: string | undefined): string[] {
+export function resolveEditedPaths(recorded: readonly string[], folder: string | undefined): string[] {
     const paths = new Set<string>();
     for (const path of recorded) paths.add(recordedPath(folder, path));
-    for (const path of editedPaths(blocks, folder)) paths.add(path);
     return [...paths];
 }
 
@@ -104,13 +104,19 @@ function branchLabel(state: GitState): string {
     return "detached";
 }
 
+export interface RepoChangesResult {
+    readonly repos: readonly RepoChanges[];
+    // Some edited paths were not probed because a cap was reached; more repos may exist.
+    readonly truncated: boolean;
+}
+
 export async function readRepoChanges(
     bridge: DesktopBridge,
     sessionFolder: string | undefined,
     paths: readonly string[],
     readState: ReadState = readGitState,
     readFiles: ReadFiles = readGitFiles,
-): Promise<RepoChanges[]> {
+): Promise<RepoChangesResult> {
     const folders: string[] = [];
     const seen = new Set<string>();
     const consider = (folder: string | undefined): void => {
@@ -124,8 +130,13 @@ export async function readRepoChanges(
     for (const path of paths) consider(parentFolder(path));
     const groups = new Map<string, RepoGroup>();
     let reads = 0;
+    let truncated = false;
     for (const folder of folders) {
-        if (reads >= MAX_OVERVIEW_REPO_FOLDERS) break;
+        // The cap counts distinct roots, so many folders in one repo cannot hide another repo.
+        if (groups.size >= MAX_OVERVIEW_REPOS || reads >= MAX_OVERVIEW_REPO_READS) {
+            truncated = true;
+            break;
+        }
         reads += 1;
         const read = await readState(bridge, folder);
         if (!read.ok || !read.value.repo || read.value.root === null) continue;
@@ -145,10 +156,11 @@ export async function readRepoChanges(
             order: group.order,
         };
     }));
-    return repos
+    const ordered = repos
         .filter((repo): repo is RepoChanges & { readonly order: number } => repo !== undefined)
         .sort((left, right) => left.order - right.order)
         .map(({ order: _order, ...repo }) => repo);
+    return { repos: ordered, truncated };
 }
 
 export interface OverviewSources {
@@ -169,40 +181,39 @@ export function sentImages(blocks: readonly Block[]): OverviewSources {
     return { total: newest.length, newest };
 }
 
-// The checkpoint carries the newest sent images; the live blocks carry only what came after it.
-export function watchedSources(watch: Pick<SessionWatch, "history" | "live" | "sources" | "sourceTotal">): OverviewSources {
-    if (watch.sources.length === 0 && watch.sourceTotal === 0) {
-        return sentImages([...watch.history, ...watch.live]);
-    }
-    const live = sentImages(watch.live);
-    return { total: live.total + watch.sourceTotal, newest: [...live.newest, ...watch.sources] };
-}
-
-// The host caps the checkpoint list, so page what it sent rather than the uncapped total.
-export function sourcePageCount(sources: Pick<OverviewSources, "total" | "newest">): number {
-    return Math.max(1, Math.ceil(sources.newest.length / OVERVIEW_SOURCE_PAGE));
+export function sourcePageCount(total: number): number {
+    return Math.max(1, Math.ceil(total / OVERVIEW_SOURCE_PAGE));
 }
 
 export interface SubagentOverview {
     readonly rows: readonly SessionRow[];
     readonly active: number;
     readonly done: number;
+    readonly failed: number;
+    readonly stopped: number;
     readonly partial: boolean;
 }
 
 export function subagentOverview(rows: readonly SessionRow[], agentId: string, background: BackgroundAgents | undefined, rowsStale: boolean): SubagentOverview {
     const children = splitChildren(rows, agentId);
     const unlisted = unlistedChildTitles(background, rows);
+    const failed = children.done.filter((row) => row.status === "failed").length;
+    const stopped = children.done.filter((row) => row.status === "closed").length;
     return {
         rows: [...children.active, ...children.done].slice(0, 3),
         active: children.active.length + unlisted.length,
-        done: children.done.length,
+        done: children.done.length - failed - stopped,
+        failed,
+        stopped,
         partial: rowsStale || unlisted.length > 0,
     };
 }
 
 export function subagentSummary(overview: SubagentOverview): string | undefined {
-    if (overview.active > 0) return `${overview.active}${overview.partial ? "+" : ""} running`;
-    if (overview.done === 0) return undefined;
-    return `${overview.done}${overview.partial ? "+" : ""} done`;
+    const parts: string[] = [];
+    if (overview.active > 0) parts.push(`${overview.active}${overview.partial ? "+" : ""} running`);
+    if (overview.done > 0) parts.push(`${overview.done} done`);
+    if (overview.failed > 0) parts.push(`${overview.failed} failed`);
+    if (overview.stopped > 0) parts.push(`${overview.stopped} stopped`);
+    return parts.length === 0 ? undefined : parts.join(" · ");
 }

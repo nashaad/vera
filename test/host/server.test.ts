@@ -19,7 +19,7 @@ import { connectHost } from "../../src/host/connection.ts";
 import { listExtensionCommandsThroughHost } from "../../src/host/extension-command-list-client.ts";
 import { attachAgent } from "../../src/host/attached-client.ts";
 import { ResidentAgent } from "../../src/host/resident-agent.ts";
-import { HOST_CAPABILITY_AGENT_HISTORY_PAGING } from "../../src/host/capabilities.ts";
+import { HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW } from "../../src/host/capabilities.ts";
 import { historyPageFromEntries } from "../../src/host/history-page.ts";
 import { startHostServer } from "../../src/host/server.ts";
 import { UNIX_SOCKET_PATH_LIMIT } from "../../src/host/startup-failure.ts";
@@ -2122,6 +2122,65 @@ socketTest(
             expect(page.entries[0]?.id).toBe("message-20#0");
             expect(page.page.tailId).toBe("message-259#0");
             expect(page.seq).toBeUndefined();
+        } finally {
+            connection.close();
+            agent.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
+    "host serves an on-demand session overview with the request's page bounds",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const requests: { readonly sourceOffset: number; readonly sourceLimit: number; readonly editLimit: number }[] = [];
+        const agent = new ResidentAgent("agent-1", "/work/one", {
+            overviewSource: (request) => {
+                requests.push(request);
+                return {
+                    sources: [{ id: "image-1", name: "crow.png" }],
+                    sourceTotal: 9,
+                    editedPaths: ["src/a.ts"],
+                    editedPathTotal: 2,
+                };
+            },
+        });
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            capabilities: [HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW],
+            findAgent: () => agent,
+        });
+        const connection = await connectHost({ socketPath });
+        try {
+            await connection.send({
+                type: "attach",
+                agent_id: agent.id,
+                requested_capabilities: [HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW],
+            });
+            expect(await connection.receive()).toMatchObject({
+                type: "attached",
+                capabilities: [HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW],
+            });
+            await connection.receive();
+            await connection.send({
+                type: "session_overview",
+                request_id: "overview-1",
+                source_offset: 8,
+                source_limit: 8,
+                edit_limit: 1_000,
+            });
+            expect(await connection.receive()).toEqual({
+                type: "session_overview",
+                request_id: "overview-1",
+                sources: [{ id: "image-1", name: "crow.png" }],
+                source_total: 9,
+                edited_paths: ["src/a.ts"],
+                edited_path_total: 2,
+            });
+            expect(requests).toEqual([{ sourceOffset: 8, sourceLimit: 8, editLimit: 1_000 }]);
         } finally {
             connection.close();
             agent.close();
