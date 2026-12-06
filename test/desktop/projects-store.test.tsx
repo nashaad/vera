@@ -169,6 +169,65 @@ test("Show more stops at the 200 project cap", async () => {
     expect(calls).toHaveLength(4);
 });
 
+test("a reload stops at the cap, clears the cursor and reads no further pages", async () => {
+    let full = false;
+    let reloadCalls = 0;
+    const bridge: Bridge = async (_name, payload) => {
+        const start = payload.cursor === undefined
+            ? 0
+            : Number((payload.cursor as ProjectListCursor).id.slice("project-".length));
+        if (full) reloadCalls += 1;
+        const projects = Array.from({ length: 50 }, (_, index) => {
+            const project = summary(start + index + 1);
+            if (full || index === 0) return project;
+            return { ...project, sessions: Array.from({ length: 101 }, (_, ref) => ({ id: `s-${ref}`, role: "thread" as const })) };
+        });
+        return page(projects, 400, { updated_at: start + 50, id: `project-${start + 50}` });
+    };
+    const view = await withMount(bridge);
+    for (let click = 0; click < 7; click += 1) {
+        await act(async () => showMoreProjects());
+        await flush();
+    }
+    expect(view.state().pagesLoaded).toBe(8);
+    expect(view.state().projects).toHaveLength(8);
+
+    full = true;
+    await act(async () => reloadProjects());
+    await flush(10);
+    expect(reloadCalls).toBe(4);
+    expect(view.state().projects).toHaveLength(200);
+    expect(view.state().pagesLoaded).toBe(4);
+    expect(view.state().nextCursor).toBeNull();
+    expect(canShowMoreProjects(view.state())).toBe(false);
+});
+
+test("a reload trims rows past the cap when pages drop rows", async () => {
+    const bridge: Bridge = async (_name, payload) => {
+        const start = payload.cursor === undefined
+            ? 0
+            : Number((payload.cursor as ProjectListCursor).id.slice("project-".length));
+        const projects = Array.from({ length: 50 }, (_, index) => {
+            const project = summary(start + index + 1);
+            if (index < 49) return project;
+            return { ...project, sessions: Array.from({ length: 101 }, (_, ref) => ({ id: `s-${ref}`, role: "thread" as const })) };
+        });
+        return page(projects, 400, { updated_at: start + 50, id: `project-${start + 50}` });
+    };
+    const view = await withMount(bridge);
+    for (let click = 0; click < 4; click += 1) {
+        await act(async () => showMoreProjects());
+        await flush();
+    }
+    expect(view.state().pagesLoaded).toBe(5);
+    expect(view.state().projects).toHaveLength(200);
+
+    await act(async () => reloadProjects());
+    await flush(10);
+    expect(view.state().projects).toHaveLength(200);
+    expect(view.state().nextCursor).toBeNull();
+});
+
 test("a first-page failure reports an error and an append failure keeps the list", async () => {
     let fail = true;
     const bridge: Bridge = async () => {

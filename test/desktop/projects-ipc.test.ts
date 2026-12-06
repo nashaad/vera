@@ -54,6 +54,26 @@ test("@core project list parsing drops only the project that fails the checks", 
     expect(page?.total).toBe(50);
 });
 
+test("@core project list parsing keeps the cursor and total when a row is dropped", () => {
+    const row: ProjectSummary = {
+        id: "project-1",
+        title: "Crow chart",
+        created_at: 1,
+        updated_at: 2,
+        session_count: 0,
+        coordinator_count: 0,
+    };
+    const cursor = { updated_at: 8, id: "project-8" };
+    const page = parseProjectList({
+        projects: [row, { ...row, id: "project-2", sessions: Array.from({ length: 101 }, (_, i) => ({ id: `s-${i}`, role: "thread" })) }],
+        total: 3,
+        next_cursor: cursor,
+    });
+    expect(page?.projects.map((project) => project.id)).toEqual(["project-1"]);
+    expect(page?.total).toBe(3);
+    expect(page?.next_cursor).toEqual(cursor);
+});
+
 test("@core project record parsing bounds sessions and values", () => {
     const record = {
         schema_version: 1,
