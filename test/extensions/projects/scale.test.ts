@@ -1,0 +1,222 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
+import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
+import type { ListProjectsResult, ProjectRecord } from "../../../extensions/projects/types.ts";
+import type { JsonValue } from "../../../src/sdk/json.ts";
+
+const PROJECTS = 1_000;
+const SESSIONS = 10;
+const VALUES = 4;
+const RUNS = 30;
+const WARM_BUDGET_MS = 50;
+
+interface Timing {
+    readonly runs: number;
+    readonly p50: number;
+    readonly p95: number;
+    readonly max: number;
+}
+
+interface ScaleReport {
+    readonly projects: number;
+    readonly sessions: number;
+    readonly values: number;
+    readonly coldListMs: number;
+    readonly timings: Record<string, Timing>;
+    readonly refusedAtCaps: boolean;
+}
+
+test("projects: the record stays fast at ten times expected size", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-scale-"));
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const root = join(profile, "projects");
+    let clock = 1_765_000_000_000;
+    const runtime = openProjects(profile, { now: () => clock++ });
+    try {
+        const ids: string[] = [];
+        const sessionIds: string[] = [];
+        const fillStart = performance.now();
+        for (let index = 0; index < PROJECTS; index += 1) {
+            const tag = String(index).padStart(4, "0");
+            const id = request<{ id: string }>(runtime, "create", {
+                title: `Crow project ${tag}`,
+                ask: index % 2 === 0 ? `north route ${tag}` : `south route ${tag}`,
+            }).id;
+            ids.push(id);
+            const sessions: string[] = [];
+            for (let session = 0; session < SESSIONS; session += 1) {
+                const sessionId = `session-${tag}-${session}`;
+                sessions.push(sessionId);
+                if (session === 0) sessionIds.push(sessionId);
+                request(runtime, "add-session", {
+                    project_id: id,
+                    session_id: sessionId,
+                    role: "coordinator",
+                });
+            }
+            request(runtime, "set-values", {
+                project_id: id,
+                set: Object.fromEntries(
+                    Array.from({ length: VALUES }, (_, value) => [`project_${value}`, { value, by: "scale" }]),
+                ),
+            });
+            for (const sessionId of sessions) {
+                request(runtime, "set-values", {
+                    project_id: id,
+                    session_id: sessionId,
+                    set: Object.fromEntries(
+                        Array.from({ length: VALUES }, (_, value) => [`session_${value}`, { value, by: "scale" }]),
+                    ),
+                });
+            }
+        }
+        const capId = ids[PROJECTS - 1]!;
+        for (let session = SESSIONS; session < 100; session += 1) {
+            request(runtime, "add-session", {
+                project_id: capId,
+                session_id: `session-cap-${session}`,
+                role: "thread",
+            });
+        }
+        for (let key = VALUES; key < 64; key += 1) {
+            request(runtime, "set-values", {
+                project_id: capId,
+                set: { [`project_${key}`]: { value: key, by: "scale" } },
+            });
+        }
+        const fillMs = performance.now() - fillStart;
+        const refusedAtCaps = refusals(runtime, capId, ids[0]!);
+
+        const cold = openProjects(profile, { now: () => clock++ });
+        const coldStart = performance.now();
+        const coldList = request<ListProjectsResult>(cold, "list", {});
+        const coldListMs = performance.now() - coldStart;
+        expect(coldList.total).toBe(PROJECTS);
+
+        const timings: Record<string, Timing> = {};
+        timings.warm_list = measure(RUNS, () => {
+            expect(request<ListProjectsResult>(runtime, "list", {}).projects).toHaveLength(50);
+        });
+        timings.filter_none = measure(RUNS, () => {
+            expect(request<ListProjectsResult>(runtime, "list", { query: "zzz-no-such-project" }).total).toBe(0);
+        });
+        timings.filter_few = measure(RUNS, () => {
+            expect(request<ListProjectsResult>(runtime, "list", { query: "Crow project 0777" }).total).toBe(1);
+        });
+        timings.filter_many = measure(RUNS, () => {
+            expect(request<ListProjectsResult>(runtime, "list", { query: "north route" }).total).toBe(PROJECTS / 2);
+        });
+        timings.count = measure(RUNS, () => {
+            const page = request<ListProjectsResult>(runtime, "list", { query: "north route", limit: 1 });
+            expect(page.total).toBe(PROJECTS / 2);
+            expect(page.projects).toHaveLength(1);
+            expect(page.next_cursor).not.toBeNull();
+        });
+        const getIds = Array.from({ length: RUNS }, (_, index) => ids[(index * 37) % PROJECTS]!);
+        let getCounter = 0;
+        timings.get = measure(RUNS, () => {
+            const id = getIds[getCounter++ % getIds.length]!;
+            expect(request<ProjectRecord>(runtime, "get", { id }).id).toBe(id);
+        });
+        const lookupIds = Array.from({ length: RUNS }, (_, index) => sessionIds[(index * 23) % sessionIds.length]!);
+        let lookupCounter = 0;
+        timings.for_session = measure(RUNS, () => {
+            const sessionId = lookupIds[lookupCounter++ % lookupIds.length]!;
+            expect(request<{ project: { id: string } | null }>(runtime, "for-session", { session_id: sessionId })
+                .project).not.toBeNull();
+        });
+        let addCounter = 0;
+        const addProject = ids[500]!;
+        timings.add_session = measure(RUNS, () => {
+            request(runtime, "add-session", {
+                project_id: addProject,
+                session_id: `post-fill-${addCounter++}`,
+                role: "thread",
+            });
+        });
+        const writeProject = ids[501]!;
+        let writeCounter = 0;
+        timings.set_values = measure(RUNS, () => {
+            writeCounter += 1;
+            request(runtime, "set-values", {
+                project_id: writeProject,
+                set: { [`post_${writeCounter}`]: { value: writeCounter, by: "scale" } },
+            });
+        });
+        const recordPaths = ids.map((id) => join(root, id, "project.json"));
+        timings.stat_pass = measure(RUNS, () => {
+            for (const path of recordPaths) statSync(path);
+        });
+        timings.get_cap_project = measure(RUNS, () => {
+            expect(request<ProjectRecord>(runtime, "get", { id: capId }).sessions).toHaveLength(100);
+        });
+        expect(readdirSync(root).length).toBe(PROJECTS);
+
+        const report: ScaleReport = {
+            projects: PROJECTS,
+            sessions: SESSIONS,
+            values: VALUES,
+            coldListMs,
+            timings,
+            refusedAtCaps,
+        };
+        console.log(`projects scale ${JSON.stringify(report)}`);
+        console.log(`projects scale fill ${fillMs.toFixed(1)} ms`);
+        for (const timing of Object.values(timings)) {
+            expect(timing.p95).toBeLessThanOrEqual(WARM_BUDGET_MS);
+        }
+        cold.dispose();
+    } finally {
+        runtime.dispose();
+        rmSync(dir, { recursive: true, force: true });
+    }
+}, 180_000);
+
+function request<T = unknown>(runtime: ProjectsRuntime, name: ProjectsRequestName, payload?: JsonValue): T {
+    return runtime.handle(name, payload) as unknown as T;
+}
+
+function measure(runs: number, action: () => void): Timing {
+    for (let index = 0; index < 3; index += 1) action();
+    const samples: number[] = [];
+    for (let index = 0; index < runs; index += 1) {
+        const start = performance.now();
+        action();
+        samples.push(performance.now() - start);
+    }
+    samples.sort((left, right) => left - right);
+    const at = (fraction: number): number =>
+        samples[Math.min(samples.length - 1, Math.floor(fraction * samples.length))]!;
+    return { runs, p50: at(0.5), p95: at(0.95), max: samples[samples.length - 1]! };
+}
+
+function refusals(runtime: ProjectsRuntime, capId: string, firstId: string): boolean {
+    expect(refusal(() => request(runtime, "create", { title: "over the cap" }))).toBe(409);
+    expect(refusal(() => request(runtime, "add-session", {
+        project_id: capId,
+        session_id: "one-too-many",
+        role: "thread",
+    }))).toBe(409);
+    expect(refusal(() => request(runtime, "set-values", {
+        project_id: capId,
+        set: { one_too_many: { value: 1, by: "scale" } },
+    }))).toBe(409);
+    expect(request<ProjectRecord>(runtime, "get", { id: firstId }).id).toBe(firstId);
+    return true;
+}
+
+function refusal(run: () => unknown): number {
+    try {
+        run();
+    } catch (error) {
+        if (error instanceof ProjectRefusal) return error.status;
+        throw error;
+    }
+    throw new Error("Expected a ProjectRefusal");
+}

@@ -1,8 +1,9 @@
 import type { JsonValue } from "../../src/sdk/json.ts";
 import type { VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import type { ProjectsRequestName } from "./request-names.ts";
-import { ProjectStore, type ProjectStoreOptions } from "./store.ts";
+import { ProjectStore, isJsonValue, type ProjectStoreOptions } from "./store.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
+import { pageRefusal } from "./page-refusal.ts";
 import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
 import { MAX_BY_BYTES, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
@@ -101,7 +102,7 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
                 if (!(error instanceof ProjectRefusal)) throw error;
                 const origin = context?.origin;
                 if (origin?.kind === "extension-page" && origin.extensionId === "vera.projects") {
-                    return { project_refusal: { status: error.status, message: error.message } } as unknown as JsonValue;
+                    return pageRefusal(error);
                 }
                 throw error;
             }
@@ -128,16 +129,6 @@ function setOf(value: unknown): Record<string, SetValueInput> {
         set[key] = { value: entry.value as JsonValue, by };
     }
     return set;
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
-    if (value === null || typeof value === "string" || typeof value === "boolean") return true;
-    if (typeof value === "number") return Number.isFinite(value);
-    if (Array.isArray(value)) return value.every(isJsonValue);
-    if (typeof value === "object" && value !== null) {
-        return Object.values(value).every(isJsonValue);
-    }
-    return false;
 }
 
 function inputOf(payload: JsonValue | undefined): Record<string, unknown> {
