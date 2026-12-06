@@ -79,10 +79,11 @@ function projectRowMap(project: ProjectSummary, rows: ProjectRowLookup, details:
     return result;
 }
 
-function timeKey(project: ProjectSummary, rows: ProjectRowLookup, now: number, limit: number): string {
+function timeKey(project: ProjectSummary, rows: ProjectRowLookup, details: WorkDetails | undefined, now: number, limit: number): string {
     const parts = [relativeTime(project.updated_at, now)];
     for (const thread of projectThreads(project).slice(0, limit)) {
-        parts.push(relativeTime(rows.get(thread.id)?.updatedAt, now));
+        const row = rows.get(thread.id);
+        parts.push(relativeTime(row !== undefined ? row.updatedAt : details?.[thread.id]?.updated_at, now));
     }
     return parts.join("\u0000");
 }
@@ -103,7 +104,8 @@ export function sameProjectRow(prev: ProjectsViewProps & { readonly project: Pro
         if (prev.rows.get(session.id) !== next.rows.get(session.id)) return false;
         if (prev.details?.[session.id] !== next.details?.[session.id]) return false;
     }
-    return timeKey(prev.project, prev.rows, prev.now, limit) === timeKey(next.project, next.rows, next.now, limit);
+    return timeKey(prev.project, prev.rows, prev.details, prev.now, limit)
+        === timeKey(next.project, next.rows, next.details, next.now, limit);
 }
 
 function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly project: ProjectSummary }) {
@@ -189,7 +191,7 @@ function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly pr
     );
 }
 
-const ProjectRow = memo(ProjectRowView, sameProjectRow);
+export const ProjectRow = memo(ProjectRowView, sameProjectRow);
 
 function ProjectRows(props: ProjectsViewProps) {
     return (
