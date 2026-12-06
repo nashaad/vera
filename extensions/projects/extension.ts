@@ -7,7 +7,7 @@ export type { ProjectsRequestName } from "./request-names.ts";
 export function activate(vera: VeraExtensionApi): void {
     const projects = openProjects(vera.storage.profile);
     for (const name of PROJECT_REQUESTS) {
-        vera.requests.handle(name, (payload, context) => projects.handle(name, payload, context));
+        vera.requests.handle(name, (payload) => projects.handle(name, payload));
     }
     vera.onDispose(() => projects.dispose());
 }

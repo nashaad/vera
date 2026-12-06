@@ -9,8 +9,8 @@ A project record holds one project's title, ask, coordinator and thread
 sessions, and named values. It is not a conversation and not a repo. The
 included `vera.projects` extension owns the records in the selected home and
 serves them through host requests, so the terminal, the desktop, scripts and
-other programs read and change the same data. The extension registers no tools,
-no page and no prompt text.
+other programs read and change the same data. The extension registers no tools
+and no prompt text.
 
 ## Where records live
 
@@ -143,6 +143,4 @@ const project = await requestExtensionThroughHost(
 );
 ```
 
-A refused request rejects the promise with its message. An extension page
-served by `vera.projects` can call the same handlers through
-`page.host.request`; this release ships no page.
+A refused request rejects the promise with its message.

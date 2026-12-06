@@ -1,9 +1,7 @@
 import type { JsonValue } from "../../src/sdk/json.ts";
-import type { VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import type { ProjectsRequestName } from "./request-names.ts";
 import { ProjectStore, isJsonValue, type ProjectStoreOptions } from "./store.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
-import { pageRefusal } from "./page-refusal.ts";
 import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
 import { MAX_BY_BYTES, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
@@ -11,7 +9,7 @@ import { isProjectId, isSessionId } from "./ids.ts";
 type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue;
 
 export interface ProjectsRuntime {
-    handle(name: ProjectsRequestName, payload: JsonValue | undefined, context?: VeraExtensionRequestContext): JsonValue;
+    handle(name: ProjectsRequestName, payload: JsonValue | undefined): JsonValue;
     dispose(): void;
 }
 
@@ -95,17 +93,8 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         return store.forSession(sessionId) as unknown as JsonValue;
     });
     return {
-        handle(name, payload, context) {
-            try {
-                return handlers.get(name)!(payload);
-            } catch (error) {
-                if (!(error instanceof ProjectRefusal)) throw error;
-                const origin = context?.origin;
-                if (origin?.kind === "extension-page" && origin.extensionId === "vera.projects") {
-                    return pageRefusal(error);
-                }
-                throw error;
-            }
+        handle(name, payload) {
+            return handlers.get(name)!(payload);
         },
         dispose() {
             store.dispose();
