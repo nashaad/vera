@@ -608,16 +608,20 @@ Eight views ship with the app:
   still in flight, builds one list and swaps it in, so the rows stay while it
   reads, and a failed reload keeps them. A reload asked for during another runs
   once after it. Collapsing the Projects group drops it to the first 50
-  projects and cancels a reload; the pinned rows stay, and expanding the group
-  reloads the loaded pages. The most recently
+  projects and cancels a reload; the pinned rows stay, and a reload the
+  collapse cancelled runs when the group opens again. The most recently
   updated project starts expanded. An expanded project shows up to 25 thread
   rows, and `Show more` adds 25. A project is Waiting on you when any of its
   sessions waits, otherwise Working when any works, otherwise Idle. Thread rows
   show the session title, status and time, or the first eight characters of the
   session ID when the session has no live row. A thread or coordinator missing
-  from the loaded session rows is read by id, so its title still shows. Project
-  pins are kept like session pins; expansion and thread page size last while
-  the window is open.
+  from the loaded session rows is read by id, so its title still shows. Each
+  visible id is read once per expansion; an id the host cannot resolve is not
+  asked for again until the project collapses and expands, or a reload. Names
+  stay only while their project is expanded and on screen, except that a
+  pinned project keeps its names when the Projects group closes. Project pins
+  are kept like session pins; expansion and thread page size last while the
+  window is open.
 
   Clicking a project opens its first coordinator, and clicking a thread opens
   that session. Either opens Artifacts in the center for the session and its

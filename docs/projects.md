@@ -345,10 +345,15 @@ button. Its status is Waiting on you when any session waits, otherwise Working
 when any works, otherwise Idle. Thread rows show the session title, status and
 time, or the first eight characters of the session ID when no live row exists.
 Only an expanded project reads the coordinator and thread names for its
-sessions outside the loaded session rows. It reads them when it expands, when
-its thread page grows and when projects reload. They are cached by session id, up to 100 with the oldest
-evicted, and a project's entries are dropped when it collapses. There is no
-polling.
+sessions outside the loaded session rows. It reads each visible id once when
+the project expands, asks for newly shown ids when the thread page grows, and
+retries unresolved ids after a reload. An id the host cannot resolve is not
+asked for again until the project collapses and expands, or a reload. Names
+stay cached only while their project is expanded and on screen; collapsing the
+project or closing the Projects group releases them, except for a pinned
+project that stays visible under Pinned. A project has at most 100 sessions,
+which bounds its expanded thread list. There is no polling and no count-based
+eviction.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and
