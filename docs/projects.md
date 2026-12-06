@@ -144,6 +144,50 @@ each at most 4 KiB and 16 KiB in total; one message page is 32 KiB.
 Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
 prompt mentions it.
 
+## Thread context for coordinators
+
+Every coordinator in a project receives the completed turns of the project's
+thread sessions as hidden user context before its next turn. The host adds this
+context; an extension, a tool call or a coordinator request cannot. A
+coordinator never sees thread tool calls, tool results, files or reasoning.
+
+A completed turn is copied as one hidden user message per thread:
+
+```text
+Person in thread "<title>":
+<what the person typed>
+
+Thread "<title>" replied:
+<the thread's reply>
+```
+
+The title is the thread session's title on one line, cut to 80 characters; an
+untitled thread uses its session ID. A delivery-derived user message is not
+person text: only what the person typed is copied. Replies from turns that
+began with a delivery are copied without a person block. Multiple text messages
+in one turn are joined with a blank line.
+
+After the messages the host appends one soft harness line:
+`Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
+The count is the number of completed turns from which anything was copied.
+
+On a coordinator's first catch-up in a project, each thread's cursor starts at
+its current completed head, so earlier history is not replayed. A thread added
+later has no cursor and is read from its first completed turn. If a cursor's
+message is no longer on the thread's active branch, its saved time restarts the
+read at the first turn after it. A turn is only read after its final assistant
+message; a turn still using tools is left for a later pass.
+
+A single message over 8 KiB keeps its first 4 KiB and last 4 KiB on UTF-8 code
+point boundaries, with `[Cut <n> bytes from the middle. The full message is in
+thread "<title>".]` between them.
+
+Cursors are per coordinator at
+`<home>/runtime/project-context/<coordinator session id>.json`. The file is
+written atomically, holds at most 200 thread entries and 32 KiB, and is deleted
+when the coordinator is trashed. If it is missing or unreadable, the next pass
+treats the project as a first sight.
+
 ## Limits
 
 | Limit | Value | At the limit |
