@@ -164,10 +164,14 @@ Thread "<title>" replied:
 
 The title is the thread session's title on one line, cut to 80 characters; an
 untitled thread uses its session ID. A delivery-derived user message is not
-person text: only what the person typed is copied. Replies from turns that
-began with a delivery are copied without a person block. Only the turn's final
-assistant message is copied; text before a tool call is not. Several text parts
-in that final message are joined with a blank line.
+person text: only what the person typed is copied. Words forwarded from
+project chat contribute no person text because the coordinator already has
+them. Replies from turns that began with a delivery are copied without a
+person block. Only the turn's final assistant message is copied; text before a
+tool call is not. A hook continuation replaces the earlier assistant message.
+A message that stops for length is continued by the next assistant message, and
+the two form one reply. Several text parts in one message are joined with a
+blank line.
 
 After the messages the host appends one soft harness line:
 `Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
