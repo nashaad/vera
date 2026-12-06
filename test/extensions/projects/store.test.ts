@@ -7,6 +7,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -701,6 +702,34 @@ test("@core projects: every record write changes the root token", () => {
     store.dispose();
 });
 
+test("@core projects: a hand edit seen only through the root stamp is caught", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const writer = new ProjectStore(profile);
+    const projectId = writer.create({ title: "Crow project" }).id;
+    const tokenPath = join(profile, "projects", "index.token");
+    rmSync(tokenPath);
+
+    const reader = new ProjectStore(profile);
+    expect(reader.forSession("late-session").project).toBeNull();
+    expect(existsSync(tokenPath)).toBe(false);
+
+    const path = join(profile, "projects", projectId, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    writeFileSync(path, `${JSON.stringify({
+        ...record,
+        sessions: [{ id: "late-session", role: "thread", values: {} }],
+    }, null, 2)}\n`);
+    const touched = new Date(Date.now() + 5_000);
+    utimesSync(join(profile, "projects"), touched, touched);
+
+    expect(reader.forSession("late-session").project?.id).toBe(projectId);
+    writer.dispose();
+    reader.dispose();
+});
+
 test("@core projects: a token change refreshes a cached non-membership with an unchanged root stamp", () => {
     const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
     homes.push(dir);
@@ -719,6 +748,39 @@ test("@core projects: a token change refreshes a cached non-membership with an u
     expect(internals.indexToken).toBeDefined();
 
     writer.addSession({ projectId, sessionId: "late-session", role: "thread" });
+
+    expect(reader.forSession("late-session").project?.id).toBe(projectId);
+    writer.dispose();
+    reader.dispose();
+});
+
+test("@core projects: a write during a scan changes the cached token under a coarse root stamp", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const writer = new ProjectStore(profile);
+    const reader = new ProjectStore(profile);
+    const projectId = writer.create({ title: "Crow project" }).id;
+    expect(reader.forSession("late-session").project).toBeNull();
+    writer.addSession({ projectId, sessionId: "seed-session", role: "thread" });
+
+    let injected = false;
+    const internals = reader as unknown as {
+        setEntry: (record: ProjectRecord, mtimeMs: number, size: number) => void;
+        rootCurrent: () => boolean;
+    };
+    internals.rootCurrent = () => true;
+    const original = internals.setEntry.bind(reader);
+    internals.setEntry = (record, mtimeMs, size) => {
+        original(record, mtimeMs, size);
+        if (!injected) {
+            injected = true;
+            writer.addSession({ projectId, sessionId: "late-session", role: "thread" });
+        }
+    };
+    reader.list({});
+    expect(injected).toBe(true);
 
     expect(reader.forSession("late-session").project?.id).toBe(projectId);
     writer.dispose();
