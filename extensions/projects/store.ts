@@ -55,8 +55,8 @@ interface CachedProject {
 }
 
 interface BrokenProject {
-    readonly mtimeMs: number;
-    readonly size: number;
+    readonly mtimeMs?: number;
+    readonly size?: number;
 }
 
 export interface ProjectStoreOptions {
@@ -188,7 +188,7 @@ export class ProjectStore {
         if (input.role !== "coordinator" && input.role !== "thread") {
             throw new ProjectRefusal("invalid session role", 400);
         }
-        this.refreshIfCold();
+        this.refresh();
         const record = this.readRecord(projectId);
         const owner = this.owners.get(sessionId);
         if (owner !== undefined) {
@@ -258,7 +258,7 @@ export class ProjectStore {
             requireValueKey(key);
             requireBy(change.by);
             if (change.value === null) {
-                if (key in values) {
+                if (Object.hasOwn(values, key)) {
                     delete values[key];
                     changed = true;
                 }
@@ -292,7 +292,7 @@ export class ProjectStore {
 
     forSession(sessionId: string): SessionPlan {
         requireSessionId(sessionId);
-        this.refreshIfCold();
+        this.refresh();
         const projectId = this.owners.get(sessionId);
         if (projectId === undefined) return { project: null };
         const project = this.projects.get(projectId);
@@ -335,13 +335,18 @@ export class ProjectStore {
                     stat = statSync(path);
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-                    throw error;
+                    seen.add(id);
+                    this.dropEntry(id);
+                    this.broken.set(id, {});
+                    continue;
                 }
                 seen.add(id);
                 const cached = this.projects.get(id);
                 if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) continue;
                 const broken = this.broken.get(id);
-                if (broken !== undefined && broken.mtimeMs === stat.mtimeMs && broken.size === stat.size) continue;
+                if (broken !== undefined
+                    && broken.mtimeMs === stat.mtimeMs
+                    && broken.size === stat.size) continue;
                 try {
                     this.setEntry(decodeRecord(readFileSync(path, "utf8"), id), stat.mtimeMs, stat.size);
                 } catch {

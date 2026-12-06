@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -279,6 +280,11 @@ test("@core projects: values overwrite in place and null removes a key", () => {
         set: { mood: { value: "stormy", by: "activmem" } },
     }).updated_at).toBe(overwritten.updated_at);
     h.clock.now += 100;
+    expect(request<{ updated_at: number }>(h, "set-values", {
+        project_id: id,
+        set: { constructor: { value: null, by: "activmem" } },
+    }).updated_at).toBe(overwritten.updated_at);
+    h.clock.now += 100;
     const removed = request<{ values: Values; updated_at: number }>(h, "set-values", {
         project_id: id,
         set: { mood: { value: null, by: "activmem" } },
@@ -406,6 +412,42 @@ test("@core projects: a reopened store keeps records, sessions and plans", () =>
     request(runtime, "update", { id, title: "Renamed" });
     expect(readFileSync(join(h.root, id, "plan.md"), "utf8")).toContain("- keep");
     reopened.dispose();
+});
+
+test("@core projects: for-session follows a hand-edited record and its removal", () => {
+    const h = harness();
+    const first = create(h, "First project");
+    const second = create(h, "Second project");
+    const record = JSON.parse(readFileSync(join(h.root, second, "project.json"), "utf8")) as ProjectRecord;
+    const edited: ProjectRecord = {
+        ...record,
+        sessions: [{ id: "hand-session", role: "thread", values: {} }],
+    };
+    writeFileSync(join(h.root, second, "project.json"), `${JSON.stringify(edited, null, 2)}\n`);
+    expect(request<SessionPlan>(h, "for-session", { session_id: "hand-session" }).project?.id).toBe(second);
+    const refused = failure(() => addSession(h, first, "hand-session"));
+    expect(refused.status).toBe(409);
+    expect(refused.message).toContain(second);
+    rmSync(join(h.root, second), { recursive: true, force: true });
+    expect(request<SessionPlan>(h, "for-session", { session_id: "hand-session" })).toEqual({ project: null });
+});
+
+test("@core projects: list skips a project whose stat fails and reads it again later", () => {
+    const h = harness();
+    const readable = create(h, "Readable project");
+    const hidden = create(h, "Hidden project");
+    const folder = join(h.root, hidden);
+    chmodSync(folder, 0o000);
+    try {
+        const listed = request<{ projects: ProjectSummary[]; total: number }>(h, "list", {});
+        expect(listed.projects.map((project) => project.id)).toEqual([readable]);
+        expect(listed.total).toBe(1);
+    } finally {
+        chmodSync(folder, 0o700);
+    }
+    const again = request<{ projects: ProjectSummary[]; total: number }>(h, "list", {});
+    expect(again.projects.map((project) => project.id).sort()).toEqual([readable, hidden].sort());
+    expect(again.total).toBe(2);
 });
 
 test("@core projects: an unreadable record fails get and is skipped by list", () => {
