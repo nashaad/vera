@@ -17,15 +17,22 @@ other programs read and change the same data. The extension also registers the
 Records are files under the selected home:
 
 ```text
-<home>/extension-data/vera.projects/projects/<project id>/
-    project.json
-    plan.md
-    threads/<session id>/plan.md
+<home>/extension-data/vera.projects/projects/
+    index.token
+    <project id>/
+        project.json
+        plan.md
+        threads/<session id>/plan.md
 ```
 
 `project.json` is the authoritative record. A write goes to a temporary file in
 the same folder and is renamed over `project.json`. Files are readable only by
 the account that runs Vera (0600), and folders are 0700.
+
+Every record write rewrites `index.token` with a random value. `for-session`
+reads the token and the projects folder's stamp to decide whether it can reuse
+a cached non-membership, and a refresh reads the token before it scans the
+folder. The token is not a record: `list`, `get` and the scan ignore it.
 
 `create` makes the project folder, `plan.md`, then `project.json` last. If the
 record write fails, the folder is removed. `plan.md` starts with a `# Plan`
