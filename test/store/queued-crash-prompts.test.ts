@@ -430,6 +430,49 @@ test("repair keeps a joined brief when the queued head repeats its forwarded wor
     }
 });
 
+test("repair does not carry pending forwarded words onto a later prompt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-reset-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "first" }],
+        }, { turnStart: true });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "words one" }],
+            forwardedFrom: "project_chat",
+            arrivedDuringTurn: true,
+        });
+        await store.appendQueuedPrompt("forwarded-two", {
+            content: "",
+            forwarded: { content: "words two", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "words two" }],
+            forwardedFrom: "project_chat",
+            arrivedDuringTurn: true,
+        }, { queuedPromptId: "forwarded-two" });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "later" }],
+            arrivedDuringTurn: true,
+        });
+        expect(await store.repairCrashedTurn()).toBe(true);
+        const kept = [
+            { content: "first" },
+            { content: "", forwarded: { content: "words two", from: "project_chat" } },
+            { content: "later" },
+        ];
+        expect(store.unsentPrompts()).toEqual(kept);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual(kept);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("repair drops an idle forwarded message when the queued head repeats its words", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-idle-repeat-"));
     const path = join(root, "crow.jsonl");
