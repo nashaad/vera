@@ -49,7 +49,7 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
         window, document: window.document, navigator: window.navigator,
-        HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event,
+        HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
         MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
         requestAnimationFrame: window.requestAnimationFrame.bind(window),
         cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
@@ -115,6 +115,87 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     const clear = async () => { await renderNodes(null); };
     return { store, source, window, container, render, renderNodes, clear, settle, opened, connect, disconnect, calls, listeners };
 }
+
+test("@core queue membership refresh only reaches the affected detail", async () => {
+    const ctx = await setup();
+    const { ArcDesktopProvider } = await import("../../clients/ui/src/pages/arc/ArcDesktop.tsx");
+    const { QueueTaskAction } = await import("../../clients/ui/src/pages/arc/task/QueueTaskAction.tsx");
+    const { notifyQueueChanged } = await import("../../clients/ui/src/pages/arc/queue-events.ts");
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    await ctx.renderNodes(<ArcDesktopProvider><ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <QueueTaskAction taskId={first.id} /><QueueTaskAction taskId={second.id} />
+    </ArcSourcesProvider></ArcDesktopProvider>);
+    await ctx.settle();
+    ctx.calls.length = 0;
+    await act(async () => notifyQueueChanged());
+    await ctx.settle();
+    expect(ctx.calls.filter(call => call.name === "is_queued")).toEqual([]);
+    await act(async () => notifyQueueChanged(first.id));
+    await ctx.settle();
+    expect(ctx.calls.filter(call => call.name === "is_queued").map(call => call.params)).toEqual([{ ref: first.id }]);
+    ctx.calls.length = 0;
+    const add = Array.from(ctx.container.querySelectorAll("button")).find(button => button.textContent === "Add to queue")!;
+    await act(async () => add.click());
+    await ctx.settle();
+    expect(ctx.store.isQueued(first.id)).toBe(true);
+    expect(ctx.calls.filter(call => call.name === "is_queued").map(call => call.params)).toEqual([{ ref: first.id }]);
+});
+
+test("@core an unknown queue write refreshes the affected membership without retrying", async () => {
+    const ctx = await setup();
+    const { ArcDesktopProvider } = await import("../../clients/ui/src/pages/arc/ArcDesktop.tsx");
+    const { QueueTaskAction } = await import("../../clients/ui/src/pages/arc/task/QueueTaskAction.tsx");
+    const { ArcSourceError } = await import("../../clients/ui/src/pages/arc/arc-source.ts");
+    const task = ctx.store.createTask({ title: "Chart" });
+    let writes = 0;
+    ctx.source.enqueueTask = async (ref) => {
+        writes++;
+        ctx.store.enqueueTask(ref);
+        throw new ArcSourceError("transport", "The outcome is unknown. Check the queue.", true);
+    };
+    await ctx.renderNodes(<ArcDesktopProvider><ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <QueueTaskAction taskId={task.id} />
+    </ArcSourcesProvider></ArcDesktopProvider>);
+    await ctx.settle();
+    await act(async () => ctx.container.querySelector<HTMLButtonElement>("button")!.click());
+    await ctx.settle();
+    expect(writes).toBe(1);
+    expect(ctx.container.querySelector("button")?.textContent).toBe("Remove from queue");
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent).toContain("outcome is unknown");
+});
+
+test("@core desktop queue moves and removes tasks through the real store", async () => {
+    const ctx = await setup();
+    const voyage = ctx.store.createProject({ name: "Crow voyage" });
+    const first = ctx.store.createTask({ title: "Chart", project: voyage.key });
+    const personal = ctx.store.createTask({ title: "Compass" });
+    const second = ctx.store.createTask({ title: "Sail", project: voyage.key });
+    for (const task of [first, personal, second]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={id => ctx.opened.push(id)} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    expect(button("Queue").getAttribute("aria-pressed")).toBe("true");
+    expect(ctx.container.querySelector(".arc-work-toolbar nav")).not.toBeNull();
+    const picker = ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Project: All projects"]')!;
+    await act(async () => picker.click());
+    await ctx.settle();
+    await act(async () => button("Crow voyage").click());
+    await ctx.settle();
+    await act(async () => ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Move Sail up"]')!.click());
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, personal.id, first.id]);
+    expect(ctx.container.querySelectorAll(".arc-queue-row")).toHaveLength(2);
+    await act(async () => ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Remove Sail from queue"]')!.click());
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([personal.id, first.id]);
+    await act(async () => ctx.container.querySelector<HTMLButtonElement>(".arc-queue-task")!.click());
+    expect(ctx.opened).toEqual([first.id]);
+});
 
 test("Arc page mounts release their event listeners", async () => {
     const ctx = await setup();

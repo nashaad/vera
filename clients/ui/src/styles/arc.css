@@ -1,3 +1,17 @@
+.arc-queue-content { min-width: 0; padding: calc(var(--vera-space) * 4); }
+.arc-queue-content .arc-create-field { min-width: 0; max-width: min(100%, calc(var(--vera-space) * 70)); }
+.arc-queue-content .arc-create-field > div, .arc-queue-content .arc-picker-trigger { min-width: 0; max-width: 100%; }
+.arc-queue-content .arc-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arc-queue-content .arc-picker-trigger > svg { flex: none; }
+.arc-queue-list { margin: 0; padding: 0; list-style: none; }
+.arc-queue-row { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); border-bottom: thin solid var(--vera-border); }
+.arc-queue-task { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: calc(var(--vera-space) * 2); padding: calc(var(--vera-space) * 2.5); color: var(--vera-text); text-align: start; font: inherit; background: transparent; border: 0; cursor: pointer; }
+.arc-queue-task > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.arc-queue-task > .badge { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arc-queue-task:hover { background: var(--vera-surface-hover); }
+.arc-queue-actions { display: flex; flex: none; gap: var(--vera-space); }
+@container (max-width: 25lh) { .arc-queue-row { flex-wrap: wrap; } .arc-queue-task { flex-basis: 100%; } }
+
 .arc-page-scroll {
     container-type: inline-size;
     height: 100%;

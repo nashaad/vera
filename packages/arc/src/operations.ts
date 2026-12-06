@@ -10,7 +10,7 @@ import type {
     ArcEpicSummary, ArcEvent, BodyVersion, BodyVersionSummary, Comment, CommentInput, CommentListOptions, CursorPageOptions,
     Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef,
     EventListOptions, PageOptions, ProjectGroupBy, ProjectProgress, SavedFilter, SavedFilterInput, Task, TaskGroupBy, TaskGroupPage,
-    RecentTaskSession, TaskInput, TaskListOptions, TaskListOrder, TaskSession, TaskTransition, TodoGroupBy, TodoInput,
+    QueueDirection, QueueListOptions, RecentTaskSession, TaskInput, TaskListOptions, TaskListOrder, TaskSession, TaskTransition, TodoGroupBy, TodoInput,
 } from "./types.ts";
 
 export type ArcOperationErrorCode = ArcStoreErrorCode | "unavailable";
@@ -45,6 +45,11 @@ export interface ArcTaskUpdateOptions {
 }
 export interface ArcOperationParams {
     list_tasks: { options?: TaskListOptions };
+    list_queue: { options?: QueueListOptions };
+    is_queued: { ref: string };
+    enqueue_task: { ref: string };
+    dequeue_task: { ref: string };
+    move_queue_task: { ref: string; direction: QueueDirection; project?: ProjectRef };
     get_task: { ref: string };
     create_task: { input: TaskInput };
     update_task: { ref: string; patch: Partial<TaskInput>; options?: ArcTaskUpdateOptions };
@@ -98,6 +103,11 @@ export interface ArcOperationParams {
 }
 export interface ArcOperationResults {
     list_tasks: Page<ArcTaskSummary>;
+    list_queue: Page<ArcTaskSummary>;
+    is_queued: boolean;
+    enqueue_task: null;
+    dequeue_task: null;
+    move_queue_task: null;
     get_task: Task | null;
     create_task: Task;
     update_task: Task;
@@ -188,6 +198,19 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
         switch (name) {
             case "list_tasks":
                 return store.listTasks((p.options ?? {}) as TaskListOptions);
+            case "list_queue":
+                return store.listQueue((p.options ?? {}) as QueueListOptions);
+            case "is_queued":
+                return store.isQueued(r);
+            case "enqueue_task":
+                store.enqueueTask(r);
+                return null;
+            case "dequeue_task":
+                store.dequeueTask(r);
+                return null;
+            case "move_queue_task":
+                store.moveQueuedTask(r, p.direction as QueueDirection, p.project as ProjectRef | undefined);
+                return null;
             case "list_todos":
                 return store.listTodos((p.options ?? {}) as TaskListOptions);
             case "list_projects":

@@ -8,7 +8,7 @@ import type { ArcExportResult } from "./types.ts";
 export const EXPORT_MARKER = '{"arcExport":';
 
 export const EXPORT_TABLES = [
-    "projects", "epics", "tasks", "task_sessions", "aliases", "task_dependencies", "comments", "body_versions",
+    "projects", "epics", "tasks", "task_queue", "task_sessions", "aliases", "task_dependencies", "comments", "body_versions",
     "saved_filters", "events", "legacy_import_sources", "legacy_import_empty_histories", "counters",
 ] as const;
 

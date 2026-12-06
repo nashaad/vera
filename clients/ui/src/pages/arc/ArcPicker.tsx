@@ -16,6 +16,7 @@ export interface ArcPickerProps {
     value: string;
     display: string;
     label: string;
+    accessibleLabel?: string;
     choices: readonly ArcPickerChoice[];
     onChange: (value: string) => void;
     disabled?: boolean;
@@ -30,7 +31,7 @@ export interface ArcPickerProps {
     onOpenChange?: (open: boolean) => void;
 }
 
-export function ArcPicker({ value, display, label, choices, onChange, disabled, title, selected = value !== "", footer, heading, icon, choiceAction, initiallyOpen, placementKey, onOpenChange }: ArcPickerProps) {
+export function ArcPicker({ value, display, label, accessibleLabel, choices, onChange, disabled, title, selected = value !== "", footer, heading, icon, choiceAction, initiallyOpen, placementKey, onOpenChange }: ArcPickerProps) {
     const desktop = useArcDesktop();
     const [open, setOpen] = useState(initiallyOpen ?? false);
     const valueId = useId();
@@ -88,7 +89,7 @@ export function ArcPicker({ value, display, label, choices, onChange, disabled, 
     return <div ref={root} onBlur={(event) => {
         if (open && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) changeOpen(false);
     }}>
-        <button ref={trigger} type="button" className={desktop ? "ghost-btn arc-picker-trigger" : "filter-pill"} data-selected={selected} aria-label={label} aria-describedby={display === label ? undefined : valueId} aria-haspopup="menu" aria-expanded={open}
+        <button ref={trigger} type="button" className={desktop ? "ghost-btn arc-picker-trigger" : "filter-pill"} data-selected={selected} aria-label={accessibleLabel ?? label} aria-describedby={display === label ? undefined : valueId} aria-haspopup="menu" aria-expanded={open}
             disabled={disabled} title={title} onClick={() => changeOpen(!open)}>{icon}<span id={valueId}>{display}</span>{desktop ? <ChevronDownIcon /> : null}</button>
         {open ? <div ref={menu} tabIndex={-1} className="folder-menu folder-menu-narrow arc-epic-menu" role="menu" aria-label={`${label} choices`}
             data-popover="below-start" style={placed} onKeyDown={onKeyDown}>

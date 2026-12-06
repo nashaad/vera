@@ -16,6 +16,8 @@ import type {
     ProjectListOptions,
     ProjectProgress,
     ProjectRef,
+    QueueDirection,
+    QueueListOptions,
     SavedFilter,
     SavedFilterInput,
     Task,
@@ -56,6 +58,11 @@ export interface ArcSource extends ArcTaskPageSource {
     loadTasks(request: ArcPageRequest<TaskCollectionOptions>): Promise<ArcPage<ArcTaskRow>>;
     loadTodos(request: ArcPageRequest<TaskListOptions>): Promise<ArcPage<ArcTodoRow>>;
     loadReady(request: ArcPageRequest<CursorPageOptions>): Promise<ArcPage<ArcTaskRow>>;
+    loadQueue(request: ArcPageRequest<QueueListOptions>): Promise<ArcPage<ArcTaskRow>>;
+    isQueued(ref: string): Promise<boolean>;
+    enqueueTask(ref: string): Promise<void>;
+    dequeueTask(ref: string): Promise<void>;
+    moveQueuedTask(ref: string, direction: QueueDirection, project?: ProjectRef): Promise<void>;
     loadProjects(request: ArcPageRequest<ProjectListOptions>): Promise<ArcPage<ArcProjectCard>>;
     countTasks(request: ArcPageRequest<ArcTaskCountQuery>): Promise<TaskGroupPage>;
     countTodos(request: ArcPageRequest<ArcTodoCountQuery>): Promise<TaskGroupPage>;
@@ -122,6 +129,16 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
         loadReady: async ({ query, cursor, limit, signal }) => {
             const page = await request("list_ready", { options: { ...query, cursor, limit } }, { signal });
             return mapPage(page, mapArcTaskRow);
+        },
+        loadQueue: async ({ query, cursor, limit, signal }) => {
+            const page = await request("list_queue", { options: { ...query, cursor, limit } }, { signal });
+            return mapPage(page, mapArcTaskRow);
+        },
+        isQueued: (ref) => request("is_queued", { ref }),
+        enqueueTask: async (ref) => { await request("enqueue_task", { ref }, { write: true }); },
+        dequeueTask: async (ref) => { await request("dequeue_task", { ref }, { write: true }); },
+        moveQueuedTask: async (ref, direction, project) => {
+            await request("move_queue_task", { ref, direction, ...(project === undefined ? {} : { project }) }, { write: true });
         },
         loadProjects: async ({ query, cursor, limit, signal }) => {
             const page = await request("list_projects", { options: { ...query, cursor, limit } }, { signal });

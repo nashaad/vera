@@ -7,6 +7,7 @@ import { register as update } from "./update.ts";
 import { register as transition } from "./transition.ts";
 import { register as comment } from "./comment.ts";
 import { register as record_session } from "./record-session.ts";
+import { register as queue } from "./queue.ts";
 
 export type ArcExtensionApi = VeraExtensionApi & {
     arc: {
@@ -24,4 +25,5 @@ export function activate(vera: VeraExtensionApi): void {
     transition(arc);
     comment(arc);
     record_session(arc);
+    queue(arc);
 }

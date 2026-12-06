@@ -122,6 +122,17 @@ test("@core arc bridge rejects malformed arguments and replies", () => {
     expect(parseArcReply("status", { ok: false, code: "invented", message: "bad" }).ok).toBe(false);
 });
 
+test("@core arc bridge validates queue results", () => {
+    for (const name of ["enqueue_task", "dequeue_task", "move_queue_task"] as const) {
+        expect(parseArcReply(name, { ok: true, result: null }).ok).toBe(true);
+        expect(parseArcReply(name, { ok: true, result: {} }).ok).toBe(false);
+    }
+    expect(parseArcReply("is_queued", { ok: true, result: true }).ok).toBe(true);
+    expect(parseArcReply("is_queued", { ok: true, result: null }).ok).toBe(false);
+    expect(parseArcReply("list_queue", { ok: true, result: { items: [], nextCursor: null } }).ok).toBe(true);
+    expect(parseArcReply("list_queue", { ok: true, result: { items: [], nextCursor: 2 } }).ok).toBe(false);
+});
+
 test("arc bridge validates recreation status", () => {
     const status = { state: "ready", account: "crow", place: "mbp", recreatedAt: "2026-01-01T00:00:00.000Z", recreatedThisRun: false };
     expect(parseArcReply("status", { ok: true, result: status }).ok).toBe(true);

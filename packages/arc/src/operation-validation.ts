@@ -109,6 +109,7 @@ const eventListFields = {
 } as const satisfies ListOptionTypes<EventListOptions>;
 export const arcListOptionTypes = {
     list_tasks: taskListFields,
+    list_queue: { ...cursorPageFields, project: "nullableRef" },
     list_todos: taskListFields,
     list_projects: projectListFields,
     list_epics: epicListFields,
@@ -159,6 +160,7 @@ function envelope(value: unknown, keys: string[], required = keys): Record<strin
         delete rules[key];
     }
     if (keys.includes("ref")) rules.ref = "ref";
+    if (keys.includes("project")) rules.project = "ref";
     if (keys.includes("id")) rules.id = "number";
     if (keys.includes("version")) rules.version = "number";
     if (value === null || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
@@ -229,7 +231,7 @@ function validateListOptions(name: keyof typeof arcListOptionTypes, value: unkno
         if (!kinds.includes(options.kind as string)) invalid("Invalid kind");
     }
     if (options.project != null) ref(options.project, true);
-    if (name === "list_epics" && options.project === null) invalid("Invalid project reference");
+    if ((name === "list_epics" || name === "list_queue") && options.project === null) invalid("Invalid project reference");
     if (options.epic != null) ref(options.epic, true);
     if (options.parent != null) ref(options.parent);
     if (options.commentKind !== undefined && !["", "decided", "accepted", "sent_back", "finding", "status"].includes(options.commentKind as string)) {
@@ -265,6 +267,10 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
     if (name === "transition_task") {
         p = envelope(params, ["ref", "transition", "reason"], ["ref", "transition"]);
         if (typeof p.reason === "string") checkFieldCap("comment", p.reason);
+    } else if (name === "move_queue_task") {
+        p = envelope(params, ["ref", "direction", "project"], ["ref", "direction"]);
+        if (p.direction !== "up" && p.direction !== "down") invalid("Invalid queue direction");
+        if (p.project !== undefined) ref(p.project, true);
     } else if (name === "add_dependency" || name === "remove_dependency") {
         p = envelope(params, ["ref", "dependency"]);
         ref(p.dependency);

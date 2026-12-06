@@ -286,6 +286,30 @@ test("@core Arc source keeps failure codes and treats a lost write reply as unkn
         .rejects.toMatchObject({ outcomeUnknown: true, message: expect.stringContaining("Check the todo") });
 });
 
+test("@core Arc queue operations forward filters and surface unknown writes", async () => {
+    const { bridge, calls } = fakeBridge((name) => name === "list_queue"
+        ? ok({ items: [summary], nextCursor: "next" }) : name === "is_queued" ? ok(true) : ok(null));
+    const source = createArcSource(bridge);
+    const page = await source.loadQueue(request({ project: 4 }, "old", 2));
+    expect(page.items[0]?.id).toBe(task.id);
+    expect(page.nextCursor).toBe("next");
+    expect(await source.isQueued(task.id)).toBe(true);
+    await source.enqueueTask(task.id);
+    await source.moveQueuedTask(task.id, "up", 4);
+    await source.dequeueTask(task.id);
+    expect(calls).toEqual([
+        { name: "list_queue", params: { options: { project: 4, cursor: "old", limit: 2 } } },
+        { name: "is_queued", params: { ref: task.id } },
+        { name: "enqueue_task", params: { ref: task.id } },
+        { name: "move_queue_task", params: { ref: task.id, direction: "up", project: 4 } },
+        { name: "dequeue_task", params: { ref: task.id } },
+    ]);
+    const failed = fakeBridge(() => ({ ok: false, code: "transport", message: "Connection lost." }));
+    await expect(createArcSource(failed.bridge).moveQueuedTask(task.id, "up"))
+        .rejects.toMatchObject({ outcomeUnknown: true, message: expect.stringContaining("Check the queue") });
+    expect(failed.calls).toHaveLength(1);
+});
+
 test("@core Arc source cancels before and during a page request", async () => {
     let resolve!: (value: unknown) => void;
     const { bridge, calls } = fakeBridge(() => new Promise((done) => { resolve = done; }));

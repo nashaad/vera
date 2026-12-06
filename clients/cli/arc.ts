@@ -62,6 +62,7 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
         errorOutput.write("vera arc: The Arc store was missing and a new empty store was created.\n");
     });
     let importing = false;
+    let changingQueue = false;
     try {
         const [noun, action, ...rest] = args;
         if (noun === "status") {
@@ -77,6 +78,27 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
                 const recreatedAt = (status as typeof status & { recreatedAt?: string | null }).recreatedAt;
                 const recreated = recreatedAt ? `Store recreated at: ${plainField(recreatedAt)}\n` : "";
                 output.write(`${store}${recreated}`);
+            }
+            return 0;
+        }
+        if (noun === "queue") {
+            if (!action || !["list", "add", "remove", "move"].includes(action)) throw new Error("invalid command");
+            const parsed = parseFlags(rest, action === "list" ? ["limit", "cursor", "project"] : action === "move" ? ["project"] : []);
+            const count = action === "list" ? 0 : action === "move" ? 2 : 1;
+            checkExtraPositionals(parsed, count);
+            if (parsed.positional.length !== count || parsed.positional.some((value) => !value)) throw new Error("invalid command");
+            const direction = parsed.positional[1];
+            if (action === "move" && direction !== "up" && direction !== "down") throw new Error("direction must be up or down");
+            const client = await factory();
+            if (action === "list") print(output, await client.listQueue(parsed.values), parsed.json);
+            else {
+                const ref = parsed.positional[0]!;
+                changingQueue = true;
+                if (action === "add") await client.enqueueTask(ref);
+                else if (action === "remove") await client.dequeueTask(ref);
+                else await client.moveQueuedTask(ref, direction as "up" | "down", parsed.values.project as string | undefined);
+                if (parsed.json) print(output, { task: ref, action, ...(action === "move" ? { direction } : {}) }, true);
+                else output.write(`Queue updated: ${plainField(ref)}.\n`);
             }
             return 0;
         }
@@ -203,8 +225,8 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
         return 0;
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        const unknown = importing && error instanceof Error && (error.name === "ArcTransportError" || error.name === "ArcProtocolError");
-        errorOutput.write(`vera arc: ${arcErrorMessage(unknown ? `import outcome unknown: ${detail}` : detail)}\n`);
+        const unknown = (importing || changingQueue) && error instanceof Error && (error.name === "ArcTransportError" || error.name === "ArcProtocolError");
+        errorOutput.write(`vera arc: ${arcErrorMessage(unknown ? `${importing ? "import" : "queue change"} outcome unknown: ${detail}` : detail)}\n`);
         return 1;
     }
 }

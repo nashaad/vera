@@ -1,7 +1,7 @@
 import { isComment, isEpic, isEpicProgress, isEvent, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
 import type {
     ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
-    CursorPageOptions, Task, TaskInput, TaskListOptions, TodoInput,
+    CursorPageOptions, QueueDirection, QueueListOptions, Task, TaskInput, TaskListOptions, TodoInput,
 } from "../../packages/arc/src/types.ts";
 import type {
     ArcOperationErrorCode, ArcOperationName, ArcOperationParams, ArcTaskUpdateOptions,
@@ -42,6 +42,11 @@ export interface ArcHostClient {
     status(options?: ArcRequestOptions): Promise<ArcStatus>;
     listTasks(options?: TaskListOptions): Promise<Page<ArcTaskSummary>>;
     listReady(options?: CursorPageOptions): Promise<Page<ArcTaskSummary>>;
+    listQueue(options?: QueueListOptions): Promise<Page<ArcTaskSummary>>;
+    isQueued(ref: string): Promise<boolean>;
+    enqueueTask(ref: string): Promise<void>;
+    dequeueTask(ref: string): Promise<void>;
+    moveQueuedTask(ref: string, direction: QueueDirection, project?: ProjectRef): Promise<void>;
     getTask(ref: string): Promise<Task | null>;
     createTask(input: TaskInput): Promise<Task>;
     updateTask(ref: string, patch: Partial<TaskInput>, options?: ArcTaskUpdateOptions): Promise<Task>;
@@ -165,6 +170,11 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         status: (requestOptions) => request("status", {}, requestOptions),
         listTasks: (options = {}) => request("list_tasks", { options }),
         listReady: (options = {}) => request("list_ready", { options }),
+        listQueue: (options = {}) => request("list_queue", { options }),
+        isQueued: (ref) => request("is_queued", { ref }),
+        enqueueTask: async (ref) => { await request("enqueue_task", { ref }); },
+        dequeueTask: async (ref) => { await request("dequeue_task", { ref }); },
+        moveQueuedTask: async (ref, direction, project) => { await request("move_queue_task", { ref, direction, ...(project === undefined ? {} : { project }) }); },
         getTask: (ref) => request("get_task", { ref }),
         createTask: (input) => request("create_task", { input }),
         updateTask: (ref, patch, options) => request("update_task", { ref, patch, ...(options === undefined ? {} : { options }) }),
@@ -322,6 +332,11 @@ function pageOf(valid: (value: unknown) => boolean): Validator<unknown> {
 
 const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     list_tasks: isTaskPage,
+    list_queue: isTaskPage,
+    is_queued: (value) => typeof value === "boolean",
+    enqueue_task: isNull,
+    dequeue_task: isNull,
+    move_queue_task: isNull,
     list_ready: isTaskPage,
     get_task: nullable(isTask),
     create_task: isTask,
