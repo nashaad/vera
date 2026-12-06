@@ -92,6 +92,10 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         const sessionId = sessionIdField(inputOf(payload), "session_id");
         return store.forSession(sessionId) as unknown as JsonValue;
     });
+    register("for-project", (payload) => {
+        const projectId = projectIdField(inputOf(payload), "project_id");
+        return store.forProject(projectId) as unknown as JsonValue;
+    });
     return {
         handle(name, payload) {
             return handlers.get(name)!(payload);

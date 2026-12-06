@@ -12,12 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { COORDINATOR_AGENT, THREAD_AGENT } from "../../../extensions/projects/agents.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
 import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
 import type {
     ProjectRecord,
     ProjectSession,
+    ProjectPlanResult,
     ProjectSummary,
     SessionPlan,
     Values,
@@ -116,6 +118,43 @@ test("@core projects: create makes the record, folder and plan", () => {
         values: {},
     });
     expect(request<{ project: null }>(h, "for-session", { session_id: "missing-session" })).toEqual({ project: null });
+});
+
+test("@core projects: for-project returns the project plan, and no project for an unknown id", () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    expect(request<ProjectPlanResult>(h, "for-project", { project_id: id })).toEqual({
+        project: {
+            id,
+            title: "Crow chart",
+            folder: join(h.root, id),
+            plan_path: join(h.root, id, "plan.md"),
+        },
+    });
+    expect(request<ProjectPlanResult>(h, "for-project", { project_id: "proj_00000000000000000000000000" }))
+        .toEqual({ project: null });
+});
+
+test("@core projects: the coordinator has twelve project and artifact tools and the thread has no list", () => {
+    expect(COORDINATOR_AGENT.name).toBe("coordinator");
+    expect(COORDINATOR_AGENT.tools).toEqual([
+        "start_thread",
+        "message_thread",
+        "read_thread",
+        "thread_status",
+        "close_thread",
+        "read",
+        "list",
+        "grep",
+        "artifact_write",
+        "artifact_edit",
+        "artifact_read",
+        "artifact_comments",
+    ]);
+    expect(COORDINATOR_AGENT.skills).toEqual([]);
+    expect(THREAD_AGENT.name).toBe("thread");
+    expect(THREAD_AGENT.tools).toBeUndefined();
+    expect(THREAD_AGENT.skills).toBeUndefined();
 });
 
 test("@core projects: update changes only given fields and does not bump an unchanged record", () => {

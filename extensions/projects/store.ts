@@ -31,6 +31,7 @@ import type {
     ListProjectsResult,
     ProjectRecord,
     ProjectSession,
+    ProjectPlanResult,
     ProjectSummary,
     SessionPlan,
     SessionRole,
@@ -288,6 +289,22 @@ export class ProjectStore {
         }
         this.writeRecord(next);
         return { values, updated_at: at };
+    }
+
+    forProject(projectId: string): ProjectPlanResult {
+        const id = requireProjectId(projectId);
+        this.refresh();
+        const project = this.projects.get(id);
+        if (project === undefined) return { project: null };
+        const folder = this.projectFolder(id);
+        return {
+            project: {
+                id,
+                title: project.summary.title,
+                folder,
+                plan_path: join(folder, "plan.md"),
+            },
+        };
     }
 
     forSession(sessionId: string): SessionPlan {

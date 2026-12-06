@@ -3,6 +3,6 @@
     "version": "0.1.0",
     "sdk": "1",
     "entrypoint": "extension.ts",
-    "capabilities": ["requests.handle"],
+    "capabilities": ["requests.handle", "agents.register"],
     "open_requests": []
 }

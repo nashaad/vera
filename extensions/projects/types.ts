@@ -68,3 +68,14 @@ export interface SessionPlan {
         readonly plan_path: string;
     } | null;
 }
+
+export interface ProjectPlan {
+    readonly id: string;
+    readonly title: string;
+    readonly folder: string;
+    readonly plan_path: string;
+}
+
+export interface ProjectPlanResult {
+    readonly project: ProjectPlan | null;
+}
