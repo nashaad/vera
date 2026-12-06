@@ -150,6 +150,21 @@ export interface HistoryMessage {
     readonly usage?: readonly UsageRow[];
 }
 
+export interface SessionOverviewMessage {
+    readonly type: "session_overview";
+    readonly requestId: string;
+    readonly sources: readonly SentImage[];
+    readonly sourceTotal: number;
+    readonly editedPaths: readonly string[];
+    readonly editedPathTotal: number;
+}
+
+export interface SessionOverviewFailedMessage {
+    readonly type: "session_overview_failed";
+    readonly requestId: string;
+    readonly reason: string;
+}
+
 export interface HistoryPageMessage {
     readonly type: "history_page";
     readonly requestId: string;
@@ -373,6 +388,8 @@ export type SessionMessage =
     | AttachedMessage
     | AttachFailedMessage
     | HistoryMessage
+    | SessionOverviewMessage
+    | SessionOverviewFailedMessage
     | HistoryPageMessage
     | HistoryPageFailedMessage
     | SessionTitleMessage
@@ -399,6 +416,11 @@ type Fields = Record<string, unknown>;
 
 const OTHER: OtherEntry = { kind: "other" };
 
+// Mirrors OVERVIEW_EDIT_LIMIT_MAX in src/host/protocol.ts.
+const SESSION_OVERVIEW_EDITS_MAX = 1_000;
+// Mirrors OVERVIEW_SOURCE_LIMIT_MAX in src/host/protocol.ts.
+const SESSION_OVERVIEW_SOURCES_MAX = 1_000;
+
 // The host's own check for a build id (isBuildIdText in src/host/protocol.ts), which this bundle cannot import.
 const BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 
@@ -418,6 +440,22 @@ export function hostRestartingBuild(text: string): string | undefined {
 
 export function historyPageRequest(requestId: string, before: string): string {
     return `${JSON.stringify({ type: "history_page", request_id: requestId, before })}\n`;
+}
+
+export interface OverviewRequest {
+    readonly sourceOffset: number;
+    readonly sourceLimit: number;
+    readonly editLimit: number;
+}
+
+export function sessionOverviewRequest(requestId: string, request: OverviewRequest): string {
+    return `${JSON.stringify({
+        type: "session_overview",
+        request_id: requestId,
+        source_offset: request.sourceOffset,
+        source_limit: request.sourceLimit,
+        edit_limit: request.editLimit,
+    })}\n`;
 }
 
 export function promptCommand(content: string, requestId: string, attachmentIds: readonly string[] = []): string {
@@ -464,6 +502,10 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             return parseAttachFailed(value);
         case "history":
             return parseHistory(value);
+        case "session_overview":
+            return parseSessionOverview(value);
+        case "session_overview_failed":
+            return parseSessionOverviewFailed(value);
         case "history_page":
             return parseHistoryPage(value);
         case "history_page_failed":
@@ -591,6 +633,34 @@ function parseHistory(value: Fields): HistoryMessage | undefined {
         ...(context === undefined ? {} : { context }),
         ...(usage === undefined ? {} : { usage }),
     };
+}
+
+function parseSessionOverview(value: Fields): SessionOverviewMessage | undefined {
+    const requestId = str(value.request_id);
+    const sources = sentImagesOf(value.sources, SESSION_OVERVIEW_SOURCES_MAX) ?? [];
+    const sourceTotal = countOf(value.source_total);
+    const editedPaths = stringArrayOf(value.edited_paths)?.slice(0, SESSION_OVERVIEW_EDITS_MAX) ?? [];
+    const editedPathTotal = countOf(value.edited_path_total);
+    if (requestId === undefined || sourceTotal === undefined || editedPathTotal === undefined) return undefined;
+    return {
+        type: "session_overview",
+        requestId,
+        sources,
+        sourceTotal,
+        editedPaths,
+        editedPathTotal,
+    };
+}
+
+function parseSessionOverviewFailed(value: Fields): SessionOverviewFailedMessage | undefined {
+    const requestId = str(value.request_id);
+    const reason = str(value.reason);
+    if (requestId === undefined || reason === undefined) return undefined;
+    return { type: "session_overview_failed", requestId, reason };
+}
+
+function countOf(value: unknown): number | undefined {
+    return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : undefined;
 }
 
 function parseHistoryPage(value: Fields): HistoryPageMessage | undefined {
@@ -767,14 +837,14 @@ function refused(requestId: string | undefined, content: string | undefined, rea
     };
 }
 
-function sentImagesOf(value: unknown): SentImage[] | undefined {
+function sentImagesOf(value: unknown, limit = 8): SentImage[] | undefined {
     if (!Array.isArray(value)) return undefined;
     const images: SentImage[] = [];
     for (const item of value) {
         if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0) continue;
         const name = str(item.name);
         images.push({ id: item.id, ...(name === undefined ? {} : { name }) });
-        if (images.length === 8) break;
+        if (images.length === limit) break;
     }
     return images.length === 0 ? undefined : images;
 }

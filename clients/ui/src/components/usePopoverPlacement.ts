@@ -37,7 +37,14 @@ export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement |
         };
         place();
         window.addEventListener("resize", place);
-        return () => window.removeEventListener("resize", place);
+        // Sections load or expand after opening; keep the popover inside its bound as its size changes.
+        const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+        const popover = root.current?.querySelector<HTMLElement>(":scope > [data-popover]");
+        if (popover !== null && popover !== undefined) observer?.observe(popover);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", place);
+        };
     }, [open, root, contentVersion]);
     return style;
 }

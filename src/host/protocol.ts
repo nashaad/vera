@@ -1,5 +1,6 @@
 import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./client-tool-wire.ts";
 import type { RegisteredToolDefinition } from "../tools/types.ts";
+import { parseContextReportRequest, type ContextReportRequest, type ContextReportResponse } from "./context-report.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
@@ -10,6 +11,7 @@ import { isAbsolute } from "node:path";
 
 import {
     parseClientCommand,
+    type AttachmentRef,
     type ClientCommand,
     type HistoryPageInfo,
     type TranscriptEntry,
@@ -691,6 +693,33 @@ export interface RunExtensionCommandRequest {
     readonly arguments_text: string;
 }
 
+export const OVERVIEW_SOURCE_LIMIT_MAX = 1_000;
+export const OVERVIEW_EDIT_LIMIT_MAX = 1_000;
+export const OVERVIEW_RESPONSE_MAX_BYTES = 1_024 * 1_024;
+
+export interface SessionOverviewRequest {
+    readonly type: "session_overview";
+    readonly request_id: string;
+    readonly source_offset: number;
+    readonly source_limit: number;
+    readonly edit_limit: number;
+}
+
+export interface SessionOverviewResponse {
+    readonly type: "session_overview";
+    readonly request_id: string;
+    readonly sources: readonly AttachmentRef[];
+    readonly source_total: number;
+    readonly edited_paths: readonly string[];
+    readonly edited_path_total: number;
+}
+
+export interface SessionOverviewFailedResponse {
+    readonly type: "session_overview_failed";
+    readonly request_id: string;
+    readonly reason: "busy" | "unavailable";
+}
+
 export interface HistoryPageRequest {
     readonly type: "history_page";
     readonly request_id: string;
@@ -1192,6 +1221,7 @@ export interface ProviderSetEnabledRequest { readonly type: "provider_set_enable
 
 export type HostRequest =
     | ArcRequest
+    | ContextReportRequest
     | MessageSessionsRequest
     | ProviderListRequest
     | ProviderSaveRequest
@@ -1251,10 +1281,12 @@ export type AttachedClientMessage =
     | ListExtensionCommandsRequest
     | RunExtensionCommandRequest
     | ReadBackgroundCommandCountRequest
+    | SessionOverviewRequest
     | HistoryPageRequest;
 export type HostResponse =
     | ArcResult
     | ArcFailed
+    | ContextReportResponse
     | MessageSessionsResultResponse
     | ProviderListResult
     | ProviderSaveResult
@@ -1327,6 +1359,8 @@ export type HostResponse =
     | AttachmentReleaseRejectedResponse
     | HistoryPageResponse
     | HistoryPageFailedResponse
+    | SessionOverviewResponse
+    | SessionOverviewFailedResponse
     | BackgroundCommandCountResponse
     | ExtensionCommandHostResponse
     | AnnexUrlResponse
@@ -1425,6 +1459,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     if (value && typeof value.type === "string" && value.type.startsWith("arc_")) {
         return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
     }
+    if (value?.type === "get_context_report") return parseContextReportRequest(value);
     if (value?.type === "message_sessions") {
         if (Object.keys(value).some((key) => !["type", "request_id", "session_ids", "text", "origin"].includes(key))
             || !validProviderRequestId(value.request_id)
@@ -2182,6 +2217,21 @@ export function parseAttachedClientMessage(
         };
     }
     if (
+        value?.type === "session_overview"
+        && isRequestId(value.request_id)
+        && isOverviewCount(value.source_offset, 0, Number.MAX_SAFE_INTEGER)
+        && isOverviewCount(value.source_limit, 1, OVERVIEW_SOURCE_LIMIT_MAX)
+        && isOverviewCount(value.edit_limit, 0, OVERVIEW_EDIT_LIMIT_MAX)
+    ) {
+        return {
+            type: "session_overview",
+            request_id: value.request_id,
+            source_offset: value.source_offset,
+            source_limit: value.source_limit,
+            edit_limit: value.edit_limit,
+        };
+    }
+    if (
         value?.type === "history_page"
         && isRequestId(value.request_id)
         && typeof value.before === "string"
@@ -2194,6 +2244,10 @@ export function parseAttachedClientMessage(
         };
     }
     return parseClientCommand(value);
+}
+
+function isOverviewCount(value: unknown, minimum: number, maximum: number): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
 export function encodeHostResponse(response: HostResponse): string {

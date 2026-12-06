@@ -19,6 +19,8 @@ export interface ActiveSession {
     readonly send: (line: string) => void;
     // Starts the session again after its watch ended; see `canStart`.
     readonly start: () => void;
+    // True while the mounted composer can take files; absent means the session cannot attach.
+    readonly attachEnabled?: boolean;
 }
 
 export interface RightSessionPlacement {

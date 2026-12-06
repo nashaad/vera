@@ -214,6 +214,14 @@ export async function runAttachedStdioBridge(
                     await forwardExtensionRun(message);
                     continue;
                 }
+                if (message.type === "session_overview") {
+                    writeJson(output, {
+                        type: "stdio_rejected",
+                        line: lineNumber,
+                        reason: "session overview is unavailable over stdio",
+                    });
+                    continue;
+                }
                 if (message.type === "history_page") {
                     void forwardHistoryPage(message.request_id, message.before);
                     continue;

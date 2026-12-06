@@ -1,11 +1,12 @@
 import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
-import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
+import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
+import { contextReport } from "./context-report.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
-import type { ExtensionLoadFailure, ModelOperationRequest } from "./protocol.ts";
+import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
 import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -141,6 +142,7 @@ import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
 const MAX_PENDING_EXTENSION_REQUESTS = 16;
 const MAX_PENDING_HISTORY_PAGES = 1;
+const MAX_PENDING_OVERVIEW_REQUESTS = 2;
 const MAX_PENDING_BACKGROUND_COMMAND_COUNTS = 4;
 // Idle time, not elapsed time: a frame carrying a large transcript or an attachment streams for longer than this and must not be mistaken for a stalled client.
 const REQUEST_TIMEOUT_MS = 1_000;
@@ -200,7 +202,7 @@ export interface RestartRecordsPort {
     dismiss(sessionId: string | null): number | Promise<number>;
 }
 
-type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" }>;
+type ForwardableHostRequest = Extract<HostRequest, { readonly type: "attach" | "branch_agent" | "get_context_report" }>;
 
 function isHostOnlyRequest(request: HostRequest): boolean {
     if (isArcRequest(request)) return true;
@@ -304,6 +306,7 @@ export interface StartHostServerOptions {
     readonly findAgent?: (
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>;
+    readonly findResidentAgent?: (agentId: string) => ResidentAgent | undefined;
     readonly readAgentTree?: (rootAgentId: string) => readonly string[];
     /** The attached agent's own live background command count, undefined when the host has no entry for it. */
     readonly readBackgroundCommandCount?: (agentId: string) => number | undefined;
@@ -654,6 +657,7 @@ async function startListener(
             socketPath,
             capabilities,
             options.findAgent ?? (() => undefined),
+            options.findResidentAgent ?? (() => undefined),
             options.locateAgent,
             options.readyLocation,
             options.readWorkersReady,
@@ -963,6 +967,7 @@ function receiveConnection(
     findAgent: (
         agentId: string,
     ) => ResidentAgent | undefined | Promise<ResidentAgent | undefined>,
+    findResidentAgent: NonNullable<StartHostServerOptions["findResidentAgent"]>,
     locateAgent: StartHostServerOptions["locateAgent"],
     readyLocation: StartHostServerOptions["readyLocation"],
     readWorkersReady: StartHostServerOptions["readWorkersReady"],
@@ -1127,6 +1132,7 @@ function receiveConnection(
     let forwardBlocked = false;
     let attachedAgent: ResidentAgent | undefined;
     let pendingHistoryPages = 0;
+    let pendingOverviewRequests = 0;
     const lines = new LineBuffer({ maxLineBytes: limits.maxRequestBytes });
     let finished = false;
     let initialRequestPending = false;
@@ -1277,6 +1283,63 @@ function receiveConnection(
                 request_id: requestId,
                 reason: result.kind,
             }).catch(() => undefined);
+    }
+
+    async function sendSessionOverview(
+        requestId: string,
+        request: {
+            readonly sourceOffset: number;
+            readonly sourceLimit: number;
+            readonly editLimit: number;
+        },
+    ): Promise<void> {
+        const overviewAgent = attachedAgent;
+        if (overviewAgent === undefined) {
+            await send({
+                type: "session_overview_failed",
+                request_id: requestId,
+                reason: "unavailable",
+            }).catch(() => undefined);
+            return;
+        }
+        let result: Awaited<ReturnType<ResidentAgent["sessionOverview"]>>;
+        try {
+            result = await overviewAgent.sessionOverview(request);
+        } catch {
+            result = undefined;
+        }
+        if (result === undefined) {
+            await send({
+                type: "session_overview_failed",
+                request_id: requestId,
+                reason: "unavailable",
+            }).catch(() => undefined);
+            return;
+        }
+        // Counts alone let a page of long edited paths outgrow the frame ceiling.
+        const sources: Array<(typeof result.sources)[number]> = [];
+        const editedPaths: string[] = [];
+        let bytes = 240;
+        for (const source of result.sources) {
+            const size = Buffer.byteLength(JSON.stringify(source)) + 1;
+            if (bytes + size > OVERVIEW_RESPONSE_MAX_BYTES) break;
+            sources.push(source);
+            bytes += size;
+        }
+        for (const path of result.editedPaths) {
+            const size = Buffer.byteLength(JSON.stringify(path)) + 1;
+            if (bytes + size > OVERVIEW_RESPONSE_MAX_BYTES) break;
+            editedPaths.push(path);
+            bytes += size;
+        }
+        await send({
+            type: "session_overview",
+            request_id: requestId,
+            sources,
+            source_total: result.sourceTotal,
+            edited_paths: editedPaths,
+            edited_path_total: result.editedPathTotal,
+        }).catch(() => undefined);
     }
 
     function receiveLine(line: string): void {
@@ -1590,6 +1653,33 @@ function receiveConnection(
                 extensionRequests.delete(controller);
                 extensionRequestIds.delete(message.request_id);
                 operationClosed();
+            });
+            return;
+        }
+        if (message.type === "session_overview") {
+            if (!attachedCapabilities.includes(HOST_CAPABILITY_AGENT_OVERVIEW)) {
+                void send({
+                    type: "session_overview_failed",
+                    request_id: message.request_id,
+                    reason: "unavailable",
+                });
+                return;
+            }
+            if (pendingOverviewRequests >= MAX_PENDING_OVERVIEW_REQUESTS) {
+                void send({
+                    type: "session_overview_failed",
+                    request_id: message.request_id,
+                    reason: "busy",
+                });
+                return;
+            }
+            pendingOverviewRequests += 1;
+            void sendSessionOverview(message.request_id, {
+                sourceOffset: message.source_offset,
+                sourceLimit: message.source_limit,
+                editLimit: message.edit_limit,
+            }).finally(() => {
+                pendingOverviewRequests -= 1;
             });
             return;
         }
@@ -2718,6 +2808,30 @@ function receiveConnection(
                     reason: "failed",
                 }),
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "get_context_report") {
+            clearDeadline();
+            try {
+                if (routeRequest !== undefined && !isShutdownFenced()) {
+                    const destination = await routeRequest(request);
+                    if (isShutdownFenced()) {
+                        socket.destroy();
+                        return;
+                    }
+                    if (destination !== undefined) {
+                        forwarded = await forwardSessionConnection(socket, destination, line, identity.role !== "worker");
+                        return;
+                    }
+                }
+                const agent = findResidentAgent(request.agent_id);
+                finished = true;
+                await send(await contextReport(request, agent?.closed ? undefined : agent?.contextReportSource));
+                socket.end();
+            } catch {
+                finished = true;
+                await send({ type: "context_report_failed", reason: "unavailable" }).then(() => socket.end(), () => socket.destroy());
+            }
             return;
         }
         if (request?.type !== "attach") {

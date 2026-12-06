@@ -221,10 +221,11 @@ export function findContainer(layout: ResolvedLayout, containerId: string): Reso
 }
 
 // Whether another tab can open without exceeding its kind's shared limit or the destination pane's limit.
-export function canOpenTab(layout: ResolvedLayout, containerId: string, area: ContentAreaId = "rightPane"): boolean {
+// Callers that unhide the container first pass allowHidden, since `shown` is still false in the current layout.
+export function canOpenTab(layout: ResolvedLayout, containerId: string, area: ContentAreaId = "rightPane", options: { readonly allowHidden?: boolean } = {}): boolean {
     const container = findContainer(layout, containerId);
     if (area === "rightPane" && containerId === SETTINGS_PANE_KIND) return false;
-    if (container === undefined || !container.shown || container.location !== "rightPane") return false;
+    if (container === undefined || (!options.allowHidden && !container.shown) || container.location !== "rightPane") return false;
     if (containerId !== CORE_CONTAINERS.chat && layout.paneTotals[area] >= MAX_TABS) return false;
     return container.maxTabs === undefined || container.tabCount < container.maxTabs;
 }

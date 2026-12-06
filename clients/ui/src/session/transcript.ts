@@ -222,6 +222,30 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                 ...(message.usage === undefined ? {} : { usage: message.usage }),
             };
         }
+        case "session_overview":
+            return {
+                ...state,
+                overview: {
+                    requestId: message.requestId,
+                    sources: message.sources,
+                    sourceTotal: message.sourceTotal,
+                    editedPaths: message.editedPaths,
+                    editedPathTotal: message.editedPathTotal,
+                    failed: false,
+                },
+            };
+        case "session_overview_failed":
+            return {
+                ...state,
+                overview: {
+                    requestId: message.requestId,
+                    sources: [],
+                    sourceTotal: 0,
+                    editedPaths: [],
+                    editedPathTotal: 0,
+                    failed: true,
+                },
+            };
         case "history_page":
             return prependPage(state, entriesToBlocks(message.entries, `p${state.olderBefore ?? ""}:`), message.page);
         case "history_page_failed":

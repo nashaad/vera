@@ -14,7 +14,8 @@ import {
     latestChecklist,
     MAX_CHANGED_FILES,
 } from "../../clients/ui/src/session/changes.ts";
-import { contextSegments } from "../../clients/ui/src/session/ContextPill.tsx";
+import { contextSegments, contextSummarySegments } from "../../clients/ui/src/session/ContextPill.tsx";
+import { contextBreakdown, contextRows } from "../../clients/ui/src/views/context-data.ts";
 import { conversationText } from "../../clients/ui/src/session/conversationText.ts";
 import { offerDraft, takeDraft } from "../../clients/ui/src/session/drafts.ts";
 import type { Block, ContextState, Presentation, ToolsBlock } from "../../clients/ui/src/session/model.ts";
@@ -111,28 +112,37 @@ describe("context segments", () => {
         components: [
             { kind: "prompt_contribution", id: "p1", source: "core", displayName: "System prompt", estimatedTokens: 200 },
             { kind: "prompt_contribution", id: "p2", source: "core", displayName: "System prompt", estimatedTokens: 100 },
-            { kind: "prompt_contribution", id: "p3", source: "skill", displayName: "Skills", estimatedTokens: 50 },
-            { kind: "tool_schema", id: "t1", source: "core", displayName: "read", estimatedTokens: 150 },
+            { kind: "prompt_contribution", id: "host.skills", source: "skill", displayName: "Skills", estimatedTokens: 50 },
+            { kind: "tool_schema", id: "t1", owner: "core", source: "core", displayName: "read", estimatedTokens: 150 },
             { kind: "message", id: "m1", source: "user", displayName: "You", estimatedTokens: 300 },
         ],
         ...overrides,
     });
 
-    test("@core prompts group by name, and the measured rest shows as Other before free space", () => {
+    test("@core context categories and the measured rest precede free space", () => {
         const segments = contextSegments(context({ capacity: 4000 }));
         expect(segments.map((segment) => [segment.label, segment.tokens])).toEqual([
-            ["System prompt", 300],
             ["Skills", 50],
-            ["Tool definitions", 150],
-            ["Conversation", 300],
+            ["System tools", 150],
+            ["Messages", 300],
+            ["System prompt", 300],
             ["Other", 200],
             ["Free space", 3000],
         ]);
     });
 
+    test("summary and watch fallback use the same rows as the view", () => {
+        const state = context({ capacity: 4000, triggerTokens: 3000 });
+        const categories = contextBreakdown(state).categories.map(({ label, tokens, items }) => ({ label, tokens, count: items.length }));
+        const sharedRows = (rows: ReturnType<typeof contextRows>) => rows.map(({ label, tokens, tone }) => ({ label, tokens, tone }));
+        expect(sharedRows(contextSegments(state))).toEqual(sharedRows(contextRows(contextBreakdown(state))));
+        expect(sharedRows(contextSummarySegments(state, categories))).toEqual(sharedRows(contextRows(contextBreakdown(state, categories))));
+        expect(sharedRows(contextSummarySegments(state, categories))).toEqual(sharedRows(contextSegments(state)));
+    });
+
     test("without a capacity there is no free space, and no Other when the parts cover the total", () => {
         const segments = contextSegments(context({ tokens: 800 }));
-        expect(segments.map((segment) => segment.label)).toEqual(["System prompt", "Skills", "Tool definitions", "Conversation"]);
+        expect(segments.map((segment) => segment.label)).toEqual(["Skills", "System tools", "Messages", "System prompt"]);
     });
 });
 

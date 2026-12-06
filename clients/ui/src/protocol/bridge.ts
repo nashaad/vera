@@ -13,6 +13,7 @@ import type {
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
+import type { ContextReportRequest, ContextReportResult } from "./context-report.ts";
 import type { PluginInstallPreview, PluginInstallResult as InstalledPluginResult } from "./plugin-install.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "./assignments.ts";
 import type { IncludedExtensionsResult } from "./included-extensions.ts";
@@ -435,6 +436,7 @@ export interface DesktopBridge {
     // With notesOffer true the session may offer to keep notes; the host fixes that when it creates the session.
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
     messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
+    contextReport(agentId: string, request: ContextReportRequest): Promise<ContextReportResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
     readModelSettings(workspace?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;

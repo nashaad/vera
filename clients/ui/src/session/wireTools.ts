@@ -96,6 +96,7 @@ function componentOf(value: unknown): ContextComponent | undefined {
     return {
         kind,
         id,
+        ...optional("owner", str(value.owner)),
         source: str(value.source) ?? "",
         displayName: str(value.displayName) ?? id,
         estimatedTokens: tokens,

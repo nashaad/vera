@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 
 import {
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_OVERVIEW,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
@@ -177,6 +178,7 @@ export class SessionPipe {
 export function attachLine(agentId: string, hidesReasoning: boolean, pane: SessionPane = "main"): string {
     const capabilities = [
         HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+        HOST_CAPABILITY_AGENT_OVERVIEW,
         HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
         HOST_CAPABILITY_SESSION_TITLE,
         HOST_CAPABILITY_STOP_WAIT,

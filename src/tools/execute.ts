@@ -23,6 +23,7 @@ import type {
     ToolExecutionResult,
     ToolOutput,
 } from "./types.ts";
+import { toolOpenToAgent } from "./agent-scope.ts";
 import { asyncSubagentTool } from "./async-subagent.ts";
 import { messageSubagentTool } from "./message-subagent.ts";
 import { closeSubagentTool } from "./close-subagent.ts";
@@ -163,11 +164,6 @@ export function toolDefinitionsForCapabilities(
             && toolOpenToAgent(tool, agentName)
         )
         .map((tool) => tool.definition);
-}
-
-function toolOpenToAgent(tool: RegisteredTool, agentName: string | undefined): boolean {
-    return tool.agents === undefined
-        || (agentName !== undefined && tool.agents.includes(agentName));
 }
 
 export function toolMayRunInParallel(
