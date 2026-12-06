@@ -146,7 +146,9 @@ test("projects: the record stays fast at ten times expected size", async () => {
         timings.warm_list_sessions = measure(RUNS, () => {
             const page = request<ListProjectsResult>(runtime, "list", { sessions: true });
             expect(page.projects).toHaveLength(50);
-            expect(page.projects[0]?.sessions).toHaveLength(SESSIONS);
+            expect(page.projects[0]?.id).toBe(capId);
+            expect(page.projects[0]?.sessions).toHaveLength(100);
+            expect(page.projects.slice(1).every((project) => project.sessions?.length === SESSIONS)).toBe(true);
         });
         timings.filter_none = measure(RUNS, () => {
             expect(request<ListProjectsResult>(runtime, "list", { query: "zzz-no-such-project" }).total).toBe(0);
