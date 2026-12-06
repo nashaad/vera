@@ -40,6 +40,8 @@ export interface ModelEntry {
     readonly defaultLevel?: string;
     // False for a shortlisted model its provider no longer offers.
     readonly available: boolean;
+    // The provider publishes a faster service tier for this model.
+    readonly fast?: boolean;
 }
 
 export interface ModelChoice {
@@ -220,6 +222,7 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
         levels: levels(raw.levels),
         ...(defaultLevel === undefined ? {} : { defaultLevel }),
         available: pooled ? raw.available !== false : true,
+        ...(raw.fast === true ? { fast: true } : {}),
     };
 }
 

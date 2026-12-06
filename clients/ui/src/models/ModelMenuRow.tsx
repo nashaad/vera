@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { CheckIcon, PinIcon } from "../components/Icons.tsx";
+import { CheckIcon, StarIcon } from "../components/Icons.tsx";
 import type { ModelEntry } from "./settings.ts";
 
 export const UNAVAILABLE = "Its provider no longer offers this model";
@@ -40,12 +40,12 @@ export function ModelMenuRow({ entry, sub, title, current, focused, hint, onPick
                     <span className="model-item-name">{entry.shortLabel ?? entry.label}</span>
                     {sub === "" ? null : <span className="model-item-sub">{sub}</span>}
                 </span>
-                {current ? <CheckIcon className="menu-check model-check" /> : null}
-                {!current && hint !== undefined ? <span className="model-hint">{hint}</span> : null}
+                {current ? <span className="model-check-slot"><CheckIcon className="menu-check model-check" /></span> : <span className="model-check-slot" />}
+                <span className="model-hint">{hint ?? ""}</span>
             </button>
             {onPin === undefined ? null : (
-                <button type="button" className="model-pin" title="Add to favorites" aria-label="Add to favorites" onClick={onPin}>
-                    <PinIcon className="model-pin-icon" />
+                <button type="button" className="model-star" title="Add to favorites" aria-label={`Add ${entry.shortLabel ?? entry.label} to favorites`} onClick={onPin}>
+                    <StarIcon className="model-star-icon" />
                 </button>
             )}
         </div>

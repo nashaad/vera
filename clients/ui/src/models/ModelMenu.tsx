@@ -1,31 +1,50 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
-import { catalogRefreshNotice } from "../../../shared/catalog-freshness.ts";
+import { ChevronRightIcon, RefreshIcon } from "../components/Icons.tsx";
 import type { ProviderStatus } from "../protocol/bridge.ts";
-import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
-
-import { ChevronRightIcon } from "../components/Icons.tsx";
 import { useDiscover } from "../pagepane/useDiscover.ts";
-import { allModels, NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
+import { NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
+import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
 import type { ModelControls } from "./controls.ts";
-import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, type MenuModelRow } from "./menuRows.ts";
+import {
+    allFavoritesUnavailable,
+    buildMenuRows,
+    moveFocus,
+    numberKeySlot,
+    pickOrder,
+    providerLabel,
+    PROVIDER_ROW_LIMIT,
+    RECENT_LIMIT,
+    rowTitle,
+    type MenuModelRow,
+    type ModelMenuTab,
+} from "./menuRows.ts";
 import { ModelMenuRow } from "./ModelMenuRow.tsx";
-import { useWindowedSpans } from "./useWindowedRows.ts";
+import { ProviderLogo } from "./provider-icons.tsx";
 import type { RecentModelLoader } from "./recent.ts";
 import type { ModelEntry, ModelSettings } from "./settings.ts";
+import { useWindowedSpans } from "./useWindowedRows.ts";
 
-type CatalogItem = { readonly kind: "provider"; readonly provider: string } | { readonly kind: "row"; readonly row: MenuModelRow };
+// Heights in --vera-space units; the stylesheet uses the same numbers.
+const LABEL_SPAN = 7;
+const GROUP_SPAN = 8;
+const ROW_SPAN = 9;
+const MORE_SPAN = 7;
+const EMPTY_SPAN = 9;
 
-// Heights in --vera-space units; the catalog CSS uses the same numbers.
-const PROVIDER_SPAN = 7;
-const CATALOG_ROW_SPAN = 9;
+type MenuItem =
+    | { readonly kind: "label"; readonly id: string; readonly text: string }
+    | { readonly kind: "group"; readonly id: string; readonly provider?: string; readonly label: string; readonly count: number; readonly open: boolean; readonly recommended: boolean; readonly refreshable: boolean }
+    | { readonly kind: "row"; readonly id: string; readonly row: MenuModelRow; readonly sub: string; readonly hint?: number }
+    | { readonly kind: "more"; readonly id: string; readonly provider: string; readonly total: number }
+    | { readonly kind: "empty"; readonly id: string; readonly text: string };
 
 export interface ModelMenuProps {
     readonly controls: ModelControls;
     readonly settings: ModelSettings;
     readonly loadRecent: RecentModelLoader;
     readonly onClose: () => void;
-    readonly onBrowse: () => void;
+    readonly onBrowse: (provider?: string) => void;
     readonly style?: CSSProperties;
     // The search the menu opens with.
     readonly initialQuery?: string;
@@ -34,12 +53,14 @@ export interface ModelMenuProps {
 export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
     const discover = useDiscover();
     const [query, setQuery] = useState(initialQuery);
+    const [tab, setTab] = useState<ModelMenuTab>("all");
     const [recent, setRecent] = useState<readonly ModelRef[]>([]);
     const [focus, setFocus] = useState<number | undefined>(undefined);
-    const [reason, setReason] = useState<string | undefined>(undefined);
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
-    const [refreshing, setRefreshing] = useState(false);
-    const [refreshStatus, setRefreshStatus] = useState<string | undefined>();
+    const [refreshingProvider, setRefreshingProvider] = useState<string | undefined>(undefined);
+    const [recommendedOpen, setRecommendedOpen] = useState(true);
+    const currentProvider = controls.choice?.provider ?? settings.provider;
+    const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set(currentProvider === undefined ? [] : [currentProvider]));
     const refreshLock = useRef(false);
     useEffect(() => loadRecent((models) => {
         setRecent(models);
@@ -52,47 +73,96 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             if (result.ok) {
                 setProviders(result.providers);
                 setFocus(undefined);
-            } else setRefreshStatus(result.reason);
-        }).catch(() => { if (live) setRefreshStatus("Could not list providers."); });
+            }
+        }).catch(() => {});
         return () => { live = false; };
     }, [controls.catalogBridge, settings.providers, settings.refreshableProviders]);
     const targets = refreshTargets(providers, settings.refreshableProviders);
-    const notice = catalogRefreshNotice(settings.providers, settings.refreshableProviders);
-    const refresh = async (): Promise<void> => {
-        if (refreshLock.current || targets.length === 0 || !beginCatalogRefresh(controls.catalogBridge)) return;
+    const targetById = new Map(targets.map((provider) => [provider.id, provider]));
+    const refresh = async (provider: string): Promise<void> => {
+        const target = targetById.get(provider);
+        if (target === undefined || refreshLock.current || !beginCatalogRefresh(controls.catalogBridge)) return;
         refreshLock.current = true;
-        setRefreshing(true);
-        const failures = await refreshCatalogs(controls.catalogBridge, targets, controls.workspace, controls.reloadCatalog, (name) => setRefreshStatus(`Refreshing ${name} models`));
-        setRefreshStatus(failures.length === 0 ? "Models refreshed" : `Refresh finished. ${failures.join("; ")}`);
+        setRefreshingProvider(provider);
+        await refreshCatalogs(controls.catalogBridge, [target], controls.workspace, controls.reloadCatalog, () => {});
         refreshLock.current = false;
         endCatalogRefresh(controls.catalogBridge);
-        setRefreshing(false);
+        setRefreshingProvider(undefined);
     };
     const choice = controls.choice;
     const connectedProviders = new Set(providers.filter((provider) => provider.connected && provider.enabled).map((provider) => provider.id));
     const rows = buildMenuRows(settings, choice, query, { connectedProviders, recent });
-    const order = pickOrder(rows);
+    const order = pickOrder(rows, tab, openGroups, recommendedOpen);
     const focused = focus === undefined ? undefined : order[focus];
-    const catalogItems: readonly CatalogItem[] = rows.groups.flatMap((group) => [
-        { kind: "provider" as const, provider: group.provider },
-        ...group.rows.map((row) => ({ kind: "row" as const, row })),
-    ]);
-    // The search and the fixed rows stay put; only the list in the middle scrolls. The catalog list
-    // measures where it starts inside the scroller so the windowed rows follow the scroll position.
-    const menuRef = useRef<HTMLDivElement>(null);
+    const toggleGroup = (provider: string): void => {
+        setOpenGroups((current) => {
+            const next = new Set(current);
+            if (next.has(provider)) next.delete(provider);
+            else next.add(provider);
+            return next;
+        });
+        setFocus(undefined);
+    };
+
+    const items: MenuItem[] = [];
+    const addRows = (section: string, list: readonly MenuModelRow[], sub: (row: MenuModelRow) => string, hintAt?: number): void => {
+        list.forEach((row, index) => items.push({
+            kind: "row", id: `${section}:${row.entry.provider}/${row.entry.model}`, row,
+            sub: sub(row), ...(hintAt !== undefined && index < hintAt ? { hint: index + 1 } : {}),
+        }));
+    };
+    if (rows.searching) {
+        items.push({ kind: "group", id: "search", label: "Search results", count: rows.search.length, open: true, recommended: false, refreshable: false });
+        if (rows.search.length === 0) items.push({ kind: "empty", id: "search-empty", text: "No model matches" });
+        addRows("search", rows.search, () => "");
+    } else if (tab === "favorites") {
+        items.push({ kind: "label", id: "favorites", text: "Favorites" });
+        if (settings.shortlist.length === 0) items.push({ kind: "empty", id: "favorites-empty", text: "Star a model to keep it here" });
+        if (allFavoritesUnavailable(settings)) items.push({ kind: "empty", id: "favorites-unavailable", text: "None of your favorites is offered now. Manage them in All models." });
+        addRows("favorite", rows.shortlist, (row) => providerLabel(settings, row.entry.provider));
+    } else {
+        if (rows.recent.length > 0) {
+            items.push({ kind: "label", id: "recent", text: "Recent" });
+            addRows("recent", rows.recent, (row) => providerLabel(settings, row.entry.provider), RECENT_LIMIT);
+        }
+        if (rows.recommended.length > 0) {
+            items.push({ kind: "group", id: "recommended", label: "Recommended", count: rows.recommended.length, open: recommendedOpen, recommended: true, refreshable: false });
+            if (recommendedOpen) addRows("recommended", rows.recommended, (row) => row.entry.role ?? "");
+        }
+        items.push({ kind: "label", id: "providers", text: "Providers" });
+        if (rows.groups.length === 0) items.push({ kind: "empty", id: "providers-empty", text: "No models available" });
+        for (const group of rows.groups) {
+            const open = openGroups.has(group.provider);
+            items.push({
+                kind: "group", id: `group:${group.provider}`, provider: group.provider,
+                label: providerLabel(settings, group.provider), count: group.total, open, recommended: false,
+                refreshable: targetById.has(group.provider),
+            });
+            if (!open) continue;
+            addRows(`group:${group.provider}`, group.rows.slice(0, PROVIDER_ROW_LIMIT), (row) => row.entry.role ?? "");
+            if (group.total > PROVIDER_ROW_LIMIT) {
+                items.push({ kind: "more", id: `more:${group.provider}`, provider: group.provider, total: group.total });
+            }
+        }
+    }
+
+    const spans = items.map((item) => item.kind === "label" ? LABEL_SPAN
+        : item.kind === "group" ? GROUP_SPAN
+            : item.kind === "row" ? ROW_SPAN
+                : item.kind === "more" ? MORE_SPAN : EMPTY_SPAN);
     const listRef = useRef<HTMLDivElement>(null);
-    const catalogRef = useRef<HTMLDivElement>(null);
-    const [view, setView] = useState({ top: 0, height: 0, offset: 0 });
+    const [view, setView] = useState({ top: 0, height: 0 });
+    const [measured, setMeasured] = useState(false);
     const measure = useCallback(() => {
         const list = listRef.current;
-        const catalog = catalogRef.current;
-        if (list === null || catalog === null) return;
-        const next = { top: list.scrollTop, height: list.clientHeight, offset: catalog.offsetTop };
-        setView((current) => (current.top === next.top && current.height === next.height && current.offset === next.offset ? current : next));
+        if (list === null) return;
+        const next = { top: list.scrollTop, height: list.clientHeight };
+        setMeasured(true);
+        setView((current) => (current.top === next.top && current.height === next.height ? current : next));
     }, []);
     useLayoutEffect(() => {
         measure();
-    }, [measure, query, rows.catalogTotal, rows.searching, settings.shortlist.length]);
+    }, [measure, items.length, query, tab]);
     useEffect(() => {
         const list = listRef.current;
         if (list === null || typeof ResizeObserver === "undefined") return;
@@ -100,38 +170,32 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         observer.observe(list);
         return () => observer.disconnect();
     }, [measure]);
-    const windowed = useWindowedSpans(
-        catalogItems.map((item) => (item.kind === "provider" ? PROVIDER_SPAN : CATALOG_ROW_SPAN)),
-        56,
-        { ...view, height: view.height === 0 ? 400 : view.height, scroller: listRef },
-    );
+    const windowed = useWindowedSpans(spans, 56, { top: view.top, height: measured && view.height > 0 ? view.height : 400, offset: 0, scroller: listRef });
     useEffect(() => {
         if (focused === undefined) return;
-        const index = catalogItems.findIndex((item) => item.kind === "row" && item.row === focused);
+        const index = items.findIndex((item) => item.kind === "row" && item.row === focused);
         if (index < 0) return;
         windowed.reveal(index);
         measure();
-    }, [focus, query, measure]);
-    // A new search starts at the top even when the old list was scrolled.
+    }, [focus, query, tab, items.length, measure]);
     useEffect(() => {
         if (listRef.current === null) return;
         listRef.current.scrollTop = 0;
         measure();
-    }, [query, measure]);
+    }, [query, tab, measure]);
 
     const pick = (entry: ModelEntry): void => {
         controls.actions.pick({ provider: entry.provider, model: entry.model });
         onClose();
     };
     const pin = (entry: ModelEntry): void => {
-        setReason(undefined);
-        void controls.actions.shortlist({ provider: entry.provider, model: entry.model }, true).then(setReason);
+        void controls.actions.shortlist({ provider: entry.provider, model: entry.model }, true);
     };
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        const slot = numberKeySlot(event.key, rows.searching);
+        const slot = tab === "all" ? numberKeySlot(event.key, rows.searching) : undefined;
         if (slot !== undefined) {
             event.preventDefault();
-            const row = rows.shortlist[slot];
+            const row = rows.recent[slot];
             if (row?.entry.available) pick(row.entry);
             return;
         }
@@ -145,9 +209,8 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             pick(focused.entry);
         }
     };
-    const renderRow = (row: MenuModelRow, section: string, sub: string, hint?: number, canPin = false) => (
+    const renderRow = (row: MenuModelRow, sub: string, hint?: number): ReactNode => (
         <ModelMenuRow
-            key={`${section}:${row.entry.provider}/${row.entry.model}`}
             entry={row.entry}
             sub={sub}
             title={rowTitle(settings, row.entry)}
@@ -155,87 +218,115 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             focused={focused === row}
             hint={hint}
             onPick={() => pick(row.entry)}
-            onPin={canPin && !onShortlist(settings, row.entry) ? () => pin(row.entry) : undefined}
+            onPin={!onShortlist(settings, row.entry) ? () => pin(row.entry) : undefined}
         />
     );
+    const renderItem = (item: MenuItem): ReactNode => {
+        if (item.kind === "label") return <div className="model-label">{item.text}</div>;
+        if (item.kind === "empty") return <p className="model-empty">{item.text}</p>;
+        if (item.kind === "row") return renderRow(item.row, item.sub, item.hint);
+        if (item.kind === "more") {
+            return (
+                <button
+                    type="button"
+                    className="model-more"
+                    onClick={() => { onClose(); onBrowse(item.provider); }}
+                >
+                    <span>Show all {item.total} in Settings</span>
+                    <ChevronRightIcon className="model-chevron" />
+                </button>
+            );
+        }
+        const header = (
+            <span className="model-group-label">
+                {item.provider === undefined ? null : <ProviderLogo provider={item.provider} name={item.label} />}
+                <span className="model-group-name">{item.label}</span>
+                <span className="model-group-count">{item.count}</span>
+            </span>
+        );
+        const provider = item.provider;
+        const toggle = (): void => {
+            if (item.recommended) {
+                setRecommendedOpen((open) => !open);
+                setFocus(undefined);
+            } else if (provider !== undefined) {
+                toggleGroup(provider);
+            }
+        };
+        return (
+            <div className="model-group" data-open={item.open}>
+                <button
+                    type="button"
+                    className="model-group-toggle"
+                    aria-expanded={item.open}
+                    onClick={toggle}
+                >
+                    {header}
+                    <ChevronRightIcon className="model-group-chevron" />
+                </button>
+                {item.refreshable && provider !== undefined ? (
+                    <button
+                        type="button"
+                        className="model-group-refresh"
+                        title={`Refresh ${item.label} models`}
+                        aria-label={`Refresh ${item.label} models`}
+                        disabled={refreshingProvider !== undefined}
+                        data-spinning={refreshingProvider === provider}
+                        onClick={() => { void refresh(provider); }}
+                    >
+                        <RefreshIcon />
+                    </button>
+                ) : null}
+            </div>
+        );
+    };
 
     return (
-        <div ref={menuRef} className="model-menu menu" role="menu" data-popover="above-end" style={style} onKeyDown={onKeyDown}>
-            <label className="model-search">
-                <input
-                    autoFocus
-                    placeholder="Search models"
-                    aria-label="Search models"
-                    value={query}
-                    onChange={(event) => {
-                        setQuery(event.target.value);
-                        setFocus(undefined);
-                    }}
-                />
-            </label>
+        <div className="model-menu menu" role="menu" data-popover="above-end" style={style} onKeyDown={onKeyDown}>
             <div ref={listRef} className="model-menu-list" onScroll={measure}>
-                {rows.searching ? null : (
-                    <>
-                        <button type="button" className="menu-item model-item" aria-disabled="true" title="The host does not serve this">
-                            <span className="model-item-name">Auto</span>
-                        </button>
-                        <div className="menu-separator" />
-                    </>
-                )}
-                {rows.recommended.length === 0 ? null : (
-                    <>
-                        <div className="model-label">Recommended</div>
-                        {rows.recommended.map((row) => renderRow(row, "recommended", row.entry.role ?? ""))}
-                    </>
-                )}
-                {rows.searching ? null : (
-                    <>
-                        <div className="model-label">Favorites</div>
-                        {settings.shortlist.length === 0 ? <p className="model-empty">You have no favorites. Add some in All models.</p> : null}
-                        {allFavoritesUnavailable(settings) ? <p className="model-empty">None of your favorites is offered now. Manage them in All models.</p> : null}
-                        {rows.shortlist.map((row, index) => renderRow(row, "favorite", providerLabel(settings, row.entry.provider), index >= NUMBERED_ROWS ? undefined : index + 1))}
-                    </>
-                )}
-                {rows.recent.length === 0 ? null : (
-                    <>
-                        <div className="model-label">Recent</div>
-                        {rows.recent.map((row) => renderRow(row, "recent", providerLabel(settings, row.entry.provider)))}
-                    </>
-                )}
-                <div className="model-label">{rows.searching ? "Search results" : "All models"}</div>
-                {rows.catalogTotal === 0 ? <p className="model-empty">{rows.searching ? "No model matches" : "No models available"}</p> : (
-                    <div className="model-catalog-page" ref={catalogRef} aria-label={rows.searching ? "Search results" : "All models"}>
-                        <div style={{ height: windowed.top }} />
-                        {catalogItems.slice(windowed.start, windowed.end).map((item) => item.kind === "provider" ? (
-                            <div key={`provider:${item.provider}`} className="model-catalog-provider">
-                                <div className="model-provider">{providerLabel(settings, item.provider)}</div>
-                            </div>
-                        ) : (
-                            <div key={`${item.row.entry.provider}/${item.row.entry.model}`} className="model-catalog-window-row">
-                                {renderRow(item.row, "catalog", "", undefined, true)}
-                            </div>
-                        ))}
-                        <div style={{ height: windowed.bottom }} />
-                    </div>
-                )}
-                {reason === undefined ? null : <p className="model-note">{reason}</p>}
+                <div style={{ height: windowed.top }} />
+                {items.slice(windowed.start, windowed.end).map((item) => (
+                    <div key={item.id} className={item.kind === "row" ? "model-window-row" : undefined}>{renderItem(item)}</div>
+                ))}
+                <div style={{ height: windowed.bottom }} />
+            </div>
+            <div className="model-menu-tools">
+                <label className="model-search">
+                    <input
+                        autoFocus
+                        placeholder="Search models"
+                        aria-label="Search models"
+                        value={query}
+                        onChange={(event) => {
+                            setQuery(event.target.value);
+                            setFocus(undefined);
+                        }}
+                    />
+                </label>
+                <div className="model-tabs" role="tablist" aria-label="Models">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === "all"}
+                        className="model-tab"
+                        data-active={tab === "all"}
+                        onClick={() => { setTab("all"); setFocus(undefined); }}
+                    >
+                        All
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === "favorites"}
+                        className="model-tab"
+                        data-active={tab === "favorites"}
+                        onClick={() => { setTab("favorites"); setFocus(undefined); }}
+                    >
+                        Favorites
+                    </button>
+                </div>
             </div>
             <div className="model-menu-footers">
-                <button type="button" className="menu-item model-item" aria-disabled="true" title="The host does not serve this">
-                    <span className="model-item-text">
-                        <span className="model-item-name">Fast</span>
-                        <span className="model-item-sub model-item-desc">Answer sooner; think less between tool calls</span>
-                    </span>
-                    <span className="model-switch" role="switch" aria-checked={false} aria-label="Fast">
-                        <i />
-                    </span>
-                </button>
-                <button type="button" className="menu-item model-item" disabled={refreshing || targets.length === 0} onClick={() => { void refresh(); }}>
-                    <span className="model-item-name">Refresh models</span>
-                </button>
-                {notice === undefined ? null : <p className="model-empty">{notice}</p>}
-                {refreshStatus === undefined ? null : <p className="model-empty" role="status">{refreshStatus}</p>}
-                <div className="menu-separator" />
                 <button
                     type="button"
                     className="menu-item model-item model-menu-footer"
@@ -244,7 +335,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                         onBrowse();
                     }}
                 >
-                    <span className="model-item-name">All models {allModels(settings).filter((entry) => entry.available).length} · Settings</span>
+                    <span className="model-item-name">More models · Settings</span>
                     <ChevronRightIcon className="model-chevron" />
                 </button>
                 <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>

@@ -34,7 +34,7 @@ describe("model menu sections", () => {
         expect(rows.recommended.map((row) => row.entry.model)).toEqual(["hard", "fallback", "second"]);
     });
 
-    test("recent models are distinct, offered and not already in favorites or recommendations", () => {
+    test("recent models are distinct and offered, in use order", () => {
         const favorite = entry("favorite");
         const recentA = entry("recent-a");
         const recentB = entry("recent-b");
@@ -44,14 +44,15 @@ describe("model menu sections", () => {
             connectedProviders: providers,
             recent: [hard, favorite, recentA, recentA, recentB, { provider: "one", model: "missing" }, recentC, recentD],
         });
-        expect(rows.recent.map((row) => row.entry.model)).toEqual(["recent-a", "recent-b", "recent-c"]);
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["hard", "favorite", "recent-a", "recent-b"]);
     });
 
     test("search reaches hidden and later catalog entries", () => {
         const catalog = Array.from({ length: 61 }, (_, i) => entry(`match-${i}`, { hidden: i === 40 }));
         const rows = buildMenuRows(settings([], catalog), undefined, "match", { connectedProviders: providers });
         expect(rows.catalogTotal).toBe(catalog.length);
-        expect(rows.groups.flatMap((group) => group.rows).map((row) => row.entry.model)).toContain("match-40");
+        expect(rows.search.map((row) => row.entry.model)).toContain("match-40");
+        expect(rows.groups).toEqual([]);
         expect(rows.recommended).toEqual([]);
     });
 
@@ -60,9 +61,19 @@ describe("model menu sections", () => {
         const a = entry("a");
         const b = entry("b", { provider: "two" });
         const rows = buildMenuRows(settings([favorite], [a, b]), { provider: "one", model: "a" }, "", { connectedProviders: providers });
-        expect(rows.groups.map((group) => group.provider)).toEqual(["one", "two"]);
-        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["favorite", "favorite", "a", "b"]);
+        expect(rows.groups.map((group) => [group.provider, group.total])).toEqual([["one", 2], ["two", 1]]);
+        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["favorite", "a", "b"]);
+        expect(pickOrder(rows, "favorites").map((row) => row.entry.model)).toEqual(["favorite"]);
+        expect(pickOrder(rows, "all", new Set(["two"])).map((row) => row.entry.model)).toEqual(["b"]);
         expect(rows.groups[0]?.rows.find((row) => row.entry.model === "a")?.current).toBe(true);
+    });
+
+    test("a provider group keeps the first eight rows and reports its whole count", () => {
+        const catalog = Array.from({ length: 11 }, (_, index) => entry(`m-${index}`));
+        const rows = buildMenuRows(settings([], catalog), undefined, "", { connectedProviders: providers });
+        expect(rows.groups[0]?.total).toBe(11);
+        expect(rows.groups[0]?.rows).toHaveLength(11);
+        expect(pickOrder(rows, "all", new Set(["one"])).map((row) => row.entry.model)).toEqual(catalog.slice(0, 8).map((item) => item.model));
     });
 });
 

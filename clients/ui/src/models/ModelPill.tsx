@@ -14,7 +14,7 @@ import { createRecentModelLoader } from "./recent.ts";
 
 export interface ModelPillProps {
     readonly controls: ModelControls;
-    readonly onBrowse: () => void;
+    readonly onBrowse: (provider?: string) => void;
 }
 
 // The model the session runs, or New Chat will start with, and the menu that changes it.

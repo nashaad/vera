@@ -79,17 +79,12 @@
     font-size: var(--vera-font-size-label);
 }
 
-.model-empty,
-.model-note {
+.model-empty {
     margin: 0;
     padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     white-space: normal;
-}
-
-.model-note {
-    color: var(--vera-warning);
 }
 
 .model-row {
@@ -136,33 +131,207 @@
 }
 
 /* The catalog list grows inside the menu's scrolling middle. */
-.model-catalog-page {
-    position: relative;
-}
 
-/* Heights match PROVIDER_SPAN and CATALOG_ROW_SPAN in ModelMenu.tsx. */
-.model-catalog-window-row {
+/* Heights match ROW_SPAN in ModelMenu.tsx. */
+.model-window-row {
     height: calc(var(--vera-space) * 9);
     overflow: hidden;
 }
 
-.model-catalog-window-row .model-row,
-.model-catalog-window-row .model-item {
+.model-window-row .model-row,
+.model-window-row .model-item {
     height: 100%;
 }
 
-.model-catalog-provider {
-    height: calc(var(--vera-space) * 7);
-    box-sizing: border-box;
-}
-
-.model-provider {
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.75);
-    overflow: hidden;
+.model-group {
+    display: flex;
+    align-items: center;
+    height: calc(var(--vera-space) * 8);
+    padding: 0 var(--vera-space);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
+}
+
+.model-group-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    gap: calc(var(--vera-space) * 1.5);
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    padding: 0 var(--vera-space);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: thin solid transparent;
+    border-radius: var(--vera-radius-sm);
+}
+
+.model-group-toggle:hover {
+    background: var(--vera-surface-selected);
+}
+
+.model-group-toggle:focus-visible {
+    border-color: var(--vera-focus);
+    outline: none;
+}
+
+.model-group-label {
+    display: flex;
+    flex: 1 1 auto;
+    gap: calc(var(--vera-space) * 1.5);
+    align-items: center;
+    min-width: 0;
+}
+
+.model-group-name {
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.provider-logo {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+    color: currentColor;
+}
+
+.provider-logo svg {
+    width: 100%;
+    height: 100%;
+}
+
+.provider-logo[data-letter="true"] {
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    background: var(--vera-surface-selected);
+    border-radius: 50%;
+}
+
+.model-group-count {
+    flex: 0 0 auto;
+    color: var(--vera-text-disabled);
+}
+
+.model-group-chevron {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
+    color: var(--vera-text-disabled);
+    transition: transform var(--vera-motion);
+}
+
+.model-group[data-open="true"] .model-group-chevron {
+    transform: rotate(90deg);
+}
+
+.model-group-refresh {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 6);
+    height: calc(var(--vera-space) * 6);
+    padding: 0;
+    color: var(--vera-text-dim);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.model-group:hover .model-group-refresh,
+.model-group-refresh:focus-visible {
+    opacity: 1;
+}
+
+.model-group-refresh:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-selected);
+}
+
+.model-group-refresh:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.model-group-refresh[data-spinning="true"] svg {
+    animation: model-refresh-spin var(--vera-motion-loop) infinite;
+}
+
+@keyframes model-refresh-spin {
+    to { transform: rotate(360deg); }
+}
+
+.model-more {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: calc(var(--vera-space) * 7);
+    padding: 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.model-more:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-selected);
+}
+
+.model-menu-tools {
+    display: flex;
+    flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 2);
+    border-top: thin solid var(--vera-border);
+}
+
+.model-menu-tools .model-search {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: var(--vera-space);
+    border-bottom: 0;
+}
+
+.model-tabs {
+    display: flex;
+    flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 0.5);
+    width: fit-content;
+    padding: calc(var(--vera-space) * 0.5);
+    background: var(--vera-surface-selected);
+    border-radius: var(--vera-radius-sm);
+}
+
+.model-tab {
+    padding: calc(var(--vera-space) * 0.75) calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+}
+
+.model-tab[data-active="true"] {
+    color: var(--vera-text);
+    background: var(--vera-surface-menu);
+}
+
+.model-tab:focus-visible {
+    outline: thin solid var(--vera-focus);
 }
 
 .model-item-text {
@@ -208,9 +377,18 @@
     color: var(--vera-menu-check);
 }
 
+/* Every row keeps both slots, so the number hints and stars stay in one column. */
+.model-check-slot {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 3);
+}
+
 .model-hint {
     flex: none;
-    min-width: calc(var(--vera-space) * 3);
+    width: calc(var(--vera-space) * 3);
     color: var(--vera-text-disabled);
     font-size: var(--vera-font-size-label);
     text-align: right;
@@ -233,7 +411,7 @@
     color: var(--vera-text-disabled);
 }
 
-.model-pin {
+.model-star {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -246,39 +424,26 @@
     border: 0;
     border-radius: var(--vera-radius-sm);
     cursor: pointer;
+    opacity: 0;
 }
 
-.model-pin:hover {
+.model-row:hover .model-star,
+.model-star:focus-visible {
+    opacity: 1;
+}
+
+.model-star:hover {
     color: var(--vera-text);
     background: var(--vera-surface-selected);
 }
 
-.model-pin:focus-visible {
+.model-star:focus-visible {
     outline: thin solid var(--vera-focus);
 }
 
-.model-pin-icon {
+.model-star-icon {
     width: calc(var(--vera-space) * 3.25);
     height: calc(var(--vera-space) * 3.25);
-}
-
-.model-switch {
-    position: relative;
-    flex: 0 0 auto;
-    width: calc(var(--vera-space) * 8);
-    height: calc(var(--vera-space) * 4.5);
-    background: var(--vera-border-input);
-    border-radius: calc(var(--vera-space) * 2.25);
-}
-
-.model-switch i {
-    position: absolute;
-    top: calc(var(--vera-space) * 0.5);
-    left: calc(var(--vera-space) * 0.5);
-    width: calc(var(--vera-space) * 3.5);
-    height: calc(var(--vera-space) * 3.5);
-    background: var(--vera-text-dim);
-    border-radius: 50%;
 }
 
 /* effort popover */
@@ -289,18 +454,43 @@
     padding: calc(var(--vera-space) * 4.25) calc(var(--vera-space) * 4.5) calc(var(--vera-space) * 4.75);
 }
 
+.effort-options {
+    padding-bottom: calc(var(--vera-space) * 2);
+    margin-bottom: calc(var(--vera-space) * 2);
+    border-bottom: thin solid var(--vera-border);
+}
+
+.effort-options .model-label {
+    padding: 0 0 calc(var(--vera-space) * 1.5);
+}
+
+.effort-option-row {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+}
+
+.effort-option-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.effort-option-name {
+    color: var(--vera-text);
+}
+
+.effort-option-description {
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
 .effort-head {
     display: flex;
     align-items: center;
     gap: calc(var(--vera-space) * 2.5);
     margin-bottom: calc(var(--vera-space) * 0.5);
-}
-
-.effort-bolt {
-    flex: none;
-    width: calc(var(--vera-space) * 3.75);
-    height: calc(var(--vera-space) * 3.75);
-    color: var(--vera-text-dim);
 }
 
 .effort-level {

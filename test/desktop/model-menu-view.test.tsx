@@ -116,32 +116,25 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
     return { state, window, container, key, fill, click, connectProviders, root };
 }
 
-test("the picker renders its sections and loads recents only when opened", async () => {
+test("the picker renders recent, a collapsible Recommended group and provider groups", async () => {
     const { state, container, key } = await setup();
-    const headings = Array.from(container.querySelectorAll(".model-label"));
-    expect(headings.map((node) => node.textContent)).toEqual(["Recommended", "Favorites", "Recent", "All models"]);
-    const auto = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Auto");
-    expect(auto?.getAttribute("aria-disabled")).toBe("true");
-    const recommended: Element[] = [];
-    for (let row = headings[0]!.nextElementSibling; row !== null && !row.classList.contains("model-label"); row = row.nextElementSibling) {
-        recommended.push(row);
-    }
-    expect(recommended.map((row) => row.querySelector(".model-item-name")?.textContent)).toEqual(["Hard", "Everyday", "Quick"]);
-    expect(recommended.map((row) => row.querySelector(".model-item-sub")?.textContent))
-        .toEqual(["Best for hard problems", "Everyday", "Quick tasks"]);
-    expect(headings[1]?.nextElementSibling?.querySelector(".model-item-sub")?.textContent).toBe("Provider One");
-    expect(headings[2]?.nextElementSibling?.textContent).toContain("Recent model");
-    expect(container.querySelector(".model-catalog-provider")?.textContent).toBe("Provider One");
-    expect(container.querySelector(".model-catalog-window-row .model-item-sub")).toBeNull();
-    expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("All models 50 · Settings");
+    const labels = Array.from(container.querySelectorAll(".model-label"));
+    expect(labels.map((node) => node.textContent)).toEqual(["Recent", "Providers"]);
+    expect(Array.from(container.querySelectorAll(".model-group-name")).map((node) => node.textContent)).toEqual(["Recommended", "Provider One"]);
+    expect(Array.from(container.querySelectorAll(".model-group-count")).map((node) => node.textContent)).toEqual(["3", "50"]);
+    expect(container.querySelectorAll(".model-group")[1]?.getAttribute("data-open")).toBe("true");
+    expect(Array.from(container.querySelectorAll(".model-item-name")).map((node) => node.textContent))
+        .toContain("Recent model");
+    const quick = Array.from(container.querySelectorAll("button.model-item")).find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
+    expect(quick?.querySelector(".model-item-sub")?.textContent).toBe("Quick tasks");
+    expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("More models · Settings");
     expect(Array.from(container.querySelectorAll(".model-menu-footer .model-item-name")).map((node) => node.textContent))
-        .toEqual(["All models 50 · Settings", "Discover models · Open pane"]);
+        .toEqual(["More models · Settings", "Discover models · Open pane"]);
     expect(state.loads).toBe(1);
     await key("ArrowDown");
     await key("ArrowDown");
-    expect(state.loads).toBe(1);
     await key("Enter");
-    expect(state.picks).toEqual([{ provider: "one", model: "Everyday" }]);
+    expect(state.picks).toEqual([{ provider: "one", model: "Hard" }]);
     expect(state.closes).toBe(1);
 });
 
@@ -149,13 +142,14 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
     const { container } = await setup();
     const menu = container.querySelector(".model-menu")!;
     const list = menu.querySelector(".model-menu-list")!;
+    const tools = menu.querySelector(".model-menu-tools")!;
     const footers = menu.querySelector(".model-menu-footers")!;
-    expect(menu.querySelector(".model-search")?.closest(".model-menu-list")).toBeNull();
+    expect(tools.querySelector(".model-search")).not.toBeNull();
     expect(list.querySelector(".model-search")).toBeNull();
-    expect(list.querySelector(".model-catalog-page")).not.toBeNull();
-    expect(footers.textContent).toContain("Fast");
-    expect(footers.textContent).toContain("Refresh models");
-    expect(footers.textContent).toContain("All models 50 · Settings");
+    expect(list.querySelector(".model-group")).not.toBeNull();
+    expect(footers.textContent).not.toContain("Fast");
+    expect(footers.textContent).not.toContain("Refresh models");
+    expect(footers.textContent).toContain("More models · Settings");
     expect(footers.textContent).toContain("Discover models · Open pane");
     const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
     expect(css).toContain("    border: thin solid transparent;\n");
@@ -165,35 +159,28 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
 
 test("a recommended row without a curated role has no role line or raw provider id", async () => {
     const { container } = await setup(false, false, true);
-    const headings = Array.from(container.querySelectorAll(".model-label"));
-    const recommended: Element[] = [];
-    for (let row = headings[0]!.nextElementSibling; row !== null && !row.classList.contains("model-label"); row = row.nextElementSibling) {
-        recommended.push(row);
-    }
-    const plain = recommended.find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
+    const plain = Array.from(container.querySelectorAll("button.model-item")).find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
     expect(plain).toBeDefined();
     expect(plain?.querySelector(".model-item-sub")).toBeNull();
     expect(plain?.textContent).not.toContain("one");
 });
 
-test("search, windowed keyboard navigation, refresh and the settings footer operate in the rendered menu", async () => {
+test("search, windowed keyboard navigation, provider refresh and the settings footer operate in the rendered menu", async () => {
     const { state, container, key, fill, click } = await setup();
     await fill("Item");
-    expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "Auto")).toBe(false);
     expect(container.textContent).toContain("Item 00");
     expect(container.textContent).not.toContain("Item 20");
     for (let index = 0; index <= 20; index += 1) await key("ArrowDown");
     expect(container.textContent).toContain("Item 20");
-    expect(container.querySelectorAll(".model-catalog-window-row").length).toBeLessThan(20);
+    expect(container.querySelectorAll(".model-window-row").length).toBeLessThan(20);
     await key("Enter");
     expect(state.picks).toEqual([{ provider: "one", model: "Item 20" }]);
     expect(state.loads).toBe(1);
-    const refresh = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Refresh models");
-    expect(refresh).toBeDefined();
-    await act(async () => { refresh!.click(); });
+    await fill("");
+    await click('button[aria-label="Refresh Provider One models"]');
     expect(state.refreshes).toBe(1);
     expect(state.reloads).toBe(1);
-    const footer = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.startsWith("All models"));
+    const footer = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.startsWith("More models"));
     expect(footer).toBeDefined();
     await act(async () => { footer!.click(); });
     expect(state.browses).toBe(1);
@@ -220,12 +207,55 @@ test("a late provider list cannot move the keyboard selection to a different mod
     expect(state.picks).toEqual([]);
     await key("ArrowDown");
     await key("Enter");
-    expect(state.picks).toEqual([{ provider: "one", model: "Hard" }]);
+    expect(state.picks).toEqual([{ provider: "one", model: "Recent model" }]);
 });
 
-test("number keys choose favorites when the search is empty", async () => {
+test("number keys choose recent models when the search is empty", async () => {
     const { state, key } = await setup();
     await key("1");
-    expect(state.picks).toEqual([{ provider: "one", model: "Favorite" }]);
+    expect(state.picks).toEqual([{ provider: "one", model: "Recent model" }]);
     expect(state.closes).toBe(1);
+});
+
+test("the favorites tab lists saved models with stars and empty copy without pins", async () => {
+    const { container, click } = await setup();
+    expect(container.querySelector(".model-star")).not.toBeNull();
+    await click('button[role="tab"]:last-of-type');
+    expect(container.querySelector(".model-tab[data-active=\"true\"]")?.textContent).toBe("Favorites");
+    expect(container.textContent).toContain("Favorite");
+    const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
+    expect(css).not.toContain(".model-pin");
+});
+
+test("every picker row keeps a check slot before its number and star", async () => {
+    const { container } = await setup();
+    const rows = Array.from(container.querySelectorAll(".model-row button.model-item"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+        expect(Array.from(row.children).map((child) => child.className)).toEqual(["model-item-text", "model-check-slot", "model-hint"]);
+    }
+    const recent = rows.find((row) => row.querySelector(".model-item-name")?.textContent === "Recent model");
+    expect(recent?.querySelector(".model-check-slot .model-check")).toBeNull();
+    expect(recent?.querySelector(".model-hint")?.textContent).toBe("1");
+    expect(recent?.parentElement?.querySelector(".model-star")).not.toBeNull();
+    const current = rows.find((row) => row.querySelector(".model-item-name")?.textContent === "Favorite");
+    expect(current?.querySelector(".model-check-slot .model-check")).not.toBeNull();
+    expect(current?.querySelector(".model-hint")?.textContent).toBe("");
+});
+
+test("a provider group collapses and its show-all row opens Settings on that provider", async () => {
+    const { state, container, window } = await setup();
+    const provider = Array.from(container.querySelectorAll(".model-group-toggle")).find((button) => button.textContent?.includes("Provider One"));
+    await act(async () => { (provider as HTMLButtonElement).click(); });
+    expect(container.textContent).not.toContain("Item 00");
+    await act(async () => { (provider as HTMLButtonElement).click(); });
+    const list = container.querySelector(".model-menu-list") as HTMLElement;
+    await act(async () => {
+        list.scrollTop = 100000;
+        list.dispatchEvent(new window.Event("scroll"));
+    });
+    const more = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.startsWith("Show all 50"));
+    expect(more).toBeDefined();
+    await act(async () => { more!.click(); });
+    expect(state.browses).toBe(1);
 });

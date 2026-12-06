@@ -59,7 +59,7 @@ describe("buildMenuRows", () => {
             { provider: "acme", model: "alpha-two" }, "alpha");
         expect(rows.searching).toBe(true);
         expect(rows.shortlist).toEqual([]);
-        expect(rows.groups.flatMap((group) => group.rows).map((row) => [row.entry.model, row.current])).toEqual([
+        expect(rows.search.map((row) => [row.entry.model, row.current])).toEqual([
             ["alpha", false], ["alpha-two", true], ["alpha-hidden", false],
         ]);
         expect(buildMenuRows(settings([], [delta]), undefined, "delta").catalogTotal).toBe(1);
@@ -98,14 +98,15 @@ describe("allFavoritesUnavailable", () => {
 });
 
 describe("pickOrder", () => {
-    test("runs available favorites followed by the visible catalog", () => {
+    test("runs recent, recommended and the visible provider rows", () => {
         const rows = buildMenuRows(settings([alpha, gamma], [outside]), { provider: "acme", model: "outside-one" }, "");
-        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["alpha", "alpha", "outside-one"]);
+        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["alpha", "outside-one"]);
+        expect(pickOrder(rows, "favorites").map((row) => row.entry.model)).toEqual(["alpha"]);
     });
 });
 
 describe("numberKeySlot", () => {
-    test("maps 1 to 4 to shortlist slots while the search is empty", () => {
+    test("maps 1 to 4 to recent slots while the search is empty", () => {
         expect(numberKeySlot("1", false)).toBe(0);
         expect(numberKeySlot("4", false)).toBe(3);
     });

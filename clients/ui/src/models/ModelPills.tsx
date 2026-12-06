@@ -26,8 +26,8 @@ export function ModelPills({ controls, originRoute }: ModelPillsProps) {
     useEffect(() => {
         if (currentRoute.kind === "session" && route.kind === "session" && currentRoute.agentId === route.agentId) rememberSessionChoice(route, controls.choice);
     }, [currentRoute, route, controls.choice]);
-    const open = (tab: BrowserTab, setup?: OpenModelDefaultsDetail): void => {
-        rememberModelBrowser(route, controls.choice, tab, setup);
+    const open = (tab: BrowserTab, setup?: OpenModelDefaultsDetail, provider?: string): void => {
+        rememberModelBrowser(route, controls.choice, tab, setup, provider);
         showTarget("settings.models", run);
     };
     useEffect(() => {
@@ -53,7 +53,7 @@ export function ModelPills({ controls, originRoute }: ModelPillsProps) {
     });
     return (
         <span ref={root} className="model-pills" data-enabled={controls.enabled}>
-            <ModelPill controls={controls} onBrowse={() => open("All models")} />
+            <ModelPill controls={controls} onBrowse={(provider) => open("All models", undefined, provider)} />
             <EffortPill controls={controls} />
         </span>
     );

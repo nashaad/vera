@@ -2,7 +2,10 @@ import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from
 import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
-const RECENT_LIMIT = 3;
+export const RECENT_LIMIT = 4;
+export const PROVIDER_ROW_LIMIT = 8;
+
+export type ModelMenuTab = "all" | "favorites";
 
 export interface MenuModelRow {
     readonly entry: ModelEntry;
@@ -11,11 +14,13 @@ export interface MenuModelRow {
 
 export interface MenuModelGroup {
     readonly provider: string;
+    readonly total: number;
     readonly rows: readonly MenuModelRow[];
 }
 
 export interface ModelMenuRows {
     readonly searching: boolean;
+    readonly search: readonly MenuModelRow[];
     readonly recommended: readonly MenuModelRow[];
     readonly shortlist: readonly MenuModelRow[];
     readonly recent: readonly MenuModelRow[];
@@ -35,25 +40,28 @@ export function buildMenuRows(
     options: ModelMenuOptions = {},
 ): ModelMenuRows {
     const searching = query.trim().length > 0;
+    const connected = (provider: string): boolean => options.connectedProviders === undefined || options.connectedProviders.has(provider);
     const row = (entry: ModelEntry): MenuModelRow => ({ entry, current: choice !== undefined && sameModel(entry, choice) });
+    const shown = (entry: ModelEntry): boolean => entry.available && !entry.hidden && connected(entry.provider);
+    const search = searching
+        ? allModels(settings).filter((entry) => entry.available && matchesQuery(entry, query))
+            .filter((entry, index, list) => list.findIndex((candidate) => sameModel(candidate, entry)) === index)
+            .map(row)
+        : [];
     const recommended = searching ? [] : recommendedModels(settings.catalog, options.connectedProviders).map(row);
     const shortlist = searching ? [] : settings.shortlist
         .filter((entry) => entry.available || (choice !== undefined && sameModel(entry, choice)))
         .map(row);
-    const excluded = [...recommended, ...shortlist].map((item) => item.entry);
     const recent: MenuModelRow[] = [];
     if (!searching) {
         for (const ref of options.recent ?? []) {
             const entry = settings.catalog.find((candidate) => sameModel(candidate, ref));
-            if (entry === undefined || !entry.available
-                || (options.connectedProviders !== undefined && !options.connectedProviders.has(entry.provider))
-                || excluded.some((candidate) => sameModel(candidate, entry))
-                || recent.some((candidate) => sameModel(candidate.entry, entry))) continue;
+            if (entry === undefined || !shown(entry) || recent.some((candidate) => sameModel(candidate.entry, entry))) continue;
             recent.push(row(entry));
             if (recent.length === RECENT_LIMIT) break;
         }
     }
-    const catalog = allModels(settings).filter((entry) => matchesQuery(entry, query) && entry.available);
+    const catalog = searching ? [] : allModels(settings).filter(shown);
     const groups = new Map<string, MenuModelRow[]>();
     for (const entry of catalog) {
         const rows = groups.get(entry.provider) ?? [];
@@ -61,9 +69,9 @@ export function buildMenuRows(
         groups.set(entry.provider, rows);
     }
     return {
-        searching, recommended, shortlist, recent,
-        groups: [...groups].map(([provider, rows]) => ({ provider, rows })),
-        catalogTotal: catalog.length,
+        searching, search, recommended, shortlist, recent,
+        groups: [...groups].map(([provider, rows]) => ({ provider, total: rows.length, rows })),
+        catalogTotal: searching ? search.length : catalog.length,
     };
 }
 
@@ -72,12 +80,22 @@ export function allFavoritesUnavailable(settings: ModelSettings): boolean {
     return settings.shortlist.length > 0 && settings.shortlist.every((entry) => !entry.available);
 }
 
-export function pickOrder(rows: ModelMenuRows): readonly MenuModelRow[] {
-    return [...rows.recommended, ...rows.shortlist, ...rows.recent, ...rows.groups.flatMap((group) => group.rows)]
+export function pickOrder(
+    rows: ModelMenuRows,
+    tab: ModelMenuTab = "all",
+    openGroups?: ReadonlySet<string>,
+    recommendedOpen = true,
+): readonly MenuModelRow[] {
+    if (rows.searching) return rows.search.filter((row) => row.entry.available);
+    if (tab === "favorites") return rows.shortlist.filter((row) => row.entry.available);
+    const groups = rows.groups
+        .filter((group) => openGroups === undefined || openGroups.has(group.provider))
+        .flatMap((group) => group.rows.slice(0, PROVIDER_ROW_LIMIT));
+    return [...rows.recent, ...(recommendedOpen ? rows.recommended : []), ...groups]
         .filter((row) => row.entry.available);
 }
 
-// Keys 1 to NUMBERED_ROWS address the shortlist only while the search is empty.
+// Keys 1 to NUMBERED_ROWS address the recent rows only while the search is empty.
 export function numberKeySlot(key: string, searching: boolean): number | undefined {
     if (searching) return undefined;
     const value = Number(key);

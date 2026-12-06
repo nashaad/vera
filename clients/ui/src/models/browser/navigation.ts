@@ -7,6 +7,8 @@ export interface ModelBrowserOrigin {
     readonly choice?: ModelChoice;
     readonly tab: BrowserTab;
     readonly setupRequestId?: string;
+    // The provider whose group the menu's Show all row opened.
+    readonly provider?: string;
 }
 
 const defaultOrigin: ModelBrowserOrigin = { route: { kind: "home" }, tab: "All models" };
@@ -40,8 +42,8 @@ export function settingsModelTarget(state: RouterState): { readonly route: HomeR
     return { route: { kind: "home" } };
 }
 
-export function rememberModelBrowser(route: Route, choice: ModelChoice | undefined, tab: BrowserTab, setup?: { readonly requestId: string }): void {
-    origin = { route: route.kind === "session" || route.kind === "home" ? route : { kind: "home" }, ...(choice === undefined ? {} : { choice }), tab, ...(setup === undefined ? {} : { setupRequestId: setup.requestId }) };
+export function rememberModelBrowser(route: Route, choice: ModelChoice | undefined, tab: BrowserTab, setup?: { readonly requestId: string }, provider?: string): void {
+    origin = { route: route.kind === "session" || route.kind === "home" ? route : { kind: "home" }, ...(choice === undefined ? {} : { choice }), tab, ...(setup === undefined ? {} : { setupRequestId: setup.requestId }), ...(provider === undefined ? {} : { provider }) };
     openingOrigin = origin;
     for (const listener of listeners) listener();
 }

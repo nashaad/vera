@@ -365,6 +365,22 @@ export function BoltIcon({ className }: IconProps) {
     );
 }
 
+export function StarIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z" />
+        </Icon>
+    );
+}
+
+export function StarFilledIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z" />
+        </Icon>
+    );
+}
+
 export function PinIcon({ className }: IconProps) {
     return (
         <Icon className={className}>
