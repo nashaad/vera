@@ -147,6 +147,28 @@ test("loadProjects reads the first page and Show more appends the next", async (
     expect(view.state().nextCursor).toBeNull();
 });
 
+test("Show more stops at the 200 project cap", async () => {
+    let pageNumber = 0;
+    const calls: Array<Record<string, unknown>> = [];
+    const bridge: Bridge = async (_name, payload) => {
+        calls.push(payload);
+        const start = pageNumber * 50;
+        pageNumber += 1;
+        const projects = Array.from({ length: 50 }, (_, index) => summary(start + index + 1));
+        const next = start + 50 < 250 ? { updated_at: start + 50, id: `project-${start + 50}` } : null;
+        return page(projects, 250, next);
+    };
+    const view = await withMount(bridge);
+    for (let click = 0; click < 5; click += 1) {
+        await act(async () => showMoreProjects());
+        await flush();
+    }
+    expect(view.state().projects).toHaveLength(200);
+    expect(view.state().nextCursor).toBeNull();
+    expect(canShowMoreProjects(view.state())).toBe(false);
+    expect(calls).toHaveLength(4);
+});
+
 test("a first-page failure reports an error and an append failure keeps the list", async () => {
     let fail = true;
     const bridge: Bridge = async () => {

@@ -1,6 +1,5 @@
 export const PROJECTS_EXTENSION_ID = "vera.projects";
 
-export const MAX_PROJECT_ROWS = 1_000;
 export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;
 

@@ -12,7 +12,7 @@ import {
 import { mergeProjectSummaries } from "./threadRows.ts";
 
 const PAGE = 50;
-const MAX_PROJECTS = 1_000;
+const MAX_PROJECTS = 200;
 export const PROJECT_RELOAD_DEBOUNCE_MS = 1_000;
 export const PROJECT_FOCUS_RELOAD_MS = 30_000;
 
