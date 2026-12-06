@@ -599,9 +599,12 @@ Eight views ship with the app:
   projects with their titles, project icons, status, time and Pin or Unpin
   buttons. Its first 50 projects load with their session IDs and roles, and
   `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
-  recently updated are not listed, and `Show more` stops without notice. A
-  project returns to the list when it is updated; its coordinator and threads
-  still appear as ordinary sessions in the sessions list. A project with more
+  recently updated are not listed; the group then ends with `Showing the 200
+  most recently updated of N projects`, where N is the total number of
+  projects. The line is plain text, takes no focus and does nothing when
+  clicked. A project returns to the list when it is updated; its coordinator
+  and threads still appear as ordinary sessions in the sessions list. A
+  project with more
   than 100 sessions is left out of the list, pinned included. A pinned project
   outside the loaded pages is read by id and still shows under Pinned; one the
   host no longer has is hidden and its pin stays. The group and its `Show more`
