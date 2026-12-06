@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import type { ModelMessage } from "../../model/types.ts";
 import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../model/forwarded-source.ts";
@@ -149,8 +149,12 @@ async function startThread(
                 lifetime: "session",
             },
         ]);
+        const descriptionPath = join(caller.folder, "description.md");
+        const firstMessage = effect.brief.endsWith("\n")
+            ? `${effect.brief}Project description: ${descriptionPath}`
+            : `${effect.brief}\nProject description: ${descriptionPath}`;
         entry.agent.sendPrompt(
-            effect.brief,
+            firstMessage,
             false,
             forwarded === undefined
                 ? undefined

@@ -328,7 +328,7 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
     expect(h.order).toEqual(["add-session", "create"]);
     expect(typeof h.sessions.find((session) => session.id === payload.thread_id)?.added_at).toBe("number");
     expect(h.sent.get(payload.thread_id)).toEqual([{
-        content: "Do the work.",
+        content: `Do the work.\nProject description: ${join(h.root, "description.md")}`,
         forwarded: { content: "Please fix the crow.", from: "project_chat" },
         sourceAgentId: h.coordinatorId,
     }]);
@@ -830,7 +830,7 @@ test("@core forwarded checks look only at the last 50 person prompts", async () 
     expect(accepted.isError).toBe(false);
     const payload = JSON.parse(accepted.output) as { thread_id: string };
     expect(h.sent.get(payload.thread_id)?.[0]).toEqual({
-        content: "Do the work.",
+        content: `Do the work.\nProject description: ${join(h.root, "description.md")}`,
         forwarded: { content: "prompt 50", from: "project_chat" },
         sourceAgentId: h.coordinatorId,
     });
@@ -916,4 +916,11 @@ test("@core the thread plan grant allows its plan and asks outside it in ask mod
     expect(decideToolPermission("ask", edit(join(h.root, "notes.txt")), workspace, grants, {
         homeDirectory: h.root,
     }).behavior).toBe("ask");
+    expect(decideToolPermission("ask", {
+        id: "call_2",
+        name: "read",
+        input: { path: join(h.root, "description.md") },
+    }, workspace, grants, {
+        homeDirectory: h.root,
+    }).behavior).toBe("allow");
 });
