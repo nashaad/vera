@@ -88,6 +88,20 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         const set = setOf(input.set);
         return store.setValues({ projectId, sessionId, set }) as unknown as JsonValue;
     });
+    register("get-description", (payload) => {
+        const projectId = projectIdField(inputOf(payload), "project_id");
+        return store.getDescription(projectId) as unknown as JsonValue;
+    });
+    register("set-description", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        const text = stringField(input, "text");
+        const baseVersion = input.base_version;
+        if (typeof baseVersion !== "number" || !Number.isSafeInteger(baseVersion) || baseVersion < 0) {
+            throw new ProjectRefusal("invalid base_version", 400);
+        }
+        return store.setDescription({ projectId, text, baseVersion }) as unknown as JsonValue;
+    });
     register("for-session", (payload) => {
         const sessionId = sessionIdField(inputOf(payload), "session_id");
         return store.forSession(sessionId) as unknown as JsonValue;

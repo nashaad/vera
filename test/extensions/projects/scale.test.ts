@@ -5,15 +5,19 @@ import { join } from "node:path";
 
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import { ProjectStore } from "../../../extensions/projects/store.ts";
 import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
-import type { ListProjectsResult, ProjectRecord } from "../../../extensions/projects/types.ts";
+import type { ListProjectsResult, ProjectDescription, ProjectRecord } from "../../../extensions/projects/types.ts";
 import type { JsonValue } from "../../../src/sdk/json.ts";
 
 const PROJECTS = 1_000;
 const SESSIONS = 10;
 const VALUES = 4;
 const RUNS = 30;
+const WARMUPS = 3;
 const WARM_BUDGET_MS = 50;
+const DESCRIPTION_BYTES = 64 * 1024;
+const DESCRIPTION_TEXT = "x".repeat(DESCRIPTION_BYTES);
 
 interface Timing {
     readonly runs: number;
@@ -26,7 +30,10 @@ interface ScaleReport {
     readonly projects: number;
     readonly sessions: number;
     readonly values: number;
+    readonly descriptionBytes: number;
     readonly coldListMs: number;
+    readonly coldForSessionMs: number;
+    readonly descriptionReadsDuringListGet: number;
     readonly timings: Record<string, Timing>;
     readonly refusedAtCaps: boolean;
 }
@@ -41,8 +48,9 @@ test("projects: the record stays fast at ten times expected size", () => {
     try {
         const ids: string[] = [];
         const sessionIds: string[] = [];
+        const filled = PROJECTS - RUNS - WARMUPS;
         const fillStart = performance.now();
-        for (let index = 0; index < PROJECTS; index += 1) {
+        for (let index = 0; index < filled; index += 1) {
             const tag = String(index).padStart(4, "0");
             const id = request<{ id: string }>(runtime, "create", {
                 title: `Crow project ${tag}`,
@@ -75,8 +83,13 @@ test("projects: the record stays fast at ten times expected size", () => {
                     ),
                 });
             }
+            request(runtime, "set-description", {
+                project_id: id,
+                text: DESCRIPTION_TEXT,
+                base_version: 0,
+            });
         }
-        const capId = ids[PROJECTS - 1]!;
+        const capId = ids[filled - 1]!;
         for (let session = SESSIONS; session < 100; session += 1) {
             request(runtime, "add-session", {
                 project_id: capId,
@@ -91,6 +104,20 @@ test("projects: the record stays fast at ten times expected size", () => {
             });
         }
         const fillMs = performance.now() - fillStart;
+
+        const timings: Record<string, Timing> = {};
+        const createdIds: string[] = [];
+        timings.create = measure(RUNS, () => {
+            const id = request<{ id: string }>(runtime, "create", {
+                title: `Crow project late ${createdIds.length}`,
+            }).id;
+            createdIds.push(id);
+        });
+        for (const id of createdIds) {
+            request(runtime, "set-description", { project_id: id, text: DESCRIPTION_TEXT, base_version: 0 });
+        }
+        ids.push(...createdIds);
+        expect(readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())).toHaveLength(PROJECTS);
         const refusedAtCaps = refusals(runtime, capId, ids[0]!);
 
         const cold = openProjects(profile, { now: () => clock++ });
@@ -99,7 +126,12 @@ test("projects: the record stays fast at ten times expected size", () => {
         const coldListMs = performance.now() - coldStart;
         expect(coldList.total).toBe(PROJECTS);
 
-        const timings: Record<string, Timing> = {};
+        const coldMembership = openProjects(profile, { now: () => clock++ });
+        const coldMembershipStart = performance.now();
+        expect(request<{ project: null }>(coldMembership, "for-session", { session_id: "never-a-member" }))
+            .toEqual({ project: null });
+        const coldForSessionMs = performance.now() - coldMembershipStart;
+
         timings.warm_list = measure(RUNS, () => {
             expect(request<ListProjectsResult>(runtime, "list", {}).projects).toHaveLength(50);
         });
@@ -110,11 +142,13 @@ test("projects: the record stays fast at ten times expected size", () => {
             expect(request<ListProjectsResult>(runtime, "list", { query: "Crow project 0777" }).total).toBe(1);
         });
         timings.filter_many = measure(RUNS, () => {
-            expect(request<ListProjectsResult>(runtime, "list", { query: "north route" }).total).toBe(PROJECTS / 2);
+            expect(request<ListProjectsResult>(runtime, "list", { query: "north route" }).total).toBe(
+                Math.ceil(filled / 2),
+            );
         });
         timings.count = measure(RUNS, () => {
             const page = request<ListProjectsResult>(runtime, "list", { query: "north route", limit: 1 });
-            expect(page.total).toBe(PROJECTS / 2);
+            expect(page.total).toBe(Math.ceil(filled / 2));
             expect(page.projects).toHaveLength(1);
             expect(page.next_cursor).not.toBeNull();
         });
@@ -124,6 +158,25 @@ test("projects: the record stays fast at ten times expected size", () => {
             const id = getIds[getCounter++ % getIds.length]!;
             expect(request<ProjectRecord>(runtime, "get", { id }).id).toBe(id);
         });
+        let descriptionCounter = 0;
+        timings.get_description = measure(RUNS, () => {
+            const id = getIds[descriptionCounter++ % getIds.length]!;
+            expect(request<ProjectDescription>(runtime, "get-description", { project_id: id }).text)
+                .toHaveLength(DESCRIPTION_BYTES);
+        });
+        const writeProject = ids[500]!;
+        let writeVersion = 1;
+        let descriptionWrites = 0;
+        timings.set_description = measure(RUNS, () => {
+            descriptionWrites += 1;
+            const text = `${DESCRIPTION_TEXT.slice(0, -1)}${descriptionWrites % 2 === 0 ? "a" : "b"}`;
+            const result = request<{ version: number; updated_at: number }>(runtime, "set-description", {
+                project_id: writeProject,
+                text,
+                base_version: writeVersion,
+            });
+            writeVersion = result.version;
+        });
         const lookupIds = Array.from({ length: RUNS }, (_, index) => sessionIds[(index * 23) % sessionIds.length]!);
         let lookupCounter = 0;
         timings.for_session = measure(RUNS, () => {
@@ -131,8 +184,13 @@ test("projects: the record stays fast at ten times expected size", () => {
             expect(request<{ project: { id: string } | null }>(runtime, "for-session", { session_id: sessionId })
                 .project).not.toBeNull();
         });
+        let absentCounter = 0;
+        timings.for_session_non_member = measure(RUNS, () => {
+            expect(request<{ project: null }>(runtime, "for-session", { session_id: `absent-${absentCounter++}` }))
+                .toEqual({ project: null });
+        });
         let addCounter = 0;
-        const addProject = ids[500]!;
+        const addProject = ids[600]!;
         timings.add_session = measure(RUNS, () => {
             request(runtime, "add-session", {
                 project_id: addProject,
@@ -140,13 +198,13 @@ test("projects: the record stays fast at ten times expected size", () => {
                 role: "thread",
             });
         });
-        const writeProject = ids[501]!;
-        let writeCounter = 0;
+        const writeValuesProject = ids[601]!;
+        let valueCounter = 0;
         timings.set_values = measure(RUNS, () => {
-            writeCounter += 1;
+            valueCounter += 1;
             request(runtime, "set-values", {
-                project_id: writeProject,
-                set: { [`post_${writeCounter}`]: { value: writeCounter, by: "scale" } },
+                project_id: writeValuesProject,
+                set: { [`post_${valueCounter}`]: { value: valueCounter, by: "scale" } },
             });
         });
         const recordPaths = ids.map((id) => join(root, id, "project.json"));
@@ -156,13 +214,36 @@ test("projects: the record stays fast at ten times expected size", () => {
         timings.get_cap_project = measure(RUNS, () => {
             expect(request<ProjectRecord>(runtime, "get", { id: capId }).sessions).toHaveLength(100);
         });
-        expect(readdirSync(root).length).toBe(PROJECTS);
+
+        const direct = new ProjectStore(profile, { now: () => clock++ });
+        const internals = direct as unknown as {
+            readDescription: (projectId: string) => { text: string; exists: boolean };
+        };
+        const original = internals.readDescription.bind(direct);
+        let descriptionReads = 0;
+        internals.readDescription = (projectId) => {
+            descriptionReads += 1;
+            return original(projectId);
+        };
+        for (let index = 0; index < RUNS; index += 1) {
+            direct.list({});
+            direct.list({ query: "north route" });
+            direct.get(ids[index]!);
+        }
+        const descriptionReadsDuringListGet = descriptionReads;
+        expect(descriptionReadsDuringListGet).toBe(0);
+        expect(direct.getDescription(ids[0]!).text).toHaveLength(DESCRIPTION_BYTES);
+        expect(descriptionReads).toBe(1);
+        direct.dispose();
 
         const report: ScaleReport = {
             projects: PROJECTS,
             sessions: SESSIONS,
             values: VALUES,
+            descriptionBytes: DESCRIPTION_BYTES,
             coldListMs,
+            coldForSessionMs,
+            descriptionReadsDuringListGet,
             timings,
             refusedAtCaps,
         };
@@ -171,7 +252,10 @@ test("projects: the record stays fast at ten times expected size", () => {
         for (const timing of Object.values(timings)) {
             expect(timing.p95).toBeLessThanOrEqual(WARM_BUDGET_MS);
         }
+        expect(coldListMs).toBeLessThan(250);
+        expect(coldForSessionMs).toBeLessThan(250);
         cold.dispose();
+        coldMembership.dispose();
     } finally {
         runtime.dispose();
         rmSync(dir, { recursive: true, force: true });
@@ -183,7 +267,7 @@ function request<T = unknown>(runtime: ProjectsRuntime, name: ProjectsRequestNam
 }
 
 function measure(runs: number, action: () => void): Timing {
-    for (let index = 0; index < 3; index += 1) action();
+    for (let index = 0; index < WARMUPS; index += 1) action();
     const samples: number[] = [];
     for (let index = 0; index < runs; index += 1) {
         const start = performance.now();

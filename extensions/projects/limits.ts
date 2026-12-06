@@ -6,6 +6,7 @@ export const MAX_KEY_BYTES = 64;
 export const MAX_BY_BYTES = 128;
 export const MAX_TITLE_BYTES = 200;
 export const MAX_ASK_BYTES = 2 * 1024;
+export const MAX_DESCRIPTION_BYTES = 64 * 1024;
 export const MAX_RECORD_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;

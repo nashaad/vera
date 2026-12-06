@@ -6,6 +6,8 @@ export const PROJECT_REQUESTS = [
     "add-session",
     "remove-session",
     "set-values",
+    "get-description",
+    "set-description",
     "for-session",
     "for-project",
 ] as const;

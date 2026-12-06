@@ -17,6 +17,7 @@ import {
     DEFAULT_PAGE_SIZE,
     MAX_ASK_BYTES,
     MAX_BY_BYTES,
+    MAX_DESCRIPTION_BYTES,
     MAX_PAGE_SIZE,
     MAX_PROJECTS,
     MAX_RECORD_BYTES,
@@ -30,6 +31,7 @@ import { ProjectRefusal } from "./store/refusal.ts";
 import type {
     ListProjectsInput,
     ListProjectsResult,
+    ProjectDescription,
     ProjectRecord,
     ProjectSession,
     ProjectPlanResult,
@@ -42,6 +44,7 @@ import type {
 } from "./types.ts";
 
 const PLAN_TEXT = "# Plan\n\n## Open questions\n";
+const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
 
 interface CachedSession {
     readonly id: string;
@@ -97,6 +100,17 @@ export interface SetValuesInput {
     readonly projectId: string;
     readonly sessionId?: string;
     readonly set: Readonly<Record<string, SetValueInput>>;
+}
+
+export interface SetDescriptionInput {
+    readonly projectId: string;
+    readonly text: string;
+    readonly baseVersion: number;
+}
+
+export interface SetDescriptionResult {
+    readonly version: number;
+    readonly updated_at: number;
 }
 
 /** One JSON file per project; every write is a rename and every read is bounded by its caller. */
@@ -161,6 +175,7 @@ export class ProjectStore {
         mkdirSync(folder, { mode: 0o700 });
         try {
             this.writePlan(folder);
+            this.writeDescription(folder);
             const at = this.now();
             const record: ProjectRecord = {
                 schema_version: 1,
@@ -169,6 +184,7 @@ export class ProjectStore {
                 ask,
                 created_at: at,
                 updated_at: at,
+                description_version: 0,
                 sessions: [],
                 values: {},
             };
@@ -298,6 +314,59 @@ export class ProjectStore {
         }
         this.writeRecord(next);
         return { values, updated_at: at };
+    }
+
+    getDescription(projectId: string): ProjectDescription {
+        const id = requireProjectId(projectId);
+        const record = this.readRecord(id);
+        return {
+            text: this.readDescription(id).text,
+            version: record.description_version,
+            updated_at: record.updated_at,
+        };
+    }
+
+    setDescription(input: SetDescriptionInput): SetDescriptionResult {
+        const projectId = requireProjectId(input.projectId);
+        if (!Number.isSafeInteger(input.baseVersion) || input.baseVersion < 0) {
+            throw new ProjectRefusal("base_version must be a non-negative integer", 400);
+        }
+        if (Buffer.byteLength(input.text, "utf8") > MAX_DESCRIPTION_BYTES) {
+            throw new ProjectRefusal(`description exceeds the ${MAX_DESCRIPTION_BYTES}-byte limit`, 400);
+        }
+        const record = this.readRecord(projectId);
+        if (input.baseVersion !== record.description_version) {
+            throw new ProjectRefusal(
+                `stale description version: current description_version is ${record.description_version}; read the description again and retry`,
+                409,
+                "stale_description_version",
+            );
+        }
+        const current = this.readDescription(projectId);
+        if (current.text === input.text) {
+            return { version: record.description_version, updated_at: record.updated_at };
+        }
+        if (record.description_version >= Number.MAX_SAFE_INTEGER) {
+            throw new ProjectRefusal("description version exhausted", 409);
+        }
+        const path = this.descriptionPath(projectId);
+        atomicWrite(path, input.text);
+        const next: ProjectRecord = {
+            ...record,
+            description_version: record.description_version + 1,
+            updated_at: this.now(),
+        };
+        try {
+            this.writeRecord(next);
+        } catch (error) {
+            if (current.exists) {
+                atomicWrite(path, current.text);
+            } else {
+                rmSync(path, { force: true });
+            }
+            throw error;
+        }
+        return { version: next.description_version, updated_at: next.updated_at };
     }
 
     forProject(projectId: string): ProjectPlanResult {
@@ -570,9 +639,30 @@ export class ProjectStore {
         return join(this.root, "index.token");
     }
 
+    private descriptionPath(id: string): string {
+        return join(this.root, id, "description.md");
+    }
+
+    private readDescription(id: string): { text: string; exists: boolean } {
+        const path = this.descriptionPath(id);
+        try {
+            return { text: readFileSync(path, "utf8"), exists: true };
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return { text: DESCRIPTION_TEMPLATE, exists: false };
+            }
+            throw new ProjectRefusal(`unreadable project description ${path}`, 409);
+        }
+    }
+
     private writePlan(folder: string): void {
         const path = join(folder, "plan.md");
         if (!existsSync(path)) writeFileSync(path, PLAN_TEXT, { mode: 0o600 });
+    }
+
+    private writeDescription(folder: string): void {
+        const path = join(folder, "description.md");
+        if (!existsSync(path)) writeFileSync(path, DESCRIPTION_TEMPLATE, { mode: 0o600 });
     }
 }
 
@@ -585,6 +675,7 @@ function decodeRecord(text: string, id: string): ProjectRecord {
         || typeof value.ask !== "string"
         || !isTimestamp(value.created_at)
         || !isTimestamp(value.updated_at)
+        || (value.description_version !== undefined && !isTimestamp(value.description_version))
         || !Array.isArray(value.sessions)) {
         throw new Error("invalid project record");
     }
@@ -614,6 +705,7 @@ function decodeRecord(text: string, id: string): ProjectRecord {
         ask: value.ask,
         created_at: value.created_at,
         updated_at: value.updated_at,
+        description_version: isTimestamp(value.description_version) ? value.description_version : 0,
         sessions,
         values: decodeValues(value.values),
     };
