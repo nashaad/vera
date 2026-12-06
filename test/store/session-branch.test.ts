@@ -226,7 +226,10 @@ test("@core project context page keeps a mid-turn delivery inside its turn", asy
     await store.appendMessage(user("PERSON ASK"));
     await store.appendMessage({
         role: "assistant",
-        content: [{ type: "tool_call", id: "call-1", name: "read", input: {} }],
+        content: [
+            { type: "text", text: "I will read it" },
+            { type: "tool_call", id: "call-1", name: "read", input: {} },
+        ],
         source: { provider: "faux", api: "scripted", model: "test" },
         usage: emptyUsage(),
         stopReason: "tool_use",

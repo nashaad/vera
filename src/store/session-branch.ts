@@ -156,8 +156,10 @@ export async function completedProjectPage(
         const part = sessionTurnTextPart(entry.message);
         if (part !== undefined) {
             if (part.role === "assistant") {
-                current.reply.push(part.text);
-                current.bytes += Buffer.byteLength(part.text, "utf8");
+                if (entry.message.role === "assistant" && entry.message.stopReason !== "tool_use") {
+                    current.reply.push(part.text);
+                    current.bytes += Buffer.byteLength(part.text, "utf8");
+                }
             } else if (entry.deliveryId === undefined) {
                 current.person.push(part.text);
                 current.bytes += Buffer.byteLength(part.text, "utf8");
