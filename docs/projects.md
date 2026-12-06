@@ -141,7 +141,8 @@ last update. `close_thread` closes the thread's live tree, keeps its transcript
 and record entry, and sets `closed`.
 
 Forwarded words are accepted only when they are a substring of one of the
-person's last 50 prompts in the coordinator's session. The coordinator passes
+person's last 50 prompts in the coordinator's session; prompts sent by another
+session do not count. The coordinator passes
 them to `start_thread` or `message_thread`; clients show the exact label
 `Forwarded from project chat`.
 
