@@ -525,6 +525,66 @@ test("@core project context page copies a tool-call turn once a later prompt fol
     }
 });
 
+test("@core project context page leaves the cursor on a tool-ended turn's result", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask-one", "tool-one", "result-one", "ask-two", "tool-two", "result-two", "answer-two"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const toolCall = (id: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "tool_call" as const, id, name: "read", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use" as const,
+    });
+    const toolResult = (id: string) => ({
+        role: "tool_result" as const,
+        toolCallId: id,
+        toolName: "read",
+        content: [{ type: "text" as const, text: "tool output" }],
+        isError: false,
+    });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+
+    await store.appendMessage(user("ask one"));
+    await store.appendMessage(toolCall("c1"));
+    await store.appendMessage(toolResult("c1"));
+    await store.appendMessage(user("ask two"));
+    await store.appendMessage(toolCall("c2"));
+
+    const first = await completedProjectPage(store, null);
+    expect(first.status).toBe("ready");
+    if (first.status === "ready") {
+        expect(first.turns).toEqual([{ person: "ask one", reply: null }]);
+        expect(first.nextCursor).toBe("result-one");
+    }
+
+    const again = await completedProjectPage(store, first.nextCursor);
+    expect(again.status).toBe("unchanged");
+    if (again.status === "unchanged") expect(again.nextCursor).toBe("result-one");
+
+    await store.appendMessage(toolResult("c2"));
+    await store.appendMessage(answer("two done"));
+    const later = await completedProjectPage(store, first.nextCursor);
+    expect(later.status).toBe("ready");
+    if (later.status === "ready") {
+        expect(later.turns).toEqual([{ person: "ask two", reply: "two done" }]);
+        expect(later.nextCursor).toBe("answer-two");
+    }
+});
+
 test("@core project context page waits for a turn that ends at a tool call", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
