@@ -44,7 +44,12 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
             }
             limit = input.limit;
         }
-        return store.list({ query, cursor, limit }) as unknown as JsonValue;
+        let sessions: boolean | undefined;
+        if (input.sessions !== undefined && input.sessions !== null) {
+            if (typeof input.sessions !== "boolean") throw new ProjectRefusal("invalid sessions", 400);
+            sessions = input.sessions;
+        }
+        return store.list({ query, cursor, limit, sessions }) as unknown as JsonValue;
     });
     register("get", (payload) => {
         const id = projectIdField(inputOf(payload), "id");

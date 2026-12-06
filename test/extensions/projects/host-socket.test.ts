@@ -97,6 +97,9 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
             total: 1,
             projects: [{ id: created.id, title: "Crow chart revised", session_count: 1, coordinator_count: 0 }],
         });
+        expect(await request("list", { sessions: true })).toMatchObject({
+            projects: [{ sessions: [{ id: "host-session", role: "thread" }] }],
+        });
         expect(await request("remove-session", {
             project_id: created.id,
             session_id: "host-session",

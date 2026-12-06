@@ -28,6 +28,11 @@ export interface ProjectRecord {
     readonly values: Values;
 }
 
+export interface ProjectSessionRef {
+    readonly id: string;
+    readonly role: SessionRole;
+}
+
 /** The list row, deliberately without the ask or any values. */
 export interface ProjectSummary {
     readonly id: string;
@@ -36,6 +41,8 @@ export interface ProjectSummary {
     readonly updated_at: number;
     readonly session_count: number;
     readonly coordinator_count: number;
+    // Present only when the caller asked for sessions; record order.
+    readonly sessions?: readonly ProjectSessionRef[];
 }
 
 export interface ProjectCursor {
@@ -53,6 +60,7 @@ export interface ListProjectsInput {
     readonly query?: string;
     readonly cursor?: ProjectCursor;
     readonly limit?: number;
+    readonly sessions?: boolean;
 }
 
 export interface ListProjectsResult {

@@ -171,7 +171,9 @@ export class ProjectStore {
         const page = after.slice(0, limit);
         const last = page[page.length - 1];
         return {
-            projects: page.map((project) => project.summary),
+            projects: page.map((project) => input.sessions === true
+                ? { ...project.summary, sessions: project.sessions }
+                : project.summary),
             next_cursor: after.length > page.length && last !== undefined
                 ? { updated_at: last.summary.updated_at, id: last.summary.id }
                 : null,

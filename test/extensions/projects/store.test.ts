@@ -679,6 +679,24 @@ test("@core projects: list pages by update time and filters title and ask", () =
     expect(failure(() => request(h, "list", { query: "x".repeat(201) })).status).toBe(400);
 });
 
+test("@core projects: list carries session ids and roles only when asked", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+
+    const plain = request<{ projects: ProjectSummary[] }>(h, "list", {});
+    expect(plain.projects[0]?.sessions).toBeUndefined();
+    const off = request<{ projects: ProjectSummary[] }>(h, "list", { sessions: false });
+    expect(off.projects[0]?.sessions).toBeUndefined();
+    const withSessions = request<{ projects: ProjectSummary[] }>(h, "list", { sessions: true });
+    expect(withSessions.projects[0]?.sessions).toEqual([
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+    ]);
+    expect(failure(() => request(h, "list", { sessions: "yes" })).status).toBe(400);
+});
+
 test("@core projects: list clamps a page to one hundred", () => {
     const h = harness();
     for (let index = 0; index < 101; index += 1) {
