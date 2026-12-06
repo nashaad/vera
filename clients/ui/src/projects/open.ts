@@ -1,5 +1,4 @@
 import { showOrOpenChatTab, type ChatTabHost } from "../chat/open.ts";
-import { showToast } from "../overlays/toasts.ts";
 import type { ContentAreaId } from "../layout/model.ts";
 import type { ResolvedLayout } from "../layout/resolve.ts";
 import { ARTIFACTS_PAGE } from "../overlays/search-open.ts";
@@ -9,10 +8,10 @@ import { pageTabs } from "../pagepane/store.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
-import { projectCoordinator, shortProjectSessionId } from "./threadRows.ts";
+import { projectCoordinator, shortProjectSessionId, type ProjectRowLookup } from "./threadRows.ts";
 
 export const PROJECT_ARTIFACTS_PAGE = ARTIFACTS_PAGE;
-export const PAGES_NOT_AVAILABLE = "Vera's pages are not available";
+const ARTIFACTS_PAGE_INFO: AnnexPage = { label: "Artifacts", path: ARTIFACTS_PAGE };
 
 export interface ProjectTabMatch {
     readonly tab: string;
@@ -47,7 +46,8 @@ function chatTitle(project: ProjectSummary, session: ProjectSessionRef, row: Ses
     return session.role === "coordinator" ? project.title : shortProjectSessionId(session.id);
 }
 
-// Focuses the session's Artifacts tab or opens it in the center, then shows its Chat tab.
+// Focuses the session's Artifacts tab or opens it in the center, then shows its Chat tab. A Chat tab in the
+// center stays inactive so the Artifacts tab the person asked for remains in front.
 export function openProjectSession(
     host: ProjectOpenHost,
     project: ProjectSummary,
@@ -56,13 +56,12 @@ export function openProjectSession(
     artifactsPage: AnnexPage | undefined,
 ): void {
     const match = findSessionArtifactsTab(host.layout, session.id);
+    let artifactsShown = true;
     if (match !== undefined) {
         if (match.area === "rightPane") host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
         host.dispatch({ type: "activateTab", tab: match.tab });
-    } else if (artifactsPage !== undefined) {
-        openAnnexPath(host, artifactsPage, projectArtifactsPath(session.id), undefined, "center");
     } else {
-        showToast(PAGES_NOT_AVAILABLE, "danger");
+        artifactsShown = openAnnexPath(host, artifactsPage ?? ARTIFACTS_PAGE_INFO, projectArtifactsPath(session.id), undefined, "center") !== undefined;
     }
     showOrOpenChatTab(host, {
         kind: "session",
@@ -70,14 +69,14 @@ export function openProjectSession(
         title: chatTitle(project, session, row),
         folder: row?.workspace === undefined || row.workspace === "" ? undefined : row.workspace,
         chat: row?.chat ?? false,
-    });
+    }, "rightPane", !artifactsShown);
 }
 
 // A project without a coordinator has nothing to open.
 export function openProject(
     host: ProjectOpenHost,
     project: ProjectSummary,
-    rows: ReadonlyMap<string, SessionRow>,
+    rows: ProjectRowLookup,
     artifactsPage: AnnexPage | undefined,
 ): boolean {
     const coordinator = projectCoordinator(project);
@@ -90,7 +89,7 @@ export function openProjectThread(
     host: ProjectOpenHost,
     project: ProjectSummary,
     thread: ProjectSessionRef,
-    rows: ReadonlyMap<string, SessionRow>,
+    rows: ProjectRowLookup,
     artifactsPage: AnnexPage | undefined,
 ): void {
     openProjectSession(host, project, thread, rows.get(thread.id), artifactsPage);

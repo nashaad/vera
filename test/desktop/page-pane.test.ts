@@ -427,7 +427,7 @@ const workbench: WorkbenchApi = {
     openMenu: () => undefined,
 };
 
-function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>): string {
+function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>, annexFailure?: string): string {
     return renderToStaticMarkup(
         createElement(RouterProvider, {
             commands: new CommandRegistry(),
@@ -438,7 +438,7 @@ function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof
             getWorkbench: () => initialWorkbenchState(),
             proposeWorkbench: () => initialWorkbenchState(),
             children:
-            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, children: child })),
+            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, annexFailure, children: child })),
         }),
     );
 }
@@ -725,6 +725,12 @@ test("a generic frame loads an unlisted path and preserves its query and fragmen
     expect(html).toContain('title="/unknown?x=1#part"');
     expect(html).toContain('aria-label="Open in your browser"');
     expect(withLinks(ANNEX, createElement(PageFrame, { path: "/unknown" }))).toContain("Not found");
+});
+
+test("an unavailable annex shows its reason in the frame", () => {
+    const html = withLinks(undefined, createElement(PageFrame, { path: "/usage" }), "the annex did not answer");
+    expect(html).toContain("pages are not available");
+    expect(html).toContain("the annex did not answer");
 });
 
 test("generic page tabs move between content panes but not locations", () => {

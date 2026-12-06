@@ -53,11 +53,18 @@ export function findChatTab(host: ChatTabHost, agentId: string): ChatTabMatch | 
     return undefined;
 }
 
-// Shows the session's open Chat tab where it sits; only a new tab goes to `area`.
-export function showOrOpenChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane"): string | undefined {
+// Shows the session's open Chat tab where it sits; only a new tab goes to `area`. A center Chat tab can stay
+// inactive when another center tab was just opened for it.
+export function showOrOpenChatTab(
+    host: ChatTabHost,
+    seed: ChatSeed,
+    area: ContentAreaId = "rightPane",
+    activateCenter = true,
+): string | undefined {
     const match = findChatTab(host, seed.agentId);
     if (match === undefined) return openChatTab(host, seed, area);
     if (match.area === "rightPane") host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+    if (match.area === "center" && !activateCenter) return match.tab;
     showChatTab(host, match.tab);
     return match.tab;
 }

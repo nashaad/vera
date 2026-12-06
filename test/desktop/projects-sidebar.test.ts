@@ -11,7 +11,7 @@ import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toast
 import type { AnnexPage } from "../../clients/ui/src/protocol/bridge.ts";
 import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
-import { PAGES_NOT_AVAILABLE, PROJECT_ARTIFACTS_PAGE, openProject, openProjectThread } from "../../clients/ui/src/projects/open.ts";
+import { PROJECT_ARTIFACTS_PAGE, openProject, openProjectThread } from "../../clients/ui/src/projects/open.ts";
 import { mergeProjectSummaries, newestProjectId, projectStatus, projectThread, shortProjectSessionId } from "../../clients/ui/src/projects/threadRows.ts";
 import { GENERIC_PAGE_KIND } from "../../clients/ui/src/pagepane/kinds.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
@@ -117,7 +117,7 @@ test("opening a project puts Artifacts in the center and Chat on the right, once
     expect(chatTabs.snapshot().size).toBe(1);
 });
 
-test("opening a project focuses an open center Chat tab where it is", () => {
+test("opening a project leaves an open center Chat tab where it is but keeps Artifacts active", () => {
     const { host, state } = fakeHost();
     const tab = openChatTab(host, {
         kind: "session", agentId: "coordinator-1", title: "Captain", folder: undefined, chat: false,
@@ -129,16 +129,28 @@ test("opening a project focuses an open center Chat tab where it is", () => {
     expect(layout.panes.rightPane.tabs.some((candidate) => candidate.id === tab)).toBe(false);
     const artifacts = layout.panes.center.tabs.find((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE));
     expect(artifacts).toBeDefined();
-    expect(layout.panes.center.activeTab?.id).toBe(tab);
+    expect(layout.panes.center.activeTab?.id).toBe(artifacts?.id);
 });
 
-test("a project without loaded Artifacts pages still opens Chat and says Vera's pages are not available", () => {
+test("opening a project activates an open Chat tab in the right pane", () => {
+    const { host, state } = fakeHost();
+    const tab = openChatTab(host, {
+        kind: "session", agentId: "coordinator-1", title: "Captain", folder: undefined, chat: false,
+    }, "rightPane");
+    expect(tab).toBeDefined();
+    openProject(host, project(), new Map(), ARTIFACTS);
+    const layout = resolveLayout(state(), snapshot);
+    expect(layout.panes.rightPane.activeTab?.id).toBe(tab);
+});
+
+test("a project without loaded Artifacts pages still opens the Artifacts tab", () => {
     const { host, state } = fakeHost();
     expect(openProject(host, project(), new Map(), undefined)).toBe(true);
     const layout = resolveLayout(state(), snapshot);
-    expect(layout.panes.center.tabs.some((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE))).toBe(false);
+    const artifacts = layout.panes.center.tabs.find((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE));
+    expect(artifacts).toBeDefined();
     expect(chatTabs.snapshot().size).toBe(1);
-    expect(currentToasts().map((toast) => toast.text)).toEqual([PAGES_NOT_AVAILABLE]);
+    expect(currentToasts()).toEqual([]);
 });
 
 test("opening a thread reuses the project's tab only when the session matches", () => {
