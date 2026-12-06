@@ -180,6 +180,7 @@ export async function completedProjectPage(
                     }
                     // An empty length part carries no text; a later text part still continues the cut reply.
                     current.replyContinues = entry.message.stopReason === "length" && (hasText || continues);
+                    // A stop reply counts as complete only because readers run while the source is idle.
                     current.complete = true;
                 }
             }

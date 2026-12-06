@@ -8,7 +8,7 @@ import { applyBranchSync, branchSyncDelta } from "../../src/host/agent-registry/
 import { ProjectContextFeeder } from "../../src/host/pool/project-context.ts";
 import type { ProjectMembershipReader } from "../../src/host/pool/project-membership.ts";
 import { ProjectContextCursorStore } from "../../src/store/project-context-cursors.ts";
-import type { SessionStore } from "../../src/store/session-store.ts";
+import { SessionStore } from "../../src/store/session-store.ts";
 import { emptyUsage } from "../../src/model/types.ts";
 
 const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
@@ -66,6 +66,33 @@ async function feed(
     await feeder.syncOnce();
     feeder.close();
 }
+
+test("@core project context waits for an idle source", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-context-idle-"));
+    try {
+        const store = await SessionStore.create(join(root, "thread.jsonl"), {
+            sessionId: "thread",
+            cwd: root,
+        });
+        await store.appendMessage(user("ask"));
+        await store.appendMessage(answer("reply"));
+        const entry = {
+            agent: { closed: false, failed: false, status: "working" as string },
+            store,
+        };
+        const registry = { agents: new Map([["thread", entry]]) } as unknown as AgentRegistry;
+
+        expect(await branchSyncDelta(registry, "thread", null, { project: { title: "Thread" } }))
+            .toEqual({ status: "busy" });
+
+        entry.agent.status = "idle";
+        const page = await branchSyncDelta(registry, "thread", null, { project: { title: "Thread" } });
+        expect(page.status).toBe("ready");
+        if (page.status === "ready") expect(page.messages).toHaveLength(1);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("@core coordinators receive thread turns as hidden context after first sight", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-context-"));
