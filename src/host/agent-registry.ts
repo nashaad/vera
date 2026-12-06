@@ -135,7 +135,12 @@ export class AgentRegistry {
         string,
         PendingSubagentConfigurationBatch[]
     >();
-    readonly catalog: EffectiveCatalogOptions;
+    /** The catalog options in force now: the registry's own when no setup draft is open, else the draft. */
+    get catalog(): EffectiveCatalogOptions {
+        return this.options.catalogOptions?.() ?? this.baseCatalog;
+    }
+
+    private readonly baseCatalog: EffectiveCatalogOptions;
     private readonly readAvailableModels: () => readonly SuggestedModel[];
     readonly rosterListeners = new Set<() => void>();
     readonly processRegistry: ManagedProcessRegistry;
@@ -170,7 +175,7 @@ export class AgentRegistry {
         );
         this.trashArtifacts = options.trashSessionArtifacts
             ?? trashSessionArtifacts;
-        this.catalog = options.cacheDir === undefined
+        this.baseCatalog = options.cacheDir === undefined
             ? {}
             : { cacheDir: options.cacheDir };
     }

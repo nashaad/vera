@@ -8,6 +8,7 @@ import { configuredModelAssignments as modelOperationAssignments } from "../conf
 import { derivedModelName } from "../config/model-catalog.ts";
 import { effectiveCatalog } from "../model/catalog.ts";
 import { applyModelOperation } from "../model/model-operations.ts";
+import { modelNameFromId } from "../model/model-names.ts";
 import { admitModel } from "../model/admission.ts";
 import { connectedProviderCatalogs, modelsFromConnectedCatalogs, type ProviderCatalogStateOptions } from "../providers/catalog-state.ts";
 import { forgetProviderConnection } from "../providers/forget-provider.ts";
@@ -869,7 +870,8 @@ async function startHostRuntime(
         }
     };
     let setupCatalogConfig = (): VeraConfig => currentConfig();
-    let setupCatalogOptions = (): ProviderCatalogStateOptions => ({ authStorage, cacheDir: cacheDirectory });
+    const idleCatalogOptions: ProviderCatalogStateOptions = { authStorage, cacheDir: cacheDirectory };
+    let setupCatalogOptions = (): ProviderCatalogStateOptions => idleCatalogOptions;
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
     let annexUrl: string | undefined;
@@ -1101,6 +1103,8 @@ async function startHostRuntime(
                         }
                         : undefined,
                     providerCatalogs: () => connectedProviderCatalogs(setupCatalogConfig(), setupCatalogOptions()),
+                    // The draft read as an in-memory listing: the model step asks before the snapshot is saved.
+                    catalogOptions: () => setupCatalogOptions(),
                     refreshableProviders: () => {
                         const config = setupCatalogConfig();
                         return connectedProviderCatalogs(config, setupCatalogOptions())
@@ -2941,7 +2945,7 @@ export async function discoverOllamaModelCatalog(
         });
         entries.push({
             id,
-            label: id,
+            label: modelNameFromId(id),
             description: "installed locally",
             ...(contextWindow === undefined
                 ? {}
@@ -3090,7 +3094,7 @@ export async function discoverOmlxModelCatalog(
         return [{
             provider: "omlx",
             model: entry.id,
-            label: entry.id,
+            label: modelNameFromId(entry.id),
             description: "served locally",
             ...(contextWindow === undefined ? {} : { contextWindow }),
         }];

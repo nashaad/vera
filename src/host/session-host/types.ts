@@ -26,6 +26,7 @@ export interface SessionModelServices extends Pick<AgentRegistryOptions,
     | "providerCatalogs"
     | "refreshableProviders"
     | "refreshCatalog"
+    | "catalogOptions"
     | "readPool"
     | "createEffortPool"
     | "readPolicy"

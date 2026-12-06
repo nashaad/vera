@@ -4,6 +4,7 @@ import {
     writeProviderCatalogSnapshot,
 } from "./catalog-cache.ts";
 import { mergeCatalogReleaseDates } from "./catalog-release-dates.ts";
+import { modelNameFromId } from "./model-names.ts";
 import { EFFORT_LADDER } from "./effort-ladder.ts";
 import type {
     CatalogModel,
@@ -146,7 +147,7 @@ function normalizeModel(value: unknown): CatalogModel | undefined {
 
     const label = typeof value.name === "string" && value.name.length > 0
         ? value.name
-        : value.id;
+        : modelNameFromId(value.id);
     const description = summarize(value.description);
     const contextWindow = typeof value.context_length === "number"
         && Number.isSafeInteger(value.context_length)

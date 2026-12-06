@@ -53,6 +53,8 @@ export interface EffectiveCatalogOptions {
     readonly curated?: readonly CuratedModel[];
     /** Test seam. Absent reads the shipped overlay file. */
     readonly overlay?: SettingsOverlay;
+    /** A listing held in memory instead of on disk, such as a setup draft before it is saved. */
+    readonly snapshot?: ProviderCatalog;
 }
 
 export function loadDiscoveryCatalog(
@@ -69,36 +71,64 @@ export function effectiveCatalog(
     provider: string,
     options: EffectiveCatalogOptions = {},
 ): ProviderCatalog {
-    const discovery = loadDiscoverySource(provider, options.cacheDir);
+    const inMemory = options.snapshot?.provider === provider;
+    const discovery: SourceCatalog | undefined = inMemory
+        ? options.snapshot
+        : loadDiscoverySource(provider, options.cacheDir);
     const picks = options.curated ?? curatedModels();
-    const key = JSON.stringify([provider, options.cacheDir ?? providerCatalogCacheDir()]);
+    const key = JSON.stringify([provider, options.cacheDir ?? providerCatalogCacheDir(), inMemory ? "draft" : "disk"]);
     return catalogCache(key, [discovery, picks, options.overlay], () => {
         const listed = (discovery?.models ?? [])
             .map(toCatalogModel)
             .filter((model): model is CatalogModel => model !== undefined)
             .map((model) => withSettingsOverlay(provider, model, options.overlay));
-        const curated = curatedSelection(
-            listed.map((model) => model.id),
-            curatedKeys(picks),
-        );
-        const details = new Map<string, { readonly order: number; readonly role?: string; readonly note?: string }>();
-        picks.forEach((pick, order) => {
-            const key = curatedKey(pick.model);
-            if (!details.has(key)) details.set(key, {
-                order,
-                ...(pick.role === undefined ? {} : { role: pick.role }),
-                ...(pick.note === undefined ? {} : { note: pick.note }),
-            });
-        });
         return {
             schema_version: 2,
             provider,
-            models: orderCuratedModels(
-                listed.map((model) => withCuration(model, curated, details)).sort(compareModels),
-                picks,
-            ),
+            models: curateModels(listed, picks),
         };
     });
+}
+
+/**
+ * The curated overlay on a listing: which rows are picks, with their order, role
+ * and note. The listing keeps its own header and its own row order, so a draft
+ * still carries the endpoint and fetch time it was discovered with and a
+ * bundled catalog keeps the order it ships in.
+ */
+export function withCuratedOverlay(
+    catalog: ProviderCatalog,
+    options: Pick<EffectiveCatalogOptions, "curated"> = {},
+): ProviderCatalog {
+    return { ...catalog, models: markedCurated(catalog.models, options.curated ?? curatedModels()) };
+}
+
+function curateModels(
+    listed: readonly CatalogModel[],
+    picks: readonly CuratedModel[],
+): readonly CatalogModel[] {
+    return orderCuratedModels([...markedCurated(listed, picks)].sort(compareModels), picks);
+}
+
+// The pick flags a listing carries: recommended, its rank in the picks, role and note.
+function markedCurated(
+    listed: readonly CatalogModel[],
+    picks: readonly CuratedModel[],
+): readonly CatalogModel[] {
+    const curated = curatedSelection(
+        listed.map((model) => model.id),
+        curatedKeys(picks),
+    );
+    const details = new Map<string, { readonly order: number; readonly role?: string; readonly note?: string }>();
+    picks.forEach((pick, order) => {
+        const key = curatedKey(pick.model);
+        if (!details.has(key)) details.set(key, {
+            order,
+            ...(pick.role === undefined ? {} : { role: pick.role }),
+            ...(pick.note === undefined ? {} : { note: pick.note }),
+        });
+    });
+    return listed.map((model) => withCuration(model, curated, details));
 }
 
 function withSettingsOverlay(

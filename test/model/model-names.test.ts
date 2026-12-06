@@ -11,6 +11,17 @@ describe("model names from ids", () => {
         ["glm-4.6", "GLM 4.6"],
         ["kimi-k2", "Kimi K2"],
         ["xiaomi/mimo-v2.5-pro", "Xiaomi MiMo V2.5 Pro"],
+        ["xiaomi/mimo-v2.5-flash", "Xiaomi MiMo V2.5 Flash"],
+        ["minimax/minimax-m4", "MiniMax M4"],
+        ["minimax/minimax-m3.5", "MiniMax M3.5"],
+        ["deepseek/deepseek-v4.2", "DeepSeek V4.2"],
+        ["moonshotai/kimi-k3.1", "Moonshot AI Kimi K3.1"],
+        ["qwen/qwen3.6-35b-a3b", "Qwen3.6 35B A3B"],
+        ["claude-sonnet-4-1", "Claude Sonnet 4.1"],
+        ["anthropic/claude-sonnet-4-1", "Anthropic Claude Sonnet 4.1"],
+        ["openai/gpt-5.6-sol", "OpenAI GPT 5.6 Sol"],
+        ["gemini-2-5-pro", "Gemini 2.5 Pro"],
+        ["kimi-k2-0905", "Kimi K2 0905"],
     ])("%s becomes %s", (id, name) => {
         expect(modelNameFromId(id)).toBe(name);
     });
@@ -26,6 +37,16 @@ describe("model names from ids", () => {
         expect(brandName("qwen")).toBe("Qwen");
         expect(brandName("glm")).toBe("GLM");
         expect(brandName("kimi")).toBe("Kimi");
+        expect(brandName("openai")).toBe("OpenAI");
+        expect(brandName("gpt")).toBe("GPT");
+        expect(brandName("anthropic")).toBe("Anthropic");
+        expect(brandName("claude")).toBe("Claude");
+        expect(brandName("google")).toBe("Google");
+        expect(brandName("gemini")).toBe("Gemini");
+        expect(brandName("meta")).toBe("Meta");
+        expect(brandName("llama")).toBe("Llama");
+        expect(brandName("mistral")).toBe("Mistral");
+        expect(brandName("xai")).toBe("xAI");
         expect(brandName("acme")).toBeUndefined();
     });
 });
