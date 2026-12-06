@@ -281,6 +281,42 @@ test("repair keeps an idle forwarded-only prompt before an unrelated arrival", a
     }
 });
 
+test("repair keeps a completed forwarded-only prompt before a brief with the same forwarded words", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-same-words-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "first" }],
+        }, { turnStart: true });
+        await store.appendQueuedPrompt("forwarded", {
+            content: "",
+            forwarded: { content: "ok", from: "project_chat" },
+        });
+        await store.appendQueuedPrompt("brief", {
+            content: "also check X",
+            forwarded: { content: "ok", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "ok" }],
+            forwardedFrom: "project_chat",
+            arrivedDuringTurn: true,
+        }, { queuedPromptId: "forwarded" });
+        expect(await store.repairCrashedTurn()).toBe(true);
+        const kept = [
+            { content: "first" },
+            { content: "", forwarded: { content: "ok", from: "project_chat" } },
+            { content: "also check X", forwarded: { content: "ok", from: "project_chat" } },
+        ];
+        expect(store.unsentPrompts()).toEqual(kept);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual(kept);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("a forwarded-only queued prompt cannot carry attachments", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-image-"));
     const path = join(root, "crow.jsonl");
