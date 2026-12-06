@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -165,6 +165,166 @@ test("@core an unreadable cursor skips its coordinator and stays due", async () 
     await feeder.syncOnce();
     expect(projectReads).toBe(2);
     expect((await cursors.read("coordinator")).seeded).toEqual(["project-1"]);
+});
+
+test("@core a corrupt cursor file warns once and seeds from the same read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const directory = join(root, "cursors");
+    const warnings: string[] = [];
+    const cursors = new ProjectContextCursorStore(directory, (message) => warnings.push(message));
+    const rows = [row("coordinator", "idle", true)];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [{ id: "coordinator", role: "coordinator" }],
+            }
+            : { project: { id: "project-1", title: "Project", role: "coordinator" } }) as JsonValue),
+        transport: {
+            async projectContextPage(): Promise<BranchSyncPrepared> {
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "coordinator.json"), "{not json", "utf8");
+
+    await feeder.syncOnce();
+
+    expect(warnings).toHaveLength(1);
+    expect((await cursors.read("coordinator")).seeded).toEqual(["project-1"]);
+});
+
+test("@core every due project survives an early exit", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator-1", "idle", true), row("coordinator-2", "idle", true)];
+    let feeder!: ProjectContextFeeder;
+    feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name, payload) => {
+            if (name === "get") {
+                const id = (payload as { id?: unknown }).id;
+                if (id === "project-1") feeder.close();
+                return {
+                    id,
+                    title: String(id),
+                    sessions: [{ id: id === "project-1" ? "coordinator-1" : "coordinator-2", role: "coordinator" }],
+                } as JsonValue;
+            }
+            const sessionId = (payload as { session_id?: unknown }).session_id;
+            return {
+                project: {
+                    id: sessionId === "coordinator-1" ? "project-1" : "project-2",
+                    title: "Project",
+                    role: "coordinator",
+                },
+            } as JsonValue;
+        }),
+        transport: {
+            async projectContextPage(): Promise<BranchSyncPrepared> {
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+
+    expect(dueProjects(feeder).has("project-2")).toBe(true);
+});
+
+test("@core a deleted project leaves the retry set", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    let projectExists = true;
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => {
+            if (name === "get") {
+                if (!projectExists) return undefined as unknown as JsonValue;
+                return {
+                    id: "project-1",
+                    title: "Project",
+                    sessions: [
+                        { id: "coordinator", role: "coordinator" },
+                        { id: "thread", role: "thread" },
+                    ],
+                } as JsonValue;
+            }
+            return { project: { id: "project-1", title: "Project", role: "thread" } } as JsonValue;
+        }),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) return ready(cursor, "thread-head", "2026-01-01T00:00:00.000Z");
+                return { status: "busy" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(true);
+
+    projectExists = false;
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(false);
+});
+
+test("@core a thread without an added time keeps its first sight time across retries", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    await cursors.write("coordinator", { version: 1, projects: {}, seeded: ["project-1"] });
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    const times: Array<string | undefined> = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    { id: "thread", role: "thread" },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(_id, _cursor, request): Promise<BranchSyncPrepared> {
+                times.push(request.project?.afterTimestamp);
+                return { status: "busy" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await feeder.syncOnce();
+
+    expect(times).toHaveLength(2);
+    expect(times[0]).toBeDefined();
+    expect(times[1]).toBe(times[0]);
 });
 
 test("@core a multi-page catch-up applies once with the total", async () => {
@@ -414,6 +574,10 @@ function ready(cursor: string | null, nextCursor: string, nextTimestamp: string)
         messages: [],
         attachments: [],
     };
+}
+
+function dueProjects(feeder: ProjectContextFeeder): Map<string, unknown> {
+    return (feeder as unknown as { dueProjects: Map<string, unknown> }).dueProjects;
 }
 
 function row(id: string, status: RegisteredAgentSummary["status"], live: boolean): RegisteredAgentSummary {

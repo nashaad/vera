@@ -1,11 +1,10 @@
-import { PROJECT_CONTEXT_MESSAGE_BYTES } from "../agent-registry/project-context-text.ts";
+import {
+    PROJECT_CONTEXT_DELTA_BYTES,
+    PROJECT_CONTEXT_DELTA_MESSAGES,
+    projectContextMessageFits,
+} from "../agent-registry/project-context-text.ts";
 import type { SessionEndpoint } from "./session-endpoint.ts";
 import type { ControlPeer } from "./control.ts";
-
-const PROJECT_CONTEXT_PAGE_MESSAGES = 256;
-const PROJECT_CONTEXT_PAGE_BYTES = 512 * 1024;
-const PROJECT_CONTEXT_TURN_BYTES = PROJECT_CONTEXT_MESSAGE_BYTES * 2 + 4 * 1024;
-const PROJECT_CONTEXT_CUT_NOTE = /\[Cut \d+ bytes from the middle\. The full message is in thread "[^"\n]*"\.\]/;
 
 const METHODS = {
     setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
@@ -95,7 +94,7 @@ function validateProjectContextDelta(value: unknown): void {
         || typeof delta.nextCursor !== "string"
         || (delta.nextTimestamp !== undefined && typeof delta.nextTimestamp !== "string")
         || !Number.isSafeInteger(delta.turns) || (delta.turns as number) < 0
-        || !Array.isArray(delta.messages) || delta.messages.length > PROJECT_CONTEXT_PAGE_MESSAGES) {
+        || !Array.isArray(delta.messages) || delta.messages.length > PROJECT_CONTEXT_DELTA_MESSAGES) {
         throw new Error("Invalid project context delta");
     }
     if (Array.isArray(delta.attachments) && delta.attachments.length > 0) {
@@ -120,14 +119,8 @@ function validateProjectContextDelta(value: unknown): void {
             }
             text += (part as { readonly text: string }).text;
         }
-        const bytes = Buffer.byteLength(text, "utf8");
-        if (bytes > PROJECT_CONTEXT_TURN_BYTES) throw new Error("Invalid project context delta");
-        if (bytes > PROJECT_CONTEXT_MESSAGE_BYTES
-            && !PROJECT_CONTEXT_CUT_NOTE.test(text)
-            && !(text.includes('Person in thread "') && text.includes(' replied:'))) {
-            throw new Error("Invalid project context delta");
-        }
-        pageBytes += bytes;
+        if (!projectContextMessageFits(text, fields.title)) throw new Error("Invalid project context delta");
+        pageBytes += Buffer.byteLength(text, "utf8");
     }
-    if (pageBytes > PROJECT_CONTEXT_PAGE_BYTES) throw new Error("Invalid project context delta");
+    if (pageBytes > PROJECT_CONTEXT_DELTA_BYTES) throw new Error("Invalid project context delta");
 }

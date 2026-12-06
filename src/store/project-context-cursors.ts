@@ -85,9 +85,10 @@ export class ProjectContextCursorStore {
         sessionId: string,
         projectId: string,
         seeds: readonly { readonly threadId: string; readonly messageId: string | null; readonly timestamp: string }[],
+        file?: ProjectContextCursorFile,
     ): Promise<void> {
-        const file = await this.read(sessionId);
-        const projects = { ...file.projects };
+        const current = file ?? await this.read(sessionId);
+        const projects = { ...current.projects };
         const threads = { ...projects[projectId] };
         const updatedAt = Date.now();
         for (const seed of seeds) {
@@ -101,7 +102,7 @@ export class ProjectContextCursorStore {
         await this.write(sessionId, {
             version: 1,
             projects,
-            seeded: [...new Set([...(file.seeded ?? []), projectId])],
+            seeded: [...new Set([...(current.seeded ?? []), projectId])],
         });
     }
 

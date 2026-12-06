@@ -5,12 +5,15 @@ import type {
     BranchSyncPrepared,
     ProjectContextRequest,
 } from "../agent-registry/context-sync.ts";
-import { projectContextTitle } from "../agent-registry/project-context-text.ts";
+import {
+    PROJECT_CONTEXT_DELTA_BYTES,
+    PROJECT_CONTEXT_DELTA_MESSAGES,
+    PROJECT_CONTEXT_WINDOW_BYTES,
+    projectContextTitle,
+} from "../agent-registry/project-context-text.ts";
 import type { ModelMessage } from "../../model/types.ts";
 import type { ProjectContextCursor, ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
 import type { ProjectMembershipReader } from "./project-membership.ts";
-
-const PROJECT_CONTEXT_CATCH_UP_BYTES = 32 * 1024;
 
 function modelMessageBytes(message: ModelMessage): number {
     let bytes = 0;
@@ -48,10 +51,14 @@ interface ThreadSeed {
     readonly cursor: ProjectContextCursor;
 }
 
+interface DueProject {
+    readonly firstSightTime: string;
+}
+
 export class ProjectContextFeeder {
     private readonly options: ProjectContextFeederOptions;
     private readonly seen = new Map<string, boolean>();
-    private readonly dueProjects = new Set<string>();
+    private readonly dueProjects = new Map<string, DueProject>();
     private unsubscribe: (() => void) | undefined;
     private started = false;
     private closed = false;
@@ -84,7 +91,7 @@ export class ProjectContextFeeder {
         const rows = this.options.list();
         const idle = new Map<string, RegisteredAgentSummary>();
         const nextSeen = new Map<string, boolean>();
-        const due = new Set(this.dueProjects);
+        const due = new Map(this.dueProjects);
         for (const row of rows) {
             if (!row.live) continue;
             const isIdle = row.status === "idle";
@@ -100,24 +107,33 @@ export class ProjectContextFeeder {
                 nextSeen.set(row.id, false);
                 continue;
             }
-            if (membership !== undefined) due.add(membership.projectId);
+            if (membership !== undefined && !due.has(membership.projectId)) {
+                // Strictly after keeps a turn completed in the same millisecond.
+                due.set(membership.projectId, { firstSightTime: new Date(Date.now() - 1).toISOString() });
+            }
         }
         this.seen.clear();
         for (const [id, isIdle] of nextSeen) this.seen.set(id, isIdle);
+        for (const [projectId, entry] of due) this.dueProjects.set(projectId, entry);
 
-        for (const projectId of due) {
+        for (const [projectId, entry] of due) {
             if (this.closed) return;
-            this.dueProjects.add(projectId);
-            if (await this.processProject(projectId, idle)) this.dueProjects.delete(projectId);
+            if (await this.processProject(projectId, idle, entry.firstSightTime)) this.dueProjects.delete(projectId);
         }
     }
 
     private async processProject(
         projectId: string,
         idle: ReadonlyMap<string, RegisteredAgentSummary>,
+        firstSightTime: string,
     ): Promise<boolean> {
-        const project = await this.options.membership.project(projectId).catch(() => undefined);
-        if (project === undefined) return false;
+        let project: Awaited<ReturnType<ProjectMembershipReader["project"]>> | undefined;
+        try {
+            project = await this.options.membership.project(projectId);
+        } catch {
+            return false;
+        }
+        if (project === undefined) return true;
         const allCoordinators = [...new Set(project.coordinators)];
         const coordinators = allCoordinators.filter((id) => idle.has(id));
         if (coordinators.length === 0) return allCoordinators.length === 0;
@@ -136,15 +152,13 @@ export class ProjectContextFeeder {
             const firstSync = cursors.seeded?.includes(projectId) !== true;
             let byThread = projectCursors ?? {};
             if (firstSync) {
-                // Strictly after keeps a turn completed in the same millisecond.
-                const firstSightTime = new Date(Date.now() - 1).toISOString();
                 const seeds = await this.seedProject(threads, idle, firstSightTime);
                 try {
                     await this.options.cursors.seed(coordinatorId, projectId, seeds.map((seed) => ({
                         threadId: seed.threadId,
                         messageId: seed.cursor.messageId,
                         timestamp: seed.cursor.timestamp,
-                    })));
+                    })), cursors);
                 } catch {
                     complete = false;
                     continue;
@@ -154,7 +168,8 @@ export class ProjectContextFeeder {
             for (const threadId of idleThreads) {
                 const row = idle.get(threadId)!;
                 const title = projectContextTitle(row.title, threadId);
-                const stored = byThread[threadId] ?? this.joinedCursor(project.threadAddedAt, threadId);
+                const stored = byThread[threadId]
+                    ?? this.joinedCursor(project.threadAddedAt, threadId, firstSightTime);
                 const result = await this.syncThread(coordinatorId, projectId, threadId, title, stored);
                 if (result !== "ok") {
                     complete = false;
@@ -168,11 +183,12 @@ export class ProjectContextFeeder {
     private joinedCursor(
         addedAt: Readonly<Record<string, number>> | undefined,
         threadId: string,
+        firstSightTime: string,
     ): ProjectContextCursor {
         const joined = addedAt?.[threadId];
         return {
             messageId: null,
-            timestamp: new Date((joined ?? Date.now()) - 1).toISOString(),
+            timestamp: joined === undefined ? firstSightTime : new Date(joined - 1).toISOString(),
             updatedAt: Date.now(),
         };
     }
@@ -250,7 +266,8 @@ export class ProjectContextFeeder {
                 const bytes = modelMessageBytes(message);
                 kept.push({ message, bytes });
                 keptBytes += bytes;
-                while (kept.length > 1 && keptBytes > PROJECT_CONTEXT_CATCH_UP_BYTES) {
+                while (kept.length > 1
+                    && (keptBytes > PROJECT_CONTEXT_WINDOW_BYTES || kept.length > PROJECT_CONTEXT_DELTA_MESSAGES)) {
                     const removed = kept.shift()!;
                     keptBytes -= removed.bytes;
                     dropped += 1;
@@ -272,14 +289,22 @@ export class ProjectContextFeeder {
         if (kept.length === 0) {
             return await save(lastCursor, lastTimestamp ?? new Date().toISOString()) ? "ok" : "retry";
         }
+        const leftOut = (): string =>
+            `[Left out ${dropped} earlier turns from thread "${title}". Read them with read_thread.]`;
+        while (kept.length > 1) {
+            const note = dropped > 0 ? leftOut() : undefined;
+            const noteBytes = note === undefined ? 0 : Buffer.byteLength(note, "utf8");
+            if (keptBytes + noteBytes <= PROJECT_CONTEXT_DELTA_BYTES
+                && kept.length + (note === undefined ? 0 : 1) <= PROJECT_CONTEXT_DELTA_MESSAGES) break;
+            const removed = kept.shift()!;
+            keptBytes -= removed.bytes;
+            dropped += 1;
+        }
         const messages: ModelMessage[] = dropped > 0
             ? [{
                 role: "user",
                 internal: true,
-                content: [{
-                    type: "text",
-                    text: `[Left out ${dropped} earlier turns from thread "${title}". Read them with read_thread.]`,
-                }],
+                content: [{ type: "text", text: leftOut() }],
             }, ...kept.map((entry) => entry.message)]
             : kept.map((entry) => entry.message);
         const delta: BranchSyncDelta = {

@@ -3,6 +3,14 @@ import type { ProjectContextTurn } from "../../store/session-branch.ts";
 export const PROJECT_CONTEXT_MESSAGE_BYTES = 8192;
 export const PROJECT_CONTEXT_KEEP_BYTES = 4096;
 export const PROJECT_CONTEXT_TITLE_CHARACTERS = 80;
+export const PROJECT_CONTEXT_WINDOW_BYTES = 32 * 1024;
+export const PROJECT_CONTEXT_DELTA_ALLOWANCE_BYTES = 4 * 1024;
+export const PROJECT_CONTEXT_DELTA_BYTES = PROJECT_CONTEXT_WINDOW_BYTES + PROJECT_CONTEXT_DELTA_ALLOWANCE_BYTES;
+// A delta message carries its role, internal flag and text part before the text.
+export const PROJECT_CONTEXT_DELTA_MESSAGE_BYTES = 64;
+export const PROJECT_CONTEXT_DELTA_MESSAGES = Math.floor(PROJECT_CONTEXT_DELTA_BYTES / PROJECT_CONTEXT_DELTA_MESSAGE_BYTES);
+
+const CUT_NOTE = /\[Cut \d+ bytes from the middle\. The full message is in thread "[^"\n]*"\.\]/;
 
 export function projectContextTitle(title: string | undefined, fallbackId: string): string {
     const cleaned = (title ?? "").trim().replace(/\s+/g, " ").replace(/"/g, "'");
@@ -35,6 +43,36 @@ export function projectContextTurnText(title: string, turn: ProjectContextTurn):
 
 export function projectContextSoftLine(turns: number, title: string): string {
     return `Caught up with ${turns} new ${turns === 1 ? "turn" : "turns"} from thread "${title}".`;
+}
+
+export function projectContextMessageLimit(title: string): number {
+    const cut = Buffer.byteLength(projectContextCutNote(Number.MAX_SAFE_INTEGER, title), "utf8") + 4;
+    const block = PROJECT_CONTEXT_MESSAGE_BYTES + cut;
+    const person = Buffer.byteLength(projectContextPersonHeader(title), "utf8") + 1;
+    const reply = Buffer.byteLength(projectContextReplyHeader(title), "utf8") + 1;
+    return person + reply + 2 * block + 2;
+}
+
+export function projectContextMessageFits(text: string, title: string): boolean {
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > projectContextMessageLimit(title)) return false;
+    if (CUT_NOTE.test(text)) return true;
+    if (bytes <= PROJECT_CONTEXT_MESSAGE_BYTES) return true;
+
+    const personHeader = `${projectContextPersonHeader(title)}\n`;
+    const replyHeader = `${projectContextReplyHeader(title)}\n`;
+    if (text.startsWith(personHeader)) {
+        const body = text.slice(personHeader.length);
+        const marker = `\n\n${projectContextReplyHeader(title)}\n`;
+        const split = body.indexOf(marker);
+        if (split < 0) return Buffer.byteLength(body, "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
+        return Buffer.byteLength(body.slice(0, split), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES
+            && Buffer.byteLength(body.slice(split + marker.length), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
+    }
+    if (text.startsWith(replyHeader)) {
+        return Buffer.byteLength(text.slice(replyHeader.length), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
+    }
+    return false;
 }
 
 export function capProjectContextText(text: string, title: string): string {
