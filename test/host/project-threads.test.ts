@@ -140,11 +140,12 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         agents.set(id, {
             store,
             agent: {
-                sendPrompt: (content, _release, forwarded) => {
+                sendPrompt: (content, _release, forwarded, sourceAgentId) => {
                     beforeSend?.();
                     prompts.push({
                         content,
                         ...(forwarded === undefined ? {} : { forwarded }),
+                        ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                     });
                 },
                 failed: false,
@@ -207,11 +208,12 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                 agents.set(id, {
                     store,
                     agent: {
-                        sendPrompt: (content, _release, forwarded) => {
+                        sendPrompt: (content, _release, forwarded, sourceAgentId) => {
                             beforeSend?.();
                             prompts.push({
                                 content,
                                 ...(forwarded === undefined ? {} : { forwarded }),
+                                ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                             });
                         },
                         failed: false,
@@ -328,6 +330,7 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
     expect(h.sent.get(payload.thread_id)).toEqual([{
         content: "Do the work.",
         forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        sourceAgentId: h.coordinatorId,
     }]);
     const thread = h.agents.get(payload.thread_id)!;
     const grants = thread.store.permissionGrants();
@@ -780,6 +783,7 @@ test("@core forwarded checks look only at the last 50 person prompts", async () 
     expect(h.sent.get(payload.thread_id)?.[0]).toEqual({
         content: "Do the work.",
         forwarded: { content: "prompt 50", from: "project_chat" },
+        sourceAgentId: h.coordinatorId,
     });
 });
 
