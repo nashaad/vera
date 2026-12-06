@@ -45,7 +45,7 @@ record. Removing a session keeps its thread folder and plan.
     "created_at": 1765000000000,
     "updated_at": 1765000000000,
     "sessions": [
-        { "id": "<session id>", "role": "coordinator", "values": {} }
+        { "id": "<session id>", "role": "coordinator", "values": {}, "added_at": 1765000000000 }
     ],
     "values": {
         "status": { "value": "reviewing", "by": "my-script", "at": 1765000000000 }
@@ -56,7 +56,8 @@ record. Removing a session keeps its thread folder and plan.
 `id` is `proj_` plus a 26-character Crockford ULID. A project keeps its ID when
 its title changes. Times are epoch milliseconds. `sessions` is a list. A role is
 `coordinator` or `thread`, and a project can have several coordinators, zero
-sessions or zero coordinators.
+sessions or zero coordinators. A session also stores `added_at`, the store
+clock when it joined; records written before that field may omit it.
 
 Values sit on the project and on each session. A value is
 `{ value, by, at }`: the value is any JSON value except `null`, `by` is the
@@ -164,21 +165,31 @@ Thread "<title>" replied:
 The title is the thread session's title on one line, cut to 80 characters; an
 untitled thread uses its session ID. A delivery-derived user message is not
 person text: only what the person typed is copied. Replies from turns that
-began with a delivery are copied without a person block. Multiple text messages
-in one turn are joined with a blank line.
+began with a delivery are copied without a person block. Only the turn's final
+assistant message is copied; text before a tool call is not. Several text parts
+in that final message are joined with a blank line.
 
 After the messages the host appends one soft harness line:
 `Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
 The count is the number of completed turns from which anything was copied.
 
 On a coordinator's first catch-up in a project, each thread's cursor starts at
-its current completed head, so earlier history is not replayed. A thread added
-later has no cursor and is read from its first completed turn. If a cursor's
-message is no longer on the thread's active branch, its saved time restarts the
-read at the first turn after it. A turn is only read after its final assistant
-message; a turn still using tools is left for a later pass. A coordinator that
-is working or unavailable is left alone; no cursor advances, and a later pass
-retries.
+its current completed head, so earlier history is not replayed. A thread with
+no completed head, or one that is working or parked at first sight, gets a
+time-only cursor and starts from its next completed turn. A thread added later
+starts from its `added_at` time, so only turns that began after it joined are
+copied; an older entry without `added_at` starts at the moment it is first seen.
+If a cursor's message is no longer on the thread's active branch, its saved time
+restarts the read at the first turn after it. A turn is only read after its final assistant message;
+a turn still using tools is left for a later pass. A coordinator that is working
+or unavailable is left alone; no cursor advances, and a later pass retries.
+
+A catch-up copies at most the newest turns whose wrapped text totals 32 KiB, so
+at least one turn always fits. When older copyable turns are left out, a hidden
+note before the copied turns says
+`[Left out <K> earlier turns from thread "<title>". Read them with read_thread.]`.
+The cursor moves to the last completed turn read. If a page cannot be read,
+nothing is applied and a later pass retries.
 
 A single message over 8 KiB keeps its first 4 KiB and last 4 KiB on UTF-8 code
 point boundaries, with `[Cut <n> bytes from the middle. The full message is in
@@ -187,8 +198,10 @@ thread "<title>".]` between them.
 Cursors are per coordinator at
 `<home>/runtime/project-context/<coordinator session id>.json`. The file is
 written atomically, holds at most 200 thread entries and 32 KiB, and is deleted
-when the coordinator is trashed. If it is missing or unreadable, the next pass
-treats the project as a first sight.
+when the coordinator is trashed. If it is missing or corrupt, the next pass
+treats the project as a first sight and logs one warning. If it cannot be read
+for another reason, that coordinator is skipped and the project stays due for a
+later pass.
 
 ## Limits
 
