@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
+import { openChatTab } from "../../clients/ui/src/chat/open.ts";
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { defaultLayout, type LayoutState } from "../../clients/ui/src/layout/model.ts";
 import { reduceLayout, type LayoutAction } from "../../clients/ui/src/layout/reducer.ts";
@@ -111,6 +112,21 @@ test("opening a project puts Artifacts in the center and Chat on the right, once
     openProject(host, crow, new Map(), ARTIFACTS);
     expect(pageTabs.snapshot().size).toBe(pagesBefore);
     expect(chatTabs.snapshot().size).toBe(1);
+});
+
+test("opening a project moves its center Chat tab to the right", () => {
+    const { host, state } = fakeHost();
+    const tab = openChatTab(host, {
+        kind: "session", agentId: "coordinator-1", title: "Captain", folder: undefined, chat: false,
+    }, "center");
+    expect(tab).toBeDefined();
+    openProject(host, project(), new Map(), ARTIFACTS);
+    const layout = resolveLayout(state(), snapshot);
+    expect(layout.panes.center.tabs.some((candidate) => candidate.id === tab)).toBe(false);
+    expect(layout.panes.rightPane.tabs.some((candidate) => candidate.id === tab)).toBe(true);
+    const artifacts = layout.panes.center.tabs.find((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE));
+    expect(artifacts).toBeDefined();
+    expect(layout.panes.center.activeTab?.id).toBe(artifacts!.id);
 });
 
 test("opening a thread reuses the project's tab only when the session matches", () => {
