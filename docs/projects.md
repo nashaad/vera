@@ -1,12 +1,12 @@
 ---
 title: "Project records"
-description: "Store a project's title, ask, sessions and values, and read or change them through host requests."
+description: "Store a project's title, ask, description, sessions and values, and read or change them through host requests."
 ---
 
 # Project records
 
-A project record holds one project's title, ask, coordinator and thread
-sessions, and named values. It is not a conversation and not a repo. The
+A project record holds one project's title, ask, description, coordinator and
+thread sessions, and named values. It is not a conversation and not a repo. The
 included `vera.projects` extension owns the records in the selected home and
 serves them through host requests, so the terminal, the desktop, scripts and
 other programs read and change the same data. The extension also registers the
@@ -22,6 +22,7 @@ Records are files under the selected home:
     <project id>/
         project.json
         plan.md
+        description.md
         threads/<session id>/plan.md
 ```
 
@@ -34,10 +35,12 @@ reads the token and the projects folder's stamp to decide whether it can reuse
 a cached non-membership, and a refresh reads the token before it scans the
 folder. The token is not a record: `list`, `get` and the scan ignore it.
 
-`create` makes the project folder, `plan.md`, then `project.json` last. If the
-record write fails, the folder is removed. `plan.md` starts with a `# Plan`
-heading and an `## Open questions` section, and the store never rewrites a plan
-that already exists. `add-session` with role `thread` makes
+`create` makes the project folder, `plan.md`, `description.md`, then
+`project.json` last. If the record write fails, the folder is removed. `plan.md`
+starts with a `# Plan` heading and an `## Open questions` section, and the store
+never rewrites a plan that already exists. `description.md` starts with
+`## Goals`, `## Scope`, `## Budget` and `## Decisions`, in that order, with no
+other text. `add-session` with role `thread` makes
 `threads/<session id>/plan.md` from the same template before writing the
 record. Removing a session keeps its thread folder and plan.
 
@@ -51,6 +54,7 @@ record. Removing a session keeps its thread folder and plan.
     "ask": "Find where the shiny buttons went.",
     "created_at": 1765000000000,
     "updated_at": 1765000000000,
+    "description_version": 0,
     "sessions": [
         { "id": "<session id>", "role": "coordinator", "values": {}, "added_at": 1765000000000 }
     ],
@@ -66,10 +70,41 @@ its title changes. Times are epoch milliseconds. `sessions` is a list. A role is
 sessions or zero coordinators. A session also stores `added_at`, the store
 clock when it joined; records written before that field may omit it.
 
+`description_version` is a non-negative integer. It is 0 on a new project and
+rises by one on every change made through `set-description`. A record written
+before the field existed reads as 0.
+
 Values sit on the project and on each session. A value is
 `{ value, by, at }`: the value is any JSON value except `null`, `by` is the
 caller's label, and `at` is the store's clock. Setting a key overwrites it in
 place and setting it to `null` removes it. No history is kept.
+
+## The description
+
+`description.md` holds the project's markdown description. It sits beside
+`plan.md` in the project folder and is capped at 65,536 bytes of UTF-8. The
+store reads it on demand and never caches it, so a hand edit is visible to the
+next `get-description`.
+
+Reading a project whose `description.md` is missing returns the template text
+with the stored `description_version`. A read never writes the file.
+
+`set-description` replaces the whole text. Its `base_version` must equal the
+record's `description_version`. A stale value is refused with status 409, code
+`stale_description_version`, and the message
+`stale description version: current description_version is <N>; read the description again and retry`.
+The text must be a string of at most 65,536 bytes; a longer text is refused
+with 400. Text that equals the current text writes nothing and returns the
+current version and `updated_at`.
+
+A change writes `description.md` first and `project.json` second, and moves
+`updated_at` so the project sorts to the top of `list`. If the text write
+fails, the old text and the old version stay in place. If the record write
+fails after the text is written, the store restores the old text, so a retry
+with the old `base_version` works.
+
+`list` and `get` never read `description.md`. A list row does not carry the
+version. `get` returns `description_version` and never the text.
 
 ## Requests
 
@@ -86,6 +121,8 @@ scripts. Other extensions cannot call these handlers.
 | `add-session` | `{ project_id, session_id, role }` | `{ session, updated_at }` |
 | `remove-session` | `{ project_id, session_id }` | `{ removed: true, updated_at }` |
 | `set-values` | `{ project_id, session_id?, set }` | `{ values, updated_at }` |
+| `get-description` | `{ project_id }` | `{ text, version, updated_at }` |
+| `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
 | `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, plan_path } }` or `{ project: null }` |
 | `for-project` | `{ project_id }` | `{ project: { id, title, folder, plan_path } }` or `{ project: null }` |
 
@@ -115,6 +152,10 @@ the project's `plan.md`. A thread's is its own
 `threads/<session id>/plan.md`. An unknown session returns `{ project: null }`.
 `for-project` is the project half: `{ project_id }` returns the project's id,
 title, folder and `plan_path`, or `{ project: null }`.
+
+`get-description` returns the description text, its `description_version` as
+`version`, and the project's `updated_at`. `set-description` returns the new
+version and the project's `updated_at`.
 
 ## Coordinators and threads
 
@@ -236,6 +277,8 @@ later pass.
 | `by` | 1 to 128 bytes | 400 |
 | title | 1 to 200 bytes, trimmed | 400 |
 | ask | 0 to 2 KiB | 400 or 413 |
+| description | 65,536 bytes of UTF-8 | 400 and nothing is written |
+| description `base_version` | a non-negative integer matching the record | 400 when malformed, 409 when stale |
 | whole record | 2 MiB serialized | 413 and the file is unchanged |
 | list page | 50 by default, 100 maximum | a larger `limit` is clamped to 100 |
 | query | 200 bytes | 400 |
@@ -247,7 +290,9 @@ refusal message, not the status code.
 A missing or unknown project or session is 404. A malformed `project.json`
 makes `get` fail with 409 and names the file; `list` skips that record.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
-`update`, `add-session` and `set-values` refuse bad fields with 400.
+`update`, `add-session`, `set-values` and `set-description` refuse bad fields
+with 400. A stale description `base_version` is 409 with code
+`stale_description_version`.
 
 ## Call from a program
 
