@@ -257,6 +257,80 @@ test("@core project context page keeps a mid-turn delivery inside its turn", asy
     }
 });
 
+test("@core project context page keeps the final reply across hook and length continuations", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("hook-ask", "hook-first", "hook-second", "length-ask", "length-first", "length-second"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string, stopReason: "stop" | "length" = "stop") => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    await store.appendMessage(user("hook ask"));
+    await store.appendMessage(answer("first hook reply"));
+    await store.appendMessage(answer("second hook reply"));
+    await store.appendMessage(user("length ask"));
+    await store.appendMessage(answer("length part one", "length"));
+    await store.appendMessage(answer("-part two"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([
+            { person: "hook ask", reply: "second hook reply" },
+            { person: "length ask", reply: "length part one-part two" },
+        ]);
+    }
+});
+
+test("@core project context page skips forwarded person words", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("forwarded", "brief", "answer", "brief-two", "forwarded-two", "answer-two"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage({ ...user("forwarded words"), forwardedFrom: "project_chat" });
+    await store.appendMessage(user("brief"));
+    await store.appendMessage(answer("first reply"));
+    await store.appendMessage(user("brief two"));
+    await store.appendMessage({
+        ...user("forwarded mid-turn"),
+        forwardedFrom: "project_chat",
+        arrivedDuringTurn: true,
+    });
+    await store.appendMessage(answer("second reply"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([
+            { person: "brief", reply: "first reply" },
+            { person: "brief two", reply: "second reply" },
+        ]);
+    }
+});
+
 test("project context page ends a page at a completed turn and seeds first sight at the head", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));

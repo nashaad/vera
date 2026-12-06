@@ -123,19 +123,19 @@ export async function completedProjectPage(
     let nextCursor: SessionMessageEntry | undefined;
     let current: {
         entries: number;
-        bytes: number;
         person: string[];
         reply: string[];
         complete: boolean;
+        replyContinues: boolean;
         last?: SessionMessageEntry;
     } | undefined;
 
     const finishTurn = (): boolean => {
         if (current === undefined || !current.complete) return false;
         pageEntries += current.entries;
-        pageBytes += current.bytes;
         const person = current.person.length === 0 ? null : current.person.join("\n\n");
         const reply = current.reply.length === 0 ? null : current.reply.join("\n\n");
+        pageBytes += Buffer.byteLength(person ?? "", "utf8") + Buffer.byteLength(reply ?? "", "utf8");
         if (person !== null || reply !== null) turns.push({ person, reply });
         nextCursor = current.last;
         current = undefined;
@@ -149,25 +149,29 @@ export async function completedProjectPage(
         if (isProjectContextTurnStart(entry)) {
             const full = finishTurn();
             if (full) break;
-            current = { entries: 0, bytes: 0, person: [], reply: [], complete: false };
+            current = { entries: 0, person: [], reply: [], complete: false, replyContinues: false };
         }
         if (current === undefined) continue;
         current.entries += 1;
         const part = sessionTurnTextPart(entry.message);
+        const finalAssistant = entry.message.role === "assistant"
+            && entry.message.internal !== true
+            && entry.message.stopReason !== "tool_use";
         if (part !== undefined) {
             if (part.role === "assistant") {
-                if (entry.message.role === "assistant" && entry.message.stopReason !== "tool_use") {
-                    current.reply.push(part.text);
-                    current.bytes += Buffer.byteLength(part.text, "utf8");
+                if (finalAssistant) {
+                    if (current.replyContinues && current.reply.length > 0) {
+                        current.reply[current.reply.length - 1] += part.text;
+                    }
+                    else current.reply = [part.text];
                 }
-            } else if (entry.deliveryId === undefined) {
+            } else if (entry.deliveryId === undefined
+                && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
                 current.person.push(part.text);
-                current.bytes += Buffer.byteLength(part.text, "utf8");
             }
         }
-        if (entry.message.role === "assistant"
-            && entry.message.internal !== true
-            && entry.message.stopReason !== "tool_use") {
+        if (finalAssistant) {
+            current.replyContinues = entry.message.stopReason === "length";
             current.complete = true;
             current.last = entry;
         }
