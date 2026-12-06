@@ -3,6 +3,7 @@ import type {
     HistoryPageInfo,
     TranscriptEntry,
 } from "../engine/protocol.ts";
+import type { ModelMessage } from "../model/types.ts";
 import type { SessionStore } from "../store/session-store.ts";
 import { projectIndexedMessage } from "../session-transcript.ts";
 
@@ -33,19 +34,43 @@ class OverviewCollector {
 
     add(entry: TranscriptEntry): void {
         if (entry.kind === "presentation" && entry.presentation.kind === "unified_diff") {
-            const path = entry.presentation.path;
-            if (!this.seenPaths.has(path)) {
-                this.seenPaths.add(path);
-                if (this.editedPaths.length < this.request.editLimit) this.editedPaths.push(path);
-            }
+            this.addPath(entry.presentation.path);
         }
         if (entry.kind !== "user" || entry.attachments === undefined) return;
         for (let at = entry.attachments.length - 1; at >= 0; at -= 1) {
-            const offset = this.sourceTotal;
-            this.sourceTotal += 1;
-            if (offset < this.request.sourceOffset) continue;
-            if (this.sources.length < this.request.sourceLimit) this.sources.push(entry.attachments[at]!);
+            this.addSource(entry.attachments[at]!);
         }
+    }
+
+    addMessage(message: ModelMessage, names: ReadonlyMap<string, string>): void {
+        if (message.internal === true) return;
+        if (message.role === "user") {
+            for (let index = message.content.length - 1; index >= 0; index -= 1) {
+                const part = message.content[index];
+                if (part?.type !== "image_attachment") continue;
+                const name = names.get(part.attachmentId);
+                this.addSource(name === undefined
+                    ? { id: part.attachmentId }
+                    : { id: part.attachmentId, name });
+            }
+            return;
+        }
+        if (message.role === "tool_result" && message.presentation?.kind === "unified_diff") {
+            this.addPath(message.presentation.path);
+        }
+    }
+
+    private addSource(source: AttachmentRef): void {
+        const offset = this.sourceTotal;
+        this.sourceTotal += 1;
+        if (offset < this.request.sourceOffset) return;
+        if (this.sources.length < this.request.sourceLimit) this.sources.push(source);
+    }
+
+    private addPath(path: string): void {
+        if (this.seenPaths.has(path)) return;
+        this.seenPaths.add(path);
+        if (this.editedPaths.length < this.request.editLimit) this.editedPaths.push(path);
     }
 
     result(): OverviewData {
@@ -68,19 +93,22 @@ export function overviewFromEntries(
     return collector.result();
 }
 
-/** Reads the active branch at request time, so a rewind or restart cannot return stale items. */
+/**
+ * Reads the active branch at request time, so a rewind or restart cannot return stale items.
+ * The branch is already in memory; walking the message records again made the read scale with
+ * the session file instead of the page. Attachment names come from the projection in one pass.
+ */
 export async function overviewFromStore(
     store: SessionStore,
     request: OverviewRequest,
 ): Promise<OverviewData> {
     return store.exclusively(async () => {
         const collector = new OverviewCollector(request);
-        const head = store.activeHeadId();
-        if (head !== null) {
-            for await (const message of store.walkMessageAncestors(head)) {
-                const entries = await projectIndexedMessage(store, message);
-                for (let index = entries.length - 1; index >= 0; index -= 1) collector.add(entries[index]!);
-            }
+        const names = new Map<string, string>();
+        for (const attachment of store.attachmentRecords()) names.set(attachment.id, attachment.name);
+        const messages = store.messages();
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+            collector.addMessage(messages[index]!, names);
         }
         return collector.result();
     });

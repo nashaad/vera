@@ -1,12 +1,12 @@
 import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
-import { HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
+import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { contextReport } from "./context-report.ts";
 import { ProviderSignInCoordinator } from "./provider-sign-in.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
-import type { ExtensionLoadFailure, ModelOperationRequest } from "./protocol.ts";
+import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
 import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -1308,20 +1308,38 @@ function receiveConnection(
         } catch {
             result = undefined;
         }
-        await send(result === undefined
-            ? {
+        if (result === undefined) {
+            await send({
                 type: "session_overview_failed",
                 request_id: requestId,
                 reason: "unavailable",
-            }
-            : {
-                type: "session_overview",
-                request_id: requestId,
-                sources: result.sources,
-                source_total: result.sourceTotal,
-                edited_paths: result.editedPaths,
-                edited_path_total: result.editedPathTotal,
             }).catch(() => undefined);
+            return;
+        }
+        // Counts alone let a page of long edited paths outgrow the frame ceiling.
+        const sources: Array<(typeof result.sources)[number]> = [];
+        const editedPaths: string[] = [];
+        let bytes = 240;
+        for (const source of result.sources) {
+            const size = Buffer.byteLength(JSON.stringify(source)) + 1;
+            if (bytes + size > OVERVIEW_RESPONSE_MAX_BYTES) break;
+            sources.push(source);
+            bytes += size;
+        }
+        for (const path of result.editedPaths) {
+            const size = Buffer.byteLength(JSON.stringify(path)) + 1;
+            if (bytes + size > OVERVIEW_RESPONSE_MAX_BYTES) break;
+            editedPaths.push(path);
+            bytes += size;
+        }
+        await send({
+            type: "session_overview",
+            request_id: requestId,
+            sources,
+            source_total: result.sourceTotal,
+            edited_paths: editedPaths,
+            edited_path_total: result.editedPathTotal,
+        }).catch(() => undefined);
     }
 
     function receiveLine(line: string): void {
@@ -1639,6 +1657,14 @@ function receiveConnection(
             return;
         }
         if (message.type === "session_overview") {
+            if (!attachedCapabilities.includes(HOST_CAPABILITY_AGENT_OVERVIEW)) {
+                void send({
+                    type: "session_overview_failed",
+                    request_id: message.request_id,
+                    reason: "unavailable",
+                });
+                return;
+            }
             if (pendingOverviewRequests >= MAX_PENDING_OVERVIEW_REQUESTS) {
                 void send({
                     type: "session_overview_failed",

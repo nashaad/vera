@@ -268,7 +268,7 @@ test("collects edited paths newest first, unique, with the uncapped total", () =
     expect(capped.editedPathTotal).toBe(2);
 });
 
-test("reads 50k entries with no, few, and many matches within a generous bound", () => {
+test("reads 50k entries with no, few, and many matches within the host's 50 ms target", () => {
     const noMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => ({ kind: "assistant", text: `ok ${index}` }));
     const fewMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => index % 10_000 === 0
         ? { kind: "user" as const, text: "", attachments: [{ id: `img-${index}` }] }
@@ -291,6 +291,6 @@ test("reads 50k entries with no, few, and many matches within a generous bound",
     const many = overviewFromEntries(manyMatches, EMPTY_REQUEST);
     expect(many.sourceTotal).toBe(25_000);
     expect(many.editedPathTotal).toBe(4_000);
-    // The collector is linear; a loaded machine may take longer than the 50 ms host target.
-    expect(Math.max(...timings)).toBeLessThan(1_000);
+    // The collector is linear; the store path adds the message copies and still stays under 50 ms.
+    expect(Math.max(...timings)).toBeLessThan(50);
 });

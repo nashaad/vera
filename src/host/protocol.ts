@@ -695,6 +695,7 @@ export interface RunExtensionCommandRequest {
 
 export const OVERVIEW_SOURCE_LIMIT_MAX = 1_000;
 export const OVERVIEW_EDIT_LIMIT_MAX = 1_000;
+export const OVERVIEW_RESPONSE_MAX_BYTES = 1_024 * 1_024;
 
 export interface SessionOverviewRequest {
     readonly type: "session_overview";

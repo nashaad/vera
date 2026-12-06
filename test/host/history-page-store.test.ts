@@ -301,6 +301,113 @@ test("@core overview reads the active branch, so a rewound image is gone", async
     expect(after.sourceTotal).toBe(0);
 });
 
+test("overview reads edited paths across compaction and a reopen", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "overview-compaction.jsonl"), {
+        sessionId: "overview-compaction",
+        cwd: directory,
+        now: () => new Date("2026-11-04T12:00:00.000Z"),
+        createId: scripted("message-1", "message-2", "message-3", "message-4", "message-5", "message-6", "message-7", "message-8"),
+    });
+    const sha256 = "c".repeat(64);
+    const attachmentId = `${sha256}.png`;
+    await store.appendAttachment({ id: attachmentId, name: "kept.png", mediaType: "image/png", bytes: 10, width: 1, height: 1, sha256 });
+    await store.appendMessage(userMessage("start"));
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "look" }, { type: "image_attachment", attachmentId }] });
+    await store.appendMessage(assistantMessage("looking"));
+    const diff = (toolCallId: string, path: string): ModelMessage => ({
+        role: "tool_result",
+        toolCallId,
+        toolName: "edit",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        presentation: { kind: "unified_diff", path, patch: "+x" },
+    });
+    await store.appendMessage(diff("call-1", "src/a.ts"));
+    await store.appendMessage(diff("call-2", "src/a.ts"));
+    await store.appendMessage(diff("call-3", "src/b.ts"));
+    await store.appendMessage(assistantMessage("done"));
+    expect(await overviewFromStore(store, { sourceOffset: 0, sourceLimit: 8, editLimit: 10 })).toEqual({
+        sources: [{ id: attachmentId, name: "kept.png" }],
+        sourceTotal: 1,
+        editedPaths: ["src/b.ts", "src/a.ts"],
+        editedPathTotal: 2,
+    });
+    await store.appendCompaction({
+        boundaryMessageId: "message-2",
+        firstRetainedMessageId: "message-3",
+        projection: [assistantMessage("summary")],
+        measured: { inputTokens: 40, contextWindow: 1_000, estimated: true },
+    });
+    // The image is before the compaction boundary: it stays on disk but leaves the active transcript.
+    const stored = await store.readMessageEntry("message-2");
+    expect(stored?.message.role === "user"
+        && stored.message.content.some((part) => part.type === "image_attachment")).toBe(true);
+    const expected = {
+        sources: [],
+        sourceTotal: 0,
+        editedPaths: ["src/b.ts", "src/a.ts"],
+        editedPathTotal: 2,
+    };
+    expect(await overviewFromStore(store, { sourceOffset: 0, sourceLimit: 8, editLimit: 10 })).toEqual(expected);
+    expect(await overviewFromStore(store, { sourceOffset: 1, sourceLimit: 8, editLimit: 1 })).toEqual({
+        sources: [],
+        sourceTotal: 0,
+        editedPaths: ["src/b.ts"],
+        editedPathTotal: 2,
+    });
+    const reopened = await SessionStore.open(store.path);
+    expect(await overviewFromStore(reopened, { sourceOffset: 0, sourceLimit: 8, editLimit: 10 })).toEqual(expected);
+});
+
+test("overview scans a 50k-message store in under 50 ms", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "overview-scale.jsonl"), {
+        sessionId: "overview-scale",
+        cwd: directory,
+    });
+    const imageId = (number: number): string => `${number.toString(16).padStart(64, "0")}.png`;
+    for (let index = 0; index < 500; index += 1) {
+        const id = imageId(index);
+        await store.appendAttachment({ id, name: `image-${index}.png`, mediaType: "image/png", bytes: 10, width: 1, height: 1, sha256: id.slice(0, 64) });
+    }
+    // 50k messages is 10x a long 5k-message session: 500 images with their own records, 500 edits, the rest text.
+    for (let index = 0; index < 50_000; index += 1) {
+        if (index % 100 === 0) {
+            const attachmentId = imageId(index / 100);
+            await store.appendMessage({ role: "user", content: [{ type: "text", text: `look ${index}` }, { type: "image_attachment", attachmentId }] });
+        } else if (index % 100 === 1) {
+            await store.appendMessage({
+                role: "tool_result",
+                toolCallId: `call-${index}`,
+                toolName: "edit",
+                content: [{ type: "text", text: "ok" }],
+                isError: false,
+                presentation: { kind: "unified_diff", path: `src/file-${index}.ts`, patch: "+x" },
+            });
+        } else if (index % 2 === 0) {
+            await store.appendMessage(userMessage(`prompt ${index}`));
+        } else {
+            await store.appendMessage(assistantMessage(`reply ${index}`));
+        }
+    }
+    // The whole scan runs inside store.exclusively, so each timing is the hold on appends.
+    for (const [label, request, sources, edits] of [
+        ["many", { sourceOffset: 0, sourceLimit: 8, editLimit: 1_000 }, 8, 500],
+        ["few", { sourceOffset: 496, sourceLimit: 8, editLimit: 2 }, 4, 2],
+        ["none", { sourceOffset: 100_000, sourceLimit: 8, editLimit: 0 }, 0, 0],
+    ] as const) {
+        const started = performance.now();
+        const result = await overviewFromStore(store, request);
+        const elapsed = performance.now() - started;
+        expect(result.sources).toHaveLength(sources);
+        expect(result.editedPaths).toHaveLength(edits);
+        expect(result.sourceTotal).toBe(500);
+        expect(result.editedPathTotal).toBe(500);
+        expect(elapsed, `${label} matches took ${elapsed.toFixed(1)} ms`).toBeLessThan(50);
+    }
+}, 30_000);
+
 test("indexed pages render attachment names and deliveries from disk", async () => {
     const directory = temporaryDirectory();
     const store = await SessionStore.create(join(directory, "decorations.jsonl"), {

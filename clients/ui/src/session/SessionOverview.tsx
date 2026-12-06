@@ -4,7 +4,7 @@ import { AgentIcon, BranchIcon, ImageIcon, LinkIcon, ListIcon, PlusIcon } from "
 import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
 import { requestComposerPick } from "../composer/attachRequest.ts";
 import { useMenuDismiss } from "../composer/useMenuDismiss.ts";
-import { MAX_TABS } from "../layout/model.ts";
+import { canOpenTab } from "../layout/resolve.ts";
 import { showToast } from "../overlays/toasts.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { openSubagents } from "../subagents/open.ts";
@@ -33,6 +33,7 @@ interface OverviewData {
     readonly sources: readonly SentImage[];
     readonly sourceTotal: number;
     readonly editedPaths: readonly string[];
+    readonly editedPathTotal: number;
 }
 
 export function SessionOverviewButton({ session }: { readonly session: ActiveSession }) {
@@ -80,26 +81,26 @@ interface ChangesState {
     readonly truncated: boolean;
 }
 
-function useRepoChanges(session: ActiveSession, folder: string | undefined, paths: readonly string[]): ChangesState {
-    const [state, setState] = useState<ChangesState>(() => ({ repos: [], loading: paths.length > 0, truncated: false }));
+function useRepoChanges(session: ActiveSession, folder: string | undefined, paths: readonly string[], pathsTruncated: boolean): ChangesState {
+    const [state, setState] = useState<ChangesState>(() => ({ repos: [], loading: paths.length > 0, truncated: pathsTruncated }));
     const key = paths.join("\0");
     useEffect(() => {
         if (paths.length === 0) {
-            setState({ repos: [], loading: false, truncated: false });
+            setState({ repos: [], loading: false, truncated: pathsTruncated });
             return undefined;
         }
         let current = true;
         // Keep the rows already on screen while the next read runs, so a new edit does not blank the section.
         setState((previous) => ({ ...previous, loading: true }));
         void readRepoChanges(session.bridge, folder, paths).then((result: RepoChangesResult) => {
-            if (current) setState({ repos: result.repos, loading: false, truncated: result.truncated });
+            if (current) setState({ repos: result.repos, loading: false, truncated: result.truncated || pathsTruncated });
         }).catch(() => {
             if (current) setState((previous) => ({ ...previous, loading: false }));
         });
         return () => {
             current = false;
         };
-    }, [session.bridge, folder, key]);
+    }, [session.bridge, folder, key, pathsTruncated]);
     return state;
 }
 
@@ -131,6 +132,8 @@ function SessionOverview({ session, close, style }: OverviewProps) {
     const [pageFailed, setPageFailed] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [page, setPage] = useState(0);
+    const [refreshFirst, setRefreshFirst] = useState(false);
+    const knownTotal = useRef<number | undefined>(undefined);
     const requestCount = useRef(0);
     const send = useRef(session.send);
     send.current = session.send;
@@ -163,16 +166,36 @@ function SessionOverview({ session, close, style }: OverviewProps) {
         }
         setFailed(false);
         if (pending.edits) {
+            knownTotal.current = reply.sourceTotal;
             setData({
                 sources: reply.sources,
                 sourceTotal: reply.sourceTotal,
                 editedPaths: resolveEditedPaths(reply.editedPaths, session.folder),
+                editedPathTotal: reply.editedPathTotal,
             });
         } else {
-            setData((current) => current === undefined ? current : { ...current, sourceTotal: reply.sourceTotal });
-            setPages((current) => rememberPage(current, pending.page, reply.sources));
+            const totalChanged = knownTotal.current !== undefined && knownTotal.current !== reply.sourceTotal;
+            knownTotal.current = reply.sourceTotal;
+            setData((current) => current === undefined ? current : {
+                ...current,
+                sources: pending.page === 0 ? reply.sources : current.sources,
+                sourceTotal: reply.sourceTotal,
+            });
+            if (totalChanged) {
+                // Offsets moved under the cached pages; read the first page again unless this reply is it.
+                setPages(new Map());
+                setPage(0);
+                if (pending.page !== 0) setRefreshFirst(true);
+            } else {
+                setPages((current) => rememberPage(current, pending.page, reply.sources));
+            }
         }
     }, [pending, session.watch.overview, session.folder]);
+    useEffect(() => {
+        if (!refreshFirst || pending !== undefined || !supported || failed) return;
+        setRefreshFirst(false);
+        request(0, false);
+    }, [refreshFirst, pending, supported, failed, request]);
     useEffect(() => {
         if (pending === undefined) return undefined;
         const timer = window.setTimeout(() => {
@@ -192,6 +215,7 @@ function SessionOverview({ session, close, style }: OverviewProps) {
     }, [expanded, pending, page, pageFailed, supported, failed, data, pages, request]);
     const remote = supported && !failed && data !== undefined;
     const paths = data?.editedPaths ?? fallbackPaths;
+    const pathsTruncated = remote && data.editedPathTotal > data.editedPaths.length;
     const sourceTotal = remote ? data.sourceTotal : fallbackSources.total;
     const pageCount = sourcePageCount(sourceTotal);
     useEffect(() => {
@@ -211,7 +235,7 @@ function SessionOverview({ session, close, style }: OverviewProps) {
             shownPrefix += cached.length;
         }
     }
-    const changes = useRepoChanges(session, session.folder, paths);
+    const changes = useRepoChanges(session, session.folder, paths, pathsTruncated);
     const { connection } = useViewEnvironment();
     const workbench = useWorkbench();
     const { dispatch, layout } = workbench;
@@ -232,14 +256,9 @@ function SessionOverview({ session, close, style }: OverviewProps) {
     // A repository row has nowhere to open while Changes is docked outside the content area.
     const changesInContentArea = (): boolean => layout.containers.some((container) =>
         container.id === CORE_CONTAINERS.changes && container.location === "rightPane");
-    // Mirrors canOpenTab minus `shown`: revealChanges unhides the container first. Counts stay raw,
-    // so tabs of a just-unhidden container still count toward the pane and kind limits.
-    const canOpenChanges = (area: "center" | "rightPane"): boolean => {
-        const container = layout.containers.find((candidate) => candidate.id === CORE_CONTAINERS.changes);
-        if (container === undefined || container.location !== "rightPane") return false;
-        if (layout.paneTotals[area] >= MAX_TABS) return false;
-        return container.maxTabs === undefined || container.tabCount < container.maxTabs;
-    };
+    // revealChanges unhides the container first, so allowHidden keeps the real tab limits without the stale shown flag.
+    const canOpenChanges = (area: "center" | "rightPane"): boolean =>
+        canOpenTab(layout, CORE_CONTAINERS.changes, area, { allowHidden: true });
     const refuseFullPane = (area: "center" | "rightPane"): void => {
         showToast(`Close a tab in the ${area === "center" ? "center" : "right"} pane to open Changes.`, "danger");
     };

@@ -39,7 +39,7 @@ export function SessionTitleTools() {
         <span className="title-tools">
             <SubagentsIndicator session={session} onOpen={() => openSessionSheet("subagents")} />
             {contextPill ? <ContextPill session={session} onCompact={() => requestCompaction(session)} /> : null}
-            <SessionOverviewButton session={session} />
+            <SessionOverviewButton key={session.agentId} session={session} />
             <button
                 type="button"
                 className="header-button"

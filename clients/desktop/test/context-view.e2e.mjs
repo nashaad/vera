@@ -418,6 +418,13 @@ try {
     git("commit", "-m", "nest");
     const overview = page.locator(".overview-pop");
     await page.waitForTimeout(3000);
+    // Count the wire request the popover makes; the fallback never sends one.
+    await app.evaluate(({ ipcMain }) => {
+        globalThis.__sessionOverviewRequests = 0;
+        ipcMain.on("vera:session-send", (_event, _pane, text) => {
+            if (typeof text === "string" && text.includes('"type":"session_overview"')) globalThis.__sessionOverviewRequests += 1;
+        });
+    });
     const memoryBaseline = await windowMemory(app, "closed before opening");
     await page.locator('button[aria-label="Session overview"]:visible').last().click();
     await overview.waitFor();
@@ -426,7 +433,13 @@ try {
     await overview.locator(".overview-source-name").getByText("crow.png", { exact: true }).waitFor();
     const sourceTexts = await overview.locator(".overview-source-name").allTextContents();
     const viewAll = await overview.getByRole("button", { name: "View all", exact: true }).count();
-    console.log(`Overview sources: ${JSON.stringify({ count: sourceTexts.length, sourceTexts, viewAll })}`);
+    // A host page holds 8 of the 81 sources while the client transcript holds all 81, so this
+    // note proves the popover rendered the on-demand reply rather than the fallback.
+    await overview.locator(".overview-note").getByText("Newest 8 of 81 images", { exact: true }).waitFor();
+    if (sourceTexts.length !== 3) throw new Error(`The collapsed overview showed ${sourceTexts.length} sources, expected 3.`);
+    const overviewRequests = await app.evaluate(() => globalThis.__sessionOverviewRequests ?? 0);
+    if (overviewRequests < 1) throw new Error("The overview did not request on-demand data from the host.");
+    console.log(`Overview sources: ${JSON.stringify({ count: sourceTexts.length, sourceTexts, viewAll, overviewRequests })}`);
     await page.waitForTimeout(500);
     const memoryAfterOpen = await windowMemory(app, "open after load");
     expectStableWindow(memoryAfterOpen, memoryBaseline, "Opening the overview");
@@ -436,6 +449,8 @@ try {
         for (let index = 1; index < sourcePages; index += 1) {
             await overview.getByRole("button", { name: "Next sources" }).click();
             await overview.locator(".overview-meta").getByText(`${index + 1} / ${sourcePages}`, { exact: true }).waitFor();
+            const expectedRows = index === sourcePages - 1 ? flock.length + 1 - index * 8 : 8;
+            await until(`sources page ${index + 1}`, async () => (await overview.locator(".overview-source").count()) === expectedRows, 15_000);
         }
         const expectedLastPage = flock.length + 1 - (sourcePages - 1) * 8;
         const lastPageRows = await overview.locator(".overview-source").count();
