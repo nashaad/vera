@@ -21,6 +21,7 @@ interface FakeSession {
     id: string;
     role: "coordinator" | "thread";
     projectId?: string;
+    added_at?: number;
     values: Record<string, { value: unknown; by: string; at: number }>;
 }
 
@@ -87,6 +88,7 @@ function harness(coordinatorId = "coordinator-1") {
                 sessions.push({
                     id: input.session_id as string,
                     role: input.role as "coordinator" | "thread",
+                    added_at: Date.now(),
                     values: {},
                 });
                 return { session: sessions.at(-1) };
@@ -308,6 +310,7 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
     const payload = JSON.parse(result.output) as { thread_id: string; plan_path: string };
     expect(payload.plan_path).toBe(join(h.root, "threads", payload.thread_id, "plan.md"));
     expect(h.order).toEqual(["add-session", "create"]);
+    expect(typeof h.sessions.find((session) => session.id === payload.thread_id)?.added_at).toBe("number");
     expect(h.sent.get(payload.thread_id)).toEqual([{
         content: "Do the work.",
         forwarded: { content: "Please fix the crow.", from: "project_chat" },
