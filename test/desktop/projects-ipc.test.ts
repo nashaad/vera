@@ -42,8 +42,9 @@ test("@core project list parsing drops only the project that fails the checks", 
         session_count: 0,
         coordinator_count: 0,
     }));
+    const bad = rows[17]!;
     rows[17] = {
-        ...rows[17],
+        ...bad,
         sessions: Array.from({ length: 101 }, (_, index) => ({ id: `s-${index}`, role: "thread" as const })),
         session_count: 101,
     };
