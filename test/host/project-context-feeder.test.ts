@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { ProjectRefusal } from "../../extensions/projects/store/refusal.ts";
+
 import type {
     BranchSyncDelta,
     BranchSyncOutcome,
@@ -255,7 +257,7 @@ test("@core a deleted project leaves the retry set", async () => {
         onChanged: () => () => {},
         membership: new ProjectMembershipReader(async (name) => {
             if (name === "get") {
-                if (!projectExists) return undefined as unknown as JsonValue;
+                if (!projectExists) throw new ProjectRefusal("unknown project project-1", 404);
                 return {
                     id: "project-1",
                     title: "Project",
@@ -283,6 +285,49 @@ test("@core a deleted project leaves the retry set", async () => {
     expect(dueProjects(feeder).has("project-1")).toBe(true);
 
     projectExists = false;
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(false);
+});
+
+test("@core a malformed project reply keeps the retry entry", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    let malformed = true;
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => {
+            if (name === "get") {
+                return (malformed
+                    ? { id: "project-1" }
+                    : {
+                        id: "project-1",
+                        title: "Project",
+                        sessions: [
+                            { id: "coordinator", role: "coordinator" },
+                            { id: "thread", role: "thread" },
+                        ],
+                    }) as JsonValue;
+            }
+            return { project: { id: "project-1", title: "Project", role: "thread" } } as JsonValue;
+        }),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) return ready(cursor, "thread-head", "2026-01-01T00:00:00.000Z");
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(true);
+
+    malformed = false;
     await feeder.syncOnce();
     expect(dueProjects(feeder).has("project-1")).toBe(false);
 });

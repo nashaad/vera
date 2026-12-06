@@ -16,6 +16,11 @@ export interface ProjectMembership {
     readonly threadAddedAt?: Readonly<Record<string, number>>;
 }
 
+export type ProjectMembershipLookup =
+    | { readonly status: "found"; readonly project: ProjectMembership }
+    | { readonly status: "missing" }
+    | { readonly status: "malformed" };
+
 export class ProjectMembershipReader {
     readonly request: ExtensionRequester;
 
@@ -33,10 +38,16 @@ export class ProjectMembershipReader {
         return { projectId: fields.id, title: fields.title, role: fields.role };
     }
 
-    async project(projectId: string): Promise<ProjectMembership | undefined> {
-        const value = await this.request("get", { id: projectId });
+    async project(projectId: string): Promise<ProjectMembershipLookup> {
+        let value: JsonValue;
+        try {
+            value = await this.request("get", { id: projectId });
+        } catch (error) {
+            if (isMissingProject(error)) return { status: "missing" };
+            throw error;
+        }
         const fields = record(value);
-        if (typeof fields.id !== "string" || !Array.isArray(fields.sessions)) return undefined;
+        if (typeof fields.id !== "string" || !Array.isArray(fields.sessions)) return { status: "malformed" };
         const coordinators: string[] = [];
         const threads: string[] = [];
         const threadAddedAt: Record<string, number> = {};
@@ -50,13 +61,22 @@ export class ProjectMembershipReader {
             }
         }
         return {
-            id: fields.id,
-            title: typeof fields.title === "string" ? fields.title : "",
-            coordinators,
-            threads,
-            threadAddedAt,
+            status: "found",
+            project: {
+                id: fields.id,
+                title: typeof fields.title === "string" ? fields.title : "",
+                coordinators,
+                threads,
+                threadAddedAt,
+            },
         };
     }
+}
+
+function isMissingProject(error: unknown): boolean {
+    if (typeof error !== "object" || error === null) return false;
+    const refusal = error as { readonly name?: unknown; readonly status?: unknown };
+    return refusal.name === "ProjectRefusal" && refusal.status === 404;
 }
 
 function record(value: unknown): Record<string, unknown> {

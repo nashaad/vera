@@ -36,11 +36,14 @@ function membership(
                 ? { projectId: "project-1", title: "Project", role: "coordinator" as const }
                 : undefined,
         project: async () => ({
-            id: "project-1",
-            title: "Project",
-            coordinators: ["coordinator"],
-            threads: [...threads()],
-            threadAddedAt: addedAt(),
+            status: "found" as const,
+            project: {
+                id: "project-1",
+                title: "Project",
+                coordinators: ["coordinator"],
+                threads: [...threads()],
+                threadAddedAt: addedAt(),
+            },
         }),
     } as unknown as ProjectMembershipReader;
 }
@@ -324,10 +327,13 @@ test("@core every coordinator in a project receives the same thread turn", async
             ? { projectId: "project-1", title: "Project", role: id === "thread" ? "thread" : "coordinator" }
             : undefined,
         project: async () => ({
-            id: "project-1",
-            title: "Project",
-            coordinators: ["coordinator-a", "coordinator-b"],
-            threads: ["thread"],
+            status: "found" as const,
+            project: {
+                id: "project-1",
+                title: "Project",
+                coordinators: ["coordinator-a", "coordinator-b"],
+                threads: ["thread"],
+            },
         }),
     } as unknown as ProjectMembershipReader;
 

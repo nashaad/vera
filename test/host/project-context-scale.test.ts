@@ -64,10 +64,13 @@ test("project context feeder holds up with 100 threads and 100,000 stored sessio
                     ? { projectId: "project-1", title: "Project", role: "coordinator" as const }
                     : undefined,
             project: async () => ({
-                id: "project-1",
-                title: "Project",
-                coordinators: ["coordinator"],
-                threads: threadIds,
+                status: "found" as const,
+                project: {
+                    id: "project-1",
+                    title: "Project",
+                    coordinators: ["coordinator"],
+                    threads: threadIds,
+                },
             }),
         } as unknown as ProjectMembershipReader;
         let largestApply = 0;

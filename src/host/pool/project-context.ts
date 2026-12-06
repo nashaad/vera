@@ -127,13 +127,15 @@ export class ProjectContextFeeder {
         idle: ReadonlyMap<string, RegisteredAgentSummary>,
         firstSightTime: string,
     ): Promise<boolean> {
-        let project: Awaited<ReturnType<ProjectMembershipReader["project"]>> | undefined;
+        let lookup: Awaited<ReturnType<ProjectMembershipReader["project"]>>;
         try {
-            project = await this.options.membership.project(projectId);
+            lookup = await this.options.membership.project(projectId);
         } catch {
             return false;
         }
-        if (project === undefined) return true;
+        if (lookup.status === "missing") return true;
+        if (lookup.status === "malformed") return false;
+        const project = lookup.project;
         const allCoordinators = [...new Set(project.coordinators)];
         const coordinators = allCoordinators.filter((id) => idle.has(id));
         if (coordinators.length === 0) return allCoordinators.length === 0;
