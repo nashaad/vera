@@ -1,0 +1,339 @@
+import { afterEach, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act, useState, type ReactNode } from "react";
+
+import { chatTabs } from "../../clients/ui/src/chat/store.ts";
+import { useLayout, type LayoutController } from "../../clients/ui/src/layout/useLayout.ts";
+import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
+import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
+import type { WorkRowFacts } from "../../clients/ui/src/protocol/client.ts";
+import type { ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
+import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
+import { PinnedProjectsSection, ProjectsGroup } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
+import { resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
+import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
+import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
+import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
+
+type Bridge = (name: ProjectRequestName, payload: Record<string, unknown>) => Promise<ProjectsResult<unknown>>;
+
+const unavailable = new Set<string>();
+
+function summary(index: number, sessions: ProjectSummary["sessions"] = []): ProjectSummary {
+    return {
+        id: `project-${index}`,
+        title: `Project ${index}`,
+        created_at: index,
+        updated_at: index,
+        session_count: sessions.length,
+        coordinator_count: sessions.filter((session) => session.role === "coordinator").length,
+        sessions,
+    };
+}
+
+function page(projects: readonly ProjectSummary[], total: number, next: { readonly updated_at: number; readonly id: string } | null): ProjectsResult<unknown> {
+    return { ok: true, value: { projects, total, next_cursor: next } };
+}
+
+function projectRecord(id: string, title: string): unknown {
+    return { schema_version: 1, id, title, ask: "", created_at: 1, updated_at: 2, sessions: [], values: {} };
+}
+
+function row(index: number): SessionRow {
+    return {
+        id: `recent-${index}`,
+        name: `Recent ${index}`,
+        workspace: "/tmp/work",
+        status: "idle",
+        live: true,
+        chat: false,
+    };
+}
+
+function facts(name: string): WorkRowFacts {
+    return { name, workspace: "/tmp/work", status: "idle", live: true, chat: false };
+}
+
+interface Mounted {
+    readonly window: Window;
+    readonly controller: () => LayoutController;
+    readonly setRows: (rows: readonly SessionRow[]) => Promise<void>;
+    readonly close: () => Promise<void>;
+}
+
+let api: { readonly controller: LayoutController; readonly setRows: (rows: readonly SessionRow[]) => void } | undefined;
+
+interface ShellProps {
+    readonly initialRows: readonly SessionRow[];
+    readonly getWorkRows: (ids: readonly string[], signal?: AbortSignal) => Promise<{ readonly sessions: Readonly<Record<string, WorkRowFacts>> }>;
+    readonly view: ReactNode;
+}
+
+function Shell({ initialRows, getWorkRows, view }: ShellProps) {
+    const controller = useLayout(unavailable);
+    const [rows, setRows] = useState<readonly SessionRow[]>(initialRows);
+    api = { controller, setRows };
+    if (!controller.loaded) return null;
+    const environment = {
+        connection: { phase: "attached", sessionRows: rows, sessions: rows.length },
+        refreshSessions: () => {},
+        showMoreSessions: () => {},
+        listAgents: async () => ({}),
+        getWorkRows,
+    } as unknown as ViewEnvironment;
+    const workbench: WorkbenchApi = {
+        layout: controller.layout,
+        dispatch: controller.dispatch,
+        run: controller.run,
+        hidden: new Set(),
+        openMenu: () => {},
+    };
+    return (
+        <WorkbenchContext.Provider value={workbench}>
+            <RouterProvider
+                commands={controller.commands}
+                loaded={controller.loaded}
+                workbench={controller.workbench}
+                restoredSessionId={controller.restoredSessionId}
+                dispatchWorkbench={controller.dispatchWorkbench}
+                getWorkbench={controller.getWorkbench}
+                proposeWorkbench={controller.proposeWorkbench}
+            >
+                <ViewEnvContext.Provider value={environment}>{view}</ViewEnvContext.Provider>
+            </RouterProvider>
+        </WorkbenchContext.Provider>
+    );
+}
+
+async function flush(ms = 0): Promise<void> {
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+}
+
+async function waitFor(check: () => boolean, ms = 2_000): Promise<void> {
+    const start = Date.now();
+    while (!check()) {
+        if (Date.now() - start > ms) throw new Error("Timed out waiting for the view.");
+        await flush(10);
+    }
+}
+
+async function mount(
+    bridge: Bridge,
+    options: {
+        readonly pins?: readonly string[];
+        readonly rows?: readonly SessionRow[];
+        readonly getWorkRows?: ShellProps["getWorkRows"];
+        readonly view?: ReactNode;
+    } = {},
+): Promise<Mounted> {
+    const window = new Window({ url: "https://example.test/" });
+    const globals: Record<string, unknown> = {
+        window,
+        document: window.document,
+        navigator: window.navigator,
+        Node: window.Node,
+        Element: window.Element,
+        HTMLElement: window.HTMLElement,
+        Event: window.Event,
+        MouseEvent: window.MouseEvent,
+        getComputedStyle: window.getComputedStyle.bind(window),
+        IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const previous = new Map<string, PropertyDescriptor | undefined>();
+    for (const [key, value] of Object.entries(globals)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    Object.defineProperty(window, "veraDesktop", {
+        configurable: true,
+        value: {
+            loadLayout: async () => undefined,
+            saveLayout: async () => {},
+            loadPins: async () => ({ sessions: [], projects: options.pins ?? [] }),
+            savePins: async () => {},
+            loadSidebarSettings: async () => undefined,
+            saveSidebarSettings: async () => {},
+            loadSessionTags: async () => undefined,
+            saveSessionTags: async () => {},
+            onEvent: () => () => {},
+            projects: bridge,
+        },
+    });
+    const getWorkRows = options.getWorkRows ?? (async () => ({ sessions: {} }));
+    const container = window.document.createElement("div");
+    window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(container as unknown as HTMLElement);
+    await act(async () => {
+        root.render(<Shell initialRows={options.rows ?? []} getWorkRows={getWorkRows} view={options.view ?? <SessionsView visible />} />);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return {
+        window,
+        controller: () => {
+            if (api === undefined) throw new Error("The shell did not render.");
+            return api.controller;
+        },
+        setRows: async (rows) => {
+            await act(async () => {
+                api?.setRows(rows);
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+        },
+        close: async () => {
+            await act(async () => root.unmount());
+            await window.happyDOM.close();
+            for (const [key, descriptor] of previous) {
+                if (descriptor !== undefined) Object.defineProperty(globalThis, key, descriptor);
+                else Reflect.deleteProperty(globalThis, key);
+            }
+        },
+    };
+}
+
+const mounted: Mounted[] = [];
+
+afterEach(async () => {
+    while (mounted.length > 0) await mounted.pop()!.close();
+    api = undefined;
+    resetProjects();
+    chatTabs.reset();
+    pageTabs.reset();
+});
+
+function keep(value: Mounted): Mounted {
+    mounted.push(value);
+    return value;
+}
+
+function projectsView(projects: readonly ProjectSummary[], pinned: readonly string[], pinnedProjects: readonly ProjectSummary[]) {
+    return {
+        projects,
+        rows: new Map<string, SessionRow>(),
+        now: 1,
+        pinned,
+        pinnedProjects,
+        expanded: new Set<string>(),
+        threadLimits: new Map<string, number>(),
+        onToggleProject: () => {},
+        onShowThreads: () => {},
+        onOpenProject: () => {},
+        onOpenThread: () => {},
+        onTogglePin: () => {},
+    };
+}
+
+test("a pinned project outside the loaded pages shows under Pinned", async () => {
+    const pinned = summary(55);
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <PinnedProjectsSection {...projectsView([], ["project-55"], [pinned])} />,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-55"]') !== null);
+    const rowElement = view.window.document.querySelector('[data-project="project-55"]')!;
+    expect(rowElement.closest('[data-group="pinned"]')).not.toBeNull();
+    expect(view.window.document.querySelector('[data-group="projects"] [data-project="project-55"]')).toBeNull();
+});
+
+test("the Projects group and Show more stay when every loaded project is pinned", async () => {
+    const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
+    const pins = firstPage.map((project) => project.id);
+    const state: ProjectsState = {
+        status: "ready",
+        projects: firstPage,
+        total: 100,
+        nextCursor: { updated_at: 1, id: "project-1" },
+        firstNextCursor: { updated_at: 1, id: "project-1" },
+        pagesLoaded: 1,
+        loadingMore: false,
+        pinnedProjects: new Map(),
+    };
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: (
+            <ProjectsGroup
+                {...projectsView(firstPage, pins, firstPage)}
+                state={state}
+                collapsed={false}
+                onToggleCollapsed={() => {}}
+            />
+        ),
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-group="projects"]') !== null);
+    const group = view.window.document.querySelector('[data-group="projects"]')!;
+    expect(group.textContent).toContain("Projects");
+    expect(group.querySelector(".sessions-show-more")?.textContent).toBe("Show more");
+    expect(group.querySelector("[data-project]")).toBeNull();
+});
+
+test("a missing pinned project renders no pinned group", async () => {
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <PinnedProjectsSection {...projectsView([], ["project-gone"], [])} />,
+    }));
+    await flush(20);
+    expect(view.window.document.querySelector('[data-project="project-gone"]')).toBeNull();
+    expect(view.window.document.querySelector('[data-group="pinned"]')).toBeNull();
+});
+
+test("a pinned project outside the loaded page is read by id and shows under Pinned", async () => {
+    const bridge: Bridge = async (name) => {
+        if (name === "get") return { ok: true, value: projectRecord("project-55", "Project 55") };
+        return page([summary(1)], 1, null);
+    };
+    const view = keep(await mount(bridge, { pins: ["project-55"] }));
+    await waitFor(() => view.window.document.querySelector('[data-group="pinned"] [data-project="project-55"]') !== null);
+    expect(view.window.document.querySelector('[data-group="projects"] [data-project="project-55"]')).toBeNull();
+});
+
+test("focus and a new session id reload the loaded pages, and a focus storm makes one call", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const view = keep(await mount(bridge));
+    await waitFor(() => lists === 1);
+    await flush(50);
+    view.window.dispatchEvent(new view.window.Event("focus"));
+    await flush(1_100);
+    expect(lists).toBe(2);
+
+    for (let index = 0; index < 10; index += 1) view.window.dispatchEvent(new view.window.Event("focus"));
+    await flush(1_100);
+    expect(lists).toBe(3);
+
+    await view.setRows([row(1)]);
+    await flush(1_100);
+    expect(lists).toBe(4);
+});
+
+test("a thread outside the loaded session rows takes its name and Chat title from get_work_rows", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-old", role: "thread" },
+    ]);
+    const bridge: Bridge = async () => page([project], 1, null);
+    const getWorkRows = async (ids: readonly string[]) => {
+        const sessions: Record<string, WorkRowFacts> = {};
+        for (const id of ids) {
+            if (id === "thread-old") sessions[id] = facts("Lookout watch");
+            if (id === "coordinator-1") sessions[id] = facts("Captain");
+        }
+        return { sessions };
+    };
+    const view = keep(await mount(bridge, {
+        rows: Array.from({ length: 50 }, (_, index) => row(index)),
+        getWorkRows,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-session="thread-old"]') !== null);
+    const thread = view.window.document.querySelector('[data-session="thread-old"]')!;
+    expect(thread.textContent).toContain("Lookout watch");
+
+    await act(async () => {
+        view.controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+        (thread as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const entry = [...chatTabs.snapshot().values()].find((candidate) => candidate.agentId === "thread-old");
+    expect(entry?.title).toBe("Lookout watch");
+});

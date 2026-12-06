@@ -7,10 +7,11 @@ import { reduceLayout, type LayoutAction } from "../../clients/ui/src/layout/red
 import { resolveLayout, type ResolvedLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { openAnnexPath, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
+import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
 import type { AnnexPage } from "../../clients/ui/src/protocol/bridge.ts";
 import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
-import { PROJECT_ARTIFACTS_PAGE, openProject, openProjectThread } from "../../clients/ui/src/projects/open.ts";
+import { PAGES_NOT_AVAILABLE, PROJECT_ARTIFACTS_PAGE, openProject, openProjectThread } from "../../clients/ui/src/projects/open.ts";
 import { mergeProjectSummaries, newestProjectId, projectStatus, projectThread, shortProjectSessionId } from "../../clients/ui/src/projects/threadRows.ts";
 import { GENERIC_PAGE_KIND } from "../../clients/ui/src/pagepane/kinds.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
@@ -56,10 +57,12 @@ function fakeHost(): { readonly host: PageHost; readonly state: () => LayoutStat
 beforeEach(() => {
     pageTabs.reset();
     chatTabs.reset();
+    for (const toast of currentToasts()) dismissToast(toast.id);
 });
 afterEach(() => {
     pageTabs.reset();
     chatTabs.reset();
+    for (const toast of currentToasts()) dismissToast(toast.id);
 });
 
 test("@core a project's status waits, then works, then rests", () => {
@@ -114,7 +117,7 @@ test("opening a project puts Artifacts in the center and Chat on the right, once
     expect(chatTabs.snapshot().size).toBe(1);
 });
 
-test("opening a project moves its center Chat tab to the right", () => {
+test("opening a project focuses an open center Chat tab where it is", () => {
     const { host, state } = fakeHost();
     const tab = openChatTab(host, {
         kind: "session", agentId: "coordinator-1", title: "Captain", folder: undefined, chat: false,
@@ -122,11 +125,20 @@ test("opening a project moves its center Chat tab to the right", () => {
     expect(tab).toBeDefined();
     openProject(host, project(), new Map(), ARTIFACTS);
     const layout = resolveLayout(state(), snapshot);
-    expect(layout.panes.center.tabs.some((candidate) => candidate.id === tab)).toBe(false);
-    expect(layout.panes.rightPane.tabs.some((candidate) => candidate.id === tab)).toBe(true);
+    expect(layout.panes.center.tabs.some((candidate) => candidate.id === tab)).toBe(true);
+    expect(layout.panes.rightPane.tabs.some((candidate) => candidate.id === tab)).toBe(false);
     const artifacts = layout.panes.center.tabs.find((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE));
     expect(artifacts).toBeDefined();
-    expect(layout.panes.center.activeTab?.id).toBe(artifacts!.id);
+    expect(layout.panes.center.activeTab?.id).toBe(tab);
+});
+
+test("a project without loaded Artifacts pages still opens Chat and says Vera's pages are not available", () => {
+    const { host, state } = fakeHost();
+    expect(openProject(host, project(), new Map(), undefined)).toBe(true);
+    const layout = resolveLayout(state(), snapshot);
+    expect(layout.panes.center.tabs.some((candidate) => pageTabs.get(candidate.id)?.startsWith(PROJECT_ARTIFACTS_PAGE))).toBe(false);
+    expect(chatTabs.snapshot().size).toBe(1);
+    expect(currentToasts().map((toast) => toast.text)).toEqual([PAGES_NOT_AVAILABLE]);
 });
 
 test("opening a thread reuses the project's tab only when the session matches", () => {
