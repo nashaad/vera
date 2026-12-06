@@ -167,13 +167,16 @@ untitled thread uses its session ID. A delivery-derived user message is not
 person text: only what the person typed is copied. Words forwarded from
 project chat contribute no person text because the coordinator already has
 them. Replies from turns that began with a delivery are copied without a
-person block. Only the turn's final assistant message is copied; text before a
-tool call is not. A hook continuation replaces the earlier assistant message,
-and an empty assistant message does not replace it. A message that stops for
-length is continued only by the assistant message directly after it; a tool
-call or another assistant message in between discards the cut text, and the
-final answer replaces it. Several text parts in one message join with a blank
-line, and length continuations join without one.
+person block. In a turn that reaches a final answer, only that final assistant
+message is copied; text before a tool call is not. A turn that ends at a tool
+call or without a final assistant message is copied once a later user prompt
+follows it, with its person text and last text reply, or no reply. A turn with
+no later prompt waits. A hook continuation replaces the earlier assistant
+message, and an empty assistant message does not replace it. A message that
+stops for length is continued only by the next assistant message with text; a
+tool call or a hidden assistant message in between discards the cut text, and
+the final answer replaces it. Several text parts in one message and length
+continuations join with nothing between them.
 
 After the messages the host appends one soft harness line:
 `Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
@@ -186,9 +189,10 @@ time-only cursor and starts from its next completed turn. A thread added later
 starts from its `added_at` time, so only turns that began after it joined are
 copied; an older entry without `added_at` starts at the moment it is first seen.
 If a cursor's message is no longer on the thread's active branch, its saved time
-restarts the read at the first turn after it. A turn is only read after its final assistant message;
-a turn still using tools is left for a later pass. A coordinator that is working
-or unavailable is left alone; no cursor advances, and a later pass retries.
+restarts the read at the first turn after it. A turn with no later prompt and
+no final assistant message is left for a later pass. A coordinator that is working
+or unavailable is left alone; no cursor advances, and a later pass retries. A
+deleted project leaves the retry set, and a malformed project reply keeps it.
 
 A catch-up copies at most the newest turns whose wrapped text totals 32 KiB, so
 at least one turn always fits. When older copyable turns are left out, a hidden
