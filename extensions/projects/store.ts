@@ -62,8 +62,9 @@ interface BrokenProject {
 }
 
 interface RootStamp {
-    readonly mtimeMs: number | null;
-    readonly size: number | null;
+    readonly mtimeNs: bigint | null;
+    readonly ctimeNs: bigint | null;
+    readonly size: bigint | null;
 }
 
 export interface ProjectStoreOptions {
@@ -347,19 +348,21 @@ export class ProjectStore {
 
     private rootStamp(): RootStamp {
         try {
-            const stat = statSync(this.root);
-            return { mtimeMs: stat.mtimeMs, size: stat.size };
+            const stat = statSync(this.root, { bigint: true });
+            return { mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, size: stat.size };
         } catch {
-            return { mtimeMs: null, size: null };
+            return { mtimeNs: null, ctimeNs: null, size: null };
         }
     }
 
     private rootCurrent(stamp: RootStamp): boolean {
         try {
-            const stat = statSync(this.root);
-            return stat.mtimeMs === stamp.mtimeMs && stat.size === stamp.size;
+            const stat = statSync(this.root, { bigint: true });
+            return stat.mtimeNs === stamp.mtimeNs
+                && stat.ctimeNs === stamp.ctimeNs
+                && stat.size === stamp.size;
         } catch {
-            return stamp.mtimeMs === null;
+            return stamp.mtimeNs === null && stamp.ctimeNs === null && stamp.size === null;
         }
     }
 
@@ -393,6 +396,7 @@ export class ProjectStore {
     }
 
     private refresh(): void {
+        const stamp = this.rootStamp();
         const seen = new Set<string>();
         if (existsSync(this.root)) {
             for (const entry of readdirSync(this.root, { withFileTypes: true })) {
@@ -431,7 +435,7 @@ export class ProjectStore {
             if (!seen.has(id)) this.broken.delete(id);
         }
         this.scanned = true;
-        this.indexStamp = this.rootStamp();
+        this.indexStamp = stamp;
     }
 
     private readRecord(id: string): ProjectRecord {
@@ -474,9 +478,13 @@ export class ProjectStore {
         const path = this.recordPath(record.id);
         atomicWrite(path, text);
         // The root stamp is the validity signal for sessions cached as non-members.
-        const now = new Date();
-        utimesSync(this.root, now, now);
-        this.remember(record, path);
+        this.indexStamp = undefined;
+        try {
+            const now = new Date();
+            utimesSync(this.root, now, now);
+        } finally {
+            this.remember(record, path);
+        }
     }
 
     private remember(record: ProjectRecord, path: string): void {

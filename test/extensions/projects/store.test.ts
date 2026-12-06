@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { COORDINATOR_AGENT, THREAD_AGENT } from "../../../extensions/projects/agents.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import { ProjectStore } from "../../../extensions/projects/store.ts";
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
 import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
 import type {
@@ -504,6 +505,199 @@ test("@core projects: an unreadable record fails get and is skipped by list", ()
     expect(listed.projects.map((project) => project.id)).toEqual([healthy]);
     expect(listed.total).toBe(1);
     expect(request<{ project: null }>(h, "for-session", { session_id: "thread-1" })).toEqual({ project: null });
+});
+
+test("@core projects: for-session refreshes a cached non-member after local changes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    expect(store.forSession("thread-1").project).toBeNull();
+
+    store.addSession({ projectId, sessionId: "thread-1", role: "thread" });
+    expect(store.forSession("thread-1").project?.id).toBe(projectId);
+
+    store.removeSession({ projectId, sessionId: "thread-1" });
+    expect(store.forSession("thread-1").project).toBeNull();
+    store.dispose();
+});
+
+test("@core projects: reading another project drops a cached non-membership", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    const otherId = store.create({ title: "Other project" }).id;
+    expect(store.forSession("hand-session").project).toBeNull();
+
+    const path = join(profile, "projects", projectId, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    writeFileSync(path, `${JSON.stringify({
+        ...record,
+        sessions: [{ id: "hand-session", role: "thread", values: {} }],
+    }, null, 2)}\n`);
+    store.get(otherId);
+
+    expect(store.forSession("hand-session").project?.id).toBe(projectId);
+    store.dispose();
+});
+
+test("@core projects: reading a hand-edited record drops a cached non-membership", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    expect(store.forSession("hand-session").project).toBeNull();
+
+    const path = join(profile, "projects", projectId, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    writeFileSync(path, `${JSON.stringify({
+        ...record,
+        sessions: [{ id: "hand-session", role: "thread", values: {} }],
+    }, null, 2)}\n`);
+    store.get(projectId);
+
+    expect(store.forSession("hand-session").project?.id).toBe(projectId);
+    store.dispose();
+});
+
+test("@core projects: a corrupt read drops a cached non-membership for the restored record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    expect(store.forSession("hand-session").project).toBeNull();
+
+    const path = join(profile, "projects", projectId, "project.json");
+    const valid = readFileSync(path, "utf8");
+    writeFileSync(path, "{not json");
+    expect(() => store.get(projectId)).toThrow();
+    writeFileSync(path, `${JSON.stringify({
+        ...JSON.parse(valid) as ProjectRecord,
+        sessions: [{ id: "hand-session", role: "thread", values: {} }],
+    }, null, 2)}\n`);
+
+    expect(store.forSession("hand-session").project?.id).toBe(projectId);
+    store.dispose();
+});
+
+test("@core projects: a failed root touch still drops a cached non-membership", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    expect(store.forSession("thread-1").project).toBeNull();
+
+    const RealDate = globalThis.Date;
+    globalThis.Date = new Proxy(RealDate, {
+        construct(target, args) {
+            if (args.length === 0) throw new Error("root touch failed");
+            return Reflect.construct(target, args);
+        },
+    }) as DateConstructor;
+    try {
+        expect(() => store.addSession({ projectId, sessionId: "thread-1", role: "thread" }))
+            .toThrow("root touch failed");
+    } finally {
+        globalThis.Date = RealDate;
+    }
+
+    expect(store.forSession("thread-1").project?.id).toBe(projectId);
+    store.dispose();
+});
+
+test("@core projects: a write during a scan leaves the non-member cache stale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const writer = new ProjectStore(profile);
+    const reader = new ProjectStore(profile);
+    const projectId = writer.create({ title: "Crow project" }).id;
+    expect(reader.forSession("late-session").project).toBeNull();
+    writer.addSession({ projectId, sessionId: "seed-session", role: "thread" });
+
+    let injected = false;
+    const internals = reader as unknown as {
+        setEntry: (record: ProjectRecord, mtimeMs: number, size: number) => void;
+    };
+    const original = internals.setEntry.bind(reader);
+    internals.setEntry = (record, mtimeMs, size) => {
+        original(record, mtimeMs, size);
+        if (!injected) {
+            injected = true;
+            writer.addSession({ projectId, sessionId: "late-session", role: "thread" });
+        }
+    };
+    reader.list({});
+    expect(injected).toBe(true);
+
+    expect(reader.forSession("late-session").project?.id).toBe(projectId);
+    writer.dispose();
+    reader.dispose();
+});
+
+test("@core projects: a failed root touch drops a cached non-membership for another record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    const otherId = store.create({ title: "Other project" }).id;
+    expect(store.forSession("hand-session").project).toBeNull();
+
+    const path = join(profile, "projects", projectId, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    writeFileSync(path, `${JSON.stringify({
+        ...record,
+        sessions: [{ id: "hand-session", role: "thread", values: {} }],
+    }, null, 2)}\n`);
+
+    const RealDate = globalThis.Date;
+    globalThis.Date = new Proxy(RealDate, {
+        construct(target, args) {
+            if (args.length === 0) throw new Error("root touch failed");
+            return Reflect.construct(target, args);
+        },
+    }) as DateConstructor;
+    try {
+        expect(() => store.update({ id: otherId, title: "Changed project" })).toThrow("root touch failed");
+    } finally {
+        globalThis.Date = RealDate;
+    }
+
+    expect(store.forSession("hand-session").project?.id).toBe(projectId);
+    store.dispose();
+});
+
+test("@core projects: two stores never miss a session added in a tight loop", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const writer = new ProjectStore(profile);
+    const reader = new ProjectStore(profile);
+    const projectId = writer.create({ title: "Crow project" }).id;
+    expect(reader.forSession("absent").project).toBeNull();
+
+    for (let index = 0; index < 40; index += 1) {
+        const sessionId = `thread-${index}`;
+        writer.addSession({ projectId, sessionId, role: "thread" });
+        expect(reader.forSession(sessionId).project?.id).toBe(projectId);
+    }
+    writer.dispose();
+    reader.dispose();
 });
 
 test("@core projects: unknown and malformed ids are refused before disk access", () => {
