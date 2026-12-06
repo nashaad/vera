@@ -616,8 +616,9 @@ Eight views ship with the app:
   show the session title, status and time, or the first eight characters of the
   session ID when the session has no live row. A thread or coordinator missing
   from the loaded session rows is read by id, so its title still shows. Each
-  visible id is read once per expansion; an id the host cannot resolve is not
-  asked for again until the project collapses and expands, or a reload. Names
+  visible id is read once per expansion; an unresolved id is retried when the
+  list changes (Show more projects, a pin change or a reload), and after the
+  project collapses and expands. Names
   stay only while their project is expanded and on screen, except that a
   pinned project keeps its names when the Projects group closes. Project pins
   are kept like session pins; expansion and thread page size last while the

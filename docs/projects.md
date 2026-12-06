@@ -347,12 +347,13 @@ time, or the first eight characters of the session ID when no live row exists.
 Only an expanded project reads the coordinator and thread names for its
 sessions outside the loaded session rows. It reads each visible id once when
 the project expands, asks for newly shown ids when the thread page grows, and
-retries unresolved ids after a reload. An id the host cannot resolve is not
-asked for again until the project collapses and expands, or a reload. Names
+retries unresolved ids when the list changes (Show more projects, a pin change
+or a reload). An id the host cannot resolve is not asked for again until the
+project collapses and expands, or the list changes. Names
 stay cached only while their project is expanded and on screen; collapsing the
 project or closing the Projects group releases them, except for a pinned
 project that stays visible under Pinned. A project has at most 100 sessions,
-which bounds its expanded thread list. There is no polling and no count-based
+with or without a coordinator, which bounds its expanded thread list. There is no polling and no count-based
 eviction.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
