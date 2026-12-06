@@ -10,7 +10,6 @@ import {
     numberKeySlot,
     pickOrder,
     rowTitle,
-    shortlistSub,
     sliderLevels,
 } from "../../clients/ui/src/models/menuRows.ts";
 
@@ -152,11 +151,8 @@ describe("effort helpers", () => {
         expect(effortText(alpha, "extra_hot")).toBe("Extra hot");
     });
 
-    test("a shortlist row names its default effort, or its provider when the model has none", () => {
+    test("a row title names the model and its provider", () => {
         const named = { ...settings([], []), providers: [{ id: "acme", label: "Acme AI" }] };
-        expect(shortlistSub(named, alpha)).toBe("Medium");
-        const { defaultLevel: _, ...plain } = alpha;
-        expect(shortlistSub(named, plain)).toBe("Acme AI");
         expect(rowTitle(named, alpha)).toBe(`${alpha.label} · Acme AI`);
     });
 });

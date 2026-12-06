@@ -114,34 +114,31 @@
     gap: calc(var(--vera-space) * 0.5);
 }
 
+.model-catalog-page {
+    max-height: calc(var(--vera-space) * 70);
+    overflow-y: auto;
+}
+
+/* Heights match PROVIDER_SPAN and CATALOG_ROW_SPAN in ModelMenu.tsx. */
+.model-catalog-window-row {
+    height: calc(var(--vera-space) * 9);
+    overflow: hidden;
+}
+
+.model-catalog-window-row .model-row,
+.model-catalog-window-row .model-item {
+    height: 100%;
+}
+
+.model-catalog-provider {
+    height: calc(var(--vera-space) * 7);
+    box-sizing: border-box;
+}
+
 .model-provider {
     padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.5);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
-}
-
-.model-page-controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--vera-space) * 2);
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
-    color: var(--vera-text-dim);
-    font-size: var(--vera-font-size-label);
-}
-
-.model-page-controls button {
-    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.5);
-    color: inherit;
-    font: inherit;
-    background: transparent;
-    border: 0;
-    cursor: pointer;
-}
-
-.model-page-controls button:disabled {
-    color: var(--vera-text-disabled);
-    cursor: default;
 }
 
 .model-item-text {
@@ -176,7 +173,7 @@
     color: var(--vera-text-disabled);
 }
 
-.model-menu .model-menu-footer {
+.model-menu .model-menu-footers {
     position: sticky;
     bottom: calc(var(--vera-space) * -1.5);
     z-index: 1;

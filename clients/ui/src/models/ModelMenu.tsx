@@ -8,10 +8,17 @@ import { ChevronRightIcon } from "../components/Icons.tsx";
 import { useDiscover } from "../pagepane/useDiscover.ts";
 import { allModels, NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
 import type { ModelControls } from "./controls.ts";
-import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, shortlistSub, type MenuModelRow } from "./menuRows.ts";
+import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, type MenuModelRow } from "./menuRows.ts";
 import { ModelMenuRow } from "./ModelMenuRow.tsx";
+import { useWindowedSpans } from "./useWindowedRows.ts";
 import type { RecentModelLoader } from "./recent.ts";
 import type { ModelEntry, ModelSettings } from "./settings.ts";
+
+type CatalogItem = { readonly kind: "provider"; readonly provider: string } | { readonly kind: "row"; readonly row: MenuModelRow };
+
+// Heights in --vera-space units; the catalog CSS uses the same numbers.
+const PROVIDER_SPAN = 7;
+const CATALOG_ROW_SPAN = 9;
 
 export interface ModelMenuProps {
     readonly controls: ModelControls;
@@ -27,7 +34,6 @@ export interface ModelMenuProps {
 export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
     const discover = useDiscover();
     const [query, setQuery] = useState(initialQuery);
-    const [page, setPage] = useState(0);
     const [recent, setRecent] = useState<readonly ModelRef[]>([]);
     const [focus, setFocus] = useState<number | undefined>(undefined);
     const [reason, setReason] = useState<string | undefined>(undefined);
@@ -64,9 +70,23 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
     };
     const choice = controls.choice;
     const connectedProviders = new Set(providers.filter((provider) => provider.connected && provider.enabled).map((provider) => provider.id));
-    const rows = buildMenuRows(settings, choice, query, { connectedProviders, recent, page });
+    const rows = buildMenuRows(settings, choice, query, { connectedProviders, recent });
     const order = pickOrder(rows);
     const focused = focus === undefined ? undefined : order[focus];
+    const catalogItems: readonly CatalogItem[] = rows.groups.flatMap((group) => [
+        { kind: "provider" as const, provider: group.provider },
+        ...group.rows.map((row) => ({ kind: "row" as const, row })),
+    ]);
+    const windowed = useWindowedSpans(catalogItems.map((item) => (item.kind === "provider" ? PROVIDER_SPAN : CATALOG_ROW_SPAN)), 56);
+    useEffect(() => {
+        if (focused === undefined) return;
+        const index = catalogItems.findIndex((item) => item.kind === "row" && item.row === focused);
+        if (index >= 0) windowed.reveal(index);
+    }, [focus, query]);
+    // A new search starts at the top even when the old list was scrolled.
+    useEffect(() => {
+        windowed.reveal(0);
+    }, [query]);
 
     const pick = (entry: ModelEntry): void => {
         controls.actions.pick({ provider: entry.provider, model: entry.model });
@@ -118,7 +138,6 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                     value={query}
                     onChange={(event) => {
                         setQuery(event.target.value);
-                        setPage(0);
                         setFocus(undefined);
                     }}
                 />
@@ -142,7 +161,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                     <div className="model-label">Favorites</div>
                     {settings.shortlist.length === 0 ? <p className="model-empty">You have no favorites. Add some in All models.</p> : null}
                     {allFavoritesUnavailable(settings) ? <p className="model-empty">None of your favorites is offered now. Manage them in All models.</p> : null}
-                    {rows.shortlist.map((row, index) => renderRow(row, "favorite", shortlistSub(settings, row.entry), index >= NUMBERED_ROWS ? undefined : index + 1))}
+                    {rows.shortlist.map((row, index) => renderRow(row, "favorite", providerLabel(settings, row.entry.provider), index >= NUMBERED_ROWS ? undefined : index + 1))}
                 </>
             )}
             {rows.recent.length === 0 ? null : (
@@ -153,20 +172,18 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             )}
             <div className="model-label">{rows.searching ? "Search results" : "All models"}</div>
             {rows.catalogTotal === 0 ? <p className="model-empty">{rows.searching ? "No model matches" : "No models available"}</p> : (
-                <div className="model-catalog-page" aria-label={rows.searching ? "Search results" : "All models"}>
-                    {rows.groups.map((group) => (
-                        <div key={group.provider}>
-                            <div className="model-provider">{providerLabel(settings, group.provider)}</div>
-                            {group.rows.map((row) => renderRow(row, "catalog", providerLabel(settings, row.entry.provider), undefined, true))}
+                <div className="model-catalog-page" ref={windowed.ref} onScroll={windowed.onScroll} aria-label={rows.searching ? "Search results" : "All models"}>
+                    <div style={{ height: windowed.top }} />
+                    {catalogItems.slice(windowed.start, windowed.end).map((item) => item.kind === "provider" ? (
+                        <div key={`provider:${item.provider}`} className="model-catalog-provider">
+                            <div className="model-provider">{providerLabel(settings, item.provider)}</div>
+                        </div>
+                    ) : (
+                        <div key={`${item.row.entry.provider}/${item.row.entry.model}`} className="model-catalog-window-row">
+                            {renderRow(item.row, "catalog", "", undefined, true)}
                         </div>
                     ))}
-                </div>
-            )}
-            {rows.pages <= 1 ? null : (
-                <div className="model-page-controls">
-                    <button type="button" disabled={rows.page === 0} onClick={() => { setPage(rows.page - 1); setFocus(undefined); }}>Previous</button>
-                    <span>{rows.page + 1} / {rows.pages}</span>
-                    <button type="button" disabled={rows.page + 1 === rows.pages} onClick={() => { setPage(rows.page + 1); setFocus(undefined); }}>Next</button>
+                    <div style={{ height: windowed.bottom }} />
                 </div>
             )}
             {reason === undefined ? null : <p className="model-note">{reason}</p>}
@@ -186,22 +203,23 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             </button>
             {notice === undefined ? null : <p className="model-empty">{notice}</p>}
             {refreshStatus === undefined ? null : <p className="model-empty" role="status">{refreshStatus}</p>}
-            <button
-                type="button"
-                className="menu-item model-item model-menu-footer"
-                onClick={() => {
-                    onClose();
-                    onBrowse();
-                }}
-            >
-                <span className="model-item-name">All models</span>
-                <span className="model-count">{allModels(settings).length}</span>
-                <ChevronRightIcon className="model-chevron" />
-            </button>
-            <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
-                <span className="model-item-name">Discover models</span>
-                <ChevronRightIcon className="model-chevron" />
-            </button>
+            <div className="model-menu-footers">
+                <button
+                    type="button"
+                    className="menu-item model-item model-menu-footer"
+                    onClick={() => {
+                        onClose();
+                        onBrowse();
+                    }}
+                >
+                    <span className="model-item-name">All models {allModels(settings).filter((entry) => entry.available).length} · Settings</span>
+                    <ChevronRightIcon className="model-chevron" />
+                </button>
+                <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
+                    <span className="model-item-name">Discover models</span>
+                    <ChevronRightIcon className="model-chevron" />
+                </button>
+            </div>
         </div>
     );
 }

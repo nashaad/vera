@@ -127,7 +127,11 @@ test("the picker renders its sections and loads recents only when opened", async
     expect(recommended.map((row) => row.querySelector(".model-item-name")?.textContent)).toEqual(["Hard", "Everyday", "Quick"]);
     expect(recommended.map((row) => row.querySelector(".model-item-sub")?.textContent))
         .toEqual(["Best for hard problems", "Everyday", "Quick tasks"]);
+    expect(headings[1]?.nextElementSibling?.querySelector(".model-item-sub")?.textContent).toBe("Provider One");
     expect(headings[2]?.nextElementSibling?.textContent).toContain("Recent model");
+    expect(container.querySelector(".model-catalog-provider")?.textContent).toBe("Provider One");
+    expect(container.querySelector(".model-catalog-window-row .model-item-sub")).toBeNull();
+    expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("All models 50 · Settings");
     expect(state.loads).toBe(1);
     await key("ArrowDown");
     await key("ArrowDown");
@@ -137,16 +141,15 @@ test("the picker renders its sections and loads recents only when opened", async
     expect(state.closes).toBe(1);
 });
 
-test("search, paging, refresh and the settings footer operate in the rendered menu", async () => {
+test("search, windowed keyboard navigation, refresh and the settings footer operate in the rendered menu", async () => {
     const { state, container, key, fill, click } = await setup();
     await fill("Item");
     expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "Auto")).toBe(false);
     expect(container.textContent).toContain("Item 00");
     expect(container.textContent).not.toContain("Item 20");
-    await click(".model-page-controls button:last-child");
+    for (let index = 0; index <= 20; index += 1) await key("ArrowDown");
     expect(container.textContent).toContain("Item 20");
-    expect(container.textContent).not.toContain("Item 00");
-    await key("ArrowDown");
+    expect(container.querySelectorAll(".model-catalog-window-row").length).toBeLessThan(20);
     await key("Enter");
     expect(state.picks).toEqual([{ provider: "one", model: "Item 20" }]);
     expect(state.loads).toBe(1);

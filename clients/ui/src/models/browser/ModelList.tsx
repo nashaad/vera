@@ -1,6 +1,8 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent } from "react";
 
-import { ImageIcon, PinIcon } from "../../components/Icons.tsx";
+import { PinIcon } from "../../components/Icons.tsx";
+import { formatContext } from "../catalog.ts";
+import { useWindowedRows } from "../useWindowedRows.ts";
 import type { ModelChoice, ModelEntry } from "../settings.ts";
 import { entryKey, isCurrent } from "./rows.ts";
 
@@ -18,11 +20,11 @@ export interface ModelListProps {
 }
 
 export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, providerName, onSelect, onPick, onPin }: ModelListProps) {
-    const listRef = useRef<HTMLDivElement>(null);
+    const windowed = useWindowedRows(rows.length, 56);
 
     useEffect(() => {
-        listRef.current?.querySelector('[data-on="true"]')?.scrollIntoView({ block: "nearest" });
-    }, [selectedKey]);
+        windowed.reveal(rows.findIndex((entry) => entryKey(entry) === selectedKey));
+    }, [rows, selectedKey, windowed.reveal]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.target !== event.currentTarget) return;
@@ -41,57 +43,58 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
     };
 
     return (
-        <div className="models-list" ref={listRef} tabIndex={0} onKeyDown={onKeyDown}>
-            <div className="models-row models-row-head">
+        <>
+            <div className="models-row models-row-head models-list-head">
                 <span className="models-cell models-col-name">Model</span>
-                <span className="models-cell models-col-image" />
-                <span className="models-cell models-col-pin" />
+                <span className="models-cell models-col-context">Context</span>
+                <span className="models-cell models-col-image">Images</span>
+                <span className="models-cell models-col-pin">Pin</span>
             </div>
-            {rows.map((entry) => {
-                const key = entryKey(entry);
-                const on = pinned.has(key);
-                return (
-                    <div
-                        key={key}
-                        className="models-row"
-                        data-on={key === selectedKey}
-                        data-current={isCurrent(entry, choice)}
-                        onClick={() => onSelect(entry)}
-                        onDoubleClick={() => { if (entry.available && enabled) onPick(entry); }}
-                    >
-                        <span className="models-cell models-col-name">
-                            <span className="models-name" title={entry.label}>{entry.shortLabel ?? entry.label}</span>
-                            <span className="models-sub">
-                                {entry.maker === undefined ? "" : `${entry.maker} · `}
-                                {providerName(entry.provider)}
-                                {entry.available ? "" : " · not offered now"}
+            <div className="models-list" ref={windowed.ref} onScroll={windowed.onScroll} tabIndex={0} onKeyDown={onKeyDown}>
+                <div style={{ height: windowed.top }} />
+                {rows.slice(windowed.start, windowed.end).map((entry) => {
+                    const key = entryKey(entry);
+                    const on = pinned.has(key);
+                    const sub = `${entry.maker === undefined ? "" : `${entry.maker} · `}${providerName(entry.provider)}${entry.available ? "" : " · not offered now"}`;
+                    return (
+                        <div
+                            key={key}
+                            className="models-row"
+                            data-on={key === selectedKey}
+                            data-current={isCurrent(entry, choice)}
+                            onClick={() => onSelect(entry)}
+                            onDoubleClick={() => { if (entry.available && enabled) onPick(entry); }}
+                        >
+                            <span className="models-cell models-col-name">
+                                <span className="models-name" title={entry.label}>{entry.shortLabel ?? entry.label}</span>
+                                <span className="models-sub" title={sub}>{sub}</span>
                             </span>
-                        </span>
-                        {entry.available && enabled ? <button type="button" className="button models-row-use" onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPick(entry); }}>Use in chat</button> : null}
-                        <span className="models-cell models-col-image">
-                            {entry.imageSupport === true && <ImageIcon className="models-image" />}
-                        </span>
-                        <span className="models-cell models-col-pin">
-                            <button
-                                type="button"
-                                className="models-pin"
-                                data-on={on}
-                                disabled={!enabled}
-                                aria-label={on ? "Remove from favorites" : "Add to favorites"}
-                                title={on ? "Remove from favorites" : "Add to favorites"}
-                                onDoubleClick={(event) => event.stopPropagation()}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    onPin(entry, !on);
-                                }}
-                            >
-                                <PinIcon className="models-pin-icon" />
-                            </button>
-                        </span>
-                    </div>
-                );
-            })}
-            {rows.length === 0 && <div className="models-empty">{empty}</div>}
-        </div>
+                            {entry.available && enabled ? <button type="button" className="button models-row-use" onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPick(entry); }}>Use in chat</button> : null}
+                            <span className="models-cell models-col-context">{formatContext(entry.contextWindow) ?? "–"}</span>
+                            <span className="models-cell models-col-image">{entry.imageSupport === undefined ? "–" : entry.imageSupport ? "Yes" : "No"}</span>
+                            <span className="models-cell models-col-pin">
+                                <button
+                                    type="button"
+                                    className="models-pin"
+                                    data-on={on}
+                                    disabled={!enabled}
+                                    aria-label={on ? "Remove from favorites" : "Add to favorites"}
+                                    title={on ? "Remove from favorites" : "Add to favorites"}
+                                    onDoubleClick={(event) => event.stopPropagation()}
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        onPin(entry, !on);
+                                    }}
+                                >
+                                    <PinIcon className="models-pin-icon" />
+                                </button>
+                            </span>
+                        </div>
+                    );
+                })}
+                <div style={{ height: windowed.bottom }} />
+                {rows.length === 0 && <div className="models-empty">{empty}</div>}
+            </div>
+        </>
     );
 }

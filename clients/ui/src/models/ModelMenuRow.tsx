@@ -38,7 +38,7 @@ export function ModelMenuRow({ entry, sub, title, current, focused, hint, onPick
             >
                 <span className="model-item-text">
                     <span className="model-item-name">{entry.shortLabel ?? entry.label}</span>
-                    <span className="model-item-sub">{sub}</span>
+                    {sub === "" ? null : <span className="model-item-sub">{sub}</span>}
                 </span>
                 {current ? <CheckIcon className="menu-check model-check" /> : null}
                 {!current && hint !== undefined ? <span className="model-hint">{hint}</span> : null}

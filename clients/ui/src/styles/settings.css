@@ -295,6 +295,10 @@
     padding: calc(var(--vera-space) * 6.5) calc(var(--vera-space) * 6) calc(var(--vera-space) * 10);
 }
 
+.settings-col[data-models="true"] {
+    max-width: none;
+}
+
 .settings-col h1 {
     margin: 0 0 calc(var(--vera-space) * 1.5);
     color: var(--vera-text);

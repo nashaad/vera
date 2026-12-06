@@ -24,6 +24,12 @@ test("selection, keyboard, double click and offered filter in Settings browser",
     try {
         await act(async () => { root.render(<ModelsBrowser controls={controls} />); });
         const rows = () => Array.from(container.querySelectorAll(".models-row:not(.models-row-head)"));
+        expect(container.querySelector(".models-list-head")?.textContent).toContain("Context");
+        expect(container.querySelector(".models-list-footer")?.textContent).toContain("Showing 3 of 3");
+        const firstRow = rows()[0]!;
+        expect(firstRow.children[1]!.classList.contains("models-row-use")).toBe(true);
+        expect(firstRow.children[2]!.classList.contains("models-col-context")).toBe(true);
+        expect(firstRow.children[4]!.classList.contains("models-col-pin")).toBe(true);
         await act(async () => { rows()[1]!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
         expect(picks).toEqual([]);
         expect(container.querySelector(".models-detail-name")?.textContent).toBe("beta");
@@ -32,9 +38,23 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         await act(async () => { rows()[0]!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); });
         expect(picks).toHaveLength(2);
         expect(rows()[2]!.querySelector(".models-row-use")).toBeNull();
+        await act(async () => { rows()[2]!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+        expect(container.querySelector(".models-detail-name .models-unavailable")?.textContent).toBe("not offered now");
+        expect(container.textContent).toContain("Listed by one but not offered right now.");
         const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
         await act(async () => { checkbox.click(); });
         expect(rows()).toHaveLength(2);
+        const many = Array.from({ length: 100 }, (_, index) => make(`item-${index}`, true));
+        await act(async () => { root.render(<ModelsBrowser hasTargetChat choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
+        expect(container.querySelector(".models-current-chat")?.textContent).toBe("Current chat: alpha");
+        const list = container.querySelector(".models-list")!;
+        for (let index = 0; index < 70; index += 1) {
+            await act(async () => { list.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+        }
+        expect(container.querySelector(".models-detail-name")?.textContent).toBe("item-70");
+        expect(rows().length).toBeLessThan(20);
+        await act(async () => { list.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+        expect(picks.at(-1)).toEqual({ provider: "one", model: "item-70" });
     } finally {
         await act(async () => { root.unmount(); });
         await window.happyDOM.close();

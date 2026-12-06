@@ -1,4 +1,4 @@
-import type { HomeRoute, Route, SessionRoute } from "../../pages/routes.ts";
+import type { HomeRoute, Route, RouterState, SessionRoute } from "../../pages/routes.ts";
 import type { ModelChoice } from "../settings.ts";
 import type { BrowserTab } from "./rows.ts";
 
@@ -15,9 +15,34 @@ const listeners = new Set<() => void>();
 let pending: { readonly route: HomeRoute | SessionRoute; readonly choice: ModelChoice } | undefined;
 let configuredRequest: string | undefined;
 const setupListeners = new Set<() => void>();
+let activeChoice: { readonly agentId: string; readonly choice: ModelChoice } | undefined;
+let openingOrigin: ModelBrowserOrigin | undefined;
+
+export function takeModelBrowserOpening(): ModelBrowserOrigin | undefined {
+    const result = openingOrigin;
+    openingOrigin = undefined;
+    return result;
+}
+
+export function rememberSessionChoice(route: Route, choice: ModelChoice | undefined): void {
+    if (route.kind === "session" && choice !== undefined) activeChoice = { agentId: route.agentId, choice };
+}
+
+export function settingsModelTarget(state: RouterState): { readonly route: HomeRoute | SessionRoute; readonly choice?: ModelChoice } {
+    for (let index = state.cursor; index >= 0; index -= 1) {
+        const route = state.history[index];
+        if (route?.kind === "home") return { route };
+        if (route?.kind === "session") {
+            const choice = activeChoice?.agentId === route.agentId ? activeChoice.choice : undefined;
+            return { route, ...(choice === undefined ? {} : { choice }) };
+        }
+    }
+    return { route: { kind: "home" } };
+}
 
 export function rememberModelBrowser(route: Route, choice: ModelChoice | undefined, tab: BrowserTab, setup?: { readonly requestId: string }): void {
     origin = { route: route.kind === "session" || route.kind === "home" ? route : { kind: "home" }, ...(choice === undefined ? {} : { choice }), tab, ...(setup === undefined ? {} : { setupRequestId: setup.requestId }) };
+    openingOrigin = origin;
     for (const listener of listeners) listener();
 }
 
@@ -48,7 +73,8 @@ export function takeSetupConfigured(requestId: string): boolean {
 
 export function queueModelPick(route: HomeRoute | SessionRoute, choice: ModelChoice): void {
     pending = { route, choice };
-    origin = defaultOrigin;
+    if (route.kind === "session") activeChoice = { agentId: route.agentId, choice };
+    origin = { ...origin, route, choice };
     for (const listener of listeners) listener();
 }
 

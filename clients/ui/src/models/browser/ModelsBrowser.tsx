@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, LayersIcon, SearchIcon } from "../../components/Icons.tsx";
-import { allModels, matchesQuery } from "../catalog.ts";
+import { allModels, matchesQuery, shortModelName } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { DefaultsTab } from "./DefaultsTab.tsx";
@@ -25,6 +25,7 @@ import {
 export interface ModelsBrowserProps {
     readonly controls: ModelControls;
     readonly initialTab?: BrowserTab;
+    readonly hasTargetChat?: boolean;
     readonly onSubagentsChanged?: () => void;
 }
 
@@ -36,13 +37,12 @@ interface ProbeResult {
     readonly outcome: ProbeOutcome;
 }
 
-export function ModelsBrowser({ controls, initialTab = "All models", onSubagentsChanged }: ModelsBrowserProps) {
+export function ModelsBrowser({ controls, initialTab = "All models", hasTargetChat = false, onSubagentsChanged }: ModelsBrowserProps) {
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
     const [query, setQuery] = useState("");
     const [hideNotOffered, setHideNotOffered] = useState(false);
     const [provider, setProvider] = useState<string>(ANY_PROVIDER);
-    const [page, setPage] = useState(0);
     const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
@@ -62,9 +62,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
         () => fromProvider(pool, shownProvider).filter((entry) => matchesQuery(entry, query) && (!hideNotOffered || entry.available)),
         [pool, shownProvider, query, hideNotOffered],
     );
-    const pageIndex = Math.min(page, Math.max(0, Math.ceil(rows.length / 20) - 1));
-    const visibleRows = rows.slice(pageIndex * 20, pageIndex * 20 + 20);
-    const selected = pickSelection(visibleRows, selectedKey, choice);
+    const selected = pickSelection(rows, selectedKey, choice);
     const selectedId = selected === undefined ? undefined : entryKey(selected);
     const probeOutcome = probed !== undefined && probed.key === selectedId ? probed.outcome : undefined;
 
@@ -88,6 +86,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     };
 
     const providerName = (provider: string): string => (settings === undefined ? provider : providerLabel(settings, provider));
+    const chatName = choice === undefined ? "Loading" : settings === undefined ? choice.model : shortModelName(settings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
@@ -97,8 +96,8 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                 <div className="sheet-head">
                     <LayersIcon className="models-head-icon" />
                     <span className="models-title">Models</span>
+                    {hasTargetChat ? <span className="models-current-chat" title={`Current chat: ${chatName}`}>Current chat: {chatName}</span> : null}
                     <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
-                    {choice !== undefined ? <span>Current chat: {choice.model}</span> : null}
                 </div>
 
                 <div className="models-tabs" role="tablist">
@@ -139,14 +138,14 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                         type="search"
                                         placeholder="Search models"
                                         value={query}
-                                        onChange={(event) => { setQuery(event.target.value); setPage(0); }}
+                                        onChange={(event) => setQuery(event.target.value)}
                                     />
                                 </label>
                                 <label className="models-cutoff">
                                     Provider
                                     <span className="models-select">
-                                        <select value={shownProvider} onChange={(event) => { setProvider(event.target.value); setPage(0); }}>
-                                            <option value={ANY_PROVIDER}>Any</option>
+                                        <select value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
+                                            <option value={ANY_PROVIDER}>Any provider</option>
                                             {providers.map((name) => (
                                                 <option key={name} value={name}>
                                                     {`${providerName(name)} (${fromProvider(pool, name).length})`}
@@ -162,18 +161,24 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                 </label>
                             </div>
                             <div className="models-split">
-                                <ModelList
-                                    rows={visibleRows}
-                                    empty={tab === "Favorites" && pool.length === 0 ? NO_FAVORITES : NO_MATCH}
-                                    selectedKey={selectedId}
-                                    choice={choice}
-                                    pinned={pinned}
-                                    enabled={enabled}
-                                    providerName={providerName}
-                                    onSelect={(entry) => setSelectedKey(entryKey(entry))}
-                                    onPick={pick}
-                                    onPin={(entry, on) => void pin(entry, on)}
-                                />
+                                <div className="models-list-column">
+                                    <ModelList
+                                        rows={rows}
+                                        empty={tab === "Favorites" && pool.length === 0 ? NO_FAVORITES : NO_MATCH}
+                                        selectedKey={selectedId}
+                                        choice={choice}
+                                        pinned={pinned}
+                                        enabled={enabled}
+                                        providerName={providerName}
+                                        onSelect={(entry) => setSelectedKey(entryKey(entry))}
+                                        onPick={pick}
+                                        onPin={(entry, on) => void pin(entry, on)}
+                                    />
+                                    <div className="models-list-footer">
+                                        <span>Showing {rows.length} of {pool.length}</span>
+                                        <span>Click: info · Double-click or Enter: use in chat</span>
+                                    </div>
+                                </div>
                                 <ModelDetail
                                     entry={selected}
                                     pinned={selected !== undefined && pinned.has(entryKey(selected))}
@@ -187,7 +192,6 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                     onProbe={(entry) => void probe(entry)}
                                 />
                             </div>
-                            {rows.length > 20 ? <div className="model-page-controls"><button type="button" disabled={pageIndex === 0} onClick={() => setPage(pageIndex - 1)}>Previous</button><span>{pageIndex + 1} / {Math.ceil(rows.length / 20)}</span><button type="button" disabled={(pageIndex + 1) * 20 >= rows.length} onClick={() => setPage(pageIndex + 1)}>Next</button></div> : null}
                         </>
                     )}
                 </div>

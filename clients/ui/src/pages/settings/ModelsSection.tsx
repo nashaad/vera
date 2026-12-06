@@ -4,7 +4,7 @@ import { RefreshIcon, SearchIcon } from "../../components/Icons.tsx";
 import { parseModelSettings, type ModelEntry, type ModelSettings } from "../../models/settings.ts";
 import { useDraftModels } from "../../models/useDraftModels.ts";
 import { ModelsBrowser } from "../../models/browser/ModelsBrowser.tsx";
-import { markSetupConfigured, modelBrowserOrigin, queueModelPick, subscribeModelBrowser } from "../../models/browser/navigation.ts";
+import { markSetupConfigured, modelBrowserOrigin, queueModelPick, settingsModelTarget, subscribeModelBrowser, takeModelBrowserOpening } from "../../models/browser/navigation.ts";
 import { useRouter } from "../router.tsx";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import "../../styles/provider-cards.css";
@@ -224,12 +224,15 @@ export function ModelsSection({ visible = true }: ModelsSectionProps) {
     return visible ? <SettingsModelsBrowser bridge={bridge} origin={origin} /> : null;
 }
 
-function SettingsModelsBrowser({ bridge, origin }: { readonly bridge: DesktopBridge; readonly origin: ReturnType<typeof modelBrowserOrigin> }) {
-    const { navigate } = useRouter();
+function SettingsModelsBrowser({ bridge, origin: remembered }: { readonly bridge: DesktopBridge; readonly origin: ReturnType<typeof modelBrowserOrigin> }) {
+    const { navigate, workbench } = useRouter();
+    const [opening] = useState(takeModelBrowserOpening);
+    const target = settingsModelTarget(workbench.router);
+    const origin = opening === undefined ? { ...remembered, route: target.route, choice: target.choice, tab: "All models" as const, setupRequestId: undefined } : { ...remembered, route: opening.route, choice: remembered.choice ?? opening.choice };
     const { controls } = useDraftModels(bridge, origin.route.kind === "session" ? origin.route.workspace : origin.route.folder, true, true);
     return <ModelsBrowser key={`${origin.route.kind}:${origin.route.kind === "session" ? origin.route.agentId : origin.route.folder ?? ""}:${origin.tab}:${origin.setupRequestId ?? ""}`} initialTab={origin.tab} onSubagentsChanged={origin.setupRequestId === undefined ? undefined : () => {
         markSetupConfigured(origin.setupRequestId!);
-    }} controls={{
+    }} hasTargetChat={origin.route.kind === "session"} controls={{
         ...controls,
         choice: origin.choice,
         actions: {

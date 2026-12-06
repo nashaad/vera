@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildMenuRows, MENU_PAGE_SIZE, pickOrder } from "../../clients/ui/src/models/menuRows.ts";
+import { buildMenuRows, pickOrder } from "../../clients/ui/src/models/menuRows.ts";
 import { createRecentModelLoader, loadRecentModels } from "../../clients/ui/src/models/recent.ts";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 
@@ -47,15 +47,12 @@ describe("model menu sections", () => {
         expect(rows.recent.map((row) => row.entry.model)).toEqual(["recent-a", "recent-b", "recent-c"]);
     });
 
-    test("search reaches hidden and later catalog entries, with only one bounded page retained", () => {
-        const catalog = Array.from({ length: MENU_PAGE_SIZE * 3 + 1 }, (_, i) => entry(`match-${i}`, { hidden: i === 40 }));
-        const first = buildMenuRows(settings([], catalog), undefined, "match", { connectedProviders: providers });
-        const third = buildMenuRows(settings([], catalog), undefined, "match", { connectedProviders: providers, page: 2 });
-        expect(first.catalogTotal).toBe(catalog.length);
-        expect(first.groups.flatMap((group) => group.rows)).toHaveLength(MENU_PAGE_SIZE);
-        expect(third.groups.flatMap((group) => group.rows).map((row) => row.entry.model)).toContain("match-40");
-        expect(third.groups.flatMap((group) => group.rows)).toHaveLength(MENU_PAGE_SIZE);
-        expect(first.recommended).toEqual([]);
+    test("search reaches hidden and later catalog entries", () => {
+        const catalog = Array.from({ length: 61 }, (_, i) => entry(`match-${i}`, { hidden: i === 40 }));
+        const rows = buildMenuRows(settings([], catalog), undefined, "match", { connectedProviders: providers });
+        expect(rows.catalogTotal).toBe(catalog.length);
+        expect(rows.groups.flatMap((group) => group.rows).map((row) => row.entry.model)).toContain("match-40");
+        expect(rows.recommended).toEqual([]);
     });
 
     test("all models are grouped by provider and arrow order follows the visible rows", () => {

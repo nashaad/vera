@@ -1358,9 +1358,8 @@ has the full name and the provider. It opens a menu:
   offers is left out unless it is the running model.
 - `Recent` shows models used in recent sessions in this home, excluding models
   already in Recommended or Favorites. The section is omitted when empty.
-- `All models` lists the catalog by provider, with Previous and Next when there
-  are more models. Up, Down and Enter move through the visible rows. The current
-  model has a check.
+- `All models` lists offered models by provider in a scrolling list. Up and Down
+  move through the list, and Enter picks a model. The current model has a check.
 - `Refresh models` refreshes all enabled providers that support catalog refresh
   in place. The menu reports catalogs that need a refresh or whose latest refresh
   failed; a saved list remains available after a failure.
@@ -1390,12 +1389,13 @@ composer widens.
 
 Settings > Models has four tabs:
 
-- `Favorites` and `All models` list models with an image mark and a pin.
+- `Favorites` and `All models` list models with their context size, image support and a pin.
   Search, the provider filter and `Hide not offered` narrow the list. Select a
   row to see its details, add or remove it from favorites, or use `Probe it` to
   send a short test request. `Use in chat`, double-clicking a row or pressing
-  Enter returns to the originating chat and switches its model. Without an
-  originating chat, it opens New Chat with that model selected.
+  Enter returns to the current chat and switches its model. The header names
+  that chat's model. Without a current chat, it opens New Chat with that model
+  selected.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model

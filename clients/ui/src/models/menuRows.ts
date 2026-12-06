@@ -2,7 +2,6 @@ import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from
 import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
-export const MENU_PAGE_SIZE = 20;
 const RECENT_LIMIT = 3;
 
 export interface MenuModelRow {
@@ -22,14 +21,11 @@ export interface ModelMenuRows {
     readonly recent: readonly MenuModelRow[];
     readonly groups: readonly MenuModelGroup[];
     readonly catalogTotal: number;
-    readonly page: number;
-    readonly pages: number;
 }
 
 export interface ModelMenuOptions {
     readonly recent?: readonly ModelRef[];
     readonly connectedProviders?: ReadonlySet<string>;
-    readonly page?: number;
 }
 
 export function buildMenuRows(
@@ -57,12 +53,9 @@ export function buildMenuRows(
             if (recent.length === RECENT_LIMIT) break;
         }
     }
-    const catalog = allModels(settings).filter((entry) => matchesQuery(entry, query)
-        && (entry.available || (choice !== undefined && sameModel(entry, choice))));
-    const pages = Math.max(1, Math.ceil(catalog.length / MENU_PAGE_SIZE));
-    const page = Math.max(0, Math.min(options.page ?? 0, pages - 1));
+    const catalog = allModels(settings).filter((entry) => matchesQuery(entry, query) && entry.available);
     const groups = new Map<string, MenuModelRow[]>();
-    for (const entry of catalog.slice(page * MENU_PAGE_SIZE, (page + 1) * MENU_PAGE_SIZE)) {
+    for (const entry of catalog) {
         const rows = groups.get(entry.provider) ?? [];
         rows.push(row(entry));
         groups.set(entry.provider, rows);
@@ -70,7 +63,7 @@ export function buildMenuRows(
     return {
         searching, recommended, shortlist, recent,
         groups: [...groups].map(([provider, rows]) => ({ provider, rows })),
-        catalogTotal: catalog.length, page, pages,
+        catalogTotal: catalog.length,
     };
 }
 
@@ -100,12 +93,6 @@ export function moveFocus(count: number, current: number | undefined, step: 1 | 
 
 export function providerLabel(settings: ModelSettings, provider: string): string {
     return settings.providers?.find((entry) => entry.id === provider)?.label ?? provider;
-}
-
-// A shortlist row shows the model's default effort; rows from outside the shortlist show the provider.
-export function shortlistSub(settings: ModelSettings, entry: ModelEntry): string {
-    if (entry.defaultLevel === undefined) return providerLabel(settings, entry.provider);
-    return levelLabel(entry.levels, entry.defaultLevel);
 }
 
 export function rowTitle(settings: ModelSettings, entry: ModelEntry): string {

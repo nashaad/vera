@@ -190,7 +190,7 @@ export function SettingsPage({ visible = true }: { readonly visible?: boolean })
             </nav>
             <RowHighlightContext.Provider value={highlight}>
                 <div className="settings-main" ref={main}>
-                    <div className="settings-col">
+                    <div className="settings-col" data-models={current?.id === "models"}>
                         {current?.id === "browser" ? <BrowserSection /> : null}
                         {current?.id === "appearance" ? <AppearanceSection /> : null}
                         {current?.id === "agents" ? <AgentsSection /> : null}

@@ -24,11 +24,12 @@ export function ModelDetail(props: ModelDetailProps) {
     return (
         <aside className="models-detail">
             <div className="models-detail-info">
-                <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>
+                <div className="models-detail-name">{entry.shortLabel ?? entry.label}{!entry.available ? <span className="models-unavailable">not offered now</span> : null}</div>
                 <div className="models-detail-provider">
                     {entry.maker === undefined ? "" : `${entry.maker} · `}
                     {props.providerName(entry.provider)}
                 </div>
+                {!entry.available ? <p className="models-description">Listed by {props.providerName(entry.provider)} but not offered right now.</p> : null}
                 {entry.description !== undefined && <p className="models-description">{entry.description}</p>}
                 <div className="models-facts">
                     {modelFacts(entry, props.pinned).map((fact) => (
@@ -40,7 +41,6 @@ export function ModelDetail(props: ModelDetailProps) {
                         </div>
                     ))}
                 </div>
-                <p className="models-note">Scores and prices moved to Discover. <button type="button" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p>
             </div>
             <div className="models-detail-foot">
                 <div className="models-actions">
@@ -73,6 +73,7 @@ export function ModelDetail(props: ModelDetailProps) {
                 </div>
                 {props.probeResult !== undefined && <div className="models-probe">{probeLine(props.probeResult)}</div>}
                 <div className="models-note">Sends one short request to check that the model answers.</div>
+                <p className="models-note models-discover-note">Scores and prices moved to Discover. <button type="button" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p>
             </div>
         </aside>
     );

@@ -7,7 +7,7 @@ import { promptShown } from "../overlays/sheetStack.ts";
 import type { ModelControls } from "./controls.ts";
 import { EffortPill } from "./EffortPill.tsx";
 import { ModelPill } from "./ModelPill.tsx";
-import { rememberModelBrowser, takeModelPick } from "./browser/navigation.ts";
+import { rememberModelBrowser, rememberSessionChoice, takeModelPick } from "./browser/navigation.ts";
 import { useRouter } from "../pages/router.tsx";
 import { OPEN_MODEL_DEFAULTS_EVENT, type OpenModelDefaultsDetail } from "./open-defaults.ts";
 import type { BrowserTab } from "./browser/rows.ts";
@@ -23,6 +23,9 @@ export function ModelPills({ controls, originRoute }: ModelPillsProps) {
     const root = useRef<HTMLSpanElement>(null);
     const { route: currentRoute } = useRouter();
     const route = originRoute ?? currentRoute;
+    useEffect(() => {
+        if (currentRoute.kind === "session" && route.kind === "session" && currentRoute.agentId === route.agentId) rememberSessionChoice(route, controls.choice);
+    }, [currentRoute, route, controls.choice]);
     const open = (tab: BrowserTab, setup?: OpenModelDefaultsDetail): void => {
         rememberModelBrowser(route, controls.choice, tab, setup);
         showTarget("settings.models", run);
