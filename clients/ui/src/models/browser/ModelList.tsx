@@ -2,7 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import { ImageIcon, PinIcon } from "../../components/Icons.tsx";
 import type { ModelChoice, ModelEntry } from "../settings.ts";
-import { blendedText, entryKey, isCurrent, waText } from "./rows.ts";
+import { entryKey, isCurrent } from "./rows.ts";
 
 export interface ModelListProps {
     readonly rows: readonly ModelEntry[];
@@ -13,10 +13,11 @@ export interface ModelListProps {
     readonly enabled: boolean;
     readonly providerName: (provider: string) => string;
     readonly onSelect: (entry: ModelEntry) => void;
+    readonly onPick: (entry: ModelEntry) => void;
     readonly onPin: (entry: ModelEntry, on: boolean) => void;
 }
 
-export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, providerName, onSelect, onPin }: ModelListProps) {
+export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, providerName, onSelect, onPick, onPin }: ModelListProps) {
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -24,6 +25,12 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
     }, [selectedKey]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter") {
+            const entry = rows.find((item) => entryKey(item) === selectedKey);
+            if (entry?.available && enabled) { event.preventDefault(); onPick(entry); }
+            return;
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         if (rows.length === 0) return;
         event.preventDefault();
@@ -37,9 +44,6 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
         <div className="models-list" ref={listRef} tabIndex={0} onKeyDown={onKeyDown}>
             <div className="models-row models-row-head">
                 <span className="models-cell models-col-name">Model</span>
-                <span className="models-cell models-col-wa">WA</span>
-                <span className="models-cell models-col-price">$/M</span>
-                <span className="models-cell models-col-front">P</span>
                 <span className="models-cell models-col-image" />
                 <span className="models-cell models-col-pin" />
             </div>
@@ -53,6 +57,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                         data-on={key === selectedKey}
                         data-current={isCurrent(entry, choice)}
                         onClick={() => onSelect(entry)}
+                        onDoubleClick={() => { if (entry.available && enabled) onPick(entry); }}
                     >
                         <span className="models-cell models-col-name">
                             <span className="models-name" title={entry.label}>{entry.shortLabel ?? entry.label}</span>
@@ -62,11 +67,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                                 {entry.available ? "" : " · not offered now"}
                             </span>
                         </span>
-                        <span className="models-cell models-col-wa">{waText(entry)}</span>
-                        <span className="models-cell models-col-price">{blendedText(entry)}</span>
-                        <span className="models-cell models-col-front" data-yes={entry.onPareto}>
-                            {entry.onPareto ? "P" : ""}
-                        </span>
+                        {entry.available && enabled ? <button type="button" className="button models-row-use" onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPick(entry); }}>Use in chat</button> : null}
                         <span className="models-cell models-col-image">
                             {entry.imageSupport === true && <ImageIcon className="models-image" />}
                         </span>
@@ -78,6 +79,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                                 disabled={!enabled}
                                 aria-label={on ? "Remove from favorites" : "Add to favorites"}
                                 title={on ? "Remove from favorites" : "Add to favorites"}
+                                onDoubleClick={(event) => event.stopPropagation()}
                                 onClick={(event) => {
                                     event.stopPropagation();
                                     onPin(entry, !on);

@@ -189,15 +189,15 @@ describe("open requests", () => {
         const otherSession = new EventTarget();
         let received = 0;
         let otherReceived = 0;
-        let configured = 0;
+        let requestId: string | undefined;
         session.addEventListener(OPEN_MODEL_DEFAULTS_EVENT, (event) => {
             received += 1;
-            (event as CustomEvent<OpenModelDefaultsDetail>).detail.onSubagentsChanged();
+            requestId = (event as CustomEvent<OpenModelDefaultsDetail>).detail.requestId;
         });
         otherSession.addEventListener(OPEN_MODEL_DEFAULTS_EVENT, () => { otherReceived += 1; });
         const from = { closest: (selector: string) => selector === ".session-page" ? session : null } as unknown as Element;
-        openModelDefaults(from, () => { configured += 1; });
-        expect({ received, otherReceived, configured }).toEqual({ received: 1, otherReceived: 0, configured: 1 });
+        openModelDefaults(from, "request");
+        expect({ received, otherReceived, requestId }).toEqual({ received: 1, otherReceived: 0, requestId: "request" });
     });
 
     test("unknown request types and malformed requests are skipped", () => {

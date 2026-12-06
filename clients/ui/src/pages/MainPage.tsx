@@ -39,11 +39,11 @@ export function MainPage({ route, platform, renderContent = true, standaloneTask
     const folder = owner === undefined ? draftRoute?.folder : owner.folder;
     return <>
         {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
-        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active={visible} draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} standaloneTask={standaloneTask} />}
+        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active={visible} draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} standaloneTask={standaloneTask} visible={visible} />}
     </>;
 }
 
-function OtherPage({ route, renderContent, standaloneTask }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean; readonly standaloneTask: boolean }) {
+function OtherPage({ route, renderContent, standaloneTask, visible }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean; readonly standaloneTask: boolean; readonly visible: boolean }) {
     const { navigate } = useRouter();
     switch (route.kind) {
         case "arcTasks":
@@ -64,7 +64,7 @@ function OtherPage({ route, renderContent, standaloneTask }: { readonly route: E
         case "customize":
             return <PluginsPage />;
         case "settings":
-            return <SettingsPage />;
+            return <SettingsPage visible={visible} />;
         case "tour":
             return <TourPage />;
         case "coverage":

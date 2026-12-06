@@ -1388,24 +1388,19 @@ hand icon, and if that is not enough the effort pill hides, so the model's name
 keeps its room. Hover the approval pill to see its mode. Both come back when the
 composer widens.
 
-The Models browser has four tabs:
+Settings > Models has four tabs:
 
-- `Favorites` and `All models` list models with their WA score, blended price
-  per million tokens, a `P` for models on the score and price front, an image
-  mark, and a pin that adds or removes the model from favorites. Under each
-  name is its maker, when the provider names one, and its provider. A search
-  box, a `Provider` filter and an `Intelligence` filter narrow the list. The
-  `Provider` menu lists each connected provider with how many of the tab's
-  models it offers, the provider with the most models first. Models the catalog
-  hides appear only in a search. Selecting a row shows its details: provider,
-  favorite, verified, images, WA score, listed and blended price, context
-  window and model id, with `Run this model`, the favorites button and
-  `Probe it`, which sends one short request and says whether the model passed.
+- `Favorites` and `All models` list models with an image mark and a pin.
+  Search, the provider filter and `Hide not offered` narrow the list. Select a
+  row to see its details, add or remove it from favorites, or use `Probe it` to
+  send a short test request. `Use in chat`, double-clicking a row or pressing
+  Enter returns to the originating chat and switches its model. Without an
+  originating chat, it opens New Chat with that model selected.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model
   on a line under its name (Left and Right change the effort). The picker
-  stays inside the sheet and opens above its button when there is more room
+  stays inside Settings and opens above its button when there is more room
   there. Tiers are snappy, eco and extra; under
   each, a line names what uses it, including a job that is not set. The
   classifier has a failsafe row once it is set, and compaction says which
@@ -1434,13 +1429,6 @@ or close setup from the provider list. The same window opens on first run when
 no provider is connected, and from the Models browser. Outrider guided setup
 remains in the terminal. Fallback after failures is not available from the
 window.
-
-Settings > Models lists the kept models first and the connected providers'
-other catalog models below. Search filters both groups. A switch keeps a model
-or removes it from the model picker; it does not change the running model.
-Refresh lists models again from connected providers that support it; individual
-provider refresh controls remain here. When no
-provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
 

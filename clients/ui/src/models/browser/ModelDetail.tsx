@@ -38,16 +38,17 @@ export function ModelDetail(props: ModelDetailProps) {
                         </div>
                     ))}
                 </div>
+                <p className="models-note">Scores and prices moved to Discover. Compare in Discover</p>
             </div>
             <div className="models-detail-foot">
                 <div className="models-actions">
                     <button
                         type="button"
                         className="button button-primary models-button"
-                        disabled={!props.enabled}
+                        disabled={!props.enabled || !entry.available}
                         onClick={() => props.onPick(entry)}
                     >
-                        Run this model
+                        Use in chat
                     </button>
                     <div className="models-actions-row">
                         <button

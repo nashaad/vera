@@ -24,7 +24,7 @@ import { WorkspacesSection } from "./settings/WorkspacesSection.tsx";
 
 // Settings: a rail of sections beside the chosen one. The search lists matching settings and sections under the box;
 // the rail itself always lists every section. A narrow page keeps only the rail's icons; its search icon opens the rail.
-export function SettingsPage() {
+export function SettingsPage({ visible = true }: { readonly visible?: boolean }) {
     const split = useRef<HTMLDivElement>(null);
     const main = useRef<HTMLDivElement>(null);
     const searchInput = useRef<HTMLInputElement>(null);
@@ -195,7 +195,7 @@ export function SettingsPage() {
                         {current?.id === "agents" ? <AgentsSection /> : null}
                         {current?.id === "approvals" ? <ApprovalsSection /> : null}
                         {current?.id === "providers" ? <ProvidersSection /> : null}
-                        {current?.id === "models" ? <ModelsSection onProviders={() => pick("providers")} /> : null}
+                        {current?.id === "models" ? <ModelsSection visible={visible} onProviders={() => pick("providers")} /> : null}
                         {current?.id === "search" ? <SearchProvidersSection /> : null}
                         {current?.id === "workspaces" ? <WorkspacesSection /> : null}
                         {current?.id === "git" ? <GitSection /> : null}

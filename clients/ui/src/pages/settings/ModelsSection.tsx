@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { RefreshIcon, SearchIcon } from "../../components/Icons.tsx";
 import { parseModelSettings, type ModelEntry, type ModelSettings } from "../../models/settings.ts";
+import { useDraftModels } from "../../models/useDraftModels.ts";
+import { ModelsBrowser } from "../../models/browser/ModelsBrowser.tsx";
+import { markSetupConfigured, modelBrowserOrigin, queueModelPick, subscribeModelBrowser } from "../../models/browser/navigation.ts";
+import { useRouter } from "../router.tsx";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import "../../styles/provider-cards.css";
 import "../../styles/model-settings-section.css";
 
 interface ModelsSectionProps {
     readonly onProviders: () => void;
+    readonly visible?: boolean;
 }
 
 interface LoadedModels {
@@ -53,7 +58,7 @@ export function ModelsEmptyState({ onProviders }: ModelsSectionProps) {
     return <p className="model-settings-empty"><button type="button" onClick={onProviders}>Connect a provider</button> to choose its models.</p>;
 }
 
-export function ModelsSection({ onProviders }: ModelsSectionProps) {
+function PreviousModelsSection({ onProviders }: ModelsSectionProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const [data, setData] = useState<LoadedModels | undefined>();
     const [failure, setFailure] = useState<string | undefined>();
@@ -210,4 +215,30 @@ export function ModelsSection({ onProviders }: ModelsSectionProps) {
             </div>
         </section>
     );
+}
+
+export function ModelsSection({ visible = true }: ModelsSectionProps) {
+    const bridge = window.veraDesktop as DesktopBridge | undefined;
+    const origin = useSyncExternalStore(subscribeModelBrowser, modelBrowserOrigin, modelBrowserOrigin);
+    if (bridge === undefined) return <p>The host did not list its models.</p>;
+    return visible ? <SettingsModelsBrowser bridge={bridge} origin={origin} /> : null;
+}
+
+function SettingsModelsBrowser({ bridge, origin }: { readonly bridge: DesktopBridge; readonly origin: ReturnType<typeof modelBrowserOrigin> }) {
+    const { navigate } = useRouter();
+    const { controls } = useDraftModels(bridge, origin.route.kind === "session" ? origin.route.workspace : origin.route.folder, true, true);
+    return <ModelsBrowser key={`${origin.route.kind}:${origin.route.kind === "session" ? origin.route.agentId : origin.route.folder ?? ""}:${origin.tab}:${origin.setupRequestId ?? ""}`} initialTab={origin.tab} onSubagentsChanged={origin.setupRequestId === undefined ? undefined : () => {
+        markSetupConfigured(origin.setupRequestId!);
+    }} controls={{
+        ...controls,
+        choice: origin.choice,
+        actions: {
+            ...controls.actions,
+            pick: (choice) => {
+                queueModelPick(origin.route, choice);
+                if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                navigate(origin.route);
+            },
+        },
+    }} />;
 }

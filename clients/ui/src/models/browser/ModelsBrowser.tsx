@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
-import { ChevronDownIcon, LayersIcon, SearchIcon, XIcon } from "../../components/Icons.tsx";
-import { INTELLIGENCE_CUTOFFS, allModels, browseRows, type IntelligenceCutoff } from "../catalog.ts";
+import { ChevronDownIcon, LayersIcon, SearchIcon } from "../../components/Icons.tsx";
+import { allModels, matchesQuery } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { DefaultsTab } from "./DefaultsTab.tsx";
@@ -10,13 +10,11 @@ import { HelpTab } from "./HelpTab.tsx";
 import { ModelDetail } from "./ModelDetail.tsx";
 import { ModelList } from "./ModelList.tsx";
 import { providerLabel } from "../menuRows.ts";
-import { useSheetLayer } from "../../overlays/sheetStack.ts";
 import {
     ANY_PROVIDER,
     BROWSER_TABS,
     TAB_NOTES,
     type BrowserTab,
-    cutoffLabel,
     entryKey,
     fromProvider,
     pickSelection,
@@ -28,7 +26,6 @@ export interface ModelsBrowserProps {
     readonly controls: ModelControls;
     readonly initialTab?: BrowserTab;
     readonly onSubagentsChanged?: () => void;
-    readonly onClose: () => void;
 }
 
 const NO_FAVORITES = "You have no favorites. Pin a model under All models.";
@@ -39,19 +36,18 @@ interface ProbeResult {
     readonly outcome: ProbeOutcome;
 }
 
-export function ModelsBrowser({ controls, initialTab = "All models", onSubagentsChanged, onClose }: ModelsBrowserProps) {
+export function ModelsBrowser({ controls, initialTab = "All models", onSubagentsChanged }: ModelsBrowserProps) {
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
     const [query, setQuery] = useState("");
-    const [cutoff, setCutoff] = useState<IntelligenceCutoff>("any");
+    const [hideNotOffered, setHideNotOffered] = useState(false);
     const [provider, setProvider] = useState<string>(ANY_PROVIDER);
+    const [page, setPage] = useState(0);
     const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
     const [problem, setProblem] = useState<string | undefined>(undefined);
     const { settings, enabled, choice, actions } = controls;
-
-    useSheetLayer({ close: onClose });
 
     const everything = useMemo(() => (settings === undefined ? [] : allModels(settings)), [settings]);
     const pinned = useMemo(
@@ -63,10 +59,12 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     // A provider that left the catalog falls back to Any rather than emptying the list.
     const shownProvider = providers.includes(provider) ? provider : ANY_PROVIDER;
     const rows = useMemo(
-        () => browseRows(fromProvider(pool, shownProvider), query, cutoff),
-        [pool, shownProvider, query, cutoff],
+        () => fromProvider(pool, shownProvider).filter((entry) => matchesQuery(entry, query) && (!hideNotOffered || entry.available)),
+        [pool, shownProvider, query, hideNotOffered],
     );
-    const selected = pickSelection(rows, selectedKey, choice);
+    const pageIndex = Math.min(page, Math.max(0, Math.ceil(rows.length / 20) - 1));
+    const visibleRows = rows.slice(pageIndex * 20, pageIndex * 20 + 20);
+    const selected = pickSelection(visibleRows, selectedKey, choice);
     const selectedId = selected === undefined ? undefined : entryKey(selected);
     const probeOutcome = probed !== undefined && probed.key === selectedId ? probed.outcome : undefined;
 
@@ -87,7 +85,6 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
 
     const pick = (entry: ModelEntry) => {
         actions.pick({ provider: entry.provider, model: entry.model });
-        onClose();
     };
 
     const providerName = (provider: string): string => (settings === undefined ? provider : providerLabel(settings, provider));
@@ -95,20 +92,13 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
     return (
-        <div
-            className="sheet-scrim"
-            onClick={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <div className="sheet models-sheet" role="dialog" aria-modal="true" aria-label="Models">
+        <section className="models-settings-browser" aria-label="Models">
+            <div className="models-settings-content">
                 <div className="sheet-head">
                     <LayersIcon className="models-head-icon" />
                     <span className="models-title">Models</span>
                     <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
-                    <button type="button" className="sheet-x" onClick={onClose} aria-label="Close">
-                        <XIcon />
-                    </button>
+                    {choice !== undefined ? <span>Current chat: {choice.model}</span> : null}
                 </div>
 
                 <div className="models-tabs" role="tablist">
@@ -149,13 +139,13 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                         type="search"
                                         placeholder="Search models"
                                         value={query}
-                                        onChange={(event) => setQuery(event.target.value)}
+                                        onChange={(event) => { setQuery(event.target.value); setPage(0); }}
                                     />
                                 </label>
                                 <label className="models-cutoff">
                                     Provider
                                     <span className="models-select">
-                                        <select value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
+                                        <select value={shownProvider} onChange={(event) => { setProvider(event.target.value); setPage(0); }}>
                                             <option value={ANY_PROVIDER}>Any</option>
                                             {providers.map((name) => (
                                                 <option key={name} value={name}>
@@ -167,25 +157,13 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                     </span>
                                 </label>
                                 <label className="models-cutoff">
-                                    Intelligence
-                                    <span className="models-select">
-                                        <select
-                                            value={cutoff}
-                                            onChange={(event) => setCutoff(event.target.value as IntelligenceCutoff)}
-                                        >
-                                            {INTELLIGENCE_CUTOFFS.map((value) => (
-                                                <option key={value} value={value}>
-                                                    {cutoffLabel(value)}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <ChevronDownIcon className="models-select-chevron" />
-                                    </span>
+                                    <input type="checkbox" checked={hideNotOffered} onChange={(event) => setHideNotOffered(event.currentTarget.checked)} />
+                                    Hide not offered
                                 </label>
                             </div>
                             <div className="models-split">
                                 <ModelList
-                                    rows={rows}
+                                    rows={visibleRows}
                                     empty={tab === "Favorites" && pool.length === 0 ? NO_FAVORITES : NO_MATCH}
                                     selectedKey={selectedId}
                                     choice={choice}
@@ -193,6 +171,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                     enabled={enabled}
                                     providerName={providerName}
                                     onSelect={(entry) => setSelectedKey(entryKey(entry))}
+                                    onPick={pick}
                                     onPin={(entry, on) => void pin(entry, on)}
                                 />
                                 <ModelDetail
@@ -208,6 +187,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                     onProbe={(entry) => void probe(entry)}
                                 />
                             </div>
+                            {rows.length > 20 ? <div className="model-page-controls"><button type="button" disabled={pageIndex === 0} onClick={() => setPage(pageIndex - 1)}>Previous</button><span>{pageIndex + 1} / {Math.ceil(rows.length / 20)}</span><button type="button" disabled={(pageIndex + 1) * 20 >= rows.length} onClick={() => setPage(pageIndex + 1)}>Next</button></div> : null}
                         </>
                     )}
                 </div>
@@ -221,6 +201,6 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                 )}
             </div>
             {connecting ? <ProviderWizard onClose={() => setConnecting(false)} /> : null}
-        </div>
+        </section>
     );
 }

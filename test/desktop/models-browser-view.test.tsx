@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import { ModelsBrowser } from "../../clients/ui/src/models/browser/ModelsBrowser.tsx";
+import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
+import type { ModelChoice, ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
+
+test("selection, keyboard, double click and offered filter in Settings browser", async () => {
+    const window = new Window({ url: "https://example.test/" });
+    const previous = new Map<string, PropertyDescriptor | undefined>();
+    const globals: Record<string, unknown> = { window, document: window.document, navigator: window.navigator, Node: window.Node, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, Event: window.Event, MouseEvent: window.MouseEvent, KeyboardEvent: window.KeyboardEvent, IS_REACT_ACT_ENVIRONMENT: true };
+    for (const [key, value] of Object.entries(globals)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    const make = (model: string, available: boolean): ModelEntry => ({ provider: "one", model, label: model, available, verified: true, hidden: false, onPareto: false, recommended: false, levels: [] });
+    const settings: ModelSettings = { provider: "one", model: "alpha", efforts: [], shortlist: [], catalog: [make("alpha", true), make("beta", true), make("gone", false)] };
+    const picks: ModelChoice[] = [];
+    const controls = { settings, choice: { provider: "one", model: "alpha" }, enabled: true, actions: { pick: (choice: ModelChoice) => picks.push(choice), shortlist: async () => undefined, probe: async () => ({ ok: true }) } } as unknown as ModelControls;
+    const container = window.document.createElement("div");
+    window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(container as unknown as HTMLElement);
+    try {
+        await act(async () => { root.render(<ModelsBrowser controls={controls} />); });
+        const rows = () => Array.from(container.querySelectorAll(".models-row:not(.models-row-head)"));
+        await act(async () => { rows()[1]!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+        expect(picks).toEqual([]);
+        expect(container.querySelector(".models-detail-name")?.textContent).toBe("beta");
+        await act(async () => { container.querySelector(".models-list")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+        expect(picks).toEqual([{ provider: "one", model: "beta" }]);
+        await act(async () => { rows()[0]!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); });
+        expect(picks).toHaveLength(2);
+        expect(rows()[2]!.querySelector(".models-row-use")).toBeNull();
+        const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+        await act(async () => { checkbox.click(); });
+        expect(rows()).toHaveLength(2);
+    } finally {
+        await act(async () => { root.unmount(); });
+        await window.happyDOM.close();
+        for (const [key, descriptor] of previous) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else Reflect.deleteProperty(globalThis, key);
+        }
+    }
+});

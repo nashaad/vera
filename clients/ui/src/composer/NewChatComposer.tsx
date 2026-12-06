@@ -329,7 +329,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                         {listing === undefined ? null : <NewAgentPill agent={shownAgent(pick, listing)} disabled={busy} />}
                     </>
                 )}
-                barEnd={<ModelPills controls={models} />}
+                barEnd={<ModelPills controls={models} originRoute={draftRoute ?? { kind: "home" }} />}
             />
         </div>
     );

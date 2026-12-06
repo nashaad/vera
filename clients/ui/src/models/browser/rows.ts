@@ -1,5 +1,5 @@
 import type { ProbeOutcome } from "../controls.ts";
-import { allModels, formatBlended, formatContext, formatListed, sameModel } from "../catalog.ts";
+import { allModels, formatBlended, formatContext, sameModel } from "../catalog.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../settings.ts";
 
 export type BrowserTab = "Favorites" | "All models" | "Defaults" | "Help";
@@ -75,22 +75,10 @@ export function blendedText(entry: ModelEntry): string {
 }
 
 export function modelFacts(entry: ModelEntry, pinned: boolean): readonly FactRow[] {
-    const blended = formatBlended(entry.pricing);
     return [
         { label: "Favorite", value: pinned ? "Yes" : "No", good: pinned },
         { label: "Verified", value: entry.verified ? "Yes" : (entry.verificationError ?? "No"), good: entry.verified },
         { label: "Images", value: yesNoUnknown(entry.imageSupport) },
-        { label: "WA score", value: entry.waScore === undefined ? NOT_LISTED : String(entry.waScore) },
-        { label: "Listed price", value: formatListed(entry.pricing) ?? NOT_LISTED },
-        {
-            label: "Blended price",
-            value: blended === undefined ? NOT_LISTED : `$${blended} per M, 3:1 in:out`,
-        },
-        {
-            label: "Front",
-            value: entry.onPareto ? "Yes, best score for its price" : "No",
-            good: entry.onPareto,
-        },
         { label: "Context", value: formatContext(entry.contextWindow) ?? NOT_LISTED },
         { label: "Model ID", value: modelId(entry), mono: true },
     ];

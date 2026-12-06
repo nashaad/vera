@@ -44,16 +44,12 @@ function value(rows: ReturnType<typeof modelFacts>, label: string): string | und
 }
 
 describe("modelFacts", () => {
-    test("states the blended price with the 3 to 1 weighting", () => {
-        const rows = modelFacts(entry({ pricing: { input: 3, output: 15 } }), false);
-        expect(value(rows, "Blended price")).toBe("$6 per M, 3:1 in:out");
-        expect(value(rows, "Listed price")).toBe("$3 in, $15 out");
-    });
-
-    test("reports a missing price, score and context as not listed", () => {
-        const rows = modelFacts(entry(), false);
-        expect(value(rows, "Blended price")).toBe("Not listed");
-        expect(value(rows, "WA score")).toBe("Not listed");
+    test("omits scores, prices and front while keeping context", () => {
+        const rows = modelFacts(entry({ pricing: { input: 3, output: 15 }, waScore: 1400, onPareto: true }), false);
+        expect(rows.map((row) => row.label)).not.toContain("Blended price");
+        expect(rows.map((row) => row.label)).not.toContain("Listed price");
+        expect(rows.map((row) => row.label)).not.toContain("WA score");
+        expect(rows.map((row) => row.label)).not.toContain("Front");
         expect(value(rows, "Context")).toBe("Not listed");
     });
 
@@ -70,11 +66,6 @@ describe("modelFacts", () => {
         expect(value(modelFacts(entry({ imageSupport: true }), false), "Images")).toBe("Yes");
         expect(value(modelFacts(entry({ imageSupport: false }), false), "Images")).toBe("No");
         expect(value(modelFacts(entry(), false), "Images")).toBe("Unknown");
-    });
-
-    test("front names the score and price reason only when on the front", () => {
-        expect(value(modelFacts(entry({ onPareto: true }), false), "Front")).toBe("Yes, best score for its price");
-        expect(value(modelFacts(entry(), false), "Front")).toBe("No");
     });
 
     test("shortlist follows the pinned flag and the model id is provider/model", () => {

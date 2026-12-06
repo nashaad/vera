@@ -825,3 +825,25 @@
     line-height: 1.5;
     color: var(--vera-text-dim);
 }
+
+.models-settings-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: calc(var(--vera-space) * 130);
+}
+
+.models-row-use {
+    visibility: hidden;
+    white-space: nowrap;
+}
+
+.models-row:hover .models-row-use,
+.models-row[data-on="true"] .models-row-use,
+.models-row:focus-within .models-row-use {
+    visibility: visible;
+}
+
+.models-settings-browser .models-split {
+    min-height: calc(var(--vera-space) * 80);
+}

@@ -2,7 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
-import { MODELS_FIRST_PAGE, MODELS_PAGE_SIZE, modelRows, ModelsEmptyState, ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
+import { modelRows, ModelsEmptyState, ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
+import { ModelsBrowser } from "../../clients/ui/src/models/browser/ModelsBrowser.tsx";
+import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
@@ -43,17 +45,21 @@ describe("Settings Models section", () => {
         expect(modelRows(settings, providers, "model-5")).toHaveLength(11);
     });
 
-    test("uses bounded initial and expanded page sizes and exposes the expected controls", () => {
-        expect(MODELS_FIRST_PAGE).toBe(12);
-        expect(MODELS_PAGE_SIZE).toBe(50);
+    test("exposes browser controls and pages the catalog", () => {
         const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
         Object.defineProperty(globalThis, "window", { configurable: true, value: { veraDesktop: undefined } });
         const html = renderToStaticMarkup(createElement(ModelsSection, { onProviders: () => undefined }));
         if (previousWindow === undefined) delete (globalThis as typeof globalThis & { window?: Window }).window;
         else Object.defineProperty(globalThis, "window", previousWindow);
-        expect(html).toContain('aria-label="Search models"');
-        expect(html).toContain('aria-label="Refresh"');
-        expect(html).toContain("Models that are on appear in the model picker.");
+        expect(html).toContain("The host did not list its models.");
+        const controls = { settings, choice: { provider: "openai", model: "model-0" }, enabled: true, actions: {} } as ModelControls;
+        const browser = renderToStaticMarkup(createElement(ModelsBrowser, { controls }));
+        expect(browser).toContain("Search models");
+        expect(browser).toContain("Hide not offered");
+        expect(browser).toContain("Current chat: model-0");
+        expect(browser).toContain("Compare in Discover");
+        expect(browser).toContain("Next");
+        expect(browser).not.toContain("WA score");
         const empty = renderToStaticMarkup(createElement(ModelsEmptyState, { onProviders: () => undefined }));
         expect(empty).toContain(">Connect a provider</button> to choose its models.");
     });
