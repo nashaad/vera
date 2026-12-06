@@ -160,6 +160,19 @@ test("session tabs are capped, name ordered, and use the list title rule", () =>
     expect(reads[51]).toBe("note-49");
 });
 
+test("session tabs report the newest artifact only when asked", () => {
+    const profile = mkdtempSync(join(tmpdir(), "artifact-newest-"));
+    writeArtifact(profile, { sessionId: "s1", name: "one" }, "One");
+    writeArtifact(profile, { sessionId: "s1", name: "two" }, "Two");
+    const one = join(profile, "artifacts", "s1", "one", "artifact.md");
+    const two = join(profile, "artifacts", "s1", "two", "artifact.md");
+    utimesSync(one, new Date(1_000), new Date(1_000));
+    utimesSync(two, new Date(2_000), new Date(2_000));
+    const cache = new SessionArtifactTabCache();
+    expect(cache.tabs(profile, "s1", undefined, true).newest).toBe("two");
+    expect(cache.tabs(profile, "s1").newest).toBeUndefined();
+});
+
 test("session tab cache rereads only changed titles and replaces the session", () => {
     const profile = mkdtempSync(join(tmpdir(), "artifact-tab-cache-"));
     const reads: string[] = [];

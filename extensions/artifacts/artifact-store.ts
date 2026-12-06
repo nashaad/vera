@@ -98,6 +98,8 @@ export const ARTIFACT_TAB_LIMIT = 50;
 export interface SessionArtifactTabs {
     readonly artifacts: readonly { readonly name: string; readonly title: string }[];
     readonly total: number;
+    // Present only when the caller asks for it: the artifact whose file changed most recently.
+    readonly newest?: string;
 }
 
 export class SessionArtifactTabCache {
@@ -107,16 +109,29 @@ export class SessionArtifactTabCache {
     constructor(private readonly readTitle = (path: string, name: string): string =>
         artifactTitle(readFileSync(path, "utf8"), name)) {}
 
-    tabs(root: string, sessionId: string, selected?: string): SessionArtifactTabs {
+    tabs(root: string, sessionId: string, selected?: string, withNewest = false): SessionArtifactTabs {
         const session = JSON.stringify([root, sessionId]);
         if (this.session !== session) {
             this.session = session;
             this.titles.clear();
         }
         const names = sessionArtifactNames(root, sessionId);
-        const visible = names.slice(0, ARTIFACT_TAB_LIMIT);
-        if (selected !== undefined && names.includes(selected) && !visible.includes(selected)) {
-            visible[visible.length - 1] = selected;
+        const stats = new Map<string, { mtime: number; size: number }>();
+        let newest: { name: string; mtime: number } | undefined;
+        for (const name of names) {
+            const path = join(artifactDirectory(root, { sessionId, name }), "artifact.md");
+            try {
+                const stat = statSync(path);
+                stats.set(name, { mtime: stat.mtimeMs, size: stat.size });
+                if (newest === undefined || stat.mtimeMs > newest.mtime) newest = { name, mtime: stat.mtimeMs };
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            }
+        }
+        const visible = names.filter((name) => stats.has(name)).slice(0, ARTIFACT_TAB_LIMIT);
+        const wanted = selected ?? (withNewest ? newest?.name : undefined);
+        if (wanted !== undefined && names.includes(wanted) && !visible.includes(wanted)) {
+            visible[visible.length - 1] = wanted;
             visible.sort();
         }
         const keep = new Set(visible);
@@ -125,21 +140,16 @@ export class SessionArtifactTabCache {
         }
         const artifacts: { name: string; title: string }[] = [];
         for (const name of visible) {
-            const path = join(artifactDirectory(root, { sessionId, name }), "artifact.md");
-            try {
-                const stat = statSync(path);
-                let cached = this.titles.get(name);
-                if (cached === undefined || cached.mtime !== stat.mtimeMs || cached.size !== stat.size) {
-                    cached = { mtime: stat.mtimeMs, size: stat.size, title: this.readTitle(path, name) };
-                    this.titles.set(name, cached);
-                }
-                artifacts.push({ name, title: cached.title });
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-                this.titles.delete(name);
+            const stat = stats.get(name);
+            if (stat === undefined) continue;
+            let cached = this.titles.get(name);
+            if (cached === undefined || cached.mtime !== stat.mtime || cached.size !== stat.size) {
+                cached = { mtime: stat.mtime, size: stat.size, title: this.readTitle(join(artifactDirectory(root, { sessionId, name }), "artifact.md"), name) };
+                this.titles.set(name, cached);
             }
+            artifacts.push({ name, title: cached.title });
         }
-        return { total: names.length, artifacts };
+        return { total: names.length, artifacts, ...(withNewest && newest !== undefined ? { newest: newest.name } : {}) };
     }
 }
 
