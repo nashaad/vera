@@ -94,6 +94,18 @@ test("desktop report gates old hosts before making a request", async () => {
     expect(calls).toHaveLength(1);
 });
 
+test("desktop report accepts a summary inventory and rejects malformed counts", async () => {
+    const summary = {
+        type: "context_report", part: "summary", snapshot: "s", projection_available: true,
+        categories: [{ label: "Skills", tokens: 10, count: 1 }], inventory: { extension_tools: 2, custom_agents: 1 },
+    };
+    const exchange = async (request: Record<string, unknown>, reply: Record<string, unknown> = summary) => request.type === "host_identity"
+        ? { type: "host_identity", capabilities: ["agent.context-report.v1"] }
+        : reply;
+    expect(await requestContextReport(exchange, "crow", { part: "summary" })).toMatchObject({ ok: true, inventory: { extension_tools: 2, custom_agents: 1 } });
+    expect(await requestContextReport((request) => exchange(request, { ...summary, inventory: { extension_tools: -1 } }), "crow", { part: "summary" })).toEqual({ ok: false, kind: "unavailable" });
+});
+
 test("desktop report rejects malformed input and forwards stale responses", async () => {
     const exchange = async (request: Record<string, unknown>) => request.type === "host_identity"
         ? { type: "host_identity", capabilities: ["agent.context-report.v1"] }

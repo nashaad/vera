@@ -44,6 +44,7 @@ describe("context watch fallback", () => {
     test("uses stable tones and the same unaccounted and occupancy rows", () => {
         const rows = contextRows(contextBreakdown(context({ tokens: 500, triggerTokens: 800 }), [
             { label: "Instructions", tokens: 100, count: 1 },
+            { label: "Skills", tokens: 20, count: 1 },
             { label: "System tools", tokens: 70, count: 1 },
             { label: "Messages", tokens: 60, count: 1 },
             { label: "System prompt", tokens: 50, count: 1 },
@@ -51,12 +52,13 @@ describe("context watch fallback", () => {
             { label: "Custom agents", tokens: 30, count: 1 },
         ]));
         expect(rows.map(({ label, tokens, tone }) => [label, tokens, tone])).toEqual([
-            ["Instructions", 100, "instructions"], ["System tools", 70, "system-tools"],
+            ["Instructions", 100, "instructions"], ["Skills", 20, "skills"],
+            ["System tools", 70, "system-tools"],
             ["Messages", 60, "messages"], ["System prompt", 50, "system-prompt"],
             ["Extension tools", 40, "extension-tools"], ["Custom agents", 30, "custom-agents"],
-            ["Other", 150, "other"], ["Free space", 300, "free"], ["Compaction reserve", 200, "reserve"],
+            ["Other", 130, "other"], ["Free space", 300, "free"], ["Compaction reserve", 200, "reserve"],
         ]);
-        expect(new Set(rows.slice(0, 6).map((row) => row.tone)).size).toBe(6);
+        expect(new Set(rows.slice(0, 7).map((row) => row.tone)).size).toBe(7);
     });
     test("omits reserve and leaves the whole unused window free without a trigger", () => {
         const rows = contextRows(contextBreakdown(context({ tokens: 200 })));

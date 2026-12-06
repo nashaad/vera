@@ -39,7 +39,7 @@ import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
-import { agentSnapshotDrift, resolveAgentSnapshot, type AgentSnapshot } from "../agents/snapshot.ts";
+import { agentAllowsTool, agentSnapshotDrift, resolveAgentSnapshot, type AgentSnapshot } from "../agents/snapshot.ts";
 import type { InboxEntry, InboxEntryInput } from "../store/inbox.ts";
 import type { EmittedScheduleRun } from "../scheduler/types.ts";
 import { copySessionMessageAttachments, createSessionBranch } from "../store/session-branch.ts";
@@ -1116,6 +1116,34 @@ export class AgentRegistry {
             return catalog.agents.map((item) => item.definition)
                 .filter((definition) => definition.nudges === undefined);
         };
+        agent.setContextInventorySource(async () => {
+            const selected = entry.selectedAgent;
+            const inScope = (name: string): boolean => agentAllowsTool(selected, name)
+                || (name === "process" && selected?.tools?.includes("bash") === true);
+            let customAgents;
+            if (agentAllowsTool(selected, "subagent")) {
+                try {
+                    customAgents = [...(await loadAgents())]
+                        .sort((left, right) => left.name.localeCompare(right.name))
+                        .map((definition) => ({
+                            name: definition.name,
+                            ...(definition.description === undefined ? {} : { description: definition.description }),
+                        }));
+                } catch {
+                    customAgents = undefined;
+                }
+            }
+            return {
+                extensionTools: extensionTools
+                    .filter((tool) => inScope(tool.definition.name))
+                    .map((tool) => ({
+                        name: tool.definition.name,
+                        ...(tool.definition.description === undefined ? {} : { description: tool.definition.description }),
+                        owner: "extension",
+                    })),
+                ...(customAgents === undefined ? {} : { customAgents }),
+            };
+        });
         const readModelSettings = (): ModelTurnSettings =>
             settingsForClient(
                 entry.modelSettings,

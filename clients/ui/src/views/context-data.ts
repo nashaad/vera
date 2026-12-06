@@ -35,10 +35,11 @@ export function contextBreakdown(context: ContextState, summary?: readonly Conte
     };
 }
 
-export type ContextTone = "instructions" | "system-tools" | "messages" | "system-prompt" | "extension-tools" | "custom-agents" | "other" | "reserve" | "free";
+export type ContextTone = "instructions" | "skills" | "system-tools" | "messages" | "system-prompt" | "extension-tools" | "custom-agents" | "other" | "reserve" | "free";
 
 const CATEGORY_TONES: Record<ContextCategorySummary["label"], ContextTone> = {
     "Instructions": "instructions",
+    "Skills": "skills",
     "System tools": "system-tools",
     "Messages": "messages",
     "System prompt": "system-prompt",

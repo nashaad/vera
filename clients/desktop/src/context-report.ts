@@ -21,8 +21,8 @@ export async function requestContextReport(exchange: Exchange, agentId: unknown,
         if (result.type !== "context_report" || result.part !== request.part || typeof result.snapshot !== "string" || result.snapshot.length > 128
             || Buffer.byteLength(JSON.stringify(result), "utf8") > 32768) return { ok: false, kind: "unavailable" };
         if (request.part === "summary") {
-            if (typeof result.projection_available !== "boolean" || !Array.isArray(result.categories) || result.categories.length > 6
-                || !result.categories.every(validCategory)) return { ok: false, kind: "unavailable" };
+            if (typeof result.projection_available !== "boolean" || !Array.isArray(result.categories) || result.categories.length > CATEGORY_ORDER.length
+                || !result.categories.every(validCategory) || !validInventory(result.inventory)) return { ok: false, kind: "unavailable" };
         } else {
             if (result.snapshot !== request.snapshot || !Array.isArray(result.items) || result.items.length > 40
                 || !result.items.every(validItem)) return { ok: false, kind: "unavailable" };
@@ -51,9 +51,18 @@ function validCategory(value: unknown): boolean {
         && nonnegative(value.tokens) && Number.isSafeInteger(value.count) && (value.count as number) >= 0;
 }
 
+function validInventory(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (!record(value)) return false;
+    for (const key of ["extension_tools", "custom_agents"]) {
+        if (value[key] !== undefined && (!Number.isSafeInteger(value[key]) || (value[key] as number) < 0)) return false;
+    }
+    return true;
+}
+
 function validItem(value: unknown): boolean {
     if (!record(value) || typeof value.name !== "string" || value.name.length > 512 || !nonnegative(value.estimatedTokens)) return false;
-    for (const key of ["scope", "path", "kind", "id", "owner", "source"]) {
+    for (const key of ["scope", "path", "kind", "id", "owner", "source", "description"]) {
         if (value[key] !== undefined && (typeof value[key] !== "string" || (value[key] as string).length > 512)) return false;
     }
     for (const key of ["bytes", "count"]) {

@@ -2740,7 +2740,7 @@ function receiveConnection(
                 }
                 const agent = findResidentAgent(request.agent_id);
                 finished = true;
-                await send(contextReport(request, agent?.closed ? undefined : agent?.contextReportSource));
+                await send(await contextReport(request, agent?.closed ? undefined : agent?.contextReportSource));
                 socket.end();
             } catch {
                 finished = true;

@@ -24,6 +24,7 @@ test("@core context pages and summaries use the reopened live measurement", asyn
                 })),
             },
             { kind: "prompt_contribution", id: "core.memory", owner: "core", source: "contextual", displayName: "memory", count: 1, estimatedTokens: 50 },
+            { kind: "prompt_contribution", id: "host.skills", owner: "host", source: "contextual", displayName: "skills", count: 30, estimatedTokens: 60 },
             { kind: "tool_schema", id: "tool:read", owner: "engine", source: "tool", displayName: "read", count: 1, estimatedTokens: 12 },
             { kind: "tool_schema", id: "tool:ext", owner: "extension", source: "tool", displayName: "ext", count: 1, estimatedTokens: 13 },
             { kind: "prompt_contribution", id: "core.subagents", owner: "core", source: "contextual", displayName: "agents", count: 1, estimatedTokens: 14 },
@@ -38,23 +39,28 @@ test("@core context pages and summaries use the reopened live measurement", asyn
         await store.appendContextMeasurement(measurement);
         const reopened = await SessionStore.open(path);
         const live = reopened.latestContextMeasurement()!;
-        expect(live.projection?.components.length).toBe(655);
+        expect(live.projection?.components.length).toBe(656);
         const expected = contextCategories({ availability: "available", projection: live.projection });
         const summary = summarizeContext(live);
         expect(summary).toEqual([
             { label: "Instructions", tokens: 450, count: 2 },
+            { label: "Skills", tokens: 60, count: 1 },
             { label: "System tools", tokens: 12, count: 1 },
             { label: "Messages", tokens: 2_662_075, count: 650 },
             { label: "System prompt", tokens: 14, count: 1 },
             { label: "Extension tools", tokens: 13, count: 1 },
         ]);
         expect<readonly { label: string; tokens: number; count: number }[]>(summary).toEqual(expected.map(({ label, tokens, components: entries }) => ({ label, tokens, count: entries.length })) );
-        const parts: ContextPagePart[] = ["Instructions", "System tools", "Messages", "System prompt", "Extension tools", "Custom agents", "instruction-files", "large-reads"];
+        const inventory = {
+            extensionTools: [{ name: "arc_task_list", description: "List tasks", owner: "extension" }, { name: "skill_script", owner: "extension" }],
+            customAgents: [{ name: "explorer", description: "Read-only investigation" }],
+        };
+        const parts: ContextPagePart[] = ["Instructions", "Skills", "System tools", "Messages", "System prompt", "Extension tools", "Custom agents", "extension-tool-inventory", "custom-agent-inventory", "instruction-files", "large-reads"];
         for (const part of parts) {
             let cursor: ContextPageCursor | undefined;
             const items = [];
             do {
-                const page = pageContext(live, part, cursor);
+                const page = pageContext(live, part, cursor, inventory);
                 expect(page.items.length).toBeLessThanOrEqual(CONTEXT_PAGE_MAX_ITEMS);
                 expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(CONTEXT_PAGE_MAX_BYTES);
                 expect(Buffer.byteLength(JSON.stringify(page)) + CONTEXT_PAGE_WIRE_RESERVE_BYTES).toBeLessThanOrEqual(CONTEXT_PAGE_MAX_WIRE_BYTES);
@@ -71,6 +77,12 @@ test("@core context pages and summaries use the reopened live measurement", asyn
             } else if (part === "large-reads") {
                 expect(items.length).toBe(325);
                 expect(items.every((item) => item.estimatedTokens >= 4096)).toBe(true);
+            } else if (part === "extension-tool-inventory") {
+                expect(items.map((item) => item.name)).toEqual(["arc_task_list", "skill_script"]);
+                expect(items.every((item) => item.estimatedTokens === 0)).toBe(true);
+            } else if (part === "custom-agent-inventory") {
+                expect(items).toHaveLength(1);
+                expect(items[0]).toMatchObject({ name: "explorer", description: "Read-only investigation" });
             } else if (part === "instruction-files") {
                 expect(items.length).toBe(85);
                 expect(items[0]).toEqual({ name: "crew 0", id: "/crew/0", path: "/crew/0", scope: "project", bytes: 0, estimatedTokens: 0, imported: true });
@@ -82,21 +94,33 @@ test("@core context pages and summaries use the reopened live measurement", asyn
         }
 
         const source = { measurement: live, sequence: 7 };
-        const report = contextReport({ type: "get_context_report", agent_id: "crow", part: "summary" }, source);
+        const report = await contextReport({ type: "get_context_report", agent_id: "crow", part: "summary" }, source);
         if (report.type !== "context_report" || report.part !== "summary") throw new Error("Missing summary");
         expect(report.categories).toEqual(summary);
         const hiddenPath = `${path}.hidden`;
         renameSync(path, hiddenPath);
-        const first = contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot }, source);
+        const first = await contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot }, source);
         if (first.type !== "context_report" || first.part === "summary" || first.next === undefined) throw new Error("Missing first page");
-        const second = contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot, cursor: first.next }, source);
+        const second = await contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot, cursor: first.next }, source);
         expect(second.type).toBe("context_report");
         renameSync(hiddenPath, path);
         await reopened.appendContextMeasurement(live);
         const changed = reopened.latestContextMeasurement();
         if (changed === undefined) throw new Error("Missing updated measurement");
-        expect(contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot, cursor: first.next }, { measurement: changed, sequence: 8 })).toEqual({ type: "context_report_failed", reason: "stale" });
+        expect(await contextReport({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: report.snapshot, cursor: first.next }, { measurement: changed, sequence: 8 })).toEqual({ type: "context_report_failed", reason: "stale" });
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+test("@core inventory pages stop at the item cap", () => {
+    const measurement = { tokens: 0 } as ContextMeasurement;
+    const extensionTools = Array.from({ length: CONTEXT_PAGE_MAX_ITEMS + 5 }, (_, index) => ({ name: `tool ${index}`, owner: "extension" }));
+    const first = pageContext(measurement, "extension-tool-inventory", undefined, { extensionTools });
+    expect(first.items).toHaveLength(CONTEXT_PAGE_MAX_ITEMS);
+    expect(first.next).toBeDefined();
+    const second = pageContext(measurement, "extension-tool-inventory", first.next, { extensionTools });
+    expect(second.items).toHaveLength(5);
+    expect(second.next).toBeUndefined();
+    expect(second.items.at(-1)?.name).toBe("tool 44");
 });

@@ -7,11 +7,30 @@ export const CONTEXT_PAGE_MAX_BYTES = CONTEXT_PAGE_MAX_WIRE_BYTES - CONTEXT_PAGE
 export const CONTEXT_PAGE_MAX_STRING_LENGTH = 512;
 
 export const CATEGORY_ORDER = [
-    "Instructions", "System tools", "Messages", "System prompt", "Extension tools", "Custom agents",
+    "Instructions", "Skills", "System tools", "Messages", "System prompt", "Extension tools", "Custom agents",
 ] as const;
 
+export const INVENTORY_PARTS = ["extension-tool-inventory", "custom-agent-inventory"] as const;
+
 export type ContextCategory = typeof CATEGORY_ORDER[number];
-export type ContextPagePart = ContextCategory | "instruction-files" | "large-reads";
+export type ContextInventoryPart = typeof INVENTORY_PARTS[number];
+export type ContextPagePart = ContextCategory | ContextInventoryPart | "instruction-files" | "large-reads";
+
+export interface ContextInventoryItem {
+    readonly name: string;
+    readonly description?: string;
+    readonly owner?: string;
+}
+
+export interface ContextInventory {
+    readonly extensionTools?: readonly ContextInventoryItem[];
+    readonly customAgents?: readonly ContextInventoryItem[];
+}
+
+export interface ContextInventorySummary {
+    readonly extension_tools?: number;
+    readonly custom_agents?: number;
+}
 
 export interface ContextCategorySummary {
     readonly label: ContextCategory;
@@ -26,6 +45,7 @@ export interface ContextPageCursor {
 
 export interface ContextPageItem {
     readonly name: string;
+    readonly description?: string;
     readonly estimatedTokens: number;
     readonly scope?: string;
     readonly path?: string;
@@ -46,7 +66,7 @@ export interface ContextDataPage {
 
 export const INSTRUCTION_IDS = new Set([
     "core.user-instructions", "core.user-rules", "core.project-rules",
-    "core.project-instructions", "core.memory", "core.agent-instructions", "host.skills",
+    "core.project-instructions", "core.memory", "core.agent-instructions",
 ]);
 
 export interface ContextCategoryComponent {
@@ -64,7 +84,7 @@ export function categoryLabel(component: ContextCategoryComponent): ContextCateg
             ? "System tools" : "Extension tools";
     }
     if (component.id === "core.subagents") return "System prompt";
-    if (component.id.includes("skill")) return "Instructions";
+    if (component.id === "host.skills") return "Skills";
     return "System prompt";
 }
 
@@ -90,6 +110,14 @@ export function groupContext<T extends ContextCategoryComponent>(
 export function summarizeContext(measurement: ContextMeasurement): readonly ContextCategorySummary[] {
     return groupContext(measurement.projection?.components ?? [], false)
         .map(({ label, tokens, count }) => ({ label, tokens, count }));
+}
+
+export function summarizeInventory(inventory: ContextInventory | undefined): ContextInventorySummary | undefined {
+    if (inventory?.extensionTools === undefined && inventory?.customAgents === undefined) return undefined;
+    return {
+        ...(inventory.extensionTools === undefined ? {} : { extension_tools: inventory.extensionTools.length }),
+        ...(inventory.customAgents === undefined ? {} : { custom_agents: inventory.customAgents.length }),
+    };
 }
 
 function boundedString(value: string): string {
@@ -118,7 +146,10 @@ export function pageContext(
     measurement: ContextMeasurement,
     part: ContextPagePart,
     cursor?: ContextPageCursor,
+    inventory?: ContextInventory,
 ): ContextDataPage {
+    if (part === "extension-tool-inventory") return pageInventory(inventory?.extensionTools, cursor);
+    if (part === "custom-agent-inventory") return pageInventory(inventory?.customAgents, cursor);
     const components = measurement.projection?.components ?? [];
     let componentIndex = cursor?.component ?? 0;
     let partIndex = cursor?.part ?? 0;
@@ -171,4 +202,34 @@ export function pageContext(
         }
     }
     return { items };
+}
+
+function pageInventory(
+    source: readonly ContextInventoryItem[] | undefined,
+    cursor?: ContextPageCursor,
+): ContextDataPage {
+    const items = source ?? [];
+    const index = cursor?.component ?? 0;
+    const partIndex = cursor?.part ?? 0;
+    if (!Number.isSafeInteger(index) || index < 0 || partIndex !== 0) {
+        throw new RangeError("Invalid inventory page cursor");
+    }
+    const page: ContextPageItem[] = [];
+    let current = index;
+    while (current < items.length) {
+        const entry = items[current]!;
+        const item = boundedItem({
+            name: entry.name, estimatedTokens: 0,
+            ...(entry.description === undefined ? {} : { description: entry.description }),
+            ...(entry.owner === undefined ? {} : { owner: entry.owner }),
+        });
+        const next = { component: current, part: 0 };
+        if (page.length >= CONTEXT_PAGE_MAX_ITEMS
+            || Buffer.byteLength(JSON.stringify({ items: [...page, item], next }), "utf8") > CONTEXT_PAGE_MAX_BYTES) {
+            return { items: page, next };
+        }
+        page.push(item);
+        current += 1;
+    }
+    return { items: page };
 }

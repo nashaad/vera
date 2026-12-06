@@ -185,6 +185,7 @@
 }
 
 .context-seg-instructions { background: var(--vera-syntax-keyword); }
+.context-seg-skills { background: var(--vera-syntax-comment); }
 .context-seg-system-tools { background: var(--vera-warning); }
 .context-seg-messages { background: var(--vera-success); }
 .context-seg-system-prompt { background: var(--vera-syntax-function); }
@@ -613,6 +614,17 @@
 }
 
 .context-view-row > span:nth-child(3), .context-view-percent { text-align: right; }
+.context-view-row-gap { margin-top: calc(var(--vera-space) * 2); }
+.context-view-inventory {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+    margin-top: calc(var(--vera-space) * 2);
+    padding-top: calc(var(--vera-space) * 3);
+    border-top: thin solid var(--vera-border);
+}
+.context-view-inventory .context-view-category { grid-template-columns: auto minmax(0, 1fr) auto; }
+.context-inventory-detail { grid-template-columns: minmax(0, 1fr); }
 .context-view-category:hover { color: var(--vera-text); }
 .context-view-category:focus-visible { outline: thin solid var(--vera-focus); }
 .context-view-disclosure { width: 100%; }

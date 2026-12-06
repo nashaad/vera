@@ -67,6 +67,14 @@ export function contextCategories(
         .map(({ label, tokens, components }) => ({ label, tokens, components }));
 }
 
+function startingInstructions(
+    categories: readonly { label: string; components: VeraClientContextComponent[] }[],
+): VeraClientContextComponent[] {
+    return categories
+        .filter((category) => category.label === "Instructions" || category.label === "Skills")
+        .flatMap((category) => category.components);
+}
+
 export function contextCompactionTrigger(
     snapshot: VeraClientContextSnapshot,
 ): number | undefined {
@@ -119,9 +127,7 @@ export function buildContextReport(
             : "",
         components: category.components,
     }));
-    const instructionComponents = categories.find((category) =>
-        category.label === "Instructions"
-    )?.components ?? [];
+    const instructionComponents = startingInstructions(categories);
     const instructionFiles = instructionRows(instructionComponents, usedTotal, showBars);
     const instructionTokens = instructionComponents.reduce(
         (sum, component) => sum + component.estimatedTokens,
@@ -249,9 +255,7 @@ export function snapshotInstructionBudget(
     budgetTokens: number = DEFAULT_INSTRUCTION_BUDGET_TOKENS,
 ): InstructionBudget | undefined {
     if (snapshot.projection === undefined) return undefined;
-    const components = contextCategories(snapshot).find((category) =>
-        category.label === "Instructions"
-    )?.components ?? [];
+    const components = startingInstructions(contextCategories(snapshot));
     const tokens = components.reduce((sum, component) => sum + component.estimatedTokens, 0);
     return instructionBudget(tokens, instructionRows(components, 0, false), budgetTokens);
 }

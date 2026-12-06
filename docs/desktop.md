@@ -1502,20 +1502,24 @@ the conversation. When the session is not running, the popover says
 conversation.
 
 The Context tab shows the machine, session folder or Chat, and git branch as
-read-only environment information. It shows context usage by category, free
-space until the automatic-compaction check, and the unused reserve beyond that
-point. Without a check point, free space is the unused window and there is no
-reserve. The check does not guarantee compaction. The tab and popover use the
-same category colours and occupancy rows. The bar and rows place free space
-before compaction reserve, with the check mark at their boundary until usage
-passes it. Category percentages are shares of
-the model window. Collapse or expand
-the Context section, or open a category, Instruction files or Large messages
-and reads to see available details. Use
-Next page to read more. Category and item counts are estimates even when the
-used total is measured. If the host cannot provide the full report, the tab and
-popover say the available breakdown is partial. A changed snapshot reloads the
-report rather than combining pages from different measurements.
+read-only environment information. Above the bar it shows `NN% used` and the
+used and window token counts. It shows context usage by category, with Skills
+as its own category after Instructions, free space until the
+automatic-compaction check, and the unused reserve beyond that point. Without a
+check point, free space is the unused window and there is no reserve. The check
+does not guarantee compaction. The tab and popover use the same category
+colours and occupancy rows. The bar and rows place free space before compaction
+reserve, with the check mark at their boundary until usage passes it. Category
+percentages are shares of the model window. Collapse or expand the Context
+section, or open a category, Instruction files or Large messages and reads to
+see available details. Use Next page to read more. Below the measured rows,
+Extension tools and Custom agents show how many of each the session has. Open
+one to list the items; the lists are paged and their items carry no token
+estimates because they are not part of measured usage. Category and item counts
+are estimates even when the used total is measured. If the host cannot provide
+the full report, the tab and popover say the available breakdown is partial. A
+changed snapshot reloads the report rather than combining pages from different
+measurements.
 
 The session menu (the `…` button) has:
 

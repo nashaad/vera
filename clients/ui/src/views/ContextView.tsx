@@ -18,21 +18,23 @@ import type { ViewProps } from "./env.tsx";
 
 const DETAIL_LIMIT = 30;
 
-export function ContextView(_props: ViewProps) {
+export function ContextView(props: ViewProps) {
     const session = useActiveSession();
     if (session === undefined) return <p className="view-empty">Open a session to see its context.</p>;
-    return <ContextBody key={session.agentId} session={session} />;
+    return <ContextBody key={session.agentId} session={session} visible={props.visible} />;
 }
 
-function ContextBody({ session }: { readonly session: ActiveSession }) {
+function ContextBody({ session, visible }: { readonly session: ActiveSession; readonly visible: boolean }) {
     const [expanded, setExpanded] = useState<ReadonlySet<ContextPagePart>>(new Set());
     const [contextExpanded, setContextExpanded] = useState(true);
     const branch = useBranch(session.bridge, session.chat ? undefined : session.folder);
     const context = session.watch.context;
-    const report = useContextReport(session, true);
+    const report = useContextReport(session, visible);
     useEffect(() => {
-        if (report.summary?.projection_available !== true) return;
+        if (report.summary === undefined) return;
         for (const part of expanded) {
+            const inventory = part === "extension-tool-inventory" || part === "custom-agent-inventory";
+            if (!inventory && report.summary.projection_available !== true) continue;
             if (report.pages[part] === undefined) report.loadPage(part);
         }
     }, [expanded, report.summary, report.pages, report.loadPage]);
@@ -49,6 +51,11 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
     const percent = (tokens: number): string | undefined => capacity === undefined || capacity <= 0 ? undefined : `${(tokens / capacity * 100).toFixed(1)}%`;
     const width = (tokens: number): number => capacity === undefined || capacity <= 0 ? 0 : Math.max(0, Math.min(100, tokens / capacity * 100));
     const rows = breakdown === undefined ? [] : contextRows(breakdown);
+    const inventory = report.summary?.inventory;
+    const inventoryRows = [
+        { part: "extension-tool-inventory" as const, label: "Extension tools", count: inventory?.extension_tools },
+        { part: "custom-agent-inventory" as const, label: "Custom agents", count: inventory?.custom_agents },
+    ].flatMap((row) => row.count === undefined || row.count <= 0 ? [] : [{ ...row, count: row.count }]);
     let usedRemaining = context?.tokens ?? 0;
     const usedBar = (tokens: number): number => {
         const amount = Math.min(usedRemaining, tokens);
@@ -72,7 +79,7 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
                     setContextExpanded(!contextExpanded);
                 }}>{contextExpanded ? "▾" : "▸"} Context</button></h3>
                 {contextExpanded ? <>{context === undefined || breakdown === undefined ? <p className="context-empty">No measurement yet.</p> : <>
-                    <div className="context-view-summary" title="Percentages are of the whole context window"><span>{capacity === undefined ? tokenCount(context.tokens) + " tokens" : `${percent(context.tokens)} used`}</span><span>{capacity === undefined ? "" : `${tokenCount(context.tokens)} / ${tokenCount(capacity)}`}</span></div>
+                    <div className="context-view-summary" title="Percentages are of the whole context window"><span>{capacity === undefined ? tokenCount(context.tokens) + " tokens" : `${Math.round(context.tokens / capacity * 100)}% used`}</span><span>{capacity === undefined ? "" : `${tokenCount(context.tokens)} / ${tokenCount(capacity)}`}</span></div>
                     <p className="context-view-note">Total {context.estimated ? "estimated" : "measured"}{report.summary?.projection_available === false ? ". No category split in this snapshot." : `; category estimates${breakdown.partial ? " (partial)" : ""}.`}</p>
                     {capacity === undefined ? null : <div className="context-bar context-view-bar" aria-hidden="true">
                         {rows.map((row) => <span key={row.label} className={`context-seg context-seg-${row.tone}`} style={{ width: `${row.tone === "reserve" || row.tone === "free" ? width(row.tokens) : usedBar(row.tokens)}%` }} />)}
@@ -80,13 +87,16 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
                     </div>}
                     <div className="context-view-rows">
                         {rows.map((row) => row.category === undefined
-                            ? <StaticRow key={row.label} label={row.label} tokens={row.tokens} percentage={percent(row.tokens)} tone={row.tone} />
+                            ? <StaticRow key={row.label} label={row.label} tokens={row.tokens} percentage={percent(row.tokens)} tone={row.tone} gap={row.tone === "free"} />
                             : <CategoryRow key={row.label} category={row.category} tone={row.tone} percentage={percent(row.tokens)} expanded={expanded.has(row.category.label)} onToggle={() => toggle(row.category!.label)} page={report.pages[row.category.label]} partial={breakdown.partial} onPage={(cursor) => report.loadPage(row.category!.label, cursor)} />)}
                     </div>
                     {report.summary?.projection_available === true ? <>
                         <DetailGroup label="Instruction files" part="instruction-files" expanded={expanded.has("instruction-files")} onToggle={() => toggle("instruction-files")} page={report.pages["instruction-files"]} onPage={(cursor) => report.loadPage("instruction-files", cursor)} />
                         <DetailGroup label="Large messages and reads" part="large-reads" expanded={expanded.has("large-reads")} onToggle={() => toggle("large-reads")} page={report.pages["large-reads"]} onPage={(cursor) => report.loadPage("large-reads", cursor)} />
                     </> : null}
+                    {inventoryRows.length === 0 ? null : <div className="context-view-inventory">
+                        {inventoryRows.map((row) => <InventoryRow key={row.part} label={row.label} part={row.part} count={row.count} expanded={expanded.has(row.part)} onToggle={() => toggle(row.part)} page={report.pages[row.part]} onPage={(cursor) => report.loadPage(row.part, cursor)} />)}
+                    </div>}
                 </>}
                 <div className="context-view-footer">
                     <span>{session.watch.compaction?.phase === "started" ? "Compacting…" : breakdown?.trigger === undefined ? "Compaction threshold unavailable" : `Automatic compaction is checked at ${tokenCount(breakdown.trigger)}`}</span>
@@ -97,8 +107,8 @@ function ContextBody({ session }: { readonly session: ActiveSession }) {
     );
 }
 
-function StaticRow({ label, tokens, percentage, tone }: { readonly label: string; readonly tokens: number; readonly percentage: string | undefined; readonly tone: string }) {
-    return <div className="context-view-row" title={tone === "reserve" ? "Unused window beyond the compaction check" : undefined}><span className={`context-swatch context-seg-${tone}`} /><span className="context-view-label">{label}</span><span>{tokenCount(tokens)}</span>{percentage === undefined ? null : <span className="context-view-percent">{percentage}</span>}</div>;
+function StaticRow({ label, tokens, percentage, tone, gap }: { readonly label: string; readonly tokens: number; readonly percentage: string | undefined; readonly tone: string; readonly gap?: boolean }) {
+    return <div className={`context-view-row${gap ? " context-view-row-gap" : ""}`} title={tone === "reserve" ? "Unused window beyond the compaction check" : undefined}><span className={`context-swatch context-seg-${tone}`} /><span className="context-view-label">{label}</span><span>{tokenCount(tokens)}</span>{percentage === undefined ? null : <span className="context-view-percent">{percentage}</span>}</div>;
 }
 
 interface PageProps {
@@ -125,12 +135,19 @@ function DetailGroup({ label, expanded, onToggle, page, onPage }: PageProps & { 
     </div>;
 }
 
-function PageDetails({ page, onPage }: PageProps) {
+function InventoryRow({ label, part, count, expanded, onToggle, page, onPage }: PageProps & { readonly label: string; readonly part: ContextPagePart; readonly count: number; readonly expanded: boolean; readonly onToggle: () => void }) {
+    return <div>
+        <button type="button" className="context-view-row context-view-category" aria-expanded={expanded} onClick={onToggle}><span aria-hidden="true">{expanded ? "▾" : "▸"}</span><span className="context-view-label">{label}</span><span>{count.toLocaleString()}</span></button>
+        {expanded ? <PageDetails page={page} onPage={onPage} showTokens={false} /> : null}
+    </div>;
+}
+
+function PageDetails({ page, onPage, showTokens = true }: PageProps & { readonly showTokens?: boolean }) {
     if (page === undefined || page.status === "loading") return <p className="context-view-note">Loading details.</p>;
     if (page.status === "unavailable" || page.page === undefined) return <p className="context-view-note">Details are unavailable.</p>;
     return <div className="context-view-detail">
         {page.page.items.length === 0 ? <p className="context-view-note">No recorded items.</p> : null}
-        {page.page.items.map((item, index) => <div className="context-view-detail-row" key={`${item.id ?? item.name}-${index}`}><span title={item.path ?? item.name}>{item.scope === undefined ? "" : `${item.scope}: `}{item.path ?? item.name}{item.truncated ? " (truncated)" : ""}</span><span>{tokenCount(item.estimatedTokens)}</span></div>)}
+        {page.page.items.map((item, index) => <div className={`context-view-detail-row${showTokens ? "" : " context-inventory-detail"}`} key={`${item.id ?? item.name}-${index}`}><span title={item.description ?? item.path ?? item.name}>{item.scope === undefined ? "" : `${item.scope}: `}{item.path ?? item.name}{item.truncated ? " (truncated)" : ""}</span>{showTokens ? <span>{tokenCount(item.estimatedTokens)}</span> : null}</div>)}
         {page.page.next === undefined ? null : <button type="button" className="context-toggle" onClick={() => onPage(page.page?.next)}>Next page</button>}
         {page.first ? null : <button type="button" className="context-toggle" onClick={() => onPage()}>First page</button>}
     </div>;

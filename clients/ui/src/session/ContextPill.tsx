@@ -101,7 +101,7 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
     const [prompts, setPrompts] = useState(false);
     useEffect(() => {
         if (report.summary?.projection_available !== true) return;
-        const parts: ContextPagePart[] = [...(listing ? ["Messages" as const] : []), ...(prompts ? ["Instructions" as const, "System prompt" as const] : [])];
+        const parts: ContextPagePart[] = [...(listing ? ["Messages" as const] : []), ...(prompts ? ["Instructions" as const, "Skills" as const, "System prompt" as const] : [])];
         for (const part of parts) if (report.pages[part] === undefined) report.loadPage(part);
     }, [listing, prompts, report.summary, report.pages, report.loadPage]);
     if (context === undefined) {
@@ -170,9 +170,10 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
             {listing ? report.summary?.projection_available === true ? <PopoverPage page={report.pages.Messages} onPage={(cursor) => report.loadPage("Messages", cursor)} /> : (
                 <FallbackPage components={context.components} kind="message" empty="No messages available." />
             ) : null}
-            <button type="button" className="context-toggle" aria-expanded={prompts} onClick={() => { if (prompts) { report.releasePage("Instructions"); report.releasePage("System prompt"); } setPrompts(!prompts); }}>{prompts ? "Hide prompt contributions" : "List prompt contributions"}</button>
+            <button type="button" className="context-toggle" aria-expanded={prompts} onClick={() => { if (prompts) { report.releasePage("Instructions"); report.releasePage("Skills"); report.releasePage("System prompt"); } setPrompts(!prompts); }}>{prompts ? "Hide prompt contributions" : "List prompt contributions"}</button>
             {prompts ? report.summary?.projection_available === true ? <>
                 <PopoverPage page={report.pages.Instructions} onPage={(cursor) => report.loadPage("Instructions", cursor)} />
+                <PopoverPage page={report.pages.Skills} onPage={(cursor) => report.loadPage("Skills", cursor)} />
                 <PopoverPage page={report.pages["System prompt"]} onPage={(cursor) => report.loadPage("System prompt", cursor)} />
             </> : <FallbackPage components={context.components} kind="prompt_contribution" empty="No prompt contributions available." /> : null}
 

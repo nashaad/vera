@@ -48,7 +48,7 @@ try {
     if (await page.locator(".context-view-summary").count() !== 0) throw new Error("The Context section did not collapse.");
     await page.locator(".context-section-toggle").click();
     await page.locator(".context-view-summary").waitFor();
-    await page.getByRole("button", { name: /Instructions/ }).first().click();
+    await page.getByRole("button", { name: /Skills/ }).first().click();
     await page.getByRole("button", { name: /Instruction files/ }).click();
     await page.getByRole("button", { name: /Large messages and reads/ }).click();
     await until("context details", async () => !(await page.locator(".context-view").innerText()).includes("Loading details."));
@@ -150,8 +150,9 @@ try {
         ipcMain.removeHandler("vera:context-report");
         ipcMain.handle("vera:context-report", (_event, _agent, request) => {
             if (fixture.unsupported) return { ok: false, kind: "unsupported" };
-            if (request.part === "summary") return { ok: true, part: "summary", snapshot: `fixture-${generation}`, projection_available: fixture.projectionAvailable, categories: fixture.projectionAvailable ? [
+            if (request.part === "summary") return { ok: true, part: "summary", snapshot: `fixture-${generation}`, projection_available: fixture.projectionAvailable, inventory: { extension_tools: 2, custom_agents: 1 }, categories: fixture.projectionAvailable ? [
                 { label: "Instructions", tokens: 8000, count: 4 },
+                { label: "Skills", tokens: 400, count: 1 },
                 { label: "System tools", tokens: 900, count: 10 },
                 { label: "Messages", tokens: 6500, count: 650 },
                 { label: "System prompt", tokens: 800, count: 1 },
@@ -163,20 +164,36 @@ try {
                 generation += 1;
                 return { ok: false, kind: "stale" };
             }
+            if (request.part === "extension-tool-inventory") return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: [{ name: "arc_task_list", description: "List saved tasks", estimatedTokens: 0 }, { name: "skill_script", estimatedTokens: 0 }] };
+            if (request.part === "custom-agent-inventory") return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: [{ name: "explorer", description: "Read-only investigation", estimatedTokens: 0 }] };
             const name = request.cursor === undefined ? `snapshot ${generation} first` : `snapshot ${generation} next`;
             return { ok: true, part: request.part, snapshot: `fixture-${generation}`, items: Array.from({ length: 40 }, (_, index) => ({ name: `${name} ${index + 1}`, id: `item-${index}`, estimatedTokens: 10 })), ...(request.cursor === undefined ? { next: { component: 40, part: 0 } } : {}) };
         });
     });
-    await page.locator(".context-view").getByRole("button", { name: /Instructions/ }).first().click();
+    await page.locator(".context-view").getByRole("button", { name: /Skills/ }).first().click();
     await page.setViewportSize({ width: 1280, height: 900 });
     promptTokens = 21_000;
     await page.locator(".composer-input:visible").first().fill("Compare the crow's context categories.");
     await page.locator(".composer-input:visible").first().press("Enter");
-    await until("six context categories", async () => (await page.locator(".context-view-row").count()) >= 9);
+    await until("seven context categories", async () => (await page.locator(".context-view-row").count()) >= 10);
+    const inventory = page.locator(".context-view-inventory");
+    await inventory.waitFor();
+    const extensionInventory = inventory.getByRole("button", { name: /Extension tools/ });
+    if (!(await extensionInventory.innerText()).includes("2")) throw new Error("The extension tool count is missing.");
+    await extensionInventory.click();
+    await inventory.getByText("arc_task_list", { exact: true }).waitFor();
+    const inventoryDetails = await inventory.locator(".context-inventory-detail").evaluateAll((rows) => rows.map((row) => row.children.length));
+    if (inventoryDetails.some((children) => children !== 1)) throw new Error(`Inventory rows showed token estimates: ${JSON.stringify(inventoryDetails)}`);
+    const customInventory = inventory.getByRole("button", { name: /Custom agents/ });
+    await customInventory.click();
+    await inventory.getByText("explorer", { exact: true }).waitFor();
+    await customInventory.click();
+    if (await inventory.getByText("explorer", { exact: true }).count() !== 0) throw new Error("A collapsed inventory list stayed mounted.");
+    await extensionInventory.click();
     promptTokens = undefined;
     await page.locator(".context-pill").click();
     const popover = page.locator(".context-pop");
-    await until("popover categories", async () => (await popover.locator(".context-legend-row").count()) >= 9);
+    await until("popover categories", async () => (await popover.locator(".context-legend-row").count()) >= 10);
     const compareSurfaces = async () => page.evaluate(() => {
         const pane = document.querySelector(".context-view");
         const pop = document.querySelector(".context-pop");
@@ -206,12 +223,12 @@ try {
             }
             throw new Error("No context surface background");
         };
-        return { pane: read(pane, ".context-view-row"), pop: read(pop, ".context-legend-row"), paneBar: bar(pane), popBar: bar(pop), paneBackground: background(pane), popBackground: background(pop), reserveInk: getComputedStyle(pop.querySelector(".context-legend-row")).color };
+        return { pane: read(pane, ".context-view-rows .context-view-row"), pop: read(pop, ".context-legend-row"), paneBar: bar(pane), popBar: bar(pop), paneBackground: background(pane), popBackground: background(pop), reserveInk: getComputedStyle(pop.querySelector(".context-legend-row")).color };
     });
     const checkSurfaces = async () => {
         const { pane: paneRows, pop: popRows, paneBar, popBar, paneBackground, popBackground, reserveInk } = await compareSurfaces();
         if (JSON.stringify(paneRows) !== JSON.stringify(popRows)) throw new Error(`Context surfaces differ: ${JSON.stringify({ paneRows, popRows })}`);
-        if (new Set(paneRows.slice(0, 6).map((row) => row.color)).size !== 6) throw new Error(`Category colours are not distinct: ${JSON.stringify(paneRows)}`);
+        if (new Set(paneRows.slice(0, 7).map((row) => row.color)).size !== 7) throw new Error(`Category colours are not distinct: ${JSON.stringify(paneRows)}`);
         if (JSON.stringify(paneRows.slice(-3).map((row) => row.label)) !== JSON.stringify(["Other", "Free space", "Compaction reserve"])) throw new Error(`Unexpected occupancy row order: ${JSON.stringify(paneRows)}`);
         for (const bar of [paneBar, popBar]) {
             if (JSON.stringify(bar.tones.slice(-3)) !== JSON.stringify(["context-seg-other", "context-seg-free", "context-seg-reserve"]) || bar.boundary > 1 || bar.tick > 1) throw new Error(`Unexpected bar order or tick: ${JSON.stringify(bar)}`);
@@ -250,7 +267,7 @@ try {
     await popover.getByRole("button", { name: "List every message" }).click();
     await popover.getByText("snapshot 1 first 1", { exact: true }).waitFor();
     await popover.getByRole("button", { name: "List prompt contributions" }).click();
-    await until("the popover detail lists", async () => (await popover.locator(".context-messages").count()) === 3);
+    await until("the popover detail lists", async () => (await popover.locator(".context-messages").count()) === 4);
     const listHeights = await popover.locator(".context-messages").evaluateAll((lists) => lists.map((list) => ({ visible: list.clientHeight, content: list.scrollHeight })));
     if (listHeights.some((list) => list.visible < Math.min(120, list.content))) throw new Error(`Context lists were squeezed: ${JSON.stringify(listHeights)}`);
     await popover.getByRole("button", { name: "Compact", exact: true }).scrollIntoViewIfNeeded();

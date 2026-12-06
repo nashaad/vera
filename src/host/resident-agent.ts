@@ -41,6 +41,7 @@ import {
     scaleProjectionTo,
     type ContextMeasurement,
 } from "../engine/context-measurement.ts";
+import type { ContextInventory } from "../core-extensions/context/context-data.ts";
 
 export class AgentDetachedError extends Error {
     constructor() {
@@ -167,6 +168,7 @@ export class ResidentAgent {
         seq: 0,
     });
     private lastContext: ContextMeasurement | undefined;
+    private contextInventorySource: (() => ContextInventory | undefined | Promise<ContextInventory | undefined>) | undefined;
     private updatesAfterCheckpoint: AgentUpdate[] = [];
     private currentStatus: AgentStatus = "idle";
     private openRequests = new Map<string, UiRequest>();
@@ -918,8 +920,16 @@ export class ResidentAgent {
         return this.lastContext;
     }
 
-    get contextReportSource(): { readonly measurement: ContextMeasurement; readonly sequence: number } | undefined {
-        return this.lastContext === undefined ? undefined : { measurement: this.lastContext, sequence: this.lastSequence };
+    /** The session's current tool and delegation catalogs, read only when the context report asks. */
+    setContextInventorySource(source: () => ContextInventory | undefined | Promise<ContextInventory | undefined>): void {
+        this.contextInventorySource = source;
+    }
+
+    get contextReportSource(): { readonly measurement: ContextMeasurement; readonly sequence: number; readonly inventory?: () => ContextInventory | undefined | Promise<ContextInventory | undefined> } | undefined {
+        return this.lastContext === undefined ? undefined : {
+            measurement: this.lastContext, sequence: this.lastSequence,
+            ...(this.contextInventorySource === undefined ? {} : { inventory: this.contextInventorySource }),
+        };
     }
 
     get workRowFacts(): WorkRowFacts {

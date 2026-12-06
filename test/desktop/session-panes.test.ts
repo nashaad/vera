@@ -122,7 +122,7 @@ describe("context segments", () => {
     test("@core context categories and the measured rest precede free space", () => {
         const segments = contextSegments(context({ capacity: 4000 }));
         expect(segments.map((segment) => [segment.label, segment.tokens])).toEqual([
-            ["Instructions", 50],
+            ["Skills", 50],
             ["System tools", 150],
             ["Messages", 300],
             ["System prompt", 300],
@@ -142,7 +142,7 @@ describe("context segments", () => {
 
     test("without a capacity there is no free space, and no Other when the parts cover the total", () => {
         const segments = contextSegments(context({ tokens: 800 }));
-        expect(segments.map((segment) => segment.label)).toEqual(["Instructions", "System tools", "Messages", "System prompt"]);
+        expect(segments.map((segment) => segment.label)).toEqual(["Skills", "System tools", "Messages", "System prompt"]);
     });
 });
 
