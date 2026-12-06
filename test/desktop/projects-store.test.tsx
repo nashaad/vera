@@ -4,16 +4,20 @@ import { act } from "react";
 
 import type { ProjectListCursor, ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import {
+    canShowMoreProjects,
     collapseProjects,
     ensurePinnedProjects,
     loadProjects,
     pinnedProjectList,
     reloadProjects,
+    reloadProjectsOnExpand,
+    requestProjectsReload,
     resetProjects,
     showMoreProjects,
     useProjects,
     type ProjectsState,
 } from "../../clients/ui/src/projects/store.ts";
+import { MAX_PINS } from "../../clients/ui/src/protocol/pins.ts";
 
 type Bridge = (name: ProjectRequestName, payload: Record<string, unknown>) => Promise<ProjectsResult<unknown>>;
 
@@ -307,6 +311,201 @@ test("a reload keeps the number of pages already loaded", async () => {
     expect(view.state().pagesLoaded).toBe(2);
     expect(view.state().projects.map((project) => project.id)).toEqual(["project-1", "project-2", "project-51"]);
     expect(view.state().nextCursor).toBeNull();
+});
+
+test("a failed reload keeps the loaded rows and Show more", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    let fail = false;
+    const bridge: Bridge = async (_name, payload) => {
+        if (fail) return { ok: false, reason: "the host is restarting" };
+        if (payload.cursor !== undefined) return page([summary(3)], 4, { updated_at: 3, id: "project-3" });
+        return page([summary(1), summary(2)], 4, cursor);
+    };
+    const view = await withMount(bridge);
+    await act(async () => showMoreProjects());
+    await flush();
+    expect(view.state().projects).toHaveLength(3);
+
+    fail = true;
+    await act(async () => reloadProjects());
+    await flush(10);
+    expect(view.state().status).toBe("ready");
+    expect(view.state().projects.map((project) => project.id)).toEqual(["project-1", "project-2", "project-3"]);
+    expect(canShowMoreProjects(view.state())).toBe(true);
+});
+
+test("a reload includes a Show more that is still in flight", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    const pending: Array<(value: ProjectsResult<unknown>) => void> = [];
+    const bridge: Bridge = async (_name, payload) => {
+        if (payload.cursor !== undefined) return new Promise((resolve) => { pending.push(resolve); });
+        return page([summary(1), summary(2)], 4, cursor);
+    };
+    const view = await withMount(bridge);
+    await act(async () => showMoreProjects());
+    expect(view.state().loadingMore).toBe(true);
+    expect(pending).toHaveLength(1);
+
+    await act(async () => reloadProjects());
+    await flush();
+    expect(pending).toHaveLength(2);
+
+    await act(async () => {
+        pending[0]!(page([summary(3)], 4, { updated_at: 3, id: "project-3" }));
+        pending[1]!(page([summary(3)], 4, null));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.state().projects.map((project) => project.id)).toEqual(["project-1", "project-2", "project-3"]);
+    expect(view.state().pagesLoaded).toBe(2);
+    expect(view.state().loadingMore).toBe(false);
+});
+
+test("a reload never shrinks the visible rows while it reads later pages", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
+    let defer = false;
+    let answer: ((value: ProjectsResult<unknown>) => void) | undefined;
+    const bridge: Bridge = async (_name, payload) => {
+        if (payload.cursor !== undefined) {
+            if (defer) return new Promise((resolve) => { answer = resolve; });
+            return page([summary(51)], 51, null);
+        }
+        return page(firstPage, 51, cursor);
+    };
+    const view = await withMount(bridge);
+    await act(async () => showMoreProjects());
+    await flush();
+    expect(view.state().projects).toHaveLength(51);
+
+    defer = true;
+    await act(async () => reloadProjects());
+    await flush();
+    expect(view.state().projects).toHaveLength(51);
+    expect(answer).toBeDefined();
+
+    await act(async () => {
+        answer?.(page([summary(51)], 51, null));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.state().projects).toHaveLength(51);
+});
+
+test("a reload requested during a reload runs once after it", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    const pending: Array<(value: ProjectsResult<unknown>) => void> = [];
+    let lists = 0;
+    const bridge: Bridge = async (_name, payload) => {
+        lists += 1;
+        if (lists === 1) return page([summary(1)], 1, cursor);
+        return new Promise((resolve) => { pending.push(resolve); });
+    };
+    const view = await withMount(bridge);
+    expect(view.state().status).toBe("ready");
+
+    await act(async () => reloadProjects());
+    await act(async () => reloadProjects());
+    await flush();
+    expect(pending).toHaveLength(1);
+
+    await act(async () => {
+        pending[0]!(page([summary(1)], 1, cursor));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(pending).toHaveLength(2);
+    await act(async () => {
+        pending[1]!(page([summary(1)], 1, cursor));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(lists).toBe(3);
+    expect(view.state().status).toBe("ready");
+});
+
+test("a collapse that cancels a reload reloads when the group opens again", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([summary(1)], 1, null);
+    };
+    const view = await withMount(bridge);
+    expect(lists).toBe(1);
+
+    requestProjectsReload();
+    await act(async () => collapseProjects());
+    await act(async () => reloadProjectsOnExpand());
+    await flush(10);
+    expect(lists).toBe(2);
+    expect(view.state().pagesLoaded).toBe(1);
+});
+
+test("pinned project reads stop at MAX_PINS", async () => {
+    const requested: string[] = [];
+    const bridge: Bridge = async (name, payload) => {
+        if (name === "get") {
+            requested.push(payload.id as string);
+            return { ok: true, value: record(payload.id as string, "Project") };
+        }
+        return page([], 0, null);
+    };
+    const ids = Array.from({ length: MAX_PINS + 3 }, (_, index) => `project-${index}`);
+    await withMount(bridge);
+    await act(async () => ensurePinnedProjects(ids));
+    await flush(20);
+    expect(requested).toEqual(ids.slice(-MAX_PINS));
+});
+
+test("unpinning removes a cached pinned project", async () => {
+    const bridge: Bridge = async (name) => {
+        if (name === "get") return { ok: true, value: record("project-55", "Project 55") };
+        return page([], 0, null);
+    };
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(["project-55"]));
+    await flush(10);
+    expect(view.state().pinnedProjects.has("project-55")).toBe(true);
+
+    await act(async () => ensurePinnedProjects([]));
+    expect(view.state().pinnedProjects.has("project-55")).toBe(false);
+});
+
+test("a reload retries a pinned project cached as missing", async () => {
+    let missing = true;
+    const bridge: Bridge = async (name) => {
+        if (name === "get") {
+            return missing
+                ? { ok: false, reason: "unknown project project-55" }
+                : { ok: true, value: record("project-55", "Project 55") };
+        }
+        return page([], 0, null);
+    };
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(["project-55"]));
+    await flush(10);
+    expect(view.state().pinnedProjects.get("project-55")).toBeNull();
+
+    missing = false;
+    await act(async () => reloadProjects());
+    await flush(10);
+    expect(view.state().pinnedProjects.has("project-55")).toBe(false);
+    await act(async () => ensurePinnedProjects(["project-55"]));
+    await flush(10);
+    expect(view.state().pinnedProjects.get("project-55")?.title).toBe("Project 55");
+});
+
+test("only the exact missing-project reason is cached as missing", async () => {
+    const bridge: Bridge = async (name, payload) => {
+        if (name === "get") {
+            const id = payload.id as string;
+            return id === "project-gone"
+                ? { ok: false, reason: "unknown project project-gone" }
+                : { ok: false, reason: "host error: unknown project project-other" };
+        }
+        return page([], 0, null);
+    };
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(["project-gone", "project-other"]));
+    await flush(10);
+    expect(view.state().pinnedProjects.get("project-gone")).toBeNull();
+    expect(view.state().pinnedProjects.has("project-other")).toBe(false);
 });
 
 test("loadProjects still does not reload a ready list by itself", async () => {

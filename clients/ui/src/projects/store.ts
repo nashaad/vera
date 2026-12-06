@@ -5,6 +5,7 @@ import {
     parseProjectList,
     parseProjectRecord,
     type ProjectListCursor,
+    type ProjectListPage,
     projectSummaryFromRecord,
     type ProjectSummary,
 } from "../protocol/projects.ts";
@@ -12,7 +13,8 @@ import { mergeProjectSummaries } from "./threadRows.ts";
 
 const PAGE = 50;
 const MAX_PROJECTS = 1_000;
-const RELOAD_DEBOUNCE_MS = 1_000;
+export const PROJECT_RELOAD_DEBOUNCE_MS = 1_000;
+export const PROJECT_FOCUS_RELOAD_MS = 30_000;
 
 export interface ProjectsState {
     readonly status: "idle" | "loading" | "ready" | "error";
@@ -41,6 +43,11 @@ const EMPTY: ProjectsState = {
 let state = EMPTY;
 let generation = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+let lastFocusReload = 0;
+let reloadInFlight = false;
+let reloadRequested = false;
+let reloadAfterCollapse = false;
+let wantedPins = new Set<string>();
 const pinnedLoading = new Set<string>();
 const listeners = new Set<() => void>();
 
@@ -62,25 +69,47 @@ function bridge() {
     return window.veraDesktop?.projects;
 }
 
+async function readPage(cursor: ProjectListCursor | undefined): Promise<{ readonly page?: ProjectListPage; readonly reason?: string }> {
+    const projectsBridge = bridge();
+    if (projectsBridge === undefined) return { reason: "project requests are not available" };
+    try {
+        const result = await projectsBridge("list", { limit: PAGE, sessions: true, ...(cursor === undefined ? {} : { cursor }) });
+        if (!result.ok) return { reason: result.reason };
+        const page = parseProjectList(result.value);
+        return page === undefined ? { reason: "the host returned an invalid project list" } : { page };
+    } catch (error) {
+        return { reason: error instanceof Error && error.message !== "" ? error.message : "the project list failed" };
+    }
+}
+
 async function loadPage(cursor: ProjectListCursor | undefined, append: boolean): Promise<void> {
     const started = generation;
     const projectsBridge = bridge();
     if (projectsBridge === undefined) {
-        if (!append) set({ ...state, status: "error" });
+        if (append) set({ ...state, loadingMore: false });
+        else set({ ...state, status: state.projects.length === 0 ? "error" : "ready" });
         return;
     }
-    if (!append) set({ ...state, status: "loading" });
-    else set({ ...state, loadingMore: true });
+    if (append) {
+        if (reloadInFlight) return;
+        set({ ...state, loadingMore: true });
+    } else if (state.projects.length === 0) {
+        set({ ...state, status: "loading" });
+    }
     let next: ProjectsState;
     try {
         const result = await projectsBridge("list", { limit: PAGE, sessions: true, ...(cursor === undefined ? {} : { cursor }) });
         if (started !== generation) return;
         if (!result.ok) {
-            next = append ? { ...state, loadingMore: false } : { ...state, status: "error" };
+            next = append
+                ? { ...state, loadingMore: false }
+                : { ...state, status: state.projects.length === 0 ? "error" : "ready" };
         } else {
             const page = parseProjectList(result.value);
             if (page === undefined) {
-                next = append ? { ...state, loadingMore: false } : { ...state, status: "error" };
+                next = append
+                    ? { ...state, loadingMore: false }
+                    : { ...state, status: state.projects.length === 0 ? "error" : "ready" };
             } else {
                 const projects = append ? mergeProjectSummaries(state.projects, page.projects) : page.projects;
                 const capped = projects.slice(0, MAX_PROJECTS);
@@ -98,9 +127,13 @@ async function loadPage(cursor: ProjectListCursor | undefined, append: boolean):
         }
     } catch {
         if (started !== generation) return;
-        next = append ? { ...state, loadingMore: false } : { ...state, status: "error" };
+        next = append
+            ? { ...state, loadingMore: false }
+            : { ...state, status: state.projects.length === 0 ? "error" : "ready" };
     }
-    if (started === generation) set(next);
+    if (started !== generation) return;
+    set(next);
+    runPendingReload();
 }
 
 export function loadProjects(): void {
@@ -110,34 +143,90 @@ export function loadProjects(): void {
 
 // Reloads the same number of pages the person already opened, so a new project shows without losing the list.
 export function reloadProjects(): void {
-    if (state.status === "loading") return;
-    const pages = Math.max(1, state.pagesLoaded);
-    generation += 1;
-    const started = generation;
-    set({ ...state, status: "loading", loadingMore: false });
+    if (reloadInFlight || state.status === "loading") {
+        reloadRequested = true;
+        return;
+    }
+    const pages = Math.max(1, state.pagesLoaded + (state.loadingMore ? 1 : 0));
+    const hadProjects = state.projects.length > 0;
+    const retriedPins = withoutMissingPinned(state.pinnedProjects);
+    const started = ++generation;
+    reloadInFlight = true;
+    set({
+        ...state,
+        ...(hadProjects ? {} : { status: "loading" as const }),
+        loadingMore: false,
+        ...(retriedPins === state.pinnedProjects ? {} : { pinnedProjects: retriedPins }),
+    });
     void (async () => {
-        await loadPage(undefined, false);
-        if (started !== generation || state.status !== "ready") return;
-        for (let index = 1; index < pages; index += 1) {
-            const cursor = state.nextCursor;
-            if (cursor === null) return;
-            await loadPage(cursor, true);
-            if (started !== generation || state.status !== "ready") return;
+        const projects: ProjectSummary[] = [];
+        let first: ProjectListPage | undefined;
+        let lastCursor: ProjectListCursor | null = null;
+        let cursor: ProjectListCursor | undefined;
+        let fetched = 0;
+        let failure: string | undefined;
+        for (let index = 0; index < pages; index += 1) {
+            const result = await readPage(cursor);
+            if (started !== generation) return;
+            if (result.page === undefined) {
+                failure = result.reason;
+                break;
+            }
+            if (first === undefined) first = result.page;
+            for (const project of result.page.projects) {
+                if (!projects.some((candidate) => candidate.id === project.id)) projects.push(project);
+            }
+            fetched += 1;
+            lastCursor = result.page.next_cursor;
+            cursor = result.page.next_cursor ?? undefined;
+            if (cursor === undefined || projects.length >= MAX_PROJECTS) break;
         }
+        if (started !== generation) return;
+        reloadInFlight = false;
+        if (failure !== undefined || first === undefined) {
+            set({ ...state, status: state.projects.length === 0 ? "error" : "ready", loadingMore: false });
+            runPendingReload();
+            return;
+        }
+        const capped = projects.slice(0, MAX_PROJECTS);
+        set({
+            ...state,
+            status: "ready",
+            projects: capped,
+            total: first.total,
+            nextCursor: capped.length >= MAX_PROJECTS ? null : lastCursor,
+            firstNextCursor: first.next_cursor,
+            pagesLoaded: fetched,
+            loadingMore: false,
+        });
+        runPendingReload();
     })();
 }
 
-// One reload per second, however many focus or new-session events arrive.
+function runPendingReload(): void {
+    if (!reloadRequested || reloadInFlight || reloadAfterCollapse) return;
+    reloadRequested = false;
+    reloadProjects();
+}
+
+// One reload per second for new sessions, however many events arrive.
 export function requestProjectsReload(): void {
     if (reloadTimer !== undefined) return;
     reloadTimer = setTimeout(() => {
         reloadTimer = undefined;
         reloadProjects();
-    }, RELOAD_DEBOUNCE_MS);
+    }, PROJECT_RELOAD_DEBOUNCE_MS);
+}
+
+// Focus also returns from an embedded page, so a focus reload is allowed only once every 30 seconds.
+export function requestFocusProjectsReload(now = Date.now()): void {
+    if (now - lastFocusReload < PROJECT_FOCUS_RELOAD_MS) return;
+    lastFocusReload = now;
+    requestProjectsReload();
 }
 
 export function showMoreProjects(): void {
-    if (state.loadingMore || state.nextCursor === null) return;
+    if (reloadInFlight || state.loadingMore || state.nextCursor === null) return;
     void loadPage(state.nextCursor, true);
 }
 
@@ -146,6 +235,11 @@ export function collapseProjects(): void {
     if (reloadTimer !== undefined) {
         clearTimeout(reloadTimer);
         reloadTimer = undefined;
+        reloadAfterCollapse = true;
+    }
+    if (reloadInFlight || reloadRequested) {
+        reloadRequested = false;
+        reloadAfterCollapse = true;
     }
     const wasLoading = state.status === "loading";
     generation += 1;
@@ -159,12 +253,26 @@ export function collapseProjects(): void {
     });
 }
 
+// A collapse that cancelled a reload reloads once the Projects group opens again.
+export function reloadProjectsOnExpand(): void {
+    if (!reloadAfterCollapse) return;
+    reloadAfterCollapse = false;
+    reloadRequested = false;
+    reloadProjects();
+}
+
 export function resetProjects(): void {
     generation += 1;
     if (reloadTimer !== undefined) {
         clearTimeout(reloadTimer);
         reloadTimer = undefined;
     }
+    reloadInFlight = false;
+    reloadRequested = false;
+    reloadAfterCollapse = false;
+    lastFocusReload = 0;
+    wantedPins = new Set();
+    pinnedLoading.clear();
     set({ ...EMPTY, pinnedProjects: state.pinnedProjects });
 }
 
@@ -176,17 +284,36 @@ function isMissingProjectReason(reason: string): boolean {
     return reason.startsWith("unknown project ");
 }
 
+function withoutMissingPinned(pinnedProjects: ReadonlyMap<string, ProjectSummary | null>): ReadonlyMap<string, ProjectSummary | null> {
+    if (![...pinnedProjects.values()].some((project) => project === null)) return pinnedProjects;
+    const next = new Map(pinnedProjects);
+    for (const [id, project] of next) {
+        if (project === null) next.delete(id);
+    }
+    return next;
+}
+
 // Reads each pinned id the loaded pages do not hold. One call per id, at most MAX_PINS.
 export function ensurePinnedProjects(ids: readonly string[]): void {
+    const keep = new Set(ids.slice(-MAX_PINS));
+    wantedPins = keep;
+    let nextPinned: Map<string, ProjectSummary | null> | undefined;
+    for (const id of state.pinnedProjects.keys()) {
+        if (keep.has(id)) continue;
+        nextPinned ??= new Map(state.pinnedProjects);
+        nextPinned.delete(id);
+    }
+    if (nextPinned !== undefined) set({ ...state, pinnedProjects: nextPinned });
     const projectsBridge = bridge();
     if (projectsBridge === undefined || state.status !== "ready") return;
     const loaded = new Set(state.projects.map((project) => project.id));
-    for (const id of ids.slice(-MAX_PINS)) {
+    for (const id of keep) {
         if (loaded.has(id) || state.pinnedProjects.has(id) || pinnedLoading.has(id)) continue;
         pinnedLoading.add(id);
         void (async () => {
             try {
                 const result = await projectsBridge("get", { id });
+                if (!wantedPins.has(id)) return;
                 if (!result.ok) {
                     if (isMissingProjectReason(result.reason)) {
                         set({ ...state, pinnedProjects: new Map(state.pinnedProjects).set(id, null) });
