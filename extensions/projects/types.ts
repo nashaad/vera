@@ -14,6 +14,7 @@ export interface ProjectSession {
     readonly id: string;
     readonly role: SessionRole;
     readonly values: Values;
+    readonly added_at?: number;
 }
 
 export interface ProjectRecord {

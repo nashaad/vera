@@ -239,9 +239,11 @@ test("@core projects: sessions keep roles, limits and thread plans", () => {
     const h = harness();
     const id = create(h, "Crow project");
     const coordinator = addSession(h, id, "coordinator-1", "coordinator");
-    expect(coordinator).toEqual({ id: "coordinator-1", role: "coordinator", values: {} });
+    expect(coordinator).toMatchObject({ id: "coordinator-1", role: "coordinator", values: {} });
+    expect(typeof coordinator.added_at).toBe("number");
     const thread = addSession(h, id, "thread-1");
-    expect(thread).toEqual({ id: "thread-1", role: "thread", values: {} });
+    expect(thread).toMatchObject({ id: "thread-1", role: "thread", values: {} });
+    expect(typeof thread.added_at).toBe("number");
     addSession(h, id, "coordinator-2", "coordinator");
     expect(existsSync(join(h.root, id, "threads", "coordinator-1"))).toBe(false);
     expect(readFileSync(join(h.root, id, "threads", "thread-1", "plan.md"), "utf8")).toBe(PLAN_TEXT);

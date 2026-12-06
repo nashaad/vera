@@ -13,6 +13,7 @@ export interface ProjectMembership {
     readonly title: string;
     readonly coordinators: readonly string[];
     readonly threads: readonly string[];
+    readonly threadAddedAt?: Readonly<Record<string, number>>;
 }
 
 export class ProjectMembershipReader {
@@ -38,17 +39,22 @@ export class ProjectMembershipReader {
         if (typeof fields.id !== "string" || !Array.isArray(fields.sessions)) return undefined;
         const coordinators: string[] = [];
         const threads: string[] = [];
+        const threadAddedAt: Record<string, number> = {};
         for (const entry of fields.sessions) {
             const session = record(entry);
             if (typeof session.id !== "string") continue;
             if (session.role === "coordinator") coordinators.push(session.id);
-            else if (session.role === "thread") threads.push(session.id);
+            else if (session.role === "thread") {
+                threads.push(session.id);
+                if (typeof session.added_at === "number") threadAddedAt[session.id] = session.added_at;
+            }
         }
         return {
             id: fields.id,
             title: typeof fields.title === "string" ? fields.title : "",
             coordinators,
             threads,
+            threadAddedAt,
         };
     }
 }

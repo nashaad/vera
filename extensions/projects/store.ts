@@ -210,7 +210,7 @@ export class ProjectStore {
             createdFolder = !existed;
             writeFileSync(join(folder, "plan.md"), PLAN_TEXT, { mode: 0o600 });
         }
-        const session: ProjectSession = { id: sessionId, role: input.role, values: {} };
+        const session: ProjectSession = { id: sessionId, role: input.role, values: {}, added_at: this.now() };
         const next: ProjectRecord = {
             ...record,
             sessions: [...record.sessions, session],
@@ -523,11 +523,17 @@ function decodeRecord(text: string, id: string): ProjectRecord {
             || typeof raw.id !== "string"
             || !isSessionId(raw.id)
             || seen.has(raw.id)
-            || (raw.role !== "coordinator" && raw.role !== "thread")) {
+            || (raw.role !== "coordinator" && raw.role !== "thread")
+            || (raw.added_at !== undefined && !isTimestamp(raw.added_at))) {
             throw new Error("invalid project session");
         }
         seen.add(raw.id);
-        sessions.push({ id: raw.id, role: raw.role, values: decodeValues(raw.values) });
+        sessions.push({
+            id: raw.id,
+            role: raw.role,
+            values: decodeValues(raw.values),
+            ...(raw.added_at === undefined ? {} : { added_at: raw.added_at }),
+        });
     }
     return {
         schema_version: 1,
