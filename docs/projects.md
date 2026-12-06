@@ -393,6 +393,8 @@ refusal message, not the status or code.
 
 A missing or unknown project or session is 404. A malformed `project.json`
 makes `get` fail with 409 and names the file; `list` skips that record.
+The desktop list decoder leaves out a row that fails these checks instead of
+rejecting the page.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
 `update`, `add-session`, `set-values` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with the message

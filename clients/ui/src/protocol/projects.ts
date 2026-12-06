@@ -148,14 +148,17 @@ function summary(value: unknown): ProjectSummary | undefined {
 export function parseProjectList(value: unknown): ProjectListPage | undefined {
     if (!plain(value) || !Array.isArray(value.projects) || value.projects.length > 100) return undefined;
     if (!count(value.total)) return undefined;
-    const projects = value.projects.map(summary);
-    if (projects.some((item) => item === undefined)) return undefined;
+    const projects: ProjectSummary[] = [];
+    for (const row of value.projects) {
+        const parsed = summary(row);
+        if (parsed !== undefined) projects.push(parsed);
+    }
     let next: ProjectListCursor | null = null;
     if (value.next_cursor !== null) {
         if (!plain(value.next_cursor) || !count(value.next_cursor.updated_at) || !id(value.next_cursor.id)) return undefined;
         next = { updated_at: value.next_cursor.updated_at, id: value.next_cursor.id };
     }
-    return { projects: projects as ProjectSummary[], total: value.total, next_cursor: next };
+    return { projects, total: value.total, next_cursor: next };
 }
 
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {

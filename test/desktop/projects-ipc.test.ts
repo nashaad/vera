@@ -27,10 +27,30 @@ test("@core project list parsing keeps the optional sessions bounded", () => {
     expect(page?.projects[0]?.sessions).toEqual(row.sessions);
     expect(parseProjectList({ projects: [{ ...row, sessions: undefined }], total: 1, next_cursor: null })?.projects[0])
         .not.toHaveProperty("sessions");
-    expect(parseProjectList({ projects: [{ ...row, sessions: [{ id: "thread-1", role: "boss" }] }], total: 1, next_cursor: null }))
-        .toBeUndefined();
-    expect(parseProjectList({ projects: [{ ...row, sessions: Array.from({ length: 101 }, (_, i) => ({ id: `s-${i}`, role: "thread" })) }], total: 1, next_cursor: null }))
-        .toBeUndefined();
+    expect(parseProjectList({ projects: [{ ...row, sessions: [{ id: "thread-1", role: "boss" }] }], total: 1, next_cursor: null })?.projects)
+        .toEqual([]);
+    expect(parseProjectList({ projects: [{ ...row, sessions: Array.from({ length: 101 }, (_, i) => ({ id: `s-${i}`, role: "thread" })) }], total: 1, next_cursor: null })?.projects)
+        .toEqual([]);
+});
+
+test("@core project list parsing drops only the project that fails the checks", () => {
+    const rows: ProjectSummary[] = Array.from({ length: 50 }, (_, index) => ({
+        id: `project-${index}`,
+        title: `Project ${index}`,
+        created_at: index,
+        updated_at: index,
+        session_count: 0,
+        coordinator_count: 0,
+    }));
+    rows[17] = {
+        ...rows[17],
+        sessions: Array.from({ length: 101 }, (_, index) => ({ id: `s-${index}`, role: "thread" as const })),
+        session_count: 101,
+    };
+    const page = parseProjectList({ projects: rows, total: 50, next_cursor: null });
+    expect(page?.projects).toHaveLength(49);
+    expect(page?.projects.some((project) => project.id === "project-17")).toBe(false);
+    expect(page?.total).toBe(50);
 });
 
 test("@core project record parsing bounds sessions and values", () => {
