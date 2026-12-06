@@ -151,7 +151,7 @@ thread sessions as hidden user context before its next turn. The host adds this
 context; an extension, a tool call or a coordinator request cannot. A
 coordinator never sees thread tool calls, tool results, files or reasoning.
 
-A completed turn is copied as one hidden user message per thread:
+A completed turn becomes one hidden user message:
 
 ```text
 Person in thread "<title>":
