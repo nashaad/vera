@@ -1,0 +1,600 @@
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+import type { JsonValue } from "../../src/sdk/json.ts";
+import { isProjectId, isSessionId, newProjectId } from "./ids.ts";
+import {
+    DEFAULT_PAGE_SIZE,
+    MAX_ASK_BYTES,
+    MAX_BY_BYTES,
+    MAX_PAGE_SIZE,
+    MAX_PROJECTS,
+    MAX_RECORD_BYTES,
+    MAX_SESSIONS,
+    MAX_TITLE_BYTES,
+    MAX_VALUE_BYTES,
+    MAX_VALUE_KEYS,
+    VALUE_KEY,
+} from "./limits.ts";
+import { ProjectRefusal } from "./store/refusal.ts";
+import type {
+    ListProjectsInput,
+    ListProjectsResult,
+    ProjectRecord,
+    ProjectSession,
+    ProjectSummary,
+    SessionPlan,
+    SessionRole,
+    SetValueInput,
+    StoredValue,
+    Values,
+} from "./types.ts";
+
+const PLAN_TEXT = "# Plan\n\n## Open questions\n";
+
+interface CachedSession {
+    readonly id: string;
+    readonly role: SessionRole;
+}
+
+interface CachedProject {
+    readonly mtimeMs: number;
+    readonly size: number;
+    readonly summary: ProjectSummary;
+    readonly ask: string;
+    readonly sessions: readonly CachedSession[];
+}
+
+interface BrokenProject {
+    readonly mtimeMs: number;
+    readonly size: number;
+}
+
+export interface ProjectStoreOptions {
+    readonly now?: () => number;
+}
+
+export interface CreateProjectInput {
+    readonly title: string;
+    readonly ask?: string;
+}
+
+export interface UpdateProjectInput {
+    readonly id: string;
+    readonly title?: string;
+    readonly ask?: string;
+}
+
+export interface AddSessionInput {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly role: SessionRole;
+}
+
+export interface RemoveSessionInput {
+    readonly projectId: string;
+    readonly sessionId: string;
+}
+
+export interface SetValuesInput {
+    readonly projectId: string;
+    readonly sessionId?: string;
+    readonly set: Readonly<Record<string, SetValueInput>>;
+}
+
+/** One JSON file per project; every write is a rename and every read is bounded by its caller. */
+export class ProjectStore {
+    private readonly root: string;
+    private readonly now: () => number;
+    private readonly projects = new Map<string, CachedProject>();
+    private readonly broken = new Map<string, BrokenProject>();
+    private readonly owners = new Map<string, string>();
+    private scanned = false;
+
+    constructor(profile: string, options: ProjectStoreOptions = {}) {
+        this.root = join(profile, "projects");
+        this.now = options.now ?? Date.now;
+    }
+
+    list(input: ListProjectsInput): ListProjectsResult {
+        this.refresh();
+        const query = input.query?.toLowerCase();
+        const matches: CachedProject[] = [];
+        for (const project of this.projects.values()) {
+            if (query !== undefined && query !== ""
+                && !project.summary.title.toLowerCase().includes(query)
+                && !project.ask.toLowerCase().includes(query)) continue;
+            matches.push(project);
+        }
+        matches.sort((left, right) =>
+            right.summary.updated_at - left.summary.updated_at
+            || compareText(right.summary.id, left.summary.id));
+        const total = matches.length;
+        const after = input.cursor === undefined
+            ? matches
+            : matches.filter((project) => isAfter(project.summary, input.cursor!));
+        const limit = Math.min(Math.max(Math.floor(input.limit ?? DEFAULT_PAGE_SIZE), 1), MAX_PAGE_SIZE);
+        const page = after.slice(0, limit);
+        const last = page[page.length - 1];
+        return {
+            projects: page.map((project) => project.summary),
+            next_cursor: after.length > page.length && last !== undefined
+                ? { updated_at: last.summary.updated_at, id: last.summary.id }
+                : null,
+            total,
+        };
+    }
+
+    get(id: string): ProjectRecord {
+        return this.readRecord(requireProjectId(id));
+    }
+
+    create(input: CreateProjectInput): { id: string } {
+        this.refreshIfCold();
+        if (this.projects.size + this.broken.size >= MAX_PROJECTS) {
+            throw new ProjectRefusal(`project limit of ${MAX_PROJECTS} reached`, 409);
+        }
+        const title = normalizeTitle(input.title);
+        const ask = normalizeAsk(input.ask ?? "");
+        const id = newProjectId(this.now());
+        const folder = this.projectFolder(id);
+        mkdirSync(this.root, { recursive: true, mode: 0o700 });
+        mkdirSync(folder, { mode: 0o700 });
+        try {
+            this.writePlan(folder);
+            const at = this.now();
+            const record: ProjectRecord = {
+                schema_version: 1,
+                id,
+                title,
+                ask,
+                created_at: at,
+                updated_at: at,
+                sessions: [],
+                values: {},
+            };
+            this.writeRecord(record);
+            return { id };
+        } catch (error) {
+            rmSync(folder, { recursive: true, force: true });
+            throw error;
+        }
+    }
+
+    update(input: UpdateProjectInput): { id: string; title: string; ask: string; updated_at: number } {
+        const record = this.readRecord(requireProjectId(input.id));
+        const title = input.title === undefined ? record.title : normalizeTitle(input.title);
+        const ask = input.ask === undefined ? record.ask : normalizeAsk(input.ask);
+        if (title === record.title && ask === record.ask) {
+            return { id: record.id, title, ask, updated_at: record.updated_at };
+        }
+        const next: ProjectRecord = { ...record, title, ask, updated_at: this.now() };
+        this.writeRecord(next);
+        return { id: next.id, title, ask, updated_at: next.updated_at };
+    }
+
+    addSession(input: AddSessionInput): { session: ProjectSession; updated_at: number } {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = requireSessionId(input.sessionId);
+        if (input.role !== "coordinator" && input.role !== "thread") {
+            throw new ProjectRefusal("invalid session role", 400);
+        }
+        this.refreshIfCold();
+        const record = this.readRecord(projectId);
+        const owner = this.owners.get(sessionId);
+        if (owner !== undefined) {
+            if (owner === projectId) {
+                throw new ProjectRefusal(`session ${sessionId} is already in project ${projectId}`, 409);
+            }
+            const title = this.projects.get(owner)?.summary.title ?? owner;
+            throw new ProjectRefusal(`session ${sessionId} is already in project ${owner} (${title})`, 409);
+        }
+        if (record.sessions.length >= MAX_SESSIONS) {
+            throw new ProjectRefusal(`project ${projectId} has the maximum ${MAX_SESSIONS} sessions`, 409);
+        }
+        const folder = join(this.projectFolder(projectId), "threads", sessionId);
+        let createdFolder = false;
+        if (input.role === "thread" && !existsSync(join(folder, "plan.md"))) {
+            const existed = existsSync(folder);
+            mkdirSync(folder, { recursive: true, mode: 0o700 });
+            createdFolder = !existed;
+            writeFileSync(join(folder, "plan.md"), PLAN_TEXT, { mode: 0o600 });
+        }
+        const session: ProjectSession = { id: sessionId, role: input.role, values: {} };
+        const next: ProjectRecord = {
+            ...record,
+            sessions: [...record.sessions, session],
+            updated_at: this.now(),
+        };
+        try {
+            this.writeRecord(next);
+        } catch (error) {
+            if (createdFolder) rmSync(folder, { recursive: true, force: true });
+            throw error;
+        }
+        return { session, updated_at: next.updated_at };
+    }
+
+    removeSession(input: RemoveSessionInput): { removed: true; updated_at: number } {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = requireSessionId(input.sessionId);
+        const record = this.readRecord(projectId);
+        if (!record.sessions.some((session) => session.id === sessionId)) {
+            throw new ProjectRefusal(`session ${sessionId} is not in project ${projectId}`, 404);
+        }
+        const next: ProjectRecord = {
+            ...record,
+            sessions: record.sessions.filter((session) => session.id !== sessionId),
+            updated_at: this.now(),
+        };
+        this.writeRecord(next);
+        return { removed: true, updated_at: next.updated_at };
+    }
+
+    setValues(input: SetValuesInput): { values: Values; updated_at: number } {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = input.sessionId === undefined ? undefined : requireSessionId(input.sessionId);
+        const record = this.readRecord(projectId);
+        const sessionIndex = sessionId === undefined
+            ? -1
+            : record.sessions.findIndex((session) => session.id === sessionId);
+        if (sessionId !== undefined && sessionIndex === -1) {
+            throw new ProjectRefusal(`session ${sessionId} is not in project ${projectId}`, 404);
+        }
+        const current = sessionIndex === -1 ? record.values : record.sessions[sessionIndex]!.values;
+        const values: Record<string, StoredValue> = { ...current };
+        const at = this.now();
+        let changed = false;
+        for (const [key, change] of Object.entries(input.set)) {
+            requireValueKey(key);
+            requireBy(change.by);
+            if (change.value === null) {
+                if (key in values) {
+                    delete values[key];
+                    changed = true;
+                }
+                continue;
+            }
+            const serialized = JSON.stringify(change.value);
+            if (serialized === undefined || Buffer.byteLength(serialized, "utf8") > MAX_VALUE_BYTES) {
+                throw new ProjectRefusal(`value for "${key}" exceeds the 16 KiB limit`, 413);
+            }
+            const existing = values[key];
+            if (existing === undefined || existing.by !== change.by || !jsonEqual(existing.value, change.value)) {
+                values[key] = { value: change.value, by: change.by, at };
+                changed = true;
+            }
+        }
+        if (Object.keys(values).length > MAX_VALUE_KEYS) {
+            throw new ProjectRefusal(`an owner holds at most ${MAX_VALUE_KEYS} value keys`, 409);
+        }
+        if (!changed) return { values: current, updated_at: record.updated_at };
+        let next: ProjectRecord;
+        if (sessionIndex === -1) {
+            next = { ...record, values, updated_at: at };
+        } else {
+            const sessions = record.sessions.map((session, index) =>
+                index === sessionIndex ? { ...session, values } : session);
+            next = { ...record, sessions, updated_at: at };
+        }
+        this.writeRecord(next);
+        return { values, updated_at: at };
+    }
+
+    forSession(sessionId: string): SessionPlan {
+        requireSessionId(sessionId);
+        this.refreshIfCold();
+        const projectId = this.owners.get(sessionId);
+        if (projectId === undefined) return { project: null };
+        const project = this.projects.get(projectId);
+        const session = project?.sessions.find((entry) => entry.id === sessionId);
+        if (project === undefined || session === undefined) return { project: null };
+        const folder = this.projectFolder(projectId);
+        return {
+            project: {
+                id: projectId,
+                title: project.summary.title,
+                role: session.role,
+                folder,
+                plan_path: session.role === "coordinator"
+                    ? join(folder, "plan.md")
+                    : join(folder, "threads", sessionId, "plan.md"),
+            },
+        };
+    }
+
+    dispose(): void {
+        this.projects.clear();
+        this.broken.clear();
+        this.owners.clear();
+        this.scanned = false;
+    }
+
+    private refreshIfCold(): void {
+        if (!this.scanned) this.refresh();
+    }
+
+    private refresh(): void {
+        const seen = new Set<string>();
+        if (existsSync(this.root)) {
+            for (const entry of readdirSync(this.root, { withFileTypes: true })) {
+                if (!entry.isDirectory() || !isProjectId(entry.name)) continue;
+                const id = entry.name;
+                const path = this.recordPath(id);
+                let stat;
+                try {
+                    stat = statSync(path);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+                    throw error;
+                }
+                seen.add(id);
+                const cached = this.projects.get(id);
+                if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) continue;
+                const broken = this.broken.get(id);
+                if (broken !== undefined && broken.mtimeMs === stat.mtimeMs && broken.size === stat.size) continue;
+                try {
+                    this.setEntry(decodeRecord(readFileSync(path, "utf8"), id), stat.mtimeMs, stat.size);
+                } catch {
+                    this.dropEntry(id);
+                    this.broken.set(id, { mtimeMs: stat.mtimeMs, size: stat.size });
+                }
+            }
+        }
+        for (const id of [...this.projects.keys()]) {
+            if (!seen.has(id)) this.dropEntry(id);
+        }
+        for (const id of [...this.broken.keys()]) {
+            if (!seen.has(id)) this.broken.delete(id);
+        }
+        this.scanned = true;
+    }
+
+    private readRecord(id: string): ProjectRecord {
+        const path = this.recordPath(id);
+        let text: string;
+        try {
+            text = readFileSync(path, "utf8");
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                throw new ProjectRefusal(`unknown project ${id}`, 404);
+            }
+            throw new ProjectRefusal(`unreadable project record ${path}`, 409);
+        }
+        let record: ProjectRecord;
+        try {
+            record = decodeRecord(text, id);
+        } catch {
+            this.forget(id);
+            throw new ProjectRefusal(`unreadable project record ${path}`, 409);
+        }
+        this.remember(record, path);
+        return record;
+    }
+
+    private forget(id: string): void {
+        try {
+            const stat = statSync(this.recordPath(id));
+            this.dropEntry(id);
+            this.broken.set(id, { mtimeMs: stat.mtimeMs, size: stat.size });
+        } catch {
+            this.dropEntry(id);
+        }
+    }
+
+    private writeRecord(record: ProjectRecord): void {
+        const text = `${JSON.stringify(record, null, 2)}\n`;
+        if (Buffer.byteLength(text, "utf8") > MAX_RECORD_BYTES) {
+            throw new ProjectRefusal(`project record exceeds the 2 MiB limit`, 413);
+        }
+        const path = this.recordPath(record.id);
+        atomicWrite(path, text);
+        this.remember(record, path);
+    }
+
+    private remember(record: ProjectRecord, path: string): void {
+        let stat;
+        try {
+            stat = statSync(path);
+        } catch {
+            return;
+        }
+        this.setEntry(record, stat.mtimeMs, stat.size);
+    }
+
+    private setEntry(record: ProjectRecord, mtimeMs: number, size: number): void {
+        const previous = this.projects.get(record.id);
+        if (previous !== undefined) {
+            for (const session of previous.sessions) {
+                if (this.owners.get(session.id) === record.id) this.owners.delete(session.id);
+            }
+        }
+        for (const session of record.sessions) this.owners.set(session.id, record.id);
+        this.broken.delete(record.id);
+        this.projects.set(record.id, {
+            mtimeMs,
+            size,
+            summary: {
+                id: record.id,
+                title: record.title,
+                created_at: record.created_at,
+                updated_at: record.updated_at,
+                session_count: record.sessions.length,
+                coordinator_count: record.sessions.filter((session) => session.role === "coordinator").length,
+            },
+            ask: record.ask,
+            sessions: record.sessions.map((session) => ({ id: session.id, role: session.role })),
+        });
+    }
+
+    private dropEntry(id: string): void {
+        const entry = this.projects.get(id);
+        if (entry !== undefined) {
+            for (const session of entry.sessions) {
+                if (this.owners.get(session.id) === id) this.owners.delete(session.id);
+            }
+        }
+        this.projects.delete(id);
+    }
+
+    private projectFolder(id: string): string {
+        return join(this.root, id);
+    }
+
+    private recordPath(id: string): string {
+        return join(this.root, id, "project.json");
+    }
+
+    private writePlan(folder: string): void {
+        const path = join(folder, "plan.md");
+        if (!existsSync(path)) writeFileSync(path, PLAN_TEXT, { mode: 0o600 });
+    }
+}
+
+function decodeRecord(text: string, id: string): ProjectRecord {
+    const value: unknown = JSON.parse(text);
+    if (!isObject(value)
+        || value.schema_version !== 1
+        || value.id !== id
+        || typeof value.title !== "string"
+        || typeof value.ask !== "string"
+        || !isTimestamp(value.created_at)
+        || !isTimestamp(value.updated_at)
+        || !Array.isArray(value.sessions)) {
+        throw new Error("invalid project record");
+    }
+    const sessions: ProjectSession[] = [];
+    const seen = new Set<string>();
+    for (const raw of value.sessions) {
+        if (!isObject(raw)
+            || typeof raw.id !== "string"
+            || !isSessionId(raw.id)
+            || seen.has(raw.id)
+            || (raw.role !== "coordinator" && raw.role !== "thread")) {
+            throw new Error("invalid project session");
+        }
+        seen.add(raw.id);
+        sessions.push({ id: raw.id, role: raw.role, values: decodeValues(raw.values) });
+    }
+    return {
+        schema_version: 1,
+        id,
+        title: value.title,
+        ask: value.ask,
+        created_at: value.created_at,
+        updated_at: value.updated_at,
+        sessions,
+        values: decodeValues(value.values),
+    };
+}
+
+function decodeValues(value: unknown): Values {
+    if (!isObject(value)) throw new Error("invalid values");
+    const values: Record<string, StoredValue> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        if (!VALUE_KEY.test(key)
+            || !isObject(entry)
+            || entry.value === null
+            || !isJsonValue(entry.value)
+            || typeof entry.by !== "string"
+            || entry.by === ""
+            || !isTimestamp(entry.at)) {
+            throw new Error("invalid value");
+        }
+        values[key] = { value: entry.value, by: entry.by, at: entry.at };
+    }
+    return values;
+}
+
+function isJsonValue(value: unknown): value is JsonValue {
+    if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (Array.isArray(value)) return value.every(isJsonValue);
+    if (isObject(value)) return Object.values(value).every(isJsonValue);
+    return false;
+}
+
+function jsonEqual(left: JsonValue, right: JsonValue): boolean {
+    if (left === right) return true;
+    if (Array.isArray(left) || Array.isArray(right)) {
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+        return left.every((item, index) => jsonEqual(item, right[index]!));
+    }
+    if (isObject(left) && isObject(right)) {
+        const leftKeys = Object.keys(left).sort();
+        const rightKeys = Object.keys(right).sort();
+        return leftKeys.length === rightKeys.length
+            && leftKeys.every((key, index) => key === rightKeys[index]
+                && jsonEqual(left[key] as JsonValue, right[key] as JsonValue));
+    }
+    return false;
+}
+
+function isAfter(summary: ProjectSummary, cursor: { readonly updated_at: number; readonly id: string }): boolean {
+    return summary.updated_at < cursor.updated_at
+        || (summary.updated_at === cursor.updated_at && compareText(summary.id, cursor.id) < 0);
+}
+
+function compareText(left: string, right: string): number {
+    return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTimestamp(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function requireProjectId(value: string): string {
+    if (!isProjectId(value)) throw new ProjectRefusal("invalid project id", 400);
+    return value;
+}
+
+function requireSessionId(value: string): string {
+    if (!isSessionId(value)) throw new ProjectRefusal("invalid session id", 400);
+    return value;
+}
+
+function requireValueKey(key: string): void {
+    if (!VALUE_KEY.test(key)) throw new ProjectRefusal(`invalid value key "${key}"`, 400);
+}
+
+function requireBy(value: string): void {
+    const bytes = Buffer.byteLength(value, "utf8");
+    if (bytes < 1 || bytes > MAX_BY_BYTES) {
+        throw new ProjectRefusal(`set by must be 1 to ${MAX_BY_BYTES} bytes`, 400);
+    }
+}
+
+function normalizeTitle(value: string): string {
+    const title = value.trim();
+    const bytes = Buffer.byteLength(title, "utf8");
+    if (bytes < 1 || bytes > MAX_TITLE_BYTES) {
+        throw new ProjectRefusal(`title must be 1 to ${MAX_TITLE_BYTES} bytes`, 400);
+    }
+    return title;
+}
+
+function normalizeAsk(value: string): string {
+    if (Buffer.byteLength(value, "utf8") > MAX_ASK_BYTES) {
+        throw new ProjectRefusal(`ask exceeds the ${MAX_ASK_BYTES}-byte limit`, 413);
+    }
+    return value;
+}
+
+function atomicWrite(path: string, content: string): void {
+    const temporary = `${path}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    writeFileSync(temporary, content, { mode: 0o600 });
+    renameSync(temporary, path);
+}

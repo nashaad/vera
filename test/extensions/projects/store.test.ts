@@ -1,0 +1,433 @@
+import { afterEach, expect, test } from "bun:test";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
+import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
+import type {
+    ProjectRecord,
+    ProjectSession,
+    ProjectSummary,
+    SessionPlan,
+    Values,
+} from "../../../extensions/projects/types.ts";
+import type { JsonValue } from "../../../src/sdk/json.ts";
+
+const PLAN_TEXT = "# Plan\n\n## Open questions\n";
+const homes: string[] = [];
+
+interface Harness {
+    readonly dir: string;
+    readonly root: string;
+    readonly runtime: ProjectsRuntime;
+    readonly clock: { now: number };
+}
+
+afterEach(() => {
+    for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
+
+function harness(): Harness {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const clock = { now: 1_765_000_000_000 };
+    return { dir, root: join(profile, "projects"), runtime: openProjects(profile, { now: () => clock.now }), clock };
+}
+
+function request<T = unknown>(h: Harness, name: ProjectsRequestName, payload?: JsonValue): T {
+    return h.runtime.handle(name, payload) as unknown as T;
+}
+
+function failure(run: () => unknown): ProjectRefusal {
+    try {
+        run();
+    } catch (error) {
+        if (error instanceof ProjectRefusal) return error;
+        throw error;
+    }
+    throw new Error("Expected a ProjectRefusal");
+}
+
+function create(h: Harness, title: string, ask = ""): string {
+    return request<{ id: string }>(h, "create", { title, ask }).id;
+}
+
+function addSession(
+    h: Harness,
+    projectId: string,
+    sessionId: string,
+    role: "coordinator" | "thread" = "thread",
+): ProjectSession {
+    return request<{ session: ProjectSession }>(h, "add-session", {
+        project_id: projectId,
+        session_id: sessionId,
+        role,
+    }).session;
+}
+
+function setValues(
+    h: Harness,
+    projectId: string,
+    set: Record<string, JsonValue | null>,
+    sessionId?: string,
+): { values: Values; updated_at: number } {
+    const payload: Record<string, JsonValue> = {
+        project_id: projectId,
+        set: Object.fromEntries(Object.entries(set).map(([key, value]) => [key, { value, by: "test" }])),
+    };
+    if (sessionId !== undefined) payload.session_id = sessionId;
+    return request(h, "set-values", payload);
+}
+
+test("@core projects: create makes the record, folder and plan", () => {
+    const h = harness();
+    const created = request<{ id: string }>(h, "create", {
+        title: "Chart the crow's route",
+        ask: "Find where the shiny buttons went.",
+    });
+    expect(created.id).toMatch(/^proj_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+    const folder = join(h.root, created.id);
+    expect(readFileSync(join(folder, "plan.md"), "utf8")).toBe(PLAN_TEXT);
+    expect(existsSync(join(folder, "project.json"))).toBe(true);
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(join(folder, "plan.md")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(folder, "project.json")).mode & 0o777).toBe(0o600);
+    expect(request<ProjectRecord>(h, "get", { id: created.id })).toEqual({
+        schema_version: 1,
+        id: created.id,
+        title: "Chart the crow's route",
+        ask: "Find where the shiny buttons went.",
+        created_at: h.clock.now,
+        updated_at: h.clock.now,
+        sessions: [],
+        values: {},
+    });
+    expect(request<{ project: null }>(h, "for-session", { session_id: "missing-session" })).toEqual({ project: null });
+});
+
+test("@core projects: update changes only given fields and does not bump an unchanged record", () => {
+    const h = harness();
+    const id = create(h, "  First title  ", "first ask");
+    expect(request<ProjectRecord>(h, "get", { id }).title).toBe("First title");
+    h.clock.now += 100;
+    const updated = request<{ id: string; title: string; ask: string; updated_at: number }>(h, "update", {
+        id,
+        title: "Second title",
+    });
+    expect(updated).toEqual({ id, title: "Second title", ask: "first ask", updated_at: h.clock.now });
+    h.clock.now += 100;
+    expect(request<{ updated_at: number }>(h, "update", { id, title: "Second title" }).updated_at)
+        .toBe(updated.updated_at);
+    h.clock.now += 100;
+    expect(request<{ updated_at: number }>(h, "update", { id, ask: "another ask" }).updated_at)
+        .toBe(h.clock.now);
+    expect(failure(() => request(h, "update", { id })).status).toBe(400);
+    expect(failure(() => request(h, "update", { id, title: "   " })).status).toBe(400);
+});
+
+test("@core projects: list pages by update time and filters title and ask", () => {
+    const h = harness();
+    const first = create(h, "Crow chart", "where the buttons went");
+    h.clock.now += 10;
+    const second = create(h, "Shiny map", "sail north");
+    h.clock.now += 10;
+    const third = create(h, "Quiet harbor", "nothing to see");
+    h.clock.now += 10;
+    request(h, "update", { id: first, ask: "a newer ask" });
+
+    const all = request<{ projects: ProjectSummary[]; next_cursor: unknown; total: number }>(h, "list", {});
+    expect(all.projects.map((project) => project.id)).toEqual([first, third, second]);
+    expect(all.total).toBe(3);
+    expect(all.next_cursor).toBeNull();
+    expect(all.projects[0]).toEqual({
+        id: first,
+        title: "Crow chart",
+        created_at: 1_765_000_000_000,
+        updated_at: 1_765_000_000_030,
+        session_count: 0,
+        coordinator_count: 0,
+    });
+
+    expect(request<{ total: number }>(h, "list", { query: "CROW" }).total).toBe(1);
+    expect(request<{ total: number }>(h, "list", { query: "north" }).total).toBe(1);
+    expect(request<{ total: number }>(h, "list", { query: "no such text" }).total).toBe(0);
+
+    const page = request<{ projects: ProjectSummary[]; next_cursor: { updated_at: number; id: string } | null; total: number }>(
+        h, "list", { limit: 1 },
+    );
+    expect(page.projects.map((project) => project.id)).toEqual([first]);
+    expect(page.total).toBe(3);
+    expect(page.next_cursor).toEqual({ updated_at: 1_765_000_000_030, id: first });
+    const secondPage = request<{ projects: ProjectSummary[]; next_cursor: unknown }>(h, "list", {
+        limit: 2,
+        cursor: page.next_cursor,
+    });
+    expect(secondPage.projects.map((project) => project.id)).toEqual([third, second]);
+    expect(secondPage.next_cursor).toBeNull();
+    expect(failure(() => request(h, "list", { limit: 0 })).status).toBe(400);
+    expect(failure(() => request(h, "list", { limit: "2" })).status).toBe(400);
+    expect(failure(() => request(h, "list", { query: "x".repeat(201) })).status).toBe(400);
+});
+
+test("@core projects: list clamps a page to one hundred", () => {
+    const h = harness();
+    for (let index = 0; index < 101; index += 1) {
+        create(h, `Project ${index}`);
+        h.clock.now += 1;
+    }
+    const page = request<{ projects: ProjectSummary[]; next_cursor: unknown; total: number }>(h, "list", {
+        limit: 1_000,
+    });
+    expect(page.projects).toHaveLength(100);
+    expect(page.total).toBe(101);
+    expect(page.next_cursor).not.toBeNull();
+});
+
+test("@core projects: sessions keep roles, limits and thread plans", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const coordinator = addSession(h, id, "coordinator-1", "coordinator");
+    expect(coordinator).toEqual({ id: "coordinator-1", role: "coordinator", values: {} });
+    const thread = addSession(h, id, "thread-1");
+    expect(thread).toEqual({ id: "thread-1", role: "thread", values: {} });
+    addSession(h, id, "coordinator-2", "coordinator");
+    expect(existsSync(join(h.root, id, "threads", "coordinator-1"))).toBe(false);
+    expect(readFileSync(join(h.root, id, "threads", "thread-1", "plan.md"), "utf8")).toBe(PLAN_TEXT);
+    expect(request<ProjectRecord>(h, "get", { id }).sessions.map((session) => session.role))
+        .toEqual(["coordinator", "thread", "coordinator"]);
+
+    const other = create(h, "Other project");
+    expect(failure(() => addSession(h, other, "thread-1")).status).toBe(409);
+    expect(failure(() => addSession(h, other, "thread-1")).message).toContain(id);
+    expect(failure(() => addSession(h, id, "thread-1")).status).toBe(409);
+
+    for (let index = 3; index < 100; index += 1) addSession(h, id, `thread-${index}`);
+    expect(failure(() => addSession(h, id, "thread-100")).status).toBe(409);
+    expect(failure(() => request(h, "add-session", {
+        project_id: id,
+        session_id: "new-session",
+        role: "owner",
+    })).status).toBe(400);
+    expect(failure(() => addSession(h, id, "bad session id")).status).toBe(400);
+});
+
+test("@core projects: removing a session keeps its thread plan", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    const plan = join(h.root, id, "threads", "thread-1", "plan.md");
+    writeFileSync(plan, "# Thread plan\n\n## Open questions\n\n- keep me\n");
+    const removed = request<{ removed: true; updated_at: number }>(h, "remove-session", {
+        project_id: id,
+        session_id: "thread-1",
+    });
+    expect(removed).toEqual({ removed: true, updated_at: h.clock.now });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions).toEqual([]);
+    expect(request<{ project: null }>(h, "for-session", { session_id: "thread-1" })).toEqual({ project: null });
+    expect(readFileSync(plan, "utf8")).toContain("keep me");
+    expect(failure(() => request(h, "remove-session", { project_id: id, session_id: "thread-1" })).status)
+        .toBe(404);
+    addSession(h, id, "thread-1");
+    expect(readFileSync(plan, "utf8")).toContain("keep me");
+});
+
+test("@core projects: values overwrite in place and null removes a key", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "session-1", "coordinator");
+    const at = h.clock.now;
+    const first = request<{ values: Values; updated_at: number }>(h, "set-values", {
+        project_id: id,
+        set: {
+            mood: { value: "calm", by: "activmem" },
+            count: { value: 3, by: "activmem" },
+            ready: { value: true, by: "activmem" },
+            route: { value: ["north", "east"], by: "activmem" },
+            shape: { value: { kind: "circle" }, by: "activmem" },
+        },
+    });
+    expect(first.values).toEqual({
+        mood: { value: "calm", by: "activmem", at },
+        count: { value: 3, by: "activmem", at },
+        ready: { value: true, by: "activmem", at },
+        route: { value: ["north", "east"], by: "activmem", at },
+        shape: { value: { kind: "circle" }, by: "activmem", at },
+    });
+    expect(first.updated_at).toBe(at);
+    h.clock.now += 100;
+    const overwritten = request<{ values: Values; updated_at: number }>(h, "set-values", {
+        project_id: id,
+        set: { mood: { value: "stormy", by: "activmem" } },
+    });
+    expect(overwritten.values.mood).toEqual({ value: "stormy", by: "activmem", at: h.clock.now });
+    expect(overwritten.updated_at).toBe(h.clock.now);
+    h.clock.now += 100;
+    expect(request<{ updated_at: number }>(h, "set-values", {
+        project_id: id,
+        set: { mood: { value: "stormy", by: "activmem" } },
+    }).updated_at).toBe(overwritten.updated_at);
+    h.clock.now += 100;
+    const removed = request<{ values: Values; updated_at: number }>(h, "set-values", {
+        project_id: id,
+        set: { mood: { value: null, by: "activmem" } },
+    });
+    expect(removed.values.mood).toBeUndefined();
+    expect(removed.updated_at).toBe(h.clock.now);
+    expect(request<{ values: Values }>(h, "set-values", {
+        project_id: id,
+        session_id: "session-1",
+        set: { up_to: { value: "2 of 4", by: "activmem" } },
+    }).values).toEqual({ up_to: { value: "2 of 4", by: "activmem", at: h.clock.now } });
+    expect(request<ProjectRecord>(h, "get", { id }).values.mood).toBeUndefined();
+    expect(failure(() => request(h, "set-values", {
+        project_id: id,
+        session_id: "missing",
+        set: {},
+    })).status).toBe(404);
+    expect(failure(() => request(h, "set-values", {
+        project_id: id,
+        set: { Mood: { value: "x", by: "test" } },
+    })).status).toBe(400);
+});
+
+test("@core projects: value keys, sizes and the record cap refuse without a write", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "session-1");
+
+    const longKey = "a".repeat(64);
+    expect(setValues(h, id, { [longKey]: 1 }).values[longKey]).toBeDefined();
+    expect(failure(() => setValues(h, id, { ["b".repeat(65)]: 1 })).status).toBe(400);
+    expect(failure(() => setValues(h, id, { Bad_Key: 1 })).status).toBe(400);
+    expect(failure(() => request(h, "set-values", {
+        project_id: id,
+        set: { new_key: { value: 1, by: "" } },
+    })).status).toBe(400);
+    expect(failure(() => request(h, "set-values", {
+        project_id: id,
+        set: { new_key: { value: 1, by: "b".repeat(129) } },
+    })).status).toBe(400);
+
+    const exact = "a".repeat(16_382);
+    expect(Buffer.byteLength(JSON.stringify(exact), "utf8")).toBe(16_384);
+    expect(setValues(h, id, { exact }).values.exact).toBeDefined();
+    const before = request<ProjectRecord>(h, "get", { id });
+    const tooBig = "a".repeat(16_383);
+    expect(failure(() => setValues(h, id, { too_big: tooBig })).status).toBe(413);
+    const after = request<ProjectRecord>(h, "get", { id });
+    expect(after.values.too_big).toBeUndefined();
+    expect(after.updated_at).toBe(before.updated_at);
+
+    for (let index = 0; index < 62; index += 1) {
+        setValues(h, id, { [`key_${index}`]: index });
+    }
+    expect(Object.keys(request<ProjectRecord>(h, "get", { id }).values)).toHaveLength(64);
+    expect(failure(() => setValues(h, id, { extra: 1 })).status).toBe(409);
+    expect(setValues(h, id, { key_0: "still writable" }).values.key_0!.value).toBe("still writable");
+    setValues(h, id, { key_0: null });
+    expect(setValues(h, id, { replacement: 1 }).values.replacement).toBeDefined();
+
+    addSession(h, id, "session-2");
+    for (let index = 0; index < 64; index += 1) {
+        setValues(h, id, { [`bulk_${index}`]: exact }, "session-1");
+    }
+    let refusedAt = -1;
+    for (let index = 0; index < 64; index += 1) {
+        try {
+            setValues(h, id, { [`bulk_${index}`]: exact }, "session-2");
+        } catch (error) {
+            expect(error).toBeInstanceOf(ProjectRefusal);
+            expect((error as ProjectRefusal).status).toBe(413);
+            refusedAt = index;
+            break;
+        }
+    }
+    expect(refusedAt).toBeGreaterThan(0);
+    const record = request<ProjectRecord>(h, "get", { id });
+    expect(record.sessions[1]!.values[`bulk_${refusedAt}`]).toBeUndefined();
+});
+
+test("@core projects: for-session returns the folder and plan path by role", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    expect(request<SessionPlan>(h, "for-session", { session_id: "coordinator-1" })).toEqual({
+        project: {
+            id,
+            title: "Crow project",
+            role: "coordinator",
+            folder: join(h.root, id),
+            plan_path: join(h.root, id, "plan.md"),
+        },
+    });
+    expect(request<SessionPlan>(h, "for-session", { session_id: "thread-1" })).toEqual({
+        project: {
+            id,
+            title: "Crow project",
+            role: "thread",
+            folder: join(h.root, id),
+            plan_path: join(h.root, id, "threads", "thread-1", "plan.md"),
+        },
+    });
+    expect(failure(() => request(h, "for-session", { session_id: "../escape" })).status).toBe(400);
+    expect(failure(() => request(h, "get", { id: "proj_../../escape" })).status).toBe(400);
+});
+
+test("@core projects: a reopened store keeps records, sessions and plans", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    setValues(h, id, { mood: "calm" }, "thread-1");
+    writeFileSync(join(h.root, id, "plan.md"), "# Plan\n\n## Open questions\n\n- keep\n");
+    h.runtime.dispose();
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now + 1_000 });
+    const runtime = { ...h, runtime: reopened };
+    expect(request<ProjectRecord>(runtime, "get", { id }).title).toBe("Crow project");
+    expect(request<{ total: number }>(runtime, "list", {}).total).toBe(1);
+    expect(request<{ project: { id: string; role: string } | null }>(runtime, "for-session", {
+        session_id: "thread-1",
+    }).project?.id).toBe(id);
+    h.clock.now += 100;
+    request(runtime, "update", { id, title: "Renamed" });
+    expect(readFileSync(join(h.root, id, "plan.md"), "utf8")).toContain("- keep");
+    reopened.dispose();
+});
+
+test("@core projects: an unreadable record fails get and is skipped by list", () => {
+    const h = harness();
+    const broken = create(h, "Broken project");
+    addSession(h, broken, "thread-1");
+    const healthy = create(h, "Healthy project");
+    writeFileSync(join(h.root, broken, "project.json"), "{not json");
+    const error = failure(() => request(h, "get", { id: broken }));
+    expect(error.status).toBe(409);
+    expect(error.message).toContain(join(h.root, broken, "project.json"));
+    const listed = request<{ projects: ProjectSummary[]; total: number }>(h, "list", {});
+    expect(listed.projects.map((project) => project.id)).toEqual([healthy]);
+    expect(listed.total).toBe(1);
+    expect(request<{ project: null }>(h, "for-session", { session_id: "thread-1" })).toEqual({ project: null });
+});
+
+test("@core projects: unknown and malformed ids are refused before disk access", () => {
+    const h = harness();
+    expect(failure(() => request(h, "get", { id: "missing" })).status).toBe(400);
+    expect(failure(() => request(h, "get", { id: "proj_00000000000000000000000000" })).status).toBe(404);
+    expect(failure(() => request(h, "create", { title: "" })).status).toBe(400);
+    expect(failure(() => request(h, "create", { title: "x".repeat(201) })).status).toBe(400);
+    expect(failure(() => request(h, "create", { title: "ok", ask: "x".repeat(2_049) })).status).toBe(413);
+});

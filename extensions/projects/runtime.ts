@@ -1,0 +1,186 @@
+import type { JsonValue } from "../../src/sdk/json.ts";
+import type { VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
+import type { ProjectsRequestName } from "./request-names.ts";
+import { ProjectStore, type ProjectStoreOptions } from "./store.ts";
+import { ProjectRefusal } from "./store/refusal.ts";
+import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
+import { MAX_BY_BYTES, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
+import { isProjectId, isSessionId } from "./ids.ts";
+
+type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue;
+
+export interface ProjectsRuntime {
+    handle(name: ProjectsRequestName, payload: JsonValue | undefined, context?: VeraExtensionRequestContext): JsonValue;
+    dispose(): void;
+}
+
+export function openProjects(profile: string, options: ProjectStoreOptions = {}): ProjectsRuntime {
+    const store = new ProjectStore(profile, options);
+    const handlers = new Map<ProjectsRequestName, ProjectsHandler>();
+    const register = (name: ProjectsRequestName, handler: ProjectsHandler): void => {
+        handlers.set(name, handler);
+    };
+    register("list", (payload) => {
+        const input = inputOf(payload);
+        let query: string | undefined;
+        if (input.query !== undefined && input.query !== null) {
+            if (typeof input.query !== "string") throw new ProjectRefusal("invalid query", 400);
+            if (byteLength(input.query) > MAX_QUERY_BYTES) {
+                throw new ProjectRefusal(`query exceeds the ${MAX_QUERY_BYTES}-byte limit`, 400);
+            }
+            query = input.query;
+        }
+        let cursor: ProjectCursor | undefined;
+        if (input.cursor !== undefined && input.cursor !== null) {
+            const value = record(input.cursor);
+            if (!isTimestamp(value.updated_at) || !isProjectId(stringField(value, "id"))) {
+                throw new ProjectRefusal("invalid project cursor", 400);
+            }
+            cursor = { updated_at: value.updated_at as number, id: value.id as string };
+        }
+        let limit: number | undefined;
+        if (input.limit !== undefined && input.limit !== null) {
+            if (typeof input.limit !== "number" || !Number.isSafeInteger(input.limit) || input.limit < 1) {
+                throw new ProjectRefusal("invalid limit", 400);
+            }
+            limit = input.limit;
+        }
+        return store.list({ query, cursor, limit }) as unknown as JsonValue;
+    });
+    register("get", (payload) => {
+        const id = projectIdField(inputOf(payload), "id");
+        return store.get(id) as unknown as JsonValue;
+    });
+    register("create", (payload) => {
+        const input = inputOf(payload);
+        const title = stringField(input, "title");
+        const ask = input.ask === undefined || input.ask === null ? "" : stringField(input, "ask");
+        return store.create({ title, ask }) as unknown as JsonValue;
+    });
+    register("update", (payload) => {
+        const input = inputOf(payload);
+        const id = projectIdField(input, "id");
+        const title = input.title === undefined ? undefined : stringField(input, "title");
+        const ask = input.ask === undefined ? undefined : stringField(input, "ask");
+        if (title === undefined && ask === undefined) {
+            throw new ProjectRefusal("update needs a title or an ask", 400);
+        }
+        return store.update({ id, title, ask }) as unknown as JsonValue;
+    });
+    register("add-session", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        const sessionId = sessionIdField(input, "session_id");
+        const role = sessionRole(stringField(input, "role"));
+        return store.addSession({ projectId, sessionId, role }) as unknown as JsonValue;
+    });
+    register("remove-session", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        const sessionId = sessionIdField(input, "session_id");
+        return store.removeSession({ projectId, sessionId }) as unknown as JsonValue;
+    });
+    register("set-values", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        const sessionId = input.session_id === undefined || input.session_id === null
+            ? undefined
+            : sessionIdField(input, "session_id");
+        const set = setOf(input.set);
+        return store.setValues({ projectId, sessionId, set }) as unknown as JsonValue;
+    });
+    register("for-session", (payload) => {
+        const sessionId = sessionIdField(inputOf(payload), "session_id");
+        return store.forSession(sessionId) as unknown as JsonValue;
+    });
+    return {
+        handle(name, payload, context) {
+            try {
+                return handlers.get(name)!(payload);
+            } catch (error) {
+                if (!(error instanceof ProjectRefusal)) throw error;
+                const origin = context?.origin;
+                if (origin?.kind === "extension-page" && origin.extensionId === "vera.projects") {
+                    return { project_refusal: { status: error.status, message: error.message } } as unknown as JsonValue;
+                }
+                throw error;
+            }
+        },
+        dispose() {
+            store.dispose();
+        },
+    };
+}
+
+function setOf(value: unknown): Record<string, SetValueInput> {
+    const input = record(value);
+    const set: Record<string, SetValueInput> = {};
+    for (const [key, raw] of Object.entries(input)) {
+        if (!VALUE_KEY.test(key)) throw new ProjectRefusal(`invalid value key "${key}"`, 400);
+        const entry = record(raw);
+        if (!Object.prototype.hasOwnProperty.call(entry, "value") || !isJsonValue(entry.value)) {
+            throw new ProjectRefusal(`invalid value for "${key}"`, 400);
+        }
+        const by = stringField(entry, "by");
+        if (byteLength(by) < 1 || byteLength(by) > MAX_BY_BYTES) {
+            throw new ProjectRefusal(`set by must be 1 to ${MAX_BY_BYTES} bytes`, 400);
+        }
+        set[key] = { value: entry.value as JsonValue, by };
+    }
+    return set;
+}
+
+function isJsonValue(value: unknown): value is JsonValue {
+    if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (Array.isArray(value)) return value.every(isJsonValue);
+    if (typeof value === "object" && value !== null) {
+        return Object.values(value).every(isJsonValue);
+    }
+    return false;
+}
+
+function inputOf(payload: JsonValue | undefined): Record<string, unknown> {
+    if (payload === undefined || payload === null) return {};
+    return record(payload);
+}
+
+function record(value: unknown): Record<string, unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ProjectRefusal("invalid request", 400);
+    }
+    return value as Record<string, unknown>;
+}
+
+function stringField(input: Record<string, unknown>, field: string): string {
+    const value = input[field];
+    if (typeof value !== "string") throw new ProjectRefusal(`invalid ${field}`, 400);
+    return value;
+}
+
+function projectIdField(input: Record<string, unknown>, field: string): string {
+    const value = stringField(input, field);
+    if (!isProjectId(value)) throw new ProjectRefusal(`invalid ${field}`, 400);
+    return value;
+}
+
+function sessionIdField(input: Record<string, unknown>, field: string): string {
+    const value = stringField(input, field);
+    if (!isSessionId(value)) throw new ProjectRefusal(`invalid ${field}`, 400);
+    return value;
+}
+
+function sessionRole(value: string): SessionRole {
+    if (value !== "coordinator" && value !== "thread") {
+        throw new ProjectRefusal("invalid role", 400);
+    }
+    return value;
+}
+
+function byteLength(value: string): number {
+    return Buffer.byteLength(value, "utf8");
+}
+
+function isTimestamp(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
