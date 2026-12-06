@@ -43,7 +43,9 @@ async function throughHost(socketPath: string, name: string, payload: Record<str
         if (!bounded(value, MAX_REPLY_BYTES)) return { ok: false, reason: TOO_LARGE };
         return { ok: true, value };
     } catch (error) {
-        return { ok: false, reason: error instanceof Error && error.message !== "" ? error.message : NO_ANSWER };
+        const reason = error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
+        console.warn(`Project ${name} failed: ${reason}`);
+        return { ok: false, reason };
     }
 }
 
