@@ -6,6 +6,7 @@ import {
     renameSync,
     rmSync,
     statSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -60,6 +61,11 @@ interface BrokenProject {
     readonly size?: number;
 }
 
+interface RootStamp {
+    readonly mtimeMs: number | null;
+    readonly size: number | null;
+}
+
 export interface ProjectStoreOptions {
     readonly now?: () => number;
 }
@@ -99,6 +105,7 @@ export class ProjectStore {
     private readonly projects = new Map<string, CachedProject>();
     private readonly broken = new Map<string, BrokenProject>();
     private readonly owners = new Map<string, string>();
+    private indexStamp: RootStamp | undefined;
     private scanned = false;
 
     constructor(profile: string, options: ProjectStoreOptions = {}) {
@@ -309,6 +316,7 @@ export class ProjectStore {
 
     forSession(sessionId: string): SessionPlan {
         requireSessionId(sessionId);
+        const cold = !this.scanned;
         this.refreshIfCold();
         const cachedId = this.owners.get(sessionId);
         if (cachedId !== undefined) {
@@ -317,7 +325,10 @@ export class ProjectStore {
                 return this.sessionPlan(cachedId, cached, sessionId);
             }
         }
-        this.refresh();
+        if (cachedId === undefined
+            && this.indexStamp !== undefined
+            && this.rootCurrent(this.indexStamp)) return { project: null };
+        if (!cold) this.refresh();
         const projectId = this.owners.get(sessionId);
         if (projectId === undefined) return { project: null };
         const project = this.projects.get(projectId);
@@ -331,6 +342,24 @@ export class ProjectStore {
             return stat.mtimeMs === project.mtimeMs && stat.size === project.size;
         } catch {
             return false;
+        }
+    }
+
+    private rootStamp(): RootStamp {
+        try {
+            const stat = statSync(this.root);
+            return { mtimeMs: stat.mtimeMs, size: stat.size };
+        } catch {
+            return { mtimeMs: null, size: null };
+        }
+    }
+
+    private rootCurrent(stamp: RootStamp): boolean {
+        try {
+            const stat = statSync(this.root);
+            return stat.mtimeMs === stamp.mtimeMs && stat.size === stamp.size;
+        } catch {
+            return stamp.mtimeMs === null;
         }
     }
 
@@ -355,6 +384,7 @@ export class ProjectStore {
         this.projects.clear();
         this.broken.clear();
         this.owners.clear();
+        this.indexStamp = undefined;
         this.scanned = false;
     }
 
@@ -401,6 +431,7 @@ export class ProjectStore {
             if (!seen.has(id)) this.broken.delete(id);
         }
         this.scanned = true;
+        this.indexStamp = this.rootStamp();
     }
 
     private readRecord(id: string): ProjectRecord {
@@ -442,6 +473,9 @@ export class ProjectStore {
         }
         const path = this.recordPath(record.id);
         atomicWrite(path, text);
+        // The root stamp is the validity signal for sessions cached as non-members.
+        const now = new Date();
+        utimesSync(this.root, now, now);
         this.remember(record, path);
     }
 
@@ -456,6 +490,7 @@ export class ProjectStore {
     }
 
     private setEntry(record: ProjectRecord, mtimeMs: number, size: number): void {
+        this.indexStamp = undefined;
         const previous = this.projects.get(record.id);
         if (previous !== undefined) {
             for (const session of previous.sessions) {
@@ -481,6 +516,7 @@ export class ProjectStore {
     }
 
     private dropEntry(id: string): void {
+        this.indexStamp = undefined;
         const entry = this.projects.get(id);
         if (entry !== undefined) {
             for (const session of entry.sessions) {

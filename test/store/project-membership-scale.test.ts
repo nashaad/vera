@@ -27,14 +27,27 @@ test("@scale membership lookup at the 1,000 project cap", async () => {
         }
         const warmMs = performance.now() - warmStarted;
 
+        const absentStarted = performance.now();
+        for (let index = 0; index < 100; index += 1) {
+            expect(warm.forSession(`absent-${index}`).project).toBeNull();
+        }
+        const absentMs = performance.now() - absentStarted;
+        const projectId = warm.forSession("session-0").project?.id;
+        expect(projectId).toBeDefined();
+        warm.addSession({ projectId: projectId!, sessionId: "absent-0", role: "coordinator" });
+        expect(warm.forSession("absent-0").project?.id).toBe(projectId);
+
         console.log(JSON.stringify({
             projects: 1_000,
             coldForSessionMs: Math.round(coldMs * 100) / 100,
             warmForSession1000Ms: Math.round(warmMs * 100) / 100,
             warmForSessionEachMs: Math.round((warmMs / 1_000) * 1000) / 1000,
+            nonMemberLookups100Ms: Math.round(absentMs * 100) / 100,
+            nonMemberLookupEachMs: Math.round((absentMs / 100) * 1000) / 1000,
         }));
         expect(coldMs).toBeLessThan(250);
         expect(warmMs).toBeLessThan(250);
+        expect(absentMs).toBeLessThan(100);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
