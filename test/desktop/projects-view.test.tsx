@@ -416,6 +416,20 @@ test("collapsing Projects through the view drops appended pages", async () => {
     expect(view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length).toBe(50);
 });
 
+test("collapsing the Projects group removes every project row", async () => {
+    const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
+    const bridge: Bridge = async () => page(firstPage, 50, null);
+    const view = keep(await mount(bridge));
+    await waitFor(() => view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length === 50);
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Collapse Projects"]') as HTMLElement).click();
+    });
+    await flush();
+    expect(view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length).toBe(0);
+    expect(view.window.document.querySelector('[data-project="project-50"]')).toBeNull();
+    expect(view.window.document.querySelector('[aria-label="Expand Projects"]')).not.toBeNull();
+});
+
 test("project names are read on expand and Show more, never on a timer", async () => {
     const project = summary(1, [
         { id: "coordinator-1", role: "coordinator" },
