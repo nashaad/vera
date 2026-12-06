@@ -202,6 +202,9 @@ test("host wire validates withdrawn prompts", () => {
     const forwarded = { content: "the tide turns at noon", from: "project_chat" as const };
     const withForwarded = { ...withdrawn, forwarded };
     expect(parseAgentUpdate(withForwarded)).toEqual(withForwarded);
+    const withSource = { ...withForwarded, sourceAgentId: "coordinator-1" };
+    expect(parseAgentUpdate(withSource)).toEqual(withSource);
+    expect(parseAgentUpdate({ ...withForwarded, sourceAgentId: "" })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, forwarded: { content: "words" } })).toBeUndefined();
     expect(parseAgentUpdate({
         ...withdrawn,

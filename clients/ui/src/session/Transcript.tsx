@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
+import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../../../src/model/forwarded-source.ts";
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
 import { relativeTime } from "../protocol/sessions.ts";
@@ -163,8 +164,8 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     );
 });
 
-function forwardedLabel(from: "project_chat" | undefined): ReactNode {
-    return from === "project_chat"
+function forwardedLabel(from: string | undefined): ReactNode {
+    return from === PROJECT_CHAT_FORWARDED_SOURCE
         ? <div className="user-forwarded">Forwarded from project chat</div>
         : null;
 }

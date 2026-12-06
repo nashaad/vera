@@ -178,7 +178,7 @@ export interface UserPromptMessage {
     readonly type: "user_prompt";
     readonly content: string;
     readonly attachments?: readonly SentImage[];
-    readonly forwarded_from?: "project_chat";
+    readonly forwarded_from?: string;
 }
 
 export interface AssistantDeltaMessage {
@@ -312,7 +312,7 @@ export interface PromptWithdrawnMessage {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
 }
 
@@ -623,8 +623,8 @@ function parseLive(type: string, value: Fields): LiveMessage | undefined {
                 type: "user_prompt",
                 content,
                 ...(attachments === undefined ? {} : { attachments }),
-                ...(value.forwarded_from === "project_chat"
-                    ? { forwarded_from: "project_chat" as const }
+                ...(isForwardedSource(value.forwarded_from)
+                    ? { forwarded_from: value.forwarded_from }
                     : {}),
             };
         }
@@ -715,8 +715,8 @@ function parseEntry(raw: unknown): WireEntry {
                 ...base,
                 text: body,
                 ...(attachments === undefined ? {} : { attachments }),
-                ...(raw.forwarded_from === "project_chat"
-                    ? { forwardedFrom: "project_chat" as const }
+                ...(isForwardedSource(raw.forwarded_from)
+                    ? { forwardedFrom: raw.forwarded_from }
                     : {}),
             };
         }
@@ -822,9 +822,13 @@ function stringArrayOf(value: unknown): string[] | undefined {
     return [...value];
 }
 
-function forwardedOf(value: unknown): { forwarded?: { content: string; from: "project_chat" } } {
-    if (!isRecord(value) || typeof value.content !== "string" || value.from !== "project_chat") return {};
-    return { forwarded: { content: value.content, from: "project_chat" } };
+function isForwardedSource(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
+}
+
+function forwardedOf(value: unknown): { forwarded?: { content: string; from: string } } {
+    if (!isRecord(value) || typeof value.content !== "string" || !isForwardedSource(value.from)) return {};
+    return { forwarded: { content: value.content, from: value.from } };
 }
 
 function entriesOf(value: unknown): WireEntry[] | undefined {

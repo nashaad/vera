@@ -157,7 +157,8 @@ function parseKnownAgentUpdate(
                         return prompt !== undefined
                             && typeof prompt.content === "string"
                             && isAttachmentIdList(prompt.attachmentIds)
-                            && isForwardedPrompt(prompt.forwarded);
+                            && isForwardedPrompt(prompt.forwarded)
+                            && isOptionalNonEmptyString(prompt.sourceAgentId);
                     })))
             && (update.status === undefined || isAgentStatus(update.status))
             && (update.page === undefined || isHistoryPageInfo(update.page))
@@ -183,6 +184,7 @@ function parseKnownAgentUpdate(
                 && typeof update.content === "string"
                 && isAttachmentIdList(update.attachmentIds)
                 && isForwardedPrompt(update.forwarded)
+                && isOptionalNonEmptyString(update.sourceAgentId)
             ? value as AgentUpdate
             : undefined;
     }
@@ -233,8 +235,7 @@ function parseKnownAgentUpdate(
     if (update.type === "user_prompt") {
         return typeof update.content === "string"
                 && isOptionalAttachments(update.attachments)
-                && (update.forwarded_from === undefined
-                    || update.forwarded_from === "project_chat")
+                && isOptionalNonEmptyString(update.forwarded_from)
             ? value as AgentUpdate
             : undefined;
     }
@@ -594,7 +595,8 @@ function isForwardedPrompt(value: unknown): boolean {
     const forwarded = asRecord(value);
     return forwarded !== undefined
         && typeof forwarded.content === "string"
-        && forwarded.from === "project_chat";
+        && typeof forwarded.from === "string"
+        && forwarded.from.length > 0;
 }
 
 function isPromptQueueState(value: unknown): boolean {
@@ -608,7 +610,8 @@ function isPromptQueueState(value: unknown): boolean {
                 && typeof prompt.content === "string"
                 && (prompt.state === "held" || prompt.state === "released")
                 && isAttachmentIdList(prompt.attachmentIds)
-                && isForwardedPrompt(prompt.forwarded);
+                && isForwardedPrompt(prompt.forwarded)
+                && isOptionalNonEmptyString(prompt.sourceAgentId);
         });
 }
 
@@ -1120,8 +1123,7 @@ function isTranscriptEntry(value: unknown): value is TranscriptEntry {
     if (entry?.kind === "user") {
         return typeof entry.text === "string"
             && isOptionalAttachments(entry.attachments)
-            && (entry.forwarded_from === undefined
-                || entry.forwarded_from === "project_chat");
+            && isOptionalNonEmptyString(entry.forwarded_from);
     }
     if (entry?.kind === "assistant" || entry?.kind === "reasoning") {
         return typeof entry.text === "string";
@@ -1331,6 +1333,11 @@ function isUserAuthorization(value: unknown): boolean {
         || value === "low"
         || value === "medium"
         || value === "high";
+}
+
+function isOptionalNonEmptyString(value: unknown): boolean {
+    return value === undefined
+        || (typeof value === "string" && value.length > 0);
 }
 
 function isModelReasoningEffort(value: unknown): boolean {

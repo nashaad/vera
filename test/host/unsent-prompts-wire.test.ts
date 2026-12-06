@@ -27,6 +27,18 @@ test("history carries a forwarded label on an unsent prompt", () => {
     expect(parseAgentUpdate({
         ...history,
         unsentPrompts: [{ content: "", forwarded: { content: "words", from: "elsewhere" } }],
+    })).toBeDefined();
+    expect(parseAgentUpdate({
+        ...history,
+        unsentPrompts: [{ content: "", forwarded: { content: "words", from: "" } }],
+    })).toBeUndefined();
+    expect(parseAgentUpdate({
+        ...history,
+        unsentPrompts: [{ content: "words", sourceAgentId: "coordinator-1" }],
+    })).toBeDefined();
+    expect(parseAgentUpdate({
+        ...history,
+        unsentPrompts: [{ content: "words", sourceAgentId: "" }],
     })).toBeUndefined();
 });
 

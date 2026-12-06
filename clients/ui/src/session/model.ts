@@ -83,7 +83,7 @@ export interface UserBlock {
     readonly entryId?: string;
     readonly text: string;
     readonly attachments?: readonly SentImage[];
-    readonly forwardedFrom?: "project_chat";
+    readonly forwardedFrom?: string;
     readonly at?: number;
 }
 
@@ -169,7 +169,7 @@ export interface QueuedPrompt {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
@@ -181,7 +181,7 @@ export interface WithdrawnPrompt {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
 }
 
