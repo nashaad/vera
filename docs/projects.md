@@ -89,9 +89,11 @@ session_count, coordinator_count }`, without the ask or the values.
 `update` changes only the fields you send and rejects a call that sends
 neither. It changes `updated_at` only when a value changed.
 
-`add-session` records membership; the session itself may not exist yet. A
-session belongs to at most one project. Adding one that belongs to another
-project is refused, and the error names the owning project.
+`add-session` records membership; the session itself may not exist yet. The
+store keeps a session in one project for every write it makes. A hand-edited
+or unreadable record can break that, and the store does not repair it. While a
+record is unreadable, its sessions are not reserved. Adding one that belongs
+to another project is refused, and the error names the owning project.
 
 `set-values` writes one owner per call: the project when `session_id` is
 omitted, or one session when it is present. `set` is
@@ -107,7 +109,7 @@ the project's `plan.md`. A thread's is its own
 
 | Limit | Value | At the limit |
 |---|---|---|
-| projects | 1,000 | `create` refuses 409 and writes nothing |
+| projects | 1,000 | `create` refuses 409 and writes nothing; unreadable records count toward the cap |
 | sessions per project | 100 | `add-session` refuses 409 and creates no folder |
 | value keys per owner | 64 | a new key refuses 409; overwrite and remove still work |
 | one value | 16 KiB of serialized UTF-8 | 413 and nothing is written |
@@ -120,7 +122,8 @@ the project's `plan.md`. A thread's is its own
 | query | 200 bytes | 400 |
 
 Every limit is checked before the write, so a refused request changes nothing:
-no partial values, no session and no folder.
+no partial values, no session and no folder. A direct socket call receives the
+refusal message, not the status code.
 
 A missing or unknown project or session is 404. A malformed `project.json`
 makes `get` fail with 409 and names the file; `list` skips that record.
