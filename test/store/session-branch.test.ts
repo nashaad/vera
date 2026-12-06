@@ -200,6 +200,60 @@ test("@core project context page groups completed turns and skips delivery promp
     }
 });
 
+test("@core project context page keeps a mid-turn delivery inside its turn", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("u1", "tool-a", "tool-result", "delivery-message", "a2"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const internalUser = (text: string) => ({
+        role: "user" as const,
+        internal: true as const,
+        content: [{ type: "text" as const, text }],
+    });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("PERSON ASK"));
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "tool_call", id: "call-1", name: "read", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    await store.appendMessage({
+        role: "tool_result",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: "tool output" }],
+        isError: false,
+    });
+    expect(await store.recordDelivery({
+        id: "delivery-1",
+        sourceAgentId: "child",
+        kind: "completion",
+        content: "completion notice",
+    })).toBe(true);
+    await store.appendDeliveryMessage("delivery-1", internalUser("completion notice"));
+    await store.appendMessage(answer("FINAL REPLY"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "PERSON ASK", reply: "FINAL REPLY" }]);
+    }
+});
+
 test("project context page ends a page at a completed turn and seeds first sight at the head", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));

@@ -193,7 +193,7 @@ function unchangedPage(cursor: string | null, afterTimestamp: string | undefined
 }
 
 function isProjectContextTurnStart(entry: SessionMessageEntry): boolean {
-    return entry.deliveryId !== undefined || startsSessionTurn(entry.message);
+    return entry.turnStartRecord === true || startsSessionTurn(entry.message);
 }
 
 export async function createSessionBranch(

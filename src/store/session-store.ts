@@ -131,6 +131,8 @@ export interface SessionMessageEntry {
     readonly id: string;
     readonly parentId: string | null;
     readonly timestamp: string;
+    /** Set by the branch walker when the stored record was a turn_start. */
+    readonly turnStartRecord?: true;
     readonly deliveryId?: string;
     readonly queuedPromptId?: string;
     readonly unsentPrompts?: readonly UnsentPrompt[];
@@ -1249,12 +1251,15 @@ export class SessionStore {
             for (let record = start; record < recordCount; record += 1) {
                 if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
                 const entry = await this.readMessageRecord(record, file);
+                const walked: SessionMessageEntry = this.recordIndex.kind(record) === "turn_start"
+                    ? { ...entry, turnStartRecord: true }
+                    : entry;
                 if (!started) {
-                    if (!startsTurnEntry(entry)) continue;
-                    if (entry.timestamp <= after.timestamp!) continue;
+                    if (!startsProjectTurnEntry(walked)) continue;
+                    if (walked.timestamp <= after.timestamp!) continue;
                     started = true;
                 }
-                yield entry;
+                yield walked;
             }
         } finally {
             if (source === undefined) await file.close();
@@ -3517,6 +3522,10 @@ export function startsSessionTurn(message: ModelMessage): boolean {
 
 function startsTurnEntry(entry: SessionMessageEntry): boolean {
     return startsSessionTurn(entry.message) || entry.deliveryId !== undefined;
+}
+
+function startsProjectTurnEntry(entry: SessionMessageEntry): boolean {
+    return entry.turnStartRecord === true || startsSessionTurn(entry.message);
 }
 
 export function sessionTurnTextPart(message: ModelMessage): { readonly role: "user" | "assistant"; readonly text: string } | undefined {
