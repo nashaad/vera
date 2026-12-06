@@ -74,6 +74,32 @@ test("@core project list parsing keeps the cursor and total when a row is droppe
     expect(page?.next_cursor).toEqual(cursor);
 });
 
+test("@core project list parsing accepts host ids and long titles", () => {
+    const row: ProjectSummary = {
+        id: "project-1",
+        title: "Crow chart",
+        created_at: 1,
+        updated_at: 2,
+        session_count: 1,
+        coordinator_count: 0,
+    };
+    const maxTitle = "t".repeat(200);
+    expect(parseProjectList({ projects: [{ ...row, title: maxTitle }], total: 1, next_cursor: null })?.projects[0]?.title)
+        .toBe(maxTitle);
+    const overTitle = "t".repeat(201);
+    expect(parseProjectList({ projects: [{ ...row, title: overTitle }], total: 1, next_cursor: null })?.projects[0]?.title)
+        .toBe(overTitle);
+    const longTitle = "t".repeat(501);
+    expect(parseProjectList({ projects: [{ ...row, title: longTitle }], total: 1, next_cursor: null })?.projects[0]?.title)
+        .toBe(longTitle);
+    const longest = "s".repeat(128);
+    expect(parseProjectList({ projects: [{ ...row, sessions: [{ id: longest, role: "thread" }] }], total: 1, next_cursor: null })
+        ?.projects[0]?.sessions?.[0]?.id).toBe(longest);
+    const dropped = parseProjectList({ projects: [{ ...row, sessions: [{ id: "s".repeat(129), role: "thread" }] }], total: 2, next_cursor: null });
+    expect(dropped?.projects).toEqual([]);
+    expect(dropped?.total).toBe(2);
+});
+
 test("@core project record parsing bounds sessions and values", () => {
     const record = {
         schema_version: 1,
@@ -100,5 +126,20 @@ test("@core project record parsing bounds sessions and values", () => {
     expect(badAdded?.sessions[0]).not.toHaveProperty("added_at");
     expect(parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], role: "boss" }] })).toBeUndefined();
     expect(parseProjectRecord({ ...record, values: { "bad key": { value: 1, by: "x", at: 1 } } })).toBeUndefined();
-    expect(parseProjectRecord({ ...record, ask: "x".repeat(17 * 1024) })).toBeUndefined();
+    const maxAsk = "x".repeat(2048);
+    expect(parseProjectRecord({ ...record, ask: maxAsk })?.ask).toBe(maxAsk);
+    const overAsk = "x".repeat(2049);
+    expect(parseProjectRecord({ ...record, ask: overAsk })?.ask).toBe(overAsk);
+    const longAsk = "x".repeat(17 * 1024);
+    expect(parseProjectRecord({ ...record, ask: longAsk })?.ask).toBe(longAsk);
+    const maxBy = "b".repeat(128);
+    expect(parseProjectRecord({ ...record, values: { note: { value: "x", by: maxBy, at: 1 } } })?.values.note?.by).toBe(maxBy);
+    const overBy = "b".repeat(129);
+    expect(parseProjectRecord({ ...record, values: { note: { value: "x", by: overBy, at: 1 } } })?.values.note?.by).toBe(overBy);
+    const longBy = "b".repeat(201);
+    expect(parseProjectRecord({ ...record, values: { note: { value: "x", by: longBy, at: 1 } } })?.values.note?.by).toBe(longBy);
+    const hundred = Array.from({ length: 100 }, (_, index) => ({ id: `s-${index}`, role: "thread" as const, values: {} }));
+    expect(parseProjectRecord({ ...record, sessions: hundred })?.sessions).toHaveLength(100);
+    expect(parseProjectRecord({ ...record, sessions: [...hundred, { id: "s-100", role: "thread" as const, values: {} }] }))
+        .toBeUndefined();
 });

@@ -71,10 +71,7 @@ export type ProjectsResult<T> =
     | { readonly ok: true; readonly value: T }
     | { readonly ok: false; readonly reason: string };
 
-const MAX_ID = 64;
-const MAX_TITLE = 500;
-const MAX_ASK = 16 * 1024;
-const MAX_BY = 200;
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const VALUE_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 function plain(value: unknown): value is Record<string, unknown> {
@@ -87,7 +84,7 @@ function count(value: unknown): value is number {
 }
 
 function id(value: unknown): value is string {
-    return typeof value === "string" && value.length > 0 && value.length <= MAX_ID;
+    return typeof value === "string" && ID.test(value);
 }
 
 function role(value: unknown): value is ProjectRole {
@@ -102,7 +99,7 @@ function values(value: unknown): Readonly<Record<string, StoredProjectValue>> | 
     for (const [key, entry] of entries) {
         if (!VALUE_KEY.test(key)) return undefined;
         if (!plain(entry) || !Object.hasOwn(entry, "value")) return undefined;
-        if (typeof entry.by !== "string" || entry.by.length > MAX_BY) return undefined;
+        if (typeof entry.by !== "string") return undefined;
         if (typeof entry.at !== "number" || !Number.isFinite(entry.at)) return undefined;
         result[key] = { value: entry.value, by: entry.by, at: entry.at };
     }
@@ -127,7 +124,7 @@ function session(value: unknown): ProjectSession | undefined {
 }
 
 function summary(value: unknown): ProjectSummary | undefined {
-    if (!plain(value) || !id(value.id) || typeof value.title !== "string" || value.title.length > MAX_TITLE) {
+    if (!plain(value) || !id(value.id) || typeof value.title !== "string") {
         return undefined;
     }
     if (!count(value.created_at) || !count(value.updated_at) || !count(value.session_count) || !count(value.coordinator_count)) {
@@ -169,8 +166,8 @@ export function parseProjectList(value: unknown): ProjectListPage | undefined {
 
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
     if (!plain(value) || value.schema_version !== 1 || !id(value.id)) return undefined;
-    if (typeof value.title !== "string" || value.title.length > MAX_TITLE) return undefined;
-    if (typeof value.ask !== "string" || value.ask.length > MAX_ASK) return undefined;
+    if (typeof value.title !== "string") return undefined;
+    if (typeof value.ask !== "string") return undefined;
     if (!count(value.created_at) || !count(value.updated_at)) return undefined;
     if (!Array.isArray(value.sessions) || value.sessions.length > MAX_PROJECT_SESSIONS) return undefined;
     const sessions = value.sessions.map(session);
