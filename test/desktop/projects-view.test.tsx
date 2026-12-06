@@ -329,6 +329,27 @@ test("focus and a new session id reload the loaded pages, and a second focus ins
     expect(lists).toBe(3);
 });
 
+test("focus returning from an Artifacts frame inside 30 s does not reload projects", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const view = keep(await mount(bridge));
+    await waitFor(() => lists === 1);
+    await act(async () => { view.window.dispatchEvent(new view.window.Event("focus")); });
+    await flush(1_100);
+    expect(lists).toBe(2);
+
+    // A click into a frame and back fires blur then focus on the app window.
+    await act(async () => {
+        view.window.dispatchEvent(new view.window.Event("blur"));
+        view.window.dispatchEvent(new view.window.Event("focus"));
+    });
+    await flush(1_100);
+    expect(lists).toBe(2);
+});
+
 test("a new session waits one second before reloading projects", async () => {
     let lists = 0;
     const bridge: Bridge = async () => {
