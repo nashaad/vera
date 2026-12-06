@@ -4788,7 +4788,8 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && !(value.content.length === 0
             && value.forwarded !== undefined
             && Array.isArray(value.attachmentIds)
-            && value.attachmentIds.length > 0);
+            && value.attachmentIds.length > 0)
+        && !(value.content.length === 0 && value.sourceAgentId !== undefined);
 }
 
 function isPersonPrompt(message: ModelMessage): boolean {

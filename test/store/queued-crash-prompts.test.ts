@@ -177,6 +177,22 @@ test("a forwarded-only queued prompt cannot carry attachments", async () => {
     }
 });
 
+test("a forwarded-only queued prompt cannot carry a source agent marker", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-marker-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await expect(store.appendQueuedPrompt("bad", {
+            content: "",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+            sourceAgentId: "coordinator-1",
+        })).rejects.toThrow("Cannot append an invalid queued prompt");
+        expect(store.queuedPrompts()).toEqual([]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("queued prompts join atomically, can be removed, and survive a crash in order", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-store-"));
     const path = join(root, "crow.jsonl");

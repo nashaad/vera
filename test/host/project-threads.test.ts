@@ -373,6 +373,36 @@ test("@core message_thread resumes a stored thread and clears its closed value",
     expect(h.sessions.find((session) => session.id === threadId)?.values.closed).toBeUndefined();
 });
 
+test("@core message_thread sends forwarded words without a marker when there is no message", async () => {
+    const h = harness();
+    const coordinator = await addCoordinator(h);
+    await coordinator.appendMessage(user("Please fix the crow."));
+    const threadId = "thread-1";
+    const threadStore = await SessionStore.create(join(h.root, "thread-1.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        forwarded: "Please fix the crow.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    expect(h.sent.get(threadId)).toEqual([{
+        content: "",
+        forwarded: { content: "Please fix the crow.", from: "project_chat" },
+    }]);
+});
+
 test("@core start_thread clears a thread row when the add-session response is lost", async () => {
     const h = harness();
     await addCoordinator(h);
