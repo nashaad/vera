@@ -2997,6 +2997,50 @@ test("@core recent reads stop at their bounds and forwarded words are not person
     expect(await store.readActiveMessageEntry("missing-message")).toBeUndefined();
 });
 
+test("@core malformed source agent markers are rejected on append and replay", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "marker.jsonl"), {
+        sessionId: "marker",
+        cwd: directory,
+    });
+    const malformed = ["", 7] as const;
+    for (const marker of malformed) {
+        await expect(store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Carry on." }],
+            sourceAgentId: marker,
+        } as unknown as ModelMessage)).rejects.toThrow("Cannot append an invalid model message");
+        await expect(store.appendQueuedPrompt(`bad-${String(marker)}`, {
+            content: "Carry on.",
+            sourceAgentId: marker,
+        } as never)).rejects.toThrow("Cannot append an invalid queued prompt");
+    }
+    expect(store.queuedPrompts()).toEqual([]);
+
+    for (const marker of malformed) {
+        const messagePath = sessionFile([
+            message("message-1", null, {
+                role: "user",
+                content: [{ type: "text", text: "Carry on." }],
+                sourceAgentId: marker,
+            } as unknown as ModelMessage),
+        ]);
+        await expect(SessionStore.open(messagePath)).rejects.toThrow(
+            "line 2 is not a valid message entry",
+        );
+        const queuePath = sessionFile([{
+            type: "queued_prompt",
+            id: "queued-1",
+            timestamp: TIMESTAMP,
+            content: "Carry on.",
+            sourceAgentId: marker,
+        }]);
+        await expect(SessionStore.open(queuePath)).rejects.toThrow(
+            "line 2 is not a valid queued prompt",
+        );
+    }
+});
+
 function userMessage(text: string): ModelMessage {
     return { role: "user", content: [{ type: "text", text }] };
 }

@@ -438,3 +438,50 @@ test("an unanswered cut prompt retains its image attachment", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("a commit must match the queued prompt's source agent marker", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-marker-match-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendQueuedPrompt("plain", {
+            content: "Carry on.",
+            sourceAgentId: "coordinator-1",
+        });
+        const plain = (sourceAgentId?: string) => ({
+            role: "user" as const,
+            content: [{ type: "text" as const, text: "Carry on." }],
+            ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+        });
+        await expect(store.appendMessage(plain(), {
+            turnStart: true,
+            queuedPromptId: "plain",
+        })).rejects.toThrow("The message does not match its queued prompt");
+        await expect(store.appendMessage(plain("coordinator-2"), {
+            turnStart: true,
+            queuedPromptId: "plain",
+        })).rejects.toThrow("The message does not match its queued prompt");
+        await store.appendMessage(plain("coordinator-1"), {
+            turnStart: true,
+            queuedPromptId: "plain",
+        });
+
+        await store.appendQueuedPrompt("forwarded", {
+            content: "",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        });
+        const forwarded = (sourceAgentId?: string) => ({
+            role: "user" as const,
+            content: [{ type: "text" as const, text: "Please fix the crow." }],
+            forwardedFrom: "project_chat",
+            ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+        });
+        await expect(store.appendMessage(forwarded("coordinator-1"), {
+            queuedPromptId: "forwarded",
+        })).rejects.toThrow("The message does not match its queued prompt");
+        await store.appendMessage(forwarded(), { queuedPromptId: "forwarded" });
+        expect(store.queuedPrompts()).toEqual([]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
