@@ -54,7 +54,6 @@ record. Removing a session keeps its thread folder and plan.
     "ask": "Find where the shiny buttons went.",
     "created_at": 1765000000000,
     "updated_at": 1765000000000,
-    "description_version": 0,
     "sessions": [
         { "id": "<session id>", "role": "coordinator", "values": {}, "added_at": 1765000000000 }
     ],
@@ -70,9 +69,10 @@ its title changes. Times are epoch milliseconds. `sessions` is a list. A role is
 sessions or zero coordinators. A session also stores `added_at`, the store
 clock when it joined; records written before that field may omit it.
 
-`description_version` is a non-negative integer. It is 0 on a new project and
-rises by one on every change made through `set-description`. A record written
-before the field existed reads as 0.
+`description_version` is not stored. The description's version is the hash of
+its current text, computed on demand, so a hand edit changes it. A record
+written by an earlier build may still contain a `description_version` field;
+the store ignores it.
 
 Values sit on the project and on each session. A value is
 `{ value, by, at }`: the value is any JSON value except `null`, `by` is the
@@ -86,25 +86,44 @@ place and setting it to `null` removes it. No history is kept.
 store reads it on demand and never caches it, so a hand edit is visible to the
 next `get-description`.
 
-Reading a project whose `description.md` is missing returns the template text
-with the stored `description_version`. A read never writes the file.
+The description's `version` is the SHA-256 of its UTF-8 bytes, as 64 lowercase
+hex characters. A missing file reads as the template, so its version is the
+template's hash. The version is not stored in `project.json`: a hand edit
+changes the hash, while a counter would keep reporting the old version.
 
-`set-description` replaces the whole text. Its `base_version` must equal the
-record's `description_version`. A stale value is refused with status 409, code
-`stale_description_version`, and the message
-`stale description version: current description_version is <N>; read the description again and retry`.
-The text must be a string of at most 65,536 bytes; a longer text is refused
+Reading a project whose `description.md` is missing returns the template text
+with the template's hash. A read never writes the file.
+
+`set-description` replaces the whole text. `base_version` is a 64-character
+lowercase hex string. It must equal the hash of the current file, or the
+template's hash when the file is missing. A stale value is refused with status
+409, code `stale_description_version`, and the message
+`stale description version: current description version is <hash>; read the description again and retry`.
+A `base_version` that is not a 64-character lowercase hex string is refused
 with 400. Text that equals the current text writes nothing and returns the
 current version and `updated_at`.
+
+A hand edit that is later reverted restores the earlier hash, so a caller
+holding that hash can write again.
+
+When `description.md` is larger than 65,536 bytes, a hand edit made it so.
+`get-description` refuses with 409 and
+`project description is larger than 65536 bytes` without reading the file.
+`set-description` checks the size before hashing the current file. To replace
+such a file, send `base_version: "oversized"`; the string is refused with 400
+when the file is within the cap, and any other `base_version` is refused with
+409 while the file is oversized. The replacement text must still be at most
+65,536 bytes.
 
 A change writes `description.md` first and `project.json` second, and moves
 `updated_at` so the project sorts to the top of `list`. If the text write
 fails, the old text and the old version stay in place. If the record write
 fails after the text is written, the store restores the old text, so a retry
-with the old `base_version` works.
+with the old `base_version` works. An oversized file is held by a hard link
+during the replacement and put back on failure.
 
 `list` and `get` never read `description.md`. A list row does not carry the
-version. `get` returns `description_version` and never the text.
+version, and `get` has no description field.
 
 ## Requests
 
@@ -153,9 +172,9 @@ the project's `plan.md`. A thread's is its own
 `for-project` is the project half: `{ project_id }` returns the project's id,
 title, folder and `plan_path`, or `{ project: null }`.
 
-`get-description` returns the description text, its `description_version` as
-`version`, and the project's `updated_at`. `set-description` returns the new
-version and the project's `updated_at`.
+`get-description` returns the description text, its content hash as `version`,
+and the project's `updated_at`. `set-description` returns the new hash and the
+project's `updated_at`.
 
 ## Coordinators and threads
 
@@ -277,8 +296,8 @@ later pass.
 | `by` | 1 to 128 bytes | 400 |
 | title | 1 to 200 bytes, trimmed | 400 |
 | ask | 0 to 2 KiB | 400 or 413 |
-| description | 65,536 bytes of UTF-8 | 400 and nothing is written |
-| description `base_version` | a non-negative integer matching the record | 400 when malformed, 409 when stale |
+| description | 65,536 bytes of UTF-8 | a larger new text is 400 and nothing is written; a larger file reads 409 until replaced |
+| description `base_version` | 64 lowercase hex characters, or `oversized` for an oversized file | 400 when malformed or when `oversized` does not apply, 409 when stale or the file is oversized |
 | whole record | 2 MiB serialized | 413 and the file is unchanged |
 | list page | 50 by default, 100 maximum | a larger `limit` is clamped to 100 |
 | query | 200 bytes | 400 |
@@ -292,7 +311,8 @@ makes `get` fail with 409 and names the file; `list` skips that record.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
 `update`, `add-session`, `set-values` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with code
-`stale_description_version`.
+`stale_description_version`; an oversized description is 409 with
+`project description is larger than 65536 bytes`.
 
 ## Call from a program
 
