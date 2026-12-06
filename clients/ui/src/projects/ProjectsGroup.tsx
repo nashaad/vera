@@ -1,13 +1,18 @@
+import { memo, useMemo } from "react";
+
 import { ChevronRightIcon, PinIcon, PinOffIcon, ProjectIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
+import type { WorkDetails } from "../state/useWorkDetails.ts";
 import { canShowMoreProjects, showMoreProjects, type ProjectsState } from "./store.ts";
-import { projectCoordinator, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectThread } from "./threadRows.ts";
+import { projectCoordinator, projectRowFor, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectRowLookup, type ProjectThread } from "./threadRows.ts";
 
 export interface ProjectsViewProps {
     readonly projects: readonly ProjectSummary[];
-    readonly rows: ReadonlyMap<string, SessionRow>;
+    readonly rows: ProjectRowLookup;
+    // Names read once for sessions outside the loaded sidebar rows.
+    readonly details?: WorkDetails;
     readonly now: number;
     readonly pinned: readonly string[];
     // Pinned rows in pin order, including rows read by id outside the loaded pages.
@@ -65,17 +70,55 @@ function ThreadRow({ thread, project, now, onOpen }: { readonly thread: ProjectT
     );
 }
 
-function ProjectRow({ project, ...props }: ProjectsViewProps & { readonly project: ProjectSummary }) {
+function projectRowMap(project: ProjectSummary, rows: ProjectRowLookup, details: WorkDetails | undefined): ReadonlyMap<string, SessionRow> {
+    const result = new Map<string, SessionRow>();
+    for (const session of project.sessions ?? []) {
+        const row = projectRowFor(session.id, rows, details);
+        if (row !== undefined) result.set(session.id, row);
+    }
+    return result;
+}
+
+function timeKey(project: ProjectSummary, rows: ProjectRowLookup, now: number, limit: number): string {
+    const parts = [relativeTime(project.updated_at, now)];
+    for (const thread of projectThreads(project).slice(0, limit)) {
+        parts.push(relativeTime(rows.get(thread.id)?.updatedAt, now));
+    }
+    return parts.join("\u0000");
+}
+
+export function sameProjectRow(prev: ProjectsViewProps & { readonly project: ProjectSummary }, next: ProjectsViewProps & { readonly project: ProjectSummary }): boolean {
+    if (prev.project !== next.project) return false;
+    const id = prev.project.id;
+    if (prev.expanded.has(id) !== next.expanded.has(id)) return false;
+    if (prev.pinned.includes(id) !== next.pinned.includes(id)) return false;
+    const limit = prev.threadLimits.get(id) ?? PROJECT_THREAD_PAGE;
+    if (limit !== (next.threadLimits.get(id) ?? PROJECT_THREAD_PAGE)) return false;
+    if (prev.onToggleProject !== next.onToggleProject
+        || prev.onShowThreads !== next.onShowThreads
+        || prev.onOpenProject !== next.onOpenProject
+        || prev.onOpenThread !== next.onOpenThread
+        || prev.onTogglePin !== next.onTogglePin) return false;
+    for (const session of prev.project.sessions ?? []) {
+        if (prev.rows.get(session.id) !== next.rows.get(session.id)) return false;
+        if (prev.details?.[session.id] !== next.details?.[session.id]) return false;
+    }
+    return timeKey(prev.project, prev.rows, prev.now, limit) === timeKey(next.project, next.rows, next.now, limit);
+}
+
+function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly project: ProjectSummary }) {
     const { route } = useRouter();
+    const sessions = project.sessions;
+    const rows = useMemo(() => projectRowMap(project, props.rows, props.details), [project, sessions, props.rows, props.details]);
     const threads = projectThreads(project);
     const coordinator = projectCoordinator(project);
     const open = props.expanded.has(project.id);
     const pinned = props.pinned.includes(project.id);
-    const status = projectStatus(project, props.rows);
+    const status = projectStatus(project, rows);
     const active = route.kind === "session" && (coordinator?.id === route.agentId || threads.some((thread) => thread.id === route.agentId));
     const label = [project.title, statusLabel(status)].filter((part) => part !== undefined).join(", ");
     const limit = props.threadLimits.get(project.id) ?? PROJECT_THREAD_PAGE;
-    const shown = threads.slice(0, limit).map((ref) => projectThread(ref, props.rows));
+    const shown = threads.slice(0, limit).map((ref) => projectThread(ref, rows));
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
             <div className="session-line">
@@ -145,6 +188,8 @@ function ProjectRow({ project, ...props }: ProjectsViewProps & { readonly projec
         </li>
     );
 }
+
+const ProjectRow = memo(ProjectRowView, sameProjectRow);
 
 function ProjectRows(props: ProjectsViewProps) {
     return (

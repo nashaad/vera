@@ -9,7 +9,7 @@ import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import type { WorkRowFacts } from "../../clients/ui/src/protocol/client.ts";
 import type { ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
-import { PinnedProjectsSection, ProjectsGroup } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
+import { PinnedProjectsSection, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
 import { resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
@@ -47,6 +47,7 @@ function row(index: number): SessionRow {
         status: "idle",
         live: true,
         chat: false,
+        updatedAt: index + 1,
     };
 }
 
@@ -225,6 +226,24 @@ function projectsView(projects: readonly ProjectSummary[], pinned: readonly stri
     };
 }
 
+test("memo comparison skips an untouched project when another session row changes", () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+    ]);
+    const rows = new Map<string, SessionRow>([
+        ["coordinator-1", { ...row(0), id: "coordinator-1" }],
+        ["thread-1", { ...row(1), id: "thread-1" }],
+    ]);
+    const base = { ...projectsView([project], [], []), project, rows, expanded: new Set(["project-1"]) };
+    const untouched = new Map(rows);
+    untouched.set("other-session", { ...row(2), id: "other-session" });
+    expect(sameProjectRow(base, { ...base, rows: untouched })).toBe(true);
+    const changed = new Map(rows);
+    changed.set("coordinator-1", { ...rows.get("coordinator-1")!, name: "Renamed" });
+    expect(sameProjectRow(base, { ...base, rows: changed })).toBe(false);
+});
+
 test("a pinned project outside the loaded pages shows under Pinned", async () => {
     const pinned = summary(55);
     const view = keep(await mount(async () => page([], 0, null), {
@@ -285,7 +304,7 @@ test("a pinned project outside the loaded page is read by id and shows under Pin
     expect(view.window.document.querySelector('[data-group="projects"] [data-project="project-55"]')).toBeNull();
 });
 
-test("focus and a new session id reload the loaded pages, and a focus storm makes one call", async () => {
+test("focus and a new session id reload the loaded pages, and a second focus inside 30 s does not", async () => {
     let lists = 0;
     const bridge: Bridge = async () => {
         lists += 1;
@@ -294,17 +313,137 @@ test("focus and a new session id reload the loaded pages, and a focus storm make
     const view = keep(await mount(bridge));
     await waitFor(() => lists === 1);
     await flush(50);
-    view.window.dispatchEvent(new view.window.Event("focus"));
+    await act(async () => { view.window.dispatchEvent(new view.window.Event("focus")); });
     await flush(1_100);
     expect(lists).toBe(2);
 
-    for (let index = 0; index < 10; index += 1) view.window.dispatchEvent(new view.window.Event("focus"));
+    await act(async () => {
+        view.window.dispatchEvent(new view.window.Event("blur"));
+        view.window.dispatchEvent(new view.window.Event("focus"));
+    });
     await flush(1_100);
-    expect(lists).toBe(3);
+    expect(lists).toBe(2);
 
     await view.setRows([row(1)]);
     await flush(1_100);
-    expect(lists).toBe(4);
+    expect(lists).toBe(3);
+});
+
+test("a new session waits one second before reloading projects", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const view = keep(await mount(bridge, { rows: Array.from({ length: 50 }, (_, index) => row(index)) }));
+    await waitFor(() => lists === 1);
+    await view.setRows([...Array.from({ length: 50 }, (_, index) => row(index)), { ...row(500), updatedAt: 500 }]);
+    await flush(100);
+    expect(lists).toBe(1);
+    await flush(1_000);
+    expect(lists).toBe(2);
+});
+
+test("unchanged session ids, older rows and archive changes do not reload projects", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const initial = Array.from({ length: 50 }, (_, index) => row(index));
+    const view = keep(await mount(bridge, { rows: initial }));
+    await waitFor(() => lists === 1);
+
+    await view.setRows(initial.map((item, index) => index === 0 ? { ...item, name: "Renamed" } : item));
+    await flush(1_100);
+    expect(lists).toBe(1);
+
+    await view.setRows([...initial, { ...row(900), updatedAt: 1 }]);
+    await flush(1_100);
+    expect(lists).toBe(1);
+
+    await view.setRows([...initial, { ...row(901), updatedAt: 1, archived: true }]);
+    await flush(1_100);
+    expect(lists).toBe(1);
+
+    await view.setRows([...initial, { ...row(500), updatedAt: 500 }]);
+    await flush(1_100);
+    expect(lists).toBe(2);
+});
+
+test("collapsing Projects through the view drops appended pages", async () => {
+    const firstPage = Array.from({ length: 50 }, (_, index) => summary(index + 1));
+    const bridge: Bridge = async (_name, payload) => payload.cursor === undefined
+        ? page(firstPage, 51, { updated_at: 50, id: "project-50" })
+        : page([summary(51)], 51, null);
+    const view = keep(await mount(bridge));
+    await waitFor(() => view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length === 50);
+    const more = view.window.document.querySelector('[data-group="projects"] .sessions-show-more') as HTMLElement;
+    await act(async () => {
+        more.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length === 51);
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Collapse Projects"]') as HTMLElement).click();
+    });
+    await flush();
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Projects"]') as HTMLElement).click();
+    });
+    await flush();
+    expect(view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length).toBe(50);
+});
+
+test("project names are read on expand and Show more, never on a timer", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        ...Array.from({ length: 60 }, (_, index) => ({ id: `thread-${index}`, role: "thread" as const })),
+    ]);
+    const reads: string[][] = [];
+    const getWorkRows = async (ids: readonly string[]) => {
+        reads.push([...ids]);
+        const sessions: Record<string, WorkRowFacts> = {};
+        for (const id of ids) sessions[id] = facts(id === "coordinator-1" ? "Captain" : `Thread ${id}`);
+        return { sessions };
+    };
+    const view = keep(await mount(async () => page([project], 1, null), { getWorkRows }));
+    await waitFor(() => reads.length === 1);
+    expect(reads[0]).toHaveLength(26);
+    await flush(3_200);
+    expect(reads).toHaveLength(1);
+
+    const more = view.window.document.querySelector('.project-thread-list .sessions-show-more') as HTMLElement;
+    await act(async () => {
+        more.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => reads.length === 2);
+    expect(reads[1]).toHaveLength(25);
+});
+
+test("collapsing a project drops its cached names and reads them again on expand", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+    ]);
+    let reads = 0;
+    const getWorkRows = async (ids: readonly string[]) => {
+        reads += 1;
+        const sessions: Record<string, WorkRowFacts> = {};
+        for (const id of ids) sessions[id] = facts(id);
+        return { sessions };
+    };
+    const view = keep(await mount(async () => page([project], 1, null), { getWorkRows }));
+    await waitFor(() => reads === 1);
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Collapse Project 1 threads, 1"]') as HTMLElement).click();
+    });
+    await flush();
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Project 1 threads, 1"]') as HTMLElement).click();
+    });
+    await waitFor(() => reads === 2);
 });
 
 test("a thread outside the loaded session rows takes its name and Chat title from get_work_rows", async () => {

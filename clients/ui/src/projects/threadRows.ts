@@ -1,6 +1,7 @@
 import type { WorkRowFacts } from "../protocol/client.ts";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow, SessionStatus } from "../protocol/sessions.ts";
+import type { WorkDetails } from "../state/useWorkDetails.ts";
 
 export const PROJECT_THREAD_PAGE = 25;
 
@@ -27,6 +28,18 @@ export function sessionRowFromWorkRow(id: string, facts: WorkRowFacts): SessionR
         live: facts.live === true,
         chat: facts.chat === true,
     };
+}
+
+export interface ProjectRowLookup {
+    get(id: string): SessionRow | undefined;
+}
+
+// The session row plus any one-shot name read for a session outside the loaded sidebar rows.
+export function projectRowFor(id: string, rows: ProjectRowLookup, details: WorkDetails | undefined): SessionRow | undefined {
+    const row = rows.get(id);
+    if (row !== undefined) return row;
+    const facts = details?.[id];
+    return facts === undefined ? undefined : sessionRowFromWorkRow(id, facts);
 }
 
 export function projectCoordinator(project: ProjectSummary): ProjectSessionRef | undefined {

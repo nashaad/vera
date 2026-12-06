@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import {
     SESSION_ROW_COLOR,
@@ -18,8 +18,9 @@ import { useRouter } from "../pages/router.tsx";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { ProjectsGroup, PinnedProjects, PinnedProjectsSection, type ProjectsViewProps } from "../projects/ProjectsGroup.tsx";
 import { artifactsPageFrom, openProject, openProjectThread } from "../projects/open.ts";
-import { collapseProjects, ensurePinnedProjects, pinnedProjectList, requestProjectsReload, useProjects } from "../projects/store.ts";
-import { newestProjectId, projectCoordinator, PROJECT_THREAD_PAGE, projectThreads, sessionRowFromWorkRow } from "../projects/threadRows.ts";
+import { useProjectNames } from "../projects/names.ts";
+import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
+import { newestProjectId, projectCoordinator, projectRowFor, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -33,7 +34,6 @@ import { takePinFocus, takeProjectPinFocus, toggleProjectPin, toggleSessionPin, 
 import { setSessionTagColor, setSessionTagIcon, useSessionTags } from "../state/useSessionTags.ts";
 import { useSidebarGrouping } from "../state/useSidebarGrouping.ts";
 import { useSurface } from "../state/useSurfaces.ts";
-import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment, type ViewProps } from "./env.tsx";
 
 interface VisibleRow {
@@ -403,47 +403,75 @@ export function SessionsView({ visible }: ViewProps) {
     const [projectSeed, setProjectSeed] = useState(false);
     const [projectsCollapsed, setProjectsCollapsed] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
-    const seenSessionIds = useRef<ReadonlySet<string> | undefined>(undefined);
+    const seenSessions = useRef<{ readonly ids: ReadonlySet<string>; readonly newest: number } | undefined>(undefined);
     const rows = state.sessionRows;
     const rawProjectRows = useMemo(() => new Map((rows ?? []).map((row) => [row.id, row] as const)), [rows]);
     const pinnedProjectRows = useMemo(
         () => pinnedProjectList(projects.projects, projects.pinnedProjects, projectPins),
         [projects.projects, projects.pinnedProjects, projectPins],
     );
-    const projectSessionIds = useMemo(() => {
-        const ids = new Set<string>();
-        for (const project of [...projects.projects, ...pinnedProjectRows]) {
-            if (!expandedProjects.has(project.id)) continue;
-            const coordinator = projectCoordinator(project);
-            if (coordinator !== undefined) ids.add(coordinator.id);
-            const limit = projectThreadLimits.get(project.id) ?? PROJECT_THREAD_PAGE;
-            for (const thread of projectThreads(project).slice(0, limit)) ids.add(thread.id);
-        }
-        return [...ids].filter((id) => !rawProjectRows.has(id));
-    }, [projects.projects, pinnedProjectRows, expandedProjects, projectThreadLimits, rawProjectRows]);
-    const projectDetails = useWorkDetails(projectSessionIds, state.phase === "attached", getWorkRows);
-    const projectRows = useMemo(() => {
-        const merged = new Map(rawProjectRows);
-        for (const [id, facts] of Object.entries(projectDetails)) {
-            if (!merged.has(id)) merged.set(id, sessionRowFromWorkRow(id, facts));
-        }
-        return merged;
-    }, [rawProjectRows, projectDetails]);
+    const allProjects = useMemo(() => {
+        const byId = new Map<string, (typeof projects.projects)[number]>();
+        for (const project of [...projects.projects, ...pinnedProjectRows]) byId.set(project.id, project);
+        return [...byId.values()];
+    }, [projects.projects, pinnedProjectRows]);
+    const projectNames = useProjectNames({
+        projects: allProjects,
+        expanded: expandedProjects,
+        threadLimits: projectThreadLimits,
+        loaded: rawProjectRows,
+        attached: state.phase === "attached",
+        active: !projectsCollapsed,
+        request: getWorkRows,
+    });
+    const projectRows = useMemo(() => ({
+        get: (id: string) => projectRowFor(id, rawProjectRows, projectNames),
+    }), [rawProjectRows, projectNames]);
     const workbench = useWorkbench();
     const pageLinks = usePageLinks();
+    const artifactsPage = artifactsPageFrom(pageLinks.annex?.pages ?? []);
+    const openContext = useRef({ rows: projectRows, artifactsPage });
+    openContext.current = { rows: projectRows, artifactsPage };
+    const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
+        openProject(workbench, project, openContext.current.rows, openContext.current.artifactsPage);
+    }, [workbench]);
+    const openThreadRow = useCallback((project: Parameters<typeof openProjectThread>[1], thread: Parameters<typeof openProjectThread>[2]) => {
+        openProjectThread(workbench, project, thread, openContext.current.rows, openContext.current.artifactsPage);
+    }, [workbench]);
+    const toggleProject = useCallback((id: string) => {
+        setExpandedProjects((current) => {
+            const next = new Set(current);
+            if (!next.delete(id)) next.add(id);
+            return next;
+        });
+    }, []);
+    const showThreads = useCallback((id: string) => {
+        setProjectThreadLimits((current) => {
+            const next = new Map(current);
+            next.set(id, (current.get(id) ?? PROJECT_THREAD_PAGE) + PROJECT_THREAD_PAGE);
+            return next;
+        });
+    }, []);
+    const toggleProjects = useCallback(() => {
+        const next = !projectsCollapsed;
+        setProjectsCollapsed(next);
+        if (next) collapseProjects();
+        else reloadProjectsOnExpand();
+    }, [projectsCollapsed]);
     useEffect(() => {
         if (rows === undefined) return;
         const ids = new Set(rows.map((row) => row.id));
-        const seen = seenSessionIds.current;
-        seenSessionIds.current = ids;
+        const newest = rows.reduce((max, row) => Math.max(max, row.updatedAt ?? 0), 0);
+        const seen = seenSessions.current;
         if (seen !== undefined) {
-            for (const id of ids) {
-                if (!seen.has(id)) {
+            for (const row of rows) {
+                if (!seen.ids.has(row.id) && (row.updatedAt ?? 0) > seen.newest) {
                     requestProjectsReload();
                     break;
                 }
             }
         }
+        seenSessions.current = { ids, newest: Math.max(seen?.newest ?? 0, newest) };
         setExpanded((current) => {
             const kept = [...current].filter((id) => ids.has(id));
             return kept.length === current.size ? current : new Set(kept);
@@ -464,7 +492,7 @@ export function SessionsView({ visible }: ViewProps) {
         ensurePinnedProjects(projectPins);
     }, [projects.status, projects.projects, projects.pinnedProjects, projectPins]);
     useEffect(() => {
-        const onFocus = (): void => requestProjectsReload();
+        const onFocus = (): void => requestFocusProjectsReload();
         window.addEventListener("focus", onFocus);
         return () => window.removeEventListener("focus", onFocus);
     }, []);
@@ -507,27 +535,19 @@ export function SessionsView({ visible }: ViewProps) {
     }
     if (rows.length === 0 && projects.projects.length === 0) return <p className="view-empty">No sessions in this home yet.</p>;
     const now = Date.now();
-    const artifactsPage = artifactsPageFrom(pageLinks.annex?.pages ?? []);
     const projectView: ProjectsViewProps = {
         projects: projects.projects,
-        rows: projectRows,
+        rows: rawProjectRows,
+        details: projectNames,
         now,
         pinned: projectPins,
         pinnedProjects: pinnedProjectRows,
         expanded: expandedProjects,
         threadLimits: projectThreadLimits,
-        onToggleProject: (id) => setExpandedProjects((current) => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-        }),
-        onShowThreads: (id) => setProjectThreadLimits((current) => {
-            const next = new Map(current);
-            next.set(id, (current.get(id) ?? PROJECT_THREAD_PAGE) + PROJECT_THREAD_PAGE);
-            return next;
-        }),
-        onOpenProject: (project) => { openProject(workbench, project, projectRows, artifactsPage); },
-        onOpenThread: (project, thread) => { openProjectThread(workbench, project, thread, projectRows, artifactsPage); },
+        onToggleProject: toggleProject,
+        onShowThreads: showThreads,
+        onOpenProject: openProjectRow,
+        onOpenThread: openThreadRow,
         onTogglePin: toggleProjectPin,
     };
     const total = state.sessions;
@@ -615,11 +635,7 @@ export function SessionsView({ visible }: ViewProps) {
                 {...projectView}
                 state={projects}
                 collapsed={projectsCollapsed}
-                onToggleCollapsed={() => setProjectsCollapsed((current) => {
-                    const next = !current;
-                    if (next) collapseProjects();
-                    return next;
-                })}
+                onToggleCollapsed={toggleProjects}
             />
             {shown.map(({ section, open, rows: sectionRows }) => (
                 <Section
