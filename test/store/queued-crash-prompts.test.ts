@@ -33,6 +33,44 @@ test("starting a queued turn records and consumes the prompt in one append", asy
     }
 });
 
+test("forwarded-only queued prompts join on append and reopen", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({ role: "user", content: [{ type: "text", text: "first" }] }, { turnStart: true });
+        await store.appendQueuedPrompt("started", {
+            content: "",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Please fix the crow." }],
+            forwardedFrom: "project_chat",
+        }, { turnStart: true, queuedPromptId: "started" });
+        await store.appendQueuedPrompt("mid-turn", {
+            content: "",
+            forwarded: { content: "And check the sails.", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "And check the sails." }],
+            forwardedFrom: "project_chat",
+            arrivedDuringTurn: true,
+        }, { queuedPromptId: "mid-turn" });
+        expect(store.queuedPrompts()).toEqual([]);
+
+        const reopened = await SessionStore.open(path);
+        expect(reopened.queuedPrompts()).toEqual([]);
+        expect(reopened.messages().slice(-2)).toMatchObject([
+            { role: "user", forwardedFrom: "project_chat", content: [{ type: "text", text: "Please fix the crow." }] },
+            { role: "user", forwardedFrom: "project_chat", content: [{ type: "text", text: "And check the sails." }] },
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("queued prompts join atomically, can be removed, and survive a crash in order", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-store-"));
     const path = join(root, "crow.jsonl");

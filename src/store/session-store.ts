@@ -154,6 +154,7 @@ export interface RecentSessionMessage {
     readonly id: string;
     readonly role: ModelMessage["role"];
     readonly text: string;
+    readonly truncated?: boolean;
     readonly forwardedFrom?: "project_chat";
     readonly toolName?: string;
     readonly isError?: boolean;
@@ -1099,40 +1100,50 @@ export class SessionStore {
     }
 
     async readActiveMessageEntry(id: string): Promise<SessionMessageEntry | undefined> {
+        await this.ensureMessageIndexed(id);
         const head = this.projection.leafId;
         if (head === null) return undefined;
-        for await (const entry of this.walkMessageAncestors(head)) {
-            if (entry.id === id) return entry;
-        }
-        return undefined;
+        await this.ensureMessageIndexed(head);
+        if (!this.recordIndex.isAncestor(head, id)) return undefined;
+        return this.readMessageEntry(id);
     }
 
     async readRecentSessionMessages(
         maxPrompts: number,
         maxEntries: number,
+        maxBytes: number,
+        roles: readonly ModelMessage["role"][] = ["user", "assistant", "tool_result"],
+        maxTextBytes = maxBytes,
     ): Promise<readonly RecentSessionMessage[]> {
         const head = this.projection.leafId;
         if (head === null) return [];
         const messages: RecentSessionMessage[] = [];
         let entries = 0;
         let prompts = 0;
+        let textBytes = 0;
         for await (const entry of this.walkMessageAncestors(head)) {
             entries += 1;
             const message = entry.message;
             if (isPersonPrompt(message)) prompts += 1;
-            messages.push({
-                id: entry.id,
-                role: message.role,
-                text: messageText(message),
-                ...(message.role === "user" && message.forwardedFrom !== undefined
-                    ? { forwardedFrom: message.forwardedFrom }
-                    : {}),
-                ...(message.role === "tool_result"
-                    ? { toolName: message.toolName, isError: message.isError }
-                    : {}),
-                ...(message.internal === true ? { internal: true } : {}),
-            });
-            if (entries >= maxEntries || prompts >= maxPrompts) break;
+            if (roles.includes(message.role)) {
+                const fullText = messageText(message);
+                const text = truncateUtf8Text(fullText, maxTextBytes);
+                messages.push({
+                    id: entry.id,
+                    role: message.role,
+                    text,
+                    ...(text.length < fullText.length ? { truncated: true } : {}),
+                    ...(message.role === "user" && message.forwardedFrom !== undefined
+                        ? { forwardedFrom: message.forwardedFrom }
+                        : {}),
+                    ...(message.role === "tool_result"
+                        ? { toolName: message.toolName, isError: message.isError }
+                        : {}),
+                    ...(message.internal === true ? { internal: true } : {}),
+                });
+                textBytes += Buffer.byteLength(text, "utf8");
+            }
+            if (entries >= maxEntries || prompts >= maxPrompts || textBytes >= maxBytes) break;
         }
         return messages.reverse();
     }
@@ -1508,9 +1519,10 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
+                ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
             this.requireActive();
@@ -1547,18 +1559,27 @@ export class SessionStore {
                 ? -1
                 : active.findIndex((entry) => entry.id === previousCut.afterMessageId);
             const lastAssistantIndex = active.findLastIndex((entry) => entry.message.role === "assistant");
-            const unansweredPrompts = active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))
-                .flatMap((entry): UnsentPrompt[] => {
-                    const message = entry.message;
-                    if (message.role !== "user" || message.internal === true) return [];
-                    const attachmentIds = message.content.flatMap((part) =>
-                        part.type === "image_attachment" ? [part.attachmentId] : []
-                    );
-                    return [{
-                        content: message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join(""),
-                        ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
-                    }];
+            const unansweredPrompts: UnsentPrompt[] = [];
+            let forwarded: UnsentPrompt["forwarded"];
+            for (const entry of active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))) {
+                const message = entry.message;
+                if (message.role !== "user" || message.internal === true) continue;
+                const content = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+                if (message.forwardedFrom !== undefined) {
+                    forwarded = { content, from: message.forwardedFrom };
+                    continue;
+                }
+                const attachmentIds = message.content.flatMap((part) =>
+                    part.type === "image_attachment" ? [part.attachmentId] : []
+                );
+                unansweredPrompts.push({
+                    content,
+                    ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+                    ...(forwarded === undefined ? {} : { forwarded }),
                 });
+                forwarded = undefined;
+            }
+            if (forwarded !== undefined) unansweredPrompts.push({ content: "", forwarded });
             const unsentPrompts = [
                 ...unansweredPrompts,
                 ...queuedPrompts,
@@ -4660,13 +4681,28 @@ function messageText(message: ModelMessage): string {
     return message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
 }
 
+function truncateUtf8Text(text: string, maxBytes: number): string {
+    const bytes = Buffer.from(text, "utf8");
+    if (bytes.length <= maxBytes) return text;
+    let end = Math.max(0, maxBytes);
+    while (end > 0 && (bytes[end - 1]! & 0xc0) === 0x80) end -= 1;
+    if (end > 0 && bytes[end - 1]! >= 0xc0) end -= 1;
+    return bytes.subarray(0, end).toString("utf8");
+}
+
 function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt): boolean {
     if (message.role !== "user" || message.internal === true) return false;
     const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
     const attachments = message.content.flatMap((part) =>
         part.type === "image_attachment" ? [part.attachmentId] : []
     );
-    return text === prompt.content
+    if (prompt.content.length === 0 && prompt.forwarded !== undefined) {
+        return message.forwardedFrom === prompt.forwarded.from
+            && text === prompt.forwarded.content
+            && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? []);
+    }
+    return message.forwardedFrom === undefined
+        && text === prompt.content
         && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? []);
 }
 

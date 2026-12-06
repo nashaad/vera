@@ -167,6 +167,10 @@ export type AgentRunStatus = "idle" | "working" | "waiting";
 export interface QueuedPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
 }
@@ -175,6 +179,10 @@ export interface WithdrawnPrompt {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
 }
 
 export interface WithdrawalNotice {

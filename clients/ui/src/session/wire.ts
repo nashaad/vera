@@ -310,6 +310,10 @@ export interface PromptWithdrawnMessage {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
 }
 
 // A notice correlated to this window's queued-prompt withdrawal by its request id.
@@ -489,6 +493,7 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
                 requestId,
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
+                ...forwardedOf(value.forwarded),
             };
         }
         case "notice": {
@@ -805,6 +810,7 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
             content: item.content,
             state: item.state === "released" ? "released" : "held",
             ...(attachmentIds === undefined ? {} : { attachmentIds }),
+            ...forwardedOf(item.forwarded),
         });
     }
     return out;
@@ -814,6 +820,11 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
 function stringArrayOf(value: unknown): string[] | undefined {
     if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.length > 0)) return undefined;
     return [...value];
+}
+
+function forwardedOf(value: unknown): { forwarded?: { content: string; from: "project_chat" } } {
+    if (!isRecord(value) || typeof value.content !== "string" || value.from !== "project_chat") return {};
+    return { forwarded: { content: value.content, from: "project_chat" } };
 }
 
 function entriesOf(value: unknown): WireEntry[] | undefined {

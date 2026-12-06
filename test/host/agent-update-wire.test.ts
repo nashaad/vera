@@ -199,6 +199,14 @@ test("host wire validates withdrawn prompts", () => {
     expect(parseAgentUpdate({ ...withdrawn, content: 4 })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: [""] })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: "image-1" })).toBeUndefined();
+    const forwarded = { content: "the tide turns at noon", from: "project_chat" as const };
+    const withForwarded = { ...withdrawn, forwarded };
+    expect(parseAgentUpdate(withForwarded)).toEqual(withForwarded);
+    expect(parseAgentUpdate({ ...withdrawn, forwarded: { content: "words" } })).toBeUndefined();
+    expect(parseAgentUpdate({
+        ...withdrawn,
+        forwarded: { content: 4, from: "project_chat" },
+    })).toBeUndefined();
 });
 
 test("@core withdrawal notices carry a valid request ID across the wire", () => {

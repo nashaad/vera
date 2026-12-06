@@ -54,6 +54,10 @@ interface TrackedMarker {
 export interface ComposerHistoryPrompt {
     readonly text: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
 }
 
 export interface TuiComposerDraft {

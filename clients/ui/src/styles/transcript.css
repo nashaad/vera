@@ -79,8 +79,8 @@
 
 .user-forwarded {
     color: var(--muted);
-    font-size: 0.85em;
-    margin-bottom: 0.25em;
+    font-size: calc(var(--vera-font-size) * 0.85);
+    margin-bottom: calc(var(--vera-space) * 0.25);
 }
 
 .user-bubble {

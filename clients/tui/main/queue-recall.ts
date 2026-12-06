@@ -19,6 +19,10 @@ interface RecallOwner {
 interface RecallPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
 }
 interface PendingRecall extends RecallOwner {
     readonly requestId: string;

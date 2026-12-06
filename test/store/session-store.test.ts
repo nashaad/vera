@@ -2974,11 +2974,15 @@ test("@core recent reads stop at their bounds and forwarded words are not person
         forwardedFrom: "project_chat",
     });
 
-    const recent = await store.readRecentSessionMessages(50, 500);
+    const recent = await store.readRecentSessionMessages(50, 500, 1_000_000);
     expect(recent[0]?.text).toBe("prompt 10");
     expect(recent.some((entry) => entry.forwardedFrom === "project_chat")).toBe(true);
     expect(recent.filter((entry) => entry.role === "user").at(-1)?.text)
         .toBe("the coordinator quoted this");
+
+    const capped = await store.readRecentSessionMessages(50, 500, 20, ["user", "assistant"], 1_000);
+    expect(capped).toHaveLength(1);
+    expect(capped[0]?.text).toBe("the coordinator quoted this");
 
     const prompts = await store.recentPersonPrompts(50, 500);
     expect(prompts).toHaveLength(50);
