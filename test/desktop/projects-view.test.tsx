@@ -9,8 +9,8 @@ import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import type { WorkRowFacts } from "../../clients/ui/src/protocol/client.ts";
 import type { ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
-import { PinnedProjectsSection, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
-import { resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
+import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
+import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
@@ -244,6 +244,88 @@ test("memo comparison skips an untouched project when another session row change
     expect(sameProjectRow(base, { ...base, rows: changed })).toBe(false);
 });
 
+test("project rows are memoized", () => {
+    expect((ProjectRow as unknown as { readonly $$typeof?: symbol }).$$typeof).toBe(Symbol.for("react.memo"));
+});
+
+test("memo comparison notices a pinned or expanded change", () => {
+    const project = summary(1);
+    const base = { ...projectsView([project], [], []), project };
+    expect(sameProjectRow(base, { ...base, pinned: ["project-1"] })).toBe(false);
+    expect(sameProjectRow(base, { ...base, expanded: new Set(["project-1"]) })).toBe(false);
+});
+
+test("a details-only thread label moves from 5m to 1h when now advances", async () => {
+    const t0 = 2_000_000_000_000;
+    const project = summary(1, [{ id: "thread-1", role: "thread" }]);
+    const projectAt = { ...project, updated_at: t0 - 3 * 86_400_000 };
+    const details = { "thread-1": { ...facts("Lookout"), updated_at: t0 - 5 * 60_000 } };
+    const state: ProjectsState = {
+        status: "ready",
+        projects: [projectAt],
+        total: 1,
+        nextCursor: null,
+        firstNextCursor: null,
+        pagesLoaded: 1,
+        loadingMore: false,
+        pinnedProjects: new Map(),
+    };
+    const base = {
+        ...projectsView([projectAt], [], []),
+        details,
+        expanded: new Set(["project-1"]),
+    };
+    let setNow: ((now: number) => void) | undefined;
+    function TimedView() {
+        const [now, update] = useState(t0);
+        setNow = update;
+        return <ProjectsGroup {...base} now={now} state={state} collapsed={false} onToggleCollapsed={() => {}} />;
+    }
+    const view = keep(await mount(async () => page([], 0, null), { view: <TimedView /> }));
+    await waitFor(() => view.window.document.querySelector(".project-thread .session-time")?.textContent === "5m");
+    await act(async () => {
+        setNow?.(t0 + 55 * 60_000);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.window.document.querySelector(".project-thread .session-time")?.textContent).toBe("1h");
+});
+
+test("closing Projects keeps a pinned project's names and releases hidden ones", async () => {
+    const hidden = { ...summary(1, [{ id: "hidden-thread", role: "thread" }]), id: "hidden-project" };
+    const pinned = { ...summary(2, [{ id: "pinned-thread", role: "thread" }]), id: "pinned-project" };
+    const bridge: Bridge = async () => page([hidden, pinned], 2, null);
+    const calls: string[][] = [];
+    const getWorkRows = async (ids: readonly string[]) => {
+        calls.push([...ids]);
+        return {
+            sessions: Object.fromEntries(ids.map((id) => [id, facts(id === "pinned-thread" ? "Pinned lookout" : "Hidden lookout")])),
+        };
+    };
+    const view = keep(await mount(bridge, { pins: ["pinned-project"], getWorkRows }));
+    await waitFor(() => view.window.document.querySelector('[data-session="pinned-thread"]')?.textContent === "Pinned lookout");
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Project 1 threads, 1"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[data-session="hidden-thread"]')?.textContent === "Hidden lookout");
+
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Collapse Projects"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.window.document.querySelector('[data-session="pinned-thread"]')?.textContent).toBe("Pinned lookout");
+
+    const beforeExpand = calls.length;
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Projects"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => calls.length > beforeExpand);
+    await waitFor(() => view.window.document.querySelector('[data-session="hidden-thread"]')?.textContent === "Hidden lookout");
+    expect(calls.slice(beforeExpand).some((ids) => ids.includes("hidden-thread"))).toBe(true);
+    expect(calls.slice(beforeExpand).some((ids) => ids.includes("pinned-thread"))).toBe(false);
+});
+
 test("a pinned project outside the loaded pages shows under Pinned", async () => {
     const pinned = summary(55);
     const view = keep(await mount(async () => page([], 0, null), {
@@ -390,6 +472,65 @@ test("unchanged session ids, older rows and archive changes do not reload projec
     await view.setRows([...initial, { ...row(500), updatedAt: 500 }]);
     await flush(1_100);
     expect(lists).toBe(2);
+});
+
+test("an existing session row that becomes newer does not reload projects", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const initial = Array.from({ length: 50 }, (_, index) => row(index));
+    const view = keep(await mount(bridge, { rows: initial }));
+    await waitFor(() => lists >= 1);
+    const before = lists;
+
+    await view.setRows(initial.map((item, index) => index === 0 ? { ...item, updatedAt: 500 } : item));
+    await flush(1_100);
+    expect(lists).toBe(before);
+});
+
+test("the newest seen session stays the baseline when the list shrinks", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([], 0, null);
+    };
+    const initial = Array.from({ length: 50 }, (_, index) => row(index));
+    const view = keep(await mount(bridge, { rows: initial }));
+    await waitFor(() => lists >= 1);
+    const before = lists;
+
+    await view.setRows(initial.slice(0, 10));
+    await flush(1_100);
+    expect(lists).toBe(before);
+
+    await view.setRows([...initial.slice(0, 10), { ...row(29), updatedAt: 30 }]);
+    await flush(1_100);
+    expect(lists).toBe(before);
+});
+
+test("expanding Projects reloads a reload the collapse cancelled", async () => {
+    let lists = 0;
+    const bridge: Bridge = async () => {
+        lists += 1;
+        return page([summary(1)], 1, null);
+    };
+    const view = keep(await mount(bridge));
+    await waitFor(() => lists >= 1);
+    const before = lists;
+
+    await act(async () => requestProjectsReload());
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Collapse Projects"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Projects"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush(10);
+    expect(lists).toBe(before + 1);
 });
 
 test("collapsing Projects through the view drops appended pages", async () => {

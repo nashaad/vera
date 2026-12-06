@@ -487,6 +487,12 @@ test("pinned project reads stop at MAX_PINS", async () => {
     expect(requested).toEqual(ids.slice(-MAX_PINS));
 });
 
+test("pinnedProjectList keeps only the newest MAX_PINS ids", () => {
+    const ids = Array.from({ length: MAX_PINS + 3 }, (_, index) => `project-${index}`);
+    const loaded = ids.map((_, index) => summary(index));
+    expect(pinnedProjectList(loaded, new Map(), ids).map((project) => project.id)).toEqual(ids.slice(-MAX_PINS));
+});
+
 test("unpinning removes a cached pinned project", async () => {
     const bridge: Bridge = async (name) => {
         if (name === "get") return { ok: true, value: record("project-55", "Project 55") };

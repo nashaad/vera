@@ -143,6 +143,21 @@ test("opening a project activates an open Chat tab in the right pane", () => {
     expect(layout.panes.rightPane.activeTab?.id).toBe(tab);
 });
 
+test("opening a project activates its right-pane Chat tab when another tab is active", () => {
+    const { host, state } = fakeHost();
+    const other = openChatTab(host, {
+        kind: "session", agentId: "other", title: "Other", folder: undefined, chat: false,
+    }, "rightPane")!;
+    const target = openChatTab(host, {
+        kind: "session", agentId: "coordinator-1", title: "Captain", folder: undefined, chat: false,
+    }, "rightPane")!;
+    host.dispatch({ type: "activateTab", tab: other });
+    expect(resolveLayout(state(), snapshot).panes.rightPane.activeTab?.id).toBe(other);
+
+    openProject(host, project(), new Map(), ARTIFACTS);
+    expect(resolveLayout(state(), snapshot).panes.rightPane.activeTab?.id).toBe(target);
+});
+
 test("a project without loaded Artifacts pages still opens the Artifacts tab", () => {
     const { host, state } = fakeHost();
     expect(openProject(host, project(), new Map(), undefined)).toBe(true);
