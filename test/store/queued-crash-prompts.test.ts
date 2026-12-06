@@ -317,6 +317,48 @@ test("repair keeps a completed forwarded-only prompt before a brief with the sam
     }
 });
 
+test("repair joins a forwarded message and its brief into one marked prompt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-joined-brief-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "first" }],
+        }, { turnStart: true });
+        await store.appendQueuedPrompt("brief", {
+            content: "brief",
+            forwarded: { content: "words", from: "project_chat" },
+            sourceAgentId: "agent-1",
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "words" }],
+            forwardedFrom: "project_chat",
+            arrivedDuringTurn: true,
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "brief" }],
+            arrivedDuringTurn: true,
+            sourceAgentId: "agent-1",
+        }, { queuedPromptId: "brief" });
+        expect(await store.repairCrashedTurn()).toBe(true);
+        const kept = [
+            { content: "first" },
+            {
+                content: "brief",
+                forwarded: { content: "words", from: "project_chat" },
+                sourceAgentId: "agent-1",
+            },
+        ];
+        expect(store.unsentPrompts()).toEqual(kept);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual(kept);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("a forwarded-only queued prompt cannot carry attachments", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-image-"));
     const path = join(root, "crow.jsonl");
