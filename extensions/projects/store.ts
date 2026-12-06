@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
 import {
+    closeSync,
+    constants,
     existsSync,
+    fstatSync,
     linkSync,
+    lstatSync,
     mkdirSync,
+    openSync,
     readdirSync,
     readFileSync,
+    readSync,
     renameSync,
     rmSync,
     statSync,
@@ -696,16 +702,30 @@ export class ProjectStore {
 
     private inspectDescription(id: string): DescriptionState {
         const path = this.descriptionPath(id);
-        let size: number;
+        let stat;
         try {
-            size = statSync(path).size;
+            stat = lstatSync(path);
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") return { size: "missing" };
-            throw new ProjectRefusal(`unreadable project description ${path}`, 409);
+            throw this.unreadableDescription(path);
         }
-        if (size > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
+        if (!stat.isFile()) throw this.nonRegularDescription(path);
+        if (stat.size > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
+        let fd: number | undefined;
         try {
-            const bytes = readFileSync(path);
+            fd = openSync(path, this.descriptionOpenFlags());
+            const opened = fstatSync(fd);
+            if (!opened.isFile()) throw this.nonRegularDescription(path);
+            if (opened.size > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
+            const buffer = Buffer.allocUnsafe(MAX_DESCRIPTION_BYTES + 1);
+            let total = 0;
+            while (total < buffer.length) {
+                const read = readSync(fd, buffer, total, buffer.length - total, null);
+                if (read === 0) break;
+                total += read;
+            }
+            if (total > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
+            const bytes = buffer.subarray(0, total);
             return {
                 size: "present",
                 bytes,
@@ -714,8 +734,26 @@ export class ProjectStore {
             };
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") return { size: "missing" };
-            throw new ProjectRefusal(`unreadable project description ${path}`, 409);
+            if (error instanceof ProjectRefusal) throw error;
+            if ((error as NodeJS.ErrnoException).code === "ELOOP") throw this.nonRegularDescription(path);
+            throw this.unreadableDescription(path);
+        } finally {
+            if (fd !== undefined) closeSync(fd);
         }
+    }
+
+    private descriptionOpenFlags(): number {
+        return constants.O_RDONLY
+            | (constants.O_NONBLOCK ?? 0)
+            | (constants.O_NOFOLLOW ?? 0);
+    }
+
+    private nonRegularDescription(path: string): ProjectRefusal {
+        return new ProjectRefusal(`project description is not a regular file ${path}`, 409);
+    }
+
+    private unreadableDescription(path: string): ProjectRefusal {
+        return new ProjectRefusal(`unreadable project description ${path}`, 409);
     }
 
     private writePlan(folder: string): void {

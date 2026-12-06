@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
     chmodSync,
@@ -9,6 +10,7 @@ import {
     readdirSync,
     rmSync,
     statSync,
+    symlinkSync,
     utimesSync,
     writeFileSync,
 } from "node:fs";
@@ -328,6 +330,40 @@ test("@core projects: a record that carries description_version is read and igno
         updated_at: h.clock.now,
     });
     expect(setDescription(h, id, "new", TEMPLATE_VERSION).version).toBe(hash("new"));
+});
+
+test("@core projects: a non-regular description is refused without opening it", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const path = join(h.root, id, "description.md");
+
+    rmSync(path);
+    mkdirSync(path);
+    const directory = failure(() => getDescription(h, id));
+    expect(directory.status).toBe(409);
+    expect(directory.message).toBe(`project description is not a regular file ${path}`);
+    expect(request<{ total: number }>(h, "list", {}).total).toBe(1);
+    expect(request<ProjectRecord>(h, "get", { id }).id).toBe(id);
+    const directorySet = failure(() => setDescription(h, id, "new", TEMPLATE_VERSION));
+    expect(directorySet.status).toBe(409);
+    expect(directorySet.message).toBe(`project description is not a regular file ${path}`);
+    rmSync(path, { recursive: true, force: true });
+
+    symlinkSync("description.md", path);
+    const loop = failure(() => getDescription(h, id));
+    expect(loop.status).toBe(409);
+    expect(loop.message).toBe(`project description is not a regular file ${path}`);
+    expect(failure(() => setDescription(h, id, "new", "oversized")).status).toBe(409);
+    rmSync(path);
+
+    execFileSync("mkfifo", [path]);
+    const started = Date.now();
+    const fifo = failure(() => getDescription(h, id));
+    expect(fifo.status).toBe(409);
+    expect(fifo.message).toBe(`project description is not a regular file ${path}`);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(failure(() => setDescription(h, id, "new", "oversized")).status).toBe(409);
+    rmSync(path);
 });
 
 test("@core projects: an oversized description is refused and still replaceable", () => {

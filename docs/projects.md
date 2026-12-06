@@ -96,6 +96,12 @@ edit changes the hash, while a counter would keep reporting the old version.
 Reading a project whose `description.md` is missing returns the template text
 with the template's hash. A read never writes the file.
 
+`description.md` must be a regular file. A directory, symlink or FIFO in its
+place is refused with 409 and
+`project description is not a regular file <path>`, without opening it. A
+directory is a hand repair: remove it and let a write create the file;
+`set-description` cannot replace it.
+
 `set-description` replaces the whole text. `base_version` is a 64-character
 lowercase hex string. It must equal the hash of the current file, or the
 template's hash when the file is missing. A stale value is refused with status
@@ -111,11 +117,13 @@ holding that hash can write again.
 When `description.md` is larger than 65,536 bytes, a hand edit made it so.
 `get-description` refuses with 409 and
 `project description is larger than 65536 bytes` without reading the file.
-`set-description` checks the size before hashing the current file. To replace
-such a file, send `base_version: "oversized"`; the string is refused with 400
-when the file is within the cap, and any 64-character `base_version` is
-refused with 409 while the file is oversized. The replacement text must still be at most
-65,536 bytes.
+The store checks the lstat size, opens the file, checks the descriptor and
+reads at most 65,537 bytes, so a file that grows during the read is still
+refused. `set-description` does the same before hashing the current file. To
+replace such a file, send `base_version: "oversized"`; the string is refused
+with 400 when the file is within the cap, and any 64-character `base_version`
+is refused with 409 while the file is oversized. The replacement text must
+still be at most 65,536 bytes.
 
 A change writes `description.md` first and `project.json` second, and moves
 `updated_at` so the project sorts to the top of `list`. If the text write
