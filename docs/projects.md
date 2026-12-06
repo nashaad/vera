@@ -172,10 +172,13 @@ Thread "<title>" replied:
 
 The title is the thread session's title on one line, cut to 80 characters; an
 untitled thread uses its session ID. A delivery-derived user message is not
-person text: only what the person typed is copied. Words forwarded from
-project chat contribute no person text because the coordinator already has
-them. Replies from turns that began with a delivery are copied without a
-person block. In a turn that reaches a final answer, only that final assistant
+person text: only what the person typed is copied. A user-role prompt carrying
+`sourceAgentId` is also not person text: another session sent it, not the
+person. If it also carries forwarded words, the whole prompt is skipped; the
+reply is still copied without a person block. Words forwarded from project
+chat contribute no person text because the coordinator already has them.
+Replies from turns that began with a delivery are copied without a person
+block. In a turn that reaches a final answer, only that final assistant
 message is copied; text before a tool call is not. A turn that ends at a tool
 call or without a final assistant message is copied once a later user prompt
 follows it, with its person text and last text reply, or no reply. A turn with
