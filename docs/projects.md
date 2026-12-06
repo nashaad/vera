@@ -107,9 +107,12 @@ lowercase hex string. It must equal the hash of the current file, or the
 template's hash when the file is missing. A stale value is refused with status
 409, code `stale_description_version`, and the message
 `stale description version: current description version is <hash>; read the description again and retry`.
-A `base_version` that is neither a 64-character lowercase hex string nor
-`oversized` is refused with 400. Text whose UTF-8 bytes hash to the current
-version writes nothing and returns the current version and `updated_at`.
+The host socket carries only the message, so a socket caller recognizes a stale
+write by the `stale description version` prefix; the code is carried for
+in-process callers such as the coordinator tools. A `base_version` that is
+neither a 64-character lowercase hex string nor `oversized` is refused with
+400. Text whose UTF-8 bytes hash to the current version writes nothing and
+returns the current version and `updated_at`.
 
 A hand edit that is later reverted restores the earlier hash, so a caller
 holding that hash can write again.
@@ -314,14 +317,16 @@ later pass.
 
 Every limit is checked before the write, so a refused request changes nothing:
 no partial values, no session and no folder. A direct socket call receives the
-refusal message, not the status code.
+refusal message, not the status or code.
 
 A missing or unknown project or session is 404. A malformed `project.json`
 makes `get` fail with 409 and names the file; `list` skips that record.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
 `update`, `add-session`, `set-values` and `set-description` refuse bad fields
-with 400. A stale description `base_version` is 409 with code
-`stale_description_version`; an oversized description is 409 with
+with 400. A stale description `base_version` is 409 with the message
+`stale description version: ...`; an in-process caller also gets the code
+`stale_description_version`, while a socket caller sees only the message. An
+oversized description is 409 with
 `project description is larger than 65536 bytes`.
 
 ## Call from a program
