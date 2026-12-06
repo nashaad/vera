@@ -420,6 +420,40 @@ test("a reload requested during a reload runs once after it", async () => {
     expect(view.state().status).toBe("ready");
 });
 
+test("a collapse during reload clears the guard, then the next reload and Show more run", async () => {
+    const cursor: ProjectListCursor = { updated_at: 1, id: "project-1" };
+    const pending: Array<(value: ProjectsResult<unknown>) => void> = [];
+    let lists = 0;
+    const bridge: Bridge = async (_name, payload) => {
+        lists += 1;
+        if (lists === 1) return page([summary(1)], 3, cursor);
+        if (lists === 2) return new Promise((resolve) => { pending.push(resolve); });
+        if (payload.cursor !== undefined) return page([summary(3)], 3, null);
+        return page([summary(1), summary(2)], 3, cursor);
+    };
+    const view = await withMount(bridge);
+    expect(view.state().status).toBe("ready");
+
+    await act(async () => reloadProjects());
+    await flush();
+    expect(pending).toHaveLength(1);
+
+    await act(async () => collapseProjects());
+    await act(async () => {
+        pending[0]!(page([summary(1)], 3, cursor));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => reloadProjectsOnExpand());
+    await flush(10);
+    expect(lists).toBe(3);
+
+    await act(async () => showMoreProjects());
+    await flush(10);
+    expect(lists).toBe(4);
+    expect(view.state().pagesLoaded).toBe(2);
+    expect(view.state().projects.map((project) => project.id)).toEqual(["project-1", "project-2", "project-3"]);
+});
+
 test("a collapse that cancels a reload reloads when the group opens again", async () => {
     let lists = 0;
     const bridge: Bridge = async () => {

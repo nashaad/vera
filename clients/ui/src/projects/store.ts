@@ -238,6 +238,7 @@ export function collapseProjects(): void {
         reloadAfterCollapse = true;
     }
     if (reloadInFlight || reloadRequested) {
+        reloadInFlight = false;
         reloadRequested = false;
         reloadAfterCollapse = true;
     }
