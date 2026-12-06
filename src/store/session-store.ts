@@ -1640,13 +1640,29 @@ export class SessionStore {
             const lastAssistantIndex = active.findLastIndex((entry) => entry.message.role === "assistant");
             const unansweredPrompts: UnsentPrompt[] = [];
             let forwarded: UnsentPrompt["forwarded"];
+            let forwardedAtTurnStart = false;
             for (const entry of active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))) {
                 const message = entry.message;
                 if (message.role !== "user" || message.internal === true) continue;
                 const content = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
                 if (message.forwardedFrom !== undefined) {
-                    forwarded = { content, from: message.forwardedFrom };
+                    const words = { content, from: message.forwardedFrom };
+                    if (entry.queuedPromptId !== undefined) {
+                        // A forwarded-only prompt was complete when it committed; the next prompt is someone else's.
+                        unansweredPrompts.push({ content: "", forwarded: words });
+                        forwarded = undefined;
+                        forwardedAtTurnStart = false;
+                    } else {
+                        forwarded = words;
+                        forwardedAtTurnStart = entry.id === this.projection.openTurnStartId;
+                    }
                     continue;
+                }
+                if (forwarded !== undefined
+                    && forwardedAtTurnStart
+                    && message.arrivedDuringTurn === true) {
+                    unansweredPrompts.push({ content: "", forwarded });
+                    forwarded = undefined;
                 }
                 const attachmentIds = message.content.flatMap((part) =>
                     part.type === "image_attachment" ? [part.attachmentId] : []
@@ -1655,10 +1671,24 @@ export class SessionStore {
                     content,
                     ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
                     ...(forwarded === undefined ? {} : { forwarded }),
+                    ...(message.sourceAgentId === undefined
+                        ? {}
+                        : { sourceAgentId: message.sourceAgentId }),
                 });
                 forwarded = undefined;
+                forwardedAtTurnStart = false;
             }
             if (forwarded !== undefined) unansweredPrompts.push({ content: "", forwarded });
+            const nextQueued = queuedPrompts[0];
+            const dangling = unansweredPrompts.at(-1);
+            if (
+                dangling?.content === ""
+                && dangling.forwarded !== undefined
+                && nextQueued?.forwarded?.content === dangling.forwarded.content
+                && nextQueued.forwarded.from === dangling.forwarded.from
+            ) {
+                unansweredPrompts.pop();
+            }
             const unsentPrompts = [
                 ...unansweredPrompts,
                 ...queuedPrompts,

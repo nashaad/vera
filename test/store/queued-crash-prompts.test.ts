@@ -71,6 +71,112 @@ test("forwarded-only queued prompts join on append and reopen", async () => {
     }
 });
 
+test("sourceAgentId survives committed messages and queued prompts across reopen", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-source-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Carry on." }],
+            sourceAgentId: "coordinator-1",
+        }, { turnStart: true });
+        await store.appendQueuedPrompt("next", {
+            content: "Check the sails.",
+            sourceAgentId: "coordinator-1",
+        });
+        const reopened = await SessionStore.open(path);
+        expect(reopened.messages().at(-1)).toMatchObject({ sourceAgentId: "coordinator-1" });
+        expect(reopened.queuedPrompts()).toEqual([{
+            type: "queued_prompt",
+            id: "next",
+            timestamp: expect.any(String),
+            content: "Check the sails.",
+            sourceAgentId: "coordinator-1",
+        }]);
+        await reopened.repairCrashedTurn();
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual([
+            { content: "Carry on.", sourceAgentId: "coordinator-1" },
+            { content: "Check the sails.", sourceAgentId: "coordinator-1" },
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("repair drops a dangling forwarded message when the queued prompt has the same words", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-duplicate-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendQueuedPrompt("brief", {
+            content: "Carry on.",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+            sourceAgentId: "coordinator-1",
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Please fix the crow." }],
+            forwardedFrom: "project_chat",
+        }, { turnStart: true });
+        expect(await store.repairCrashedTurn()).toBe(true);
+        expect(store.unsentPrompts()).toEqual([{
+            content: "Carry on.",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+            sourceAgentId: "coordinator-1",
+        }]);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual(store.unsentPrompts());
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("repair keeps a queued forwarded-only message apart from an unrelated prompt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-separate-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendQueuedPrompt("forwarded", {
+            content: "",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Please fix the crow." }],
+            forwardedFrom: "project_chat",
+        }, { turnStart: true, queuedPromptId: "forwarded" });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "other" }],
+            arrivedDuringTurn: true,
+        });
+        expect(await store.repairCrashedTurn()).toBe(true);
+        expect(store.unsentPrompts()).toEqual([
+            { content: "", forwarded: { content: "Please fix the crow.", from: "project_chat" } },
+            { content: "other" },
+        ]);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual(store.unsentPrompts());
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a forwarded-only queued prompt cannot carry attachments", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-image-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await expect(store.appendQueuedPrompt("bad", {
+            content: "",
+            forwarded: { content: "Please fix the crow.", from: "project_chat" },
+            attachmentIds: ["missing.png"],
+        })).rejects.toThrow("Cannot append an invalid queued prompt");
+        expect(store.queuedPrompts()).toEqual([]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("queued prompts join atomically, can be removed, and survive a crash in order", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-store-"));
     const path = join(root, "crow.jsonl");
