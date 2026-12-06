@@ -4780,7 +4780,15 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && (value.forwarded === undefined
             || (isRecord(value.forwarded)
                 && typeof value.forwarded.content === "string"
-                && value.forwarded.from === "project_chat"));
+                && typeof value.forwarded.from === "string"
+                && value.forwarded.from.length > 0))
+        && (value.sourceAgentId === undefined
+            || (typeof value.sourceAgentId === "string"
+                && value.sourceAgentId.length > 0))
+        && !(value.content.length === 0
+            && value.forwarded !== undefined
+            && Array.isArray(value.attachmentIds)
+            && value.attachmentIds.length > 0);
 }
 
 function isPersonPrompt(message: ModelMessage): boolean {
