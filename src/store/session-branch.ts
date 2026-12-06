@@ -134,7 +134,7 @@ export async function completedProjectPage(
         if (current === undefined || !current.complete) return false;
         pageEntries += current.entries;
         const person = current.person.length === 0 ? null : current.person.join("\n\n");
-        const reply = current.reply.length === 0 ? null : current.reply.join("\n\n");
+        const reply = current.reply.join("\n\n").trim() || null;
         pageBytes += Buffer.byteLength(person ?? "", "utf8") + Buffer.byteLength(reply ?? "", "utf8");
         if (person !== null || reply !== null) turns.push({ person, reply });
         nextCursor = current.last;
@@ -157,20 +157,17 @@ export async function completedProjectPage(
         const finalAssistant = entry.message.role === "assistant"
             && entry.message.internal !== true
             && entry.message.stopReason !== "tool_use";
-        if (part !== undefined) {
-            if (part.role === "assistant") {
-                if (finalAssistant) {
-                    if (current.replyContinues && current.reply.length > 0) {
-                        current.reply[current.reply.length - 1] += part.text;
-                    }
-                    else current.reply = [part.text];
-                }
-            } else if (entry.deliveryId === undefined
-                && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
-                current.person.push(part.text);
-            }
+        if (part !== undefined && part.role === "user"
+            && entry.deliveryId === undefined
+            && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
+            current.person.push(part.text);
         }
         if (finalAssistant) {
+            const raw = assistantRawText(entry.message);
+            if (current.replyContinues && current.reply.length > 0) {
+                current.reply[current.reply.length - 1] += raw;
+            }
+            else current.reply = [raw];
             current.replyContinues = entry.message.stopReason === "length";
             current.complete = true;
             current.last = entry;
@@ -185,6 +182,10 @@ export async function completedProjectPage(
         nextTimestamp: nextCursor.timestamp,
         turns,
     };
+}
+
+function assistantRawText(message: ModelMessage): string {
+    return message.content.map((part) => part.type === "text" ? part.text : "").join("");
 }
 
 function unchangedPage(cursor: string | null, afterTimestamp: string | undefined): CompletedProjectPage {

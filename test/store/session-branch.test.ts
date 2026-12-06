@@ -280,14 +280,14 @@ test("@core project context page keeps the final reply across hook and length co
     await store.appendMessage(answer("second hook reply"));
     await store.appendMessage(user("length ask"));
     await store.appendMessage(answer("length part one", "length"));
-    await store.appendMessage(answer("-part two"));
+    await store.appendMessage(answer(" and part two"));
 
     const page = await completedProjectPage(store, null);
     expect(page.status).toBe("ready");
     if (page.status === "ready") {
         expect(page.turns).toEqual([
             { person: "hook ask", reply: "second hook reply" },
-            { person: "length ask", reply: "length part one-part two" },
+            { person: "length ask", reply: "length part one and part two" },
         ]);
     }
 });
