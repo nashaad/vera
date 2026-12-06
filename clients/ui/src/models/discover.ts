@@ -25,6 +25,29 @@ export function sharedDiscoverModels(
         .map((entry) => ({ model: entry.model, provider: entry.provider }));
 }
 
+export interface SharedModelGroup {
+    readonly model: string;
+    readonly providers: readonly string[];
+}
+
+// One group per model, with its providers in the order Settings lists them.
+export function groupSharedModels(list: readonly SharedDiscoverModel[], providerOrder: readonly string[] = []): readonly SharedModelGroup[] {
+    const rank = (provider: string): number => {
+        const index = providerOrder.indexOf(provider);
+        return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    const groups = new Map<string, string[]>();
+    for (const item of list) {
+        const providers = groups.get(item.model) ?? [];
+        if (!providers.includes(item.provider)) providers.push(item.provider);
+        groups.set(item.model, providers);
+    }
+    return [...groups].map(([model, providers]) => ({
+        model,
+        providers: [...providers].sort((left, right) => rank(left) - rank(right) || left.localeCompare(right)),
+    }));
+}
+
 // Orders a model's providers the way Settings lists them, so "first" means the first one a person sees.
 export function discoverProviderOrder(entries: readonly ModelEntry[], providerOrder: readonly string[] = []): readonly ModelEntry[] {
     const rank = (provider: string): number => {

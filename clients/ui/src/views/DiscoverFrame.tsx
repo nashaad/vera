@@ -4,7 +4,8 @@ import { DISCOVER_CHANNEL, parseDiscoverMessage } from "../../../../extensions/d
 import { freshRequestId } from "../composer/requests.ts";
 import { showTarget } from "../commands/show-target.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { discoverModels, discoverProviderChoice, discoverProviderOrder, sharedDiscoverModels } from "../models/discover.ts";
+import { discoverModels, discoverProviderChoice, discoverProviderOrder, groupSharedModels, sharedDiscoverModels } from "../models/discover.ts";
+import { useNewChatModel } from "../composer/newChatModel.ts";
 import { switchSessionModelCommand } from "../models/commands.ts";
 import { parseModelSettings, type ModelChoice, type ModelEntry, type ModelSettings } from "../models/settings.ts";
 import type { AnnexPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
@@ -38,6 +39,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const frame = useRef<HTMLIFrameElement>(null);
     const { run } = useWorkbench();
     const session = useActiveSession();
+    const newChat = useNewChatModel();
     const flags = useDesktopFlags();
     const shared = flags.discoverShare === "on";
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
@@ -52,6 +54,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const [confirm, setConfirm] = useState<{ readonly entry: ModelEntry; readonly agentId: string } | undefined>();
     const [consent, setConsent] = useState(false);
     const [listPage, setListPage] = useState(0);
+    const [draftAdded, setDraftAdded] = useState<string | undefined>();
     const [busy, setBusy] = useState(false);
     const [stopFailed, setStopFailed] = useState(false);
     const [error, setError] = useState<string | undefined>();
@@ -61,6 +64,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const settings = session?.watch.models?.settings ?? fallback;
     const available = useMemo(() => discoverModels(settings, providers), [settings, providers]);
     const list = useMemo(() => postModels === undefined ? [] : sharedDiscoverModels(settings, providers, postModels), [settings, providers, postModels]);
+    const groups = useMemo(() => groupSharedModels(list, providers.map((provider) => provider.id)), [list, providers]);
     const matches = discoverProviderOrder(
         available.filter((entry) => entry.model === selected),
         providers.map((provider) => provider.id),
@@ -116,6 +120,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
 
     useEffect(() => {
         setChosenProvider(undefined);
+        setDraftAdded(undefined);
     }, [selected]);
 
     useEffect(() => {
@@ -139,12 +144,17 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                 const provider = discoverProviderChoice(entries, currentProvider, providers.map((item) => item.id));
                 const entry = entries.find((candidate) => candidate.provider === provider);
                 const current = activeSession();
-                if (entry !== undefined && current !== undefined) setConfirm({ entry, agentId: current.agentId });
+                if (entry === undefined) return;
+                if (current !== undefined) setConfirm({ entry, agentId: current.agentId });
+                else if (newChat !== undefined) {
+                    newChat.pick({ provider: entry.provider, model: entry.model });
+                    setDraftAdded(entry.label);
+                }
             }
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [suspended, available, settings, bridge, providers, shared]);
+    }, [suspended, available, settings, bridge, providers, shared, newChat]);
 
     useEffect(() => {
         if (pending === undefined || session?.agentId !== pending.agentId) return;
@@ -228,8 +238,22 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                 </div>
             ) : (
                 <div className="discover-strip-row">
-                    <button type="button" className="button button-primary" disabled={session === undefined || busy || pending !== undefined} onClick={() => { if (session !== undefined) setConfirm({ entry: match, agentId: session.agentId }); }}>Add to chat</button>
-                    <span className="discover-available">You have this via {providerName(match.provider)}</span>
+                    <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={busy || pending !== undefined || (session === undefined && newChat === undefined)}
+                        title={session === undefined && newChat === undefined ? "Open a chat to add this model" : undefined}
+                        onClick={() => {
+                            if (session !== undefined) setConfirm({ entry: match, agentId: session.agentId });
+                            else if (newChat !== undefined) {
+                                newChat.pick({ provider: match.provider, model: match.model });
+                                setDraftAdded(match.label);
+                            }
+                        }}
+                    >Add to chat</button>
+                    {session === undefined && newChat === undefined ? <span className="discover-available">Open a chat to add this model</span> : draftAdded !== undefined ? (
+                        <span className="discover-available" role="status">New Chat will use {draftAdded}</span>
+                    ) : <span className="discover-available">You have this via {providerName(match.provider)}</span>}
                     {matches.length > 1 ? <label className="discover-provider-choice">
                         <span>Provider</span>
                         <select aria-label="Provider" value={match.provider} onChange={(event) => setChosenProvider(event.currentTarget.value)}>
@@ -259,9 +283,12 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                     <div className="discover-consent-box" data-kind="private"><strong>Never shared</strong><span>API keys and plans<br />Chats, files, usage, spend</span></div>
                 </div>
                 {availabilityReady && postModels !== undefined ? <details className="discover-exact">
-                    <summary>See the exact list ({list.length} models)</summary>
-                    <ul>{list.slice(listPage * 50, (listPage + 1) * 50).map((item) => <li key={`${item.provider}/${item.model}`}>{item.model} · {providerName(item.provider)}</li>)}</ul>
-                    {list.length > 50 ? <div className="discover-exact-pages"><button type="button" className="button" disabled={listPage === 0} onClick={() => setListPage(listPage - 1)}>Previous</button><button type="button" className="button" disabled={(listPage + 1) * 50 >= list.length} onClick={() => setListPage(listPage + 1)}>Next</button></div> : null}
+                    <summary>See the exact list ({groups.length} {groups.length === 1 ? "model" : "models"}, {list.length} {list.length === 1 ? "entry" : "entries"} across providers)</summary>
+                    <ul>{groups.slice(listPage * 50, (listPage + 1) * 50).map((group) => <li key={group.model} className="discover-exact-model">
+                        <strong>{group.model}</strong>
+                        <span className="discover-exact-providers">{group.providers.map(providerName).join(", ")}</span>
+                    </li>)}</ul>
+                    {groups.length > 50 ? <div className="discover-exact-pages"><button type="button" className="button" disabled={listPage === 0} onClick={() => setListPage(listPage - 1)}>Previous</button><button type="button" className="button" disabled={(listPage + 1) * 50 >= groups.length} onClick={() => setListPage(listPage + 1)}>Next</button></div> : null}
                 </details> : <p>{error ?? "Loading model availability…"}</p>}
                 <p className="discover-fineprint">Stop any time from the Discover pane or Settings › Privacy.</p>
                 <div className="discover-card-actions">

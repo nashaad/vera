@@ -33,10 +33,20 @@
 /* model menu */
 
 .model-picker .model-menu {
+    display: flex;
+    flex-direction: column;
     width: calc(var(--vera-space) * 85);
     max-height: min(calc(var(--vera-space) * 110), var(--popover-room));
-    overflow-y: auto;
+    overflow: hidden;
     user-select: text;
+}
+
+/* Only the middle scrolls; the search and the fixed rows stay in view. */
+.model-menu-list {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 /* The search runs edge to edge, so it cancels the menu's padding. */
@@ -105,7 +115,7 @@
 }
 
 .model-menu .model-item:not([aria-disabled="true"]):hover {
-    background: var(--vera-surface-hover);
+    background: var(--vera-surface-selected);
 }
 
 .model-menu .model-item[data-focused="true"]:not([aria-disabled="true"]) {
@@ -122,7 +132,7 @@
     gap: calc(var(--vera-space) * 0.5);
 }
 
-/* The menu is the only scroller; the catalog list grows inside it. */
+/* The catalog list grows inside the menu's scrolling middle. */
 .model-catalog-page {
     position: relative;
 }
@@ -185,9 +195,7 @@
 }
 
 .model-menu .model-menu-footers {
-    position: sticky;
-    bottom: calc(var(--vera-space) * -1.5);
-    margin-top: calc(var(--vera-space) * 0.5);
+    flex: 0 0 auto;
     z-index: 1;
     background: var(--vera-surface-menu);
     border-top: thin solid var(--vera-border);
@@ -239,7 +247,7 @@
 
 .model-pin:hover {
     color: var(--vera-text);
-    background: var(--vera-surface-hover);
+    background: var(--vera-surface-selected);
 }
 
 .model-pin:focus-visible {

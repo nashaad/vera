@@ -44,8 +44,14 @@
 
 .sheet-head .models-title {
     flex: 1 1 auto;
+    min-width: 0;
     font-size: var(--vera-font-size-body);
     color: var(--vera-text);
+}
+
+.sheet-head .button {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .sheet-x {
@@ -152,7 +158,7 @@
 .models-search {
     display: flex;
     flex: 1 1 calc(var(--vera-space) * 65);
-    min-width: 0;
+    min-width: calc(var(--vera-space) * 30);
     align-items: center;
     gap: calc(var(--vera-space) * 2);
     height: calc(var(--vera-row-height) * 0.8);
@@ -176,6 +182,7 @@
 .models-cutoff {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
     gap: calc(var(--vera-space) * 1.75);
     white-space: nowrap;
     font-size: var(--vera-font-size-label);
@@ -190,6 +197,8 @@
 }
 
 .models-cutoff select {
+    min-width: 0;
+    max-width: calc(var(--vera-space) * 55);
     height: calc(var(--vera-row-height) * 0.8);
     padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 2.5);
     color: var(--vera-text);
@@ -197,6 +206,7 @@
     border: thin solid var(--vera-border-input);
     border-radius: var(--vera-radius);
     font: inherit;
+    text-overflow: ellipsis;
     appearance: none;
 }
 
@@ -222,7 +232,6 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    container-type: inline-size;
 }
 
 .models-list {
@@ -290,11 +299,26 @@
 .models-col-name {
     flex: 1 1 auto;
     min-width: calc(var(--vera-space) * 34);
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
+    align-items: center;
+    justify-content: flex-start;
     font-family: var(--vera-font-ui);
     font-size: var(--vera-font-size);
+}
+
+.models-name-stack {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+/* The action takes room in the name column, so a long name ends before it instead of underneath it. */
+.models-row-use {
+    flex: 0 0 auto;
+    margin-left: auto;
+    visibility: hidden;
+    white-space: nowrap;
 }
 
 .models-col-context {
@@ -859,6 +883,8 @@
 }
 
 .models-current-chat {
+    flex: 0 1 auto;
+    min-width: 0;
     padding: var(--vera-space) calc(var(--vera-space) * 2);
     border: thin solid var(--vera-border);
     border-radius: var(--vera-radius-xl);
@@ -912,18 +938,6 @@
     min-height: 0;
 }
 
-/* The action overlays the row's end, so its width never squeezes the name column. */
-.models-row-use {
-    position: absolute;
-    top: 50%;
-    right: calc(var(--vera-space) * 9);
-    z-index: 1;
-    visibility: hidden;
-    white-space: nowrap;
-    background: var(--vera-surface-raised);
-    transform: translateY(-50%);
-}
-
 .models-row:hover .models-row-use,
 .models-row[data-on="true"] .models-row-use,
 .models-row:focus-within .models-row-use {
@@ -937,8 +951,45 @@
 
 /* The info panel stacks under the list once the section is too narrow for both. */
 @container (max-width: 39lh) {
+    /* The section scrolls as a whole, and the list keeps about eight rows before the panel. */
+    .sheet-body {
+        overflow-y: auto;
+    }
+
     .models-split {
+        flex: 1 0 auto;
         flex-direction: column;
+    }
+
+    /* The provider filter gets its own row and shrinks inside it. */
+    .models-cutoff {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .models-select {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .models-cutoff select {
+        flex: 1 1 auto;
+        width: 100%;
+        max-width: none;
+    }
+
+    .models-list-column {
+        flex: 0 0 auto;
+    }
+
+    .models-list {
+        flex: 0 0 auto;
+        height: calc(var(--vera-space) * 112);
+    }
+
+    /* The note cannot sit beside wrapped tabs without clipping. */
+    .models-tab-note {
+        display: none;
     }
 
     .models-detail {

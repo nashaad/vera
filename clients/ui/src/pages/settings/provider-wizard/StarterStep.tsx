@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { recommendedModels } from "../../../models/recommendations.ts";
+import { hasBackgroundRoles } from "../../../models/onboarding-background.ts";
 import type { ModelEntry } from "../../../models/settings.ts";
 import { ModelStep } from "./ModelStep.tsx";
 
@@ -28,7 +29,7 @@ export function StarterStep({ models, provider, providerName, model, query, onMo
                 {entry.description === "" || entry.description === undefined ? null : <span className="provider-wizard-starter-blurb">{entry.description}</span>}
             </label>)}
         </div>
-        <p className="provider-wizard-footnote">Vera also sets background models (titles, subagents, summaries) for you. Change them later in Settings › Models.</p>
+        {hasBackgroundRoles(models, provider) ? <p className="provider-wizard-footnote">Vera also sets background models (titles, subagents, summaries) for you. Change them later in Settings › Models.</p> : null}
         {starters.length === 0 && !showList ? <p>No recommended models are available from this provider. Choose another model below.</p> : null}
         {showList || starters.length === 0
             ? <ModelStep models={models} model={model} query={query} onModelChange={onModelChange} onQueryChange={onQueryChange} />

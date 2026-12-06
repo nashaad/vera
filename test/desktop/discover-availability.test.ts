@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discoverModels, discoverPostCounts, discoverProviderChoice, discoverProviderOrder, sharedDiscoverModels } from "../../clients/ui/src/models/discover.ts";
+import { discoverModels, discoverPostCounts, discoverProviderChoice, discoverProviderOrder, groupSharedModels, sharedDiscoverModels } from "../../clients/ui/src/models/discover.ts";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
@@ -24,6 +24,19 @@ test("sharing sends only the models the current post names", () => {
     expect(sharedDiscoverModels(models, providers, ["b", "missing"])).toEqual([{ model: "b", provider: "one" }]);
     expect(discoverPostCounts(["a", "b", "missing", "b"], discoverModels(models, providers))).toEqual({ mine: 2, total: 3 });
     expect(discoverPostCounts(undefined, discoverModels(models, providers))).toEqual({ mine: 0, total: 0 });
+});
+
+test("the exact list groups a model's providers in Settings order", () => {
+    const list = [
+        { model: "zeta", provider: "one" },
+        { model: "alpha", provider: "two" },
+        { model: "zeta", provider: "two" },
+        { model: "zeta", provider: "one" },
+    ];
+    expect(groupSharedModels(list, ["two", "one"])).toEqual([
+        { model: "zeta", providers: ["two", "one"] },
+        { model: "alpha", providers: ["two"] },
+    ]);
 });
 
 test("provider choice uses the chat's provider and otherwise the Settings order", () => {

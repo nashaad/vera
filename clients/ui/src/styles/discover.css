@@ -188,6 +188,17 @@
     overflow: auto;
 }
 
+.discover-exact-model {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: calc(var(--vera-space) * 1.25);
+}
+
+.discover-exact-providers {
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+}
+
 .discover-exact-pages {
     display: flex;
     gap: var(--vera-space);

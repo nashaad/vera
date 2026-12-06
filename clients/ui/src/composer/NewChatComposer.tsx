@@ -25,6 +25,7 @@ import { agentToStart, holdFirstTurn, reconcilePick, shownAgent } from "./newAge
 import { NewAgentPill } from "./NewAgentPill.tsx";
 import { publishNewChatAgents } from "./newChatAgents.ts";
 import { publishNewChatFolder, rememberedNewChatFolder, rememberNewChatFolder } from "./newChatFolder.ts";
+import { publishNewChatModel } from "./newChatModel.ts";
 import { NewApprovalPill } from "./NewApprovalPill.tsx";
 import { useSlashMenu } from "./slash/useSlashMenu.ts";
 import { enterAction, FOLDER_MENU_LIMIT, folderChoices, sessionTitle } from "./rules.ts";
@@ -108,11 +109,16 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     });
     const listing = useNewSessionAgents(bridge, folder, active && connection.phase === "attached");
     const activeRoute = route.kind === "home" ? route : undefined;
+    const pickDraftModel = models.actions.pick;
     useLayoutEffect(() => {
         rememberNewChatFolder(draftRoute, folder);
         if (!active || activeRoute === undefined) return undefined;
         return publishNewChatFolder({ bridge, folder, route: activeRoute });
     }, [active, activeRoute, bridge, draftRoute, folder]);
+    useLayoutEffect(() => {
+        if (!active || activeRoute === undefined) return undefined;
+        return publishNewChatModel({ pick: pickDraftModel });
+    }, [active, activeRoute, pickDraftModel]);
     useEffect(() => {
         if (captureOwner === undefined) return undefined;
         return captureOwner.recipient.subscribe((capture) => {

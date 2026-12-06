@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import {
     ANY_PROVIDER,
+    BROWSER_TABS,
     cutoffLabel,
     entryKey,
     fromProvider,
@@ -114,6 +115,12 @@ describe("provider filter", () => {
         expect(fromProvider(catalog, "openrouter").map((row) => row.model)).toEqual(["b", "c"]);
         expect(fromProvider(catalog, ANY_PROVIDER)).toBe(catalog);
         expect(fromProvider([pinned], "openrouter")).toEqual([]);
+    });
+});
+
+describe("browser tabs", () => {
+    test("lists every model first", () => {
+        expect(BROWSER_TABS).toEqual(["All models", "Favorites", "Defaults", "Help"]);
     });
 });
 

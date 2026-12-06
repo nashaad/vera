@@ -1349,8 +1349,9 @@ provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
 has the full name and the provider. It opens a menu:
 
 - A search box at the top searches the catalog, including models the catalog
-  normally hides. A pin beside a model adds it to favorites.
-- `Auto` and `Fast` are shown but disabled, since the host does not serve them.
+  normally hides; it stays in place while the list scrolls. A pin beside a model
+  adds it to favorites.
+- `Auto` is shown but disabled, since the host does not serve it.
 - `Recommended` shows curated picks offered by connected providers. A pick can
   carry a role such as `Everyday`; otherwise its provider appears below its name.
 - `Favorites` shows your saved models and their default efforts. Keys 1 to 4
@@ -1360,11 +1361,12 @@ has the full name and the provider. It opens a menu:
   already in Recommended or Favorites. The section is omitted when empty.
 - `All models` lists offered models by provider in a scrolling list. Up and Down
   move through the list, and Enter picks a model. The current model has a check.
-- `Refresh models` refreshes all enabled providers that support catalog refresh
-  in place. The menu reports catalogs that need a refresh or whose latest refresh
-  failed; a saved list remains available after a failure.
-- The `All models` footer opens Settings > Models. `Discover models · Open pane`
-  opens Discover.
+- Below the list, a footer stays in place: `Fast` is shown but disabled, then
+  `Refresh models` refreshes all enabled providers that support catalog refresh
+  in place. The menu reports catalogs that need a refresh or whose latest
+  refresh failed; a saved list remains available after a failure. The `All
+  models` row opens Settings > Models, and `Discover models · Open pane` opens
+  Discover.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1388,15 +1390,18 @@ hand icon, and if that is not enough the effort pill hides, so the model's name
 keeps its room. Hover the approval pill to see its mode. Both come back when the
 composer widens.
 
-Settings > Models has four tabs:
+Settings > Models has four tabs, in this order: `All models`, `Favorites`,
+`Defaults` and `Help`.
 
-- `Favorites` and `All models` list models with their context size, image support and a pin.
+- `All models` and `Favorites` list models with their context size, image support and a pin.
   Search, the provider filter and `Hide not offered` narrow the list. Select a
   row to see its details, add or remove it from favorites, or use `Probe it` to
   send a short test request. `Use in chat`, double-clicking a row or pressing
   Enter returns to the current chat and switches its model. The header names
   that chat's model. Without a current chat, it opens New Chat with that model
-  selected.
+  selected. `Use in chat` also sits at the end of the name row, so it never
+  covers the name. A narrow toolbar moves the provider filter onto its own row
+  and keeps `Connect provider` on one line, with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model
@@ -1417,6 +1422,10 @@ Settings > Models has four tabs:
   settings that loaded, says so, and refuses changes until the file is fixed.
 - `Help` explains the marks. Model details link to Discover for comparisons.
 
+When the section is too narrow for both columns, the list keeps about eight
+rows, the details stack under it and the section scrolls as a whole; a wide
+section fills the available height with the list beside the details.
+
 Discover compares models in posts with a cost or time chart. Its included feed
 is an example, not measured results; an extension feed URL can provide posts.
 The page shows its post title, three picks of equal height, and a chart with
@@ -1432,17 +1441,21 @@ The strip under the page says whether your list is shared, and whether the
 selected model is available from a connected provider. `Add to chat` names the
 provider, offers a provider choice when the model is on more than one connected
 provider, asks for confirmation and changes only the open chat, not the default
-for new chats. The toast names the model now in use and `Undo` restores the
-previous model when it is still available. A model that is not on your
-providers offers `Connect`, which opens setup for its provider. The model
-cannot be switched when no chat is open.
+for new chats. On New Chat it sets that page's model, which the new session
+starts with, and writes no config; on Settings or any page without a chat it is
+disabled and says `Open a chat to add this model.` The toast names the model now
+in use and `Undo` restores the previous model when it is still available. A
+model that is not on your providers offers `Connect`, which opens setup for its
+provider.
 
 Discover starts without the list of your models. The banner above the page
 offers `Personalize`, which asks whether to share model names and their
-providers and offers the exact list before you decide. It does not share
-credentials, plans, conversations, files, usage or spend. Sharing covers only
-the models named in the current post, and the banner says how many of them are
-yours. After sharing, `Only mine` filters the comparison and `Stop sharing` in
+providers and offers the exact list before you decide. The list names each model
+once and all of its providers, and the summary counts distinct models and
+entries across providers, such as `2 models, 3 entries across providers`. It
+does not share credentials, plans, conversations, files, usage or spend.
+Sharing covers only the models named in the current post, and the banner says
+how many of them are yours. After sharing, `Only mine` filters the comparison and `Stop sharing` in
 the banner or Settings > Privacy revokes the choice. Settings > Show controls
 its sidebar entry.
 
@@ -1456,7 +1469,10 @@ Select an available provider or `Custom provider` to connect with a key or
 browser sign-in. Choose a model and select `Check and use` to check it and make
 it the default. Escape and the back arrow return to the previous setup screen,
 or close setup from the provider list. The same window opens on first run when
-no provider is connected, and from the Models browser. Outrider guided setup
+no provider is connected, and from the Models browser. On first run, when the
+picks offer Quick tasks and Best for hard problems roles, a successful check
+also sets snappy and eco to the Quick tasks pick and extra to the Best for hard
+problems pick, leaving tiers that are already set alone. Outrider guided setup
 remains in the terminal. Fallback after failures is not available from the
 window.
 

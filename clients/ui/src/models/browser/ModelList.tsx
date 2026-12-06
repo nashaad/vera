@@ -66,10 +66,12 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                             onDoubleClick={() => { if (entry.available && enabled) onPick(entry); }}
                         >
                             <span className="models-cell models-col-name">
-                                <span className="models-name" title={entry.label}>{entry.shortLabel ?? entry.label}</span>
-                                <span className="models-sub" title={sub}>{sub}</span>
+                                <span className="models-name-stack">
+                                    <span className="models-name" title={entry.label}>{entry.shortLabel ?? entry.label}</span>
+                                    <span className="models-sub" title={sub}>{sub}</span>
+                                </span>
+                                {entry.available && enabled ? <button type="button" className="button models-row-use" onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPick(entry); }}>Use in chat</button> : null}
                             </span>
-                            {entry.available && enabled ? <button type="button" className="button models-row-use" onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPick(entry); }}>Use in chat</button> : null}
                             <span className="models-cell models-col-context">{formatContext(entry.contextWindow) ?? "–"}</span>
                             <span className="models-cell models-col-image">{entry.imageSupport === undefined ? "–" : entry.imageSupport ? "Yes" : "No"}</span>
                             <span className="models-cell models-col-pin">

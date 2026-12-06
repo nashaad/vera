@@ -10,6 +10,7 @@ import { ModelStep } from "./provider-wizard/ModelStep.tsx";
 import { StarterStep } from "./provider-wizard/StarterStep.tsx";
 import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
 import { recommendedModels } from "../../models/recommendations.ts";
+import { assignOnboardingBackground } from "../../models/onboarding-background.ts";
 import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "./provider-wizard/ProviderWizardFooter.tsx";
@@ -240,8 +241,11 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, initialP
             const result = await selectProviderModel(bridge, selected?.id ?? id, model, () => requestVersion.current === version);
             if (requestVersion.current !== version) return;
             if (!result.ok) { setError(result.reason); return; }
-            if (firstRun) setStep("extras");
-            else { onComplete?.(); onClose(); }
+            if (firstRun) {
+                await assignOnboardingBackground(bridge, models, selected?.id ?? id);
+                if (requestVersion.current !== version) return;
+                setStep("extras");
+            } else { onComplete?.(); onClose(); }
         } catch { if (requestVersion.current === version) setError("The model did not answer."); }
         finally { if (requestVersion.current === version) setBusy(false); }
     }

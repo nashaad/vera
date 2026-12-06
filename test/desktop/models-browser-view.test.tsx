@@ -27,9 +27,11 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         expect(container.querySelector(".models-list-head")?.textContent).toContain("Context");
         expect(container.querySelector(".models-list-footer")?.textContent).toContain("Showing 3 of 3");
         const firstRow = rows()[0]!;
-        expect(firstRow.children[1]!.classList.contains("models-row-use")).toBe(true);
-        expect(firstRow.children[2]!.classList.contains("models-col-context")).toBe(true);
-        expect(firstRow.children[4]!.classList.contains("models-col-pin")).toBe(true);
+        const nameCell = firstRow.children[0]!;
+        expect(nameCell.classList.contains("models-col-name")).toBe(true);
+        expect(nameCell.querySelector(".models-row-use")).not.toBeNull();
+        expect(firstRow.children[1]!.classList.contains("models-col-context")).toBe(true);
+        expect(firstRow.children[3]!.classList.contains("models-col-pin")).toBe(true);
         await act(async () => { rows()[1]!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
         expect(picks).toEqual([]);
         expect(container.querySelector(".models-detail-name")?.textContent).toBe("beta");

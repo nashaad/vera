@@ -41,6 +41,7 @@ describe("provider wizard components", () => {
         expect(html).not.toContain("Other model");
         expect(html).not.toContain("Unavailable");
         expect(html).not.toContain("$0.1");
+        expect(html).toContain("Vera also sets background models");
     });
 
     test("a starter with no curated role keeps an empty slot and no provider id", () => {
@@ -50,6 +51,7 @@ describe("provider wizard components", () => {
         expect(html).toContain("Plain description");
         expect(html).toContain('class="provider-wizard-starter-role"></span>');
         expect(html).not.toContain(">deepseek<");
+        expect(html).not.toContain("Vera also sets background models");
     });
 
     test("Discover step names the chosen model and offers an opt-in card", () => {

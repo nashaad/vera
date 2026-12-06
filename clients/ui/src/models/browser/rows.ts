@@ -4,7 +4,7 @@ import type { ModelChoice, ModelEntry, ModelSettings } from "../settings.ts";
 
 export type BrowserTab = "Favorites" | "All models" | "Defaults" | "Help";
 
-export const BROWSER_TABS: readonly BrowserTab[] = ["Favorites", "All models", "Defaults", "Help"];
+export const BROWSER_TABS: readonly BrowserTab[] = ["All models", "Favorites", "Defaults", "Help"];
 
 export const TAB_NOTES: Record<BrowserTab, string> = {
     Favorites: "The models the composer offers first",

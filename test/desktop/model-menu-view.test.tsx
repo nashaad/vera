@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -141,6 +143,22 @@ test("the picker renders its sections and loads recents only when opened", async
     await key("Enter");
     expect(state.picks).toEqual([{ provider: "one", model: "Everyday" }]);
     expect(state.closes).toBe(1);
+});
+
+test("the search and the fixed rows stay put while the list scrolls", async () => {
+    const { container } = await setup();
+    const menu = container.querySelector(".model-menu")!;
+    const list = menu.querySelector(".model-menu-list")!;
+    const footers = menu.querySelector(".model-menu-footers")!;
+    expect(menu.querySelector(".model-search")?.closest(".model-menu-list")).toBeNull();
+    expect(list.querySelector(".model-search")).toBeNull();
+    expect(list.querySelector(".model-catalog-page")).not.toBeNull();
+    expect(footers.textContent).toContain("Fast");
+    expect(footers.textContent).toContain("Refresh models");
+    expect(footers.textContent).toContain("All models 50 · Settings");
+    expect(footers.textContent).toContain("Discover models · Open pane");
+    const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
+    expect(css).toContain(".model-menu .model-item:not([aria-disabled=\"true\"]):hover {\n    background: var(--vera-surface-selected);\n}");
 });
 
 test("a recommended row without a curated role has no role line or raw provider id", async () => {
