@@ -45,9 +45,13 @@ export function projectContextSoftLine(turns: number, title: string): string {
     return `Caught up with ${turns} new ${turns === 1 ? "turn" : "turns"} from thread "${title}".`;
 }
 
-export function projectContextMessageLimit(title: string): number {
+export function projectContextBlockLimit(title: string): number {
     const cut = Buffer.byteLength(projectContextCutNote(Number.MAX_SAFE_INTEGER, title), "utf8") + 4;
-    const block = PROJECT_CONTEXT_MESSAGE_BYTES + cut;
+    return PROJECT_CONTEXT_MESSAGE_BYTES + cut;
+}
+
+export function projectContextMessageLimit(title: string): number {
+    const block = projectContextBlockLimit(title);
     const person = Buffer.byteLength(projectContextPersonHeader(title), "utf8") + 1;
     const reply = Buffer.byteLength(projectContextReplyHeader(title), "utf8") + 1;
     return person + reply + 2 * block + 2;
@@ -56,23 +60,34 @@ export function projectContextMessageLimit(title: string): number {
 export function projectContextMessageFits(text: string, title: string): boolean {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > projectContextMessageLimit(title)) return false;
-    if (CUT_NOTE.test(text)) return true;
     if (bytes <= PROJECT_CONTEXT_MESSAGE_BYTES) return true;
 
     const personHeader = `${projectContextPersonHeader(title)}\n`;
     const replyHeader = `${projectContextReplyHeader(title)}\n`;
     if (text.startsWith(personHeader)) {
         const body = text.slice(personHeader.length);
+        if (projectContextBlockFits(body, title)) return true;
         const marker = `\n\n${projectContextReplyHeader(title)}\n`;
-        const split = body.indexOf(marker);
-        if (split < 0) return Buffer.byteLength(body, "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
-        return Buffer.byteLength(body.slice(0, split), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES
-            && Buffer.byteLength(body.slice(split + marker.length), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
+        let from = 0;
+        while (from < body.length) {
+            const split = body.indexOf(marker, from);
+            if (split < 0) break;
+            if (projectContextBlockFits(body.slice(0, split), title)
+                && projectContextBlockFits(body.slice(split + marker.length), title)) return true;
+            from = split + 1;
+        }
+        return false;
     }
     if (text.startsWith(replyHeader)) {
-        return Buffer.byteLength(text.slice(replyHeader.length), "utf8") <= PROJECT_CONTEXT_MESSAGE_BYTES;
+        return projectContextBlockFits(text.slice(replyHeader.length), title);
     }
     return false;
+}
+
+function projectContextBlockFits(text: string, title: string): boolean {
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes <= PROJECT_CONTEXT_MESSAGE_BYTES) return true;
+    return bytes <= projectContextBlockLimit(title) && CUT_NOTE.test(text);
 }
 
 export function capProjectContextText(text: string, title: string): string {

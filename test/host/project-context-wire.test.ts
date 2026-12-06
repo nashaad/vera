@@ -78,6 +78,19 @@ test("@core project context deltas are validated before apply", async () => {
         delta({ messages: [{ ...message, internal: false }] }),
         delta({ messages: [{ role: "user", internal: true, content: [{ type: "image_attachment", attachmentId: "a" }] }] }),
         delta({ messages: [{ role: "user", internal: true, content: [{ type: "text", text: "x".repeat(9_000) }] }] }),
+        delta({ messages: [{
+            role: "user",
+            internal: true,
+            content: [{ type: "text", text: `Person in thread "Thread":\n${"p".repeat(9_000)}` }],
+        }] }),
+        delta({ messages: [{
+            role: "user",
+            internal: true,
+            content: [{
+                type: "text",
+                text: `Person in thread "Thread":\n${"p".repeat(8_000)}\n\nThread "Thread" replied:\n${"r".repeat(9_000)}`,
+            }],
+        }] }),
         delta({ messages: [{ role: "user", internal: true, content: [{ type: "text", text: `${"x".repeat(9_000)} [Cut nope` }] }] }),
         delta({ messages: Array.from({ length: PROJECT_CONTEXT_DELTA_MESSAGES + 1 }, () => message) }),
         delta({ attachments: [{ metadata: {}, data: "x" }] }),
@@ -90,17 +103,35 @@ test("@core project context deltas are validated before apply", async () => {
     expect(applied).toBe(2);
 
     for (const length of [8_180, 8_192]) {
-        await serveSessionEndpoint(endpoint, "applyBranchSync", [
-            "coordinator",
-            delta({ messages: [{
-                role: "user",
-                internal: true,
-                content: [{ type: "text", text: `Thread "Thread" replied:\n${"x".repeat(length)}` }],
-            }] }),
-            request,
-        ], signal);
+        for (const text of [
+            `Thread "Thread" replied:\n${"r".repeat(length)}`,
+            `Person in thread "Thread":\n${"p".repeat(length)}`,
+            `Person in thread "Thread":\n${"p".repeat(length)}\n\nThread "Thread" replied:\n${"r".repeat(length)}`,
+        ]) {
+            await serveSessionEndpoint(endpoint, "applyBranchSync", [
+                "coordinator",
+                delta({ messages: [{ role: "user", internal: true, content: [{ type: "text", text }] }] }),
+                request,
+            ], signal);
+        }
     }
-    expect(applied).toBe(4);
+    expect(applied).toBe(8);
+
+    const marker = `\n\nThread "Thread" replied:\n`;
+    const markedPerson = `person before${marker}person after`;
+    await serveSessionEndpoint(endpoint, "applyBranchSync", [
+        "coordinator",
+        delta({ messages: [{
+            role: "user",
+            internal: true,
+            content: [{
+                type: "text",
+                text: `Person in thread "Thread":\n${markedPerson}\n\nThread "Thread" replied:\n${"r".repeat(8_190)}`,
+            }],
+        }] }),
+        request,
+    ], signal);
+    expect(applied).toBe(9);
 
     const cut = `${"x".repeat(4_000)}[Cut 1 byte from the middle. The full message is in thread "Thread".]${"x".repeat(4_000)}`;
     await serveSessionEndpoint(endpoint, "applyBranchSync", [
@@ -108,7 +139,7 @@ test("@core project context deltas are validated before apply", async () => {
         delta({ messages: [{ role: "user", internal: true, content: [{ type: "text", text: cut }] }] }),
         request,
     ], signal);
-    expect(applied).toBe(5);
+    expect(applied).toBe(10);
 });
 
 test("@core an extension request cannot reach project context apply", async () => {
