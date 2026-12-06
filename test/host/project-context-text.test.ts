@@ -4,6 +4,8 @@ import {
     PROJECT_CONTEXT_KEEP_BYTES,
     PROJECT_CONTEXT_MESSAGE_BYTES,
     capProjectContextText,
+    projectContextBlockLimit,
+    projectContextCutNote,
     projectContextMessageFits,
     projectContextMessageLimit,
     projectContextReplyHeader,
@@ -72,6 +74,28 @@ test("@core project context fits accepts capped blocks and rejects oversized unc
         reply: "z".repeat(20_000),
     });
     expect(projectContextMessageFits(splitMatters, title)).toBe(true);
+});
+
+test("@core project context fit rejects an oversized reply block with a cut note", () => {
+    const title = "Thread";
+    const replyHeader = `Thread "${title}" replied:\n`;
+    const reply = `${"r".repeat(2_000)}${projectContextCutNote(20_000, title)}${"r".repeat(7_000)}`;
+    const text = `${replyHeader}${reply}`;
+
+    expect(Buffer.byteLength(reply)).toBeGreaterThan(projectContextBlockLimit(title));
+    expect(Buffer.byteLength(text)).toBeLessThan(projectContextMessageLimit(title));
+    expect(projectContextMessageFits(text, title)).toBe(false);
+});
+
+test("@core project context fit checks the person block beside a reply marker", () => {
+    const title = "Thread";
+    const personHeader = `Person in thread "${title}":\n`;
+    const replyHeader = `Thread "${title}" replied:\n`;
+    const text = `${personHeader}${"p".repeat(8_500)}\n\n${replyHeader}${"r".repeat(500)}`;
+
+    expect(Buffer.byteLength(text)).toBeGreaterThan(PROJECT_CONTEXT_MESSAGE_BYTES);
+    expect(Buffer.byteLength(text)).toBeLessThan(projectContextMessageLimit(title));
+    expect(projectContextMessageFits(text, title)).toBe(false);
 });
 
 test("a project context cut lands on code point boundaries", () => {
