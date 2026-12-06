@@ -332,6 +332,58 @@ test("@core a malformed project reply keeps the retry entry", async () => {
     expect(dueProjects(feeder).has("project-1")).toBe(false);
 });
 
+test("@core only a missing project drops the retry entry", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    let failure: Error | undefined;
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => {
+            if (name === "get") {
+                if (failure !== undefined) throw failure;
+                return {
+                    id: "project-1",
+                    title: "Project",
+                    sessions: [
+                        { id: "coordinator", role: "coordinator" },
+                        { id: "thread", role: "thread" },
+                    ],
+                } as JsonValue;
+            }
+            return { project: { id: "project-1", title: "Project", role: "thread" } } as JsonValue;
+        }),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) return ready(cursor, "thread-head", "2026-01-01T00:00:00.000Z");
+                return { status: "busy" };
+            },
+            async applyProjectContext(): Promise<BranchSyncOutcome> {
+                throw new Error("unexpected project context append");
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(true);
+
+    for (const error of [
+        new ProjectRefusal("project is not readable", 400),
+        new ProjectRefusal("project is busy", 409),
+        new Error("extension failed"),
+    ]) {
+        failure = error;
+        await feeder.syncOnce();
+        expect(dueProjects(feeder).has("project-1")).toBe(true);
+    }
+
+    failure = new ProjectRefusal("unknown project project-1", 404);
+    await feeder.syncOnce();
+    expect(dueProjects(feeder).has("project-1")).toBe(false);
+});
+
 test("@core a thread without an added time keeps its first sight time across retries", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
     const cursors = new ProjectContextCursorStore(join(root, "cursors"));
