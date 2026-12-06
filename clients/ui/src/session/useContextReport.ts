@@ -9,10 +9,17 @@ type Page = Extract<ContextReportResult, { readonly ok: true; readonly items: re
 
 type ReportStatus = "loading" | "ready" | "unsupported" | "unavailable";
 
+// A streaming turn updates the context many times a second; one host read per interval is enough.
+export const CONTEXT_REPORT_REFRESH_MS = 1_000;
+
 export interface ContextReportPageState {
     readonly status: "loading" | "ready" | "unavailable";
     readonly page?: Page;
     readonly first?: boolean;
+    // The snapshot the displayed rows belong to; a failed refresh keeps it so a later snapshot retries.
+    readonly snapshot?: string;
+    // The snapshot this part was last asked for, so a settled reply is not requested again.
+    readonly requested?: string;
 }
 
 export interface ContextReportState {
@@ -21,71 +28,186 @@ export interface ContextReportState {
     readonly pages: Readonly<Partial<Record<ContextPagePart, ContextReportPageState>>>;
 }
 
+const EMPTY: ContextReportState = { status: "loading", pages: {} };
+
 export function useContextReport(session: ActiveSession, enabled: boolean) {
     const [revision, setRevision] = useState(0);
-    const [state, setState] = useState<ContextReportState>({ status: "loading", pages: {} });
-    const generation = useRef(0);
+    const [state, setState] = useState<ContextReportState>(EMPTY);
+    const stateRef = useRef<ContextReportState>(EMPTY);
+    // Page replies are gated on this epoch; a summary read must not invalidate them.
+    const epoch = useRef(0);
+    const summaryRequest = useRef(0);
+    const summaryInFlight = useRef<number | undefined>(undefined);
     const requests = useRef<Partial<Record<ContextPagePart, number>>>({});
+    const lastReadAt = useRef(0);
+    const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const previousStatus = useRef(session.watch.status);
     const { bridge, agentId } = session;
     const context = session.watch.context;
+    const status = session.watch.status;
+
+    const commit = useCallback((next: ContextReportState) => {
+        stateRef.current = next;
+        setState(next);
+    }, []);
+
+    const cancelPending = useCallback(() => {
+        if (pending.current === undefined) return;
+        clearTimeout(pending.current);
+        pending.current = undefined;
+    }, []);
+
+    // A full reset clears the throttle as well; an unsupported reply keeps it so a retry waits.
+    const reset = useCallback((next: ContextReportState) => {
+        epoch.current += 1;
+        summaryRequest.current += 1;
+        summaryInFlight.current = undefined;
+        requests.current = {};
+        lastReadAt.current = 0;
+        cancelPending();
+        commit(next);
+    }, [cancelPending, commit]);
+
+    // A different agent or bridge starts from nothing; the normal effect reads the summary next.
+    useEffect(() => {
+        reset(EMPTY);
+    }, [agentId, bridge, reset]);
+
+    useEffect(() => () => {
+        cancelPending();
+        epoch.current += 1;
+        summaryRequest.current += 1;
+        summaryInFlight.current = undefined;
+    }, [cancelPending]);
 
     useEffect(() => {
-        const current = ++generation.current;
-        requests.current = {};
-        setState({ status: "loading", pages: {} });
-        if (!enabled || context === undefined) return;
-        if (typeof bridge.contextReport !== "function") {
-            setState({ status: "unsupported", pages: {} });
+        const turnEnded = previousStatus.current !== "idle" && status === "idle";
+        previousStatus.current = status;
+        if (!enabled) {
+            cancelPending();
             return;
         }
-        void bridge.contextReport(agentId, { part: "summary" }).then((result) => {
-            if (generation.current !== current) return;
-            if (result.ok && result.part === "summary") {
-                setState({ status: "ready", summary: result, pages: {} });
-            } else {
-                setState({ status: !result.ok && result.kind === "unsupported" ? "unsupported" : "unavailable", pages: {} });
-            }
-        }, () => {
-            if (generation.current === current) setState({ status: "unavailable", pages: {} });
-        });
-        return () => { generation.current += 1; };
-    }, [agentId, bridge, context, enabled, revision]);
+        if (context === undefined) {
+            reset(EMPTY);
+            return;
+        }
+        if (typeof bridge.contextReport !== "function") {
+            reset({ status: "unsupported", pages: {} });
+            return;
+        }
+
+        const read = (): void => {
+            pending.current = undefined;
+            lastReadAt.current = Date.now();
+            const token = ++summaryRequest.current;
+            summaryInFlight.current = token;
+            const epochAtStart = epoch.current;
+            const settle = (next: ContextReportState): void => {
+                if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
+                summaryInFlight.current = undefined;
+                commit(next);
+            };
+            void bridge.contextReport(agentId, { part: "summary" }).then((result) => {
+                if (result.ok && result.part === "summary") {
+                    settle({ status: "ready", summary: result, pages: stateRef.current.pages });
+                    return;
+                }
+                if (!result.ok && result.kind === "unsupported") {
+                    if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
+                    epoch.current += 1;
+                    summaryInFlight.current = undefined;
+                    requests.current = {};
+                    commit({ status: "unsupported", pages: {} });
+                    return;
+                }
+                settle({
+                    status: stateRef.current.summary === undefined ? "unavailable" : "ready",
+                    summary: stateRef.current.summary,
+                    pages: stateRef.current.pages,
+                });
+            }, () => {
+                settle({
+                    status: stateRef.current.summary === undefined ? "unavailable" : "ready",
+                    summary: stateRef.current.summary,
+                    pages: stateRef.current.pages,
+                });
+            });
+        };
+
+        if (turnEnded) {
+            cancelPending();
+            read();
+            return;
+        }
+        if (summaryInFlight.current !== undefined) return;
+        const remaining = CONTEXT_REPORT_REFRESH_MS - (Date.now() - lastReadAt.current);
+        if (lastReadAt.current === 0 || remaining <= 0) {
+            cancelPending();
+            read();
+        } else if (pending.current === undefined) {
+            pending.current = setTimeout(read, remaining);
+        }
+    }, [agentId, bridge, context, enabled, revision, status, cancelPending, commit, reset]);
 
     const loadPage = useCallback((part: ContextPagePart, cursor?: ContextPageCursor) => {
-        const summary = state.summary;
+        const summary = stateRef.current.summary;
         if (summary === undefined) return;
-        const current = generation.current;
+        const epochAtStart = epoch.current;
+        const requestedSnapshot = summary.snapshot;
         const request = (requests.current[part] ?? 0) + 1;
         requests.current[part] = request;
-        setState((previous) => ({ ...previous, pages: { ...previous.pages, [part]: { status: "loading" } } }));
-        void bridge.contextReport(agentId, { part, snapshot: summary.snapshot, ...(cursor === undefined ? {} : { cursor }) }).then((result) => {
-            if (generation.current !== current || requests.current[part] !== request) return;
+        const previous = stateRef.current.pages[part];
+        commit({
+            ...stateRef.current,
+            pages: {
+                ...stateRef.current.pages,
+                [part]: {
+                    status: previous?.page === undefined ? "loading" : "ready",
+                    page: previous?.page,
+                    first: previous?.first,
+                    snapshot: previous?.snapshot,
+                    requested: requestedSnapshot,
+                },
+            },
+        });
+        const failed = (): ContextReportPageState => ({
+            status: previous?.page === undefined ? "unavailable" : "ready",
+            page: previous?.page,
+            first: previous?.first,
+            snapshot: previous?.snapshot,
+            requested: requestedSnapshot,
+        });
+        const current = (): boolean => epoch.current === epochAtStart && requests.current[part] === request;
+        void bridge.contextReport(agentId, { part, snapshot: requestedSnapshot, ...(cursor === undefined ? {} : { cursor }) }).then((result) => {
+            if (!current()) return;
             if (!result.ok && result.kind === "stale") {
-                generation.current += 1;
-                setState({ status: "loading", pages: {} });
+                commit({ ...stateRef.current, pages: { ...stateRef.current.pages, [part]: failed() } });
                 setRevision((value) => value + 1);
                 return;
             }
-            if (result.ok && "items" in result && result.snapshot === summary.snapshot) {
-                setState((previous) => ({ ...previous, pages: { ...previous.pages, [part]: { status: "ready", page: result, first: cursor === undefined } } }));
+            if (result.ok && "items" in result && result.snapshot === requestedSnapshot) {
+                commit({
+                    ...stateRef.current,
+                    pages: {
+                        ...stateRef.current.pages,
+                        [part]: { status: "ready", page: result, first: cursor === undefined, snapshot: requestedSnapshot, requested: requestedSnapshot },
+                    },
+                });
             } else {
-                setState((previous) => ({ ...previous, pages: { ...previous.pages, [part]: { status: "unavailable" } } }));
+                commit({ ...stateRef.current, pages: { ...stateRef.current.pages, [part]: failed() } });
             }
         }, () => {
-            if (generation.current === current && requests.current[part] === request) {
-                setState((previous) => ({ ...previous, pages: { ...previous.pages, [part]: { status: "unavailable" } } }));
-            }
+            if (!current()) return;
+            commit({ ...stateRef.current, pages: { ...stateRef.current.pages, [part]: failed() } });
         });
-    }, [agentId, bridge, state.summary]);
+    }, [agentId, bridge, commit]);
 
     const releasePage = useCallback((part: ContextPagePart) => {
         requests.current[part] = (requests.current[part] ?? 0) + 1;
-        setState((previous) => {
-            const pages = { ...previous.pages };
-            delete pages[part];
-            return { ...previous, pages };
-        });
-    }, []);
+        const pages = { ...stateRef.current.pages };
+        delete pages[part];
+        commit({ ...stateRef.current, pages });
+    }, [commit]);
 
     return { ...state, loadPage, releasePage };
 }

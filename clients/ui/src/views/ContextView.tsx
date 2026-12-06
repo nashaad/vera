@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ContextPagePart } from "../../../../src/core-extensions/context/context-data.ts";
 
@@ -27,19 +27,37 @@ export function ContextView(props: ViewProps) {
 function ContextBody({ session, visible }: { readonly session: ActiveSession; readonly visible: boolean }) {
     const [expanded, setExpanded] = useState<ReadonlySet<ContextPagePart>>(new Set());
     const [contextExpanded, setContextExpanded] = useState(true);
+    const [turnEnd, setTurnEnd] = useState(0);
+    const lastStatus = useRef(session.watch.status);
+    const resetPages = useRef<Partial<Record<ContextPagePart, number>>>({});
     const branch = useBranch(session.bridge, session.chat ? undefined : session.folder);
     const context = session.watch.context;
     const report = useContextReport(session, visible);
+    useEffect(() => {
+        const ended = lastStatus.current !== "idle" && session.watch.status === "idle";
+        lastStatus.current = session.watch.status;
+        if (ended) setTurnEnd((value) => value + 1);
+    }, [session.watch.status]);
     useEffect(() => {
         if (report.summary === undefined) return;
         for (const part of expanded) {
             const inventory = part === "extension-tool-inventory" || part === "custom-agent-inventory";
             if (!inventory && report.summary.projection_available !== true) continue;
-            if (report.pages[part] === undefined) report.loadPage(part);
+            const page = report.pages[part];
+            if (page !== undefined && page.requested === report.summary.snapshot) continue;
+            if (page?.first === false) {
+                // A section paged past its first page survives a background refresh until the turn ends.
+                if (turnEnd === 0 || resetPages.current[part] === turnEnd) continue;
+                resetPages.current[part] = turnEnd;
+            }
+            report.loadPage(part);
         }
-    }, [expanded, report.summary, report.pages, report.loadPage]);
+    }, [expanded, report.summary, report.pages, report.loadPage, turnEnd]);
     const toggle = (label: ContextPagePart): void => {
-        if (expanded.has(label)) report.releasePage(label);
+        if (expanded.has(label)) {
+            report.releasePage(label);
+            delete resetPages.current[label];
+        }
         setExpanded((current) => {
             const next = new Set(current);
             if (next.has(label)) next.delete(label); else next.add(label);
@@ -143,8 +161,10 @@ function InventoryRow({ label, part, count, expanded, onToggle, page, onPage }: 
 }
 
 function PageDetails({ page, onPage, showTokens = true }: PageProps & { readonly showTokens?: boolean }) {
-    if (page === undefined || page.status === "loading") return <p className="context-view-note">Loading details.</p>;
-    if (page.status === "unavailable" || page.page === undefined) return <p className="context-view-note">Details are unavailable.</p>;
+    if (page?.page === undefined) {
+        if (page?.status === "loading") return <p className="context-view-note">Loading details.</p>;
+        return <p className="context-view-note">Details are unavailable.</p>;
+    }
     return <div className="context-view-detail">
         {page.page.items.length === 0 ? <p className="context-view-note">No recorded items.</p> : null}
         {page.page.items.map((item, index) => <div className={`context-view-detail-row${showTokens ? "" : " context-inventory-detail"}`} key={`${item.id ?? item.name}-${index}`}><span title={item.description ?? item.path ?? item.name}>{item.scope === undefined ? "" : `${item.scope}: `}{item.path ?? item.name}{item.truncated ? " (truncated)" : ""}</span>{showTokens ? <span>{tokenCount(item.estimatedTokens)}</span> : null}</div>)}

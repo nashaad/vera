@@ -247,8 +247,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.context-toggle,
-.context-compact {
+.context-toggle {
     align-self: flex-start;
     padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 2);
     color: var(--vera-text-muted);
@@ -260,14 +259,12 @@
     cursor: pointer;
 }
 
-.context-toggle:hover:not(:disabled),
-.context-compact:hover {
+.context-toggle:hover:not(:disabled) {
     color: var(--vera-text);
     background: var(--vera-surface-hover);
 }
 
-.context-toggle:focus-visible,
-.context-compact:focus-visible {
+.context-toggle:focus-visible {
     outline: thin solid var(--vera-focus);
     outline-offset: calc(var(--vera-space) / 2);
 }
@@ -277,47 +274,25 @@
     cursor: default;
 }
 
-.context-page {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--vera-space) * 2);
-    color: var(--vera-text-dim);
-    font-size: var(--vera-font-size-label);
-}
-
-.context-messages {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--vera-space) * 0.5);
-    max-height: calc(var(--vera-space) * 40);
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-}
-
-.context-message {
-    display: flex;
+.context-open-view {
     flex: 0 0 auto;
-    align-items: center;
-    gap: calc(var(--vera-space) * 2);
-    font-size: var(--vera-font-size-label);
+    justify-content: space-between;
+    width: 100%;
+    padding-block: calc(var(--vera-space) * 1.5);
+    padding-inline: calc(var(--vera-space) * 2);
+    text-align: left;
+    white-space: normal;
+    background: transparent;
+    border: 0;
 }
 
-.context-message-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--vera-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.context-open-view:hover {
+    background: var(--vera-surface-hover);
 }
 
-.context-message-tokens,
-.context-message-empty {
-    color: var(--vera-text-dim);
-    font-variant-numeric: tabular-nums;
+.context-open-view:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / -2);
 }
 
 /* Compact and Rewind sheets */
