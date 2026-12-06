@@ -1,3 +1,4 @@
+import type { WorkRowFacts } from "../protocol/client.ts";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow, SessionStatus } from "../protocol/sessions.ts";
 
@@ -13,6 +14,19 @@ export interface ProjectThread {
 
 export function shortProjectSessionId(id: string): string {
     return id.length <= 8 ? id : id.slice(0, 8);
+}
+
+// A row read by id through get_work_rows, for a session older than the loaded session page.
+export function sessionRowFromWorkRow(id: string, facts: WorkRowFacts): SessionRow {
+    return {
+        id,
+        name: facts.name !== undefined && facts.name.trim() !== "" ? facts.name.trim() : shortProjectSessionId(id),
+        workspace: facts.workspace ?? "",
+        status: facts.status ?? "idle",
+        ...(facts.updated_at === undefined ? {} : { updatedAt: facts.updated_at }),
+        live: facts.live === true,
+        chat: facts.chat === true,
+    };
 }
 
 export function projectCoordinator(project: ProjectSummary): ProjectSessionRef | undefined {

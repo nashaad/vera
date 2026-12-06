@@ -181,6 +181,18 @@ export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
     };
 }
 
+export function projectSummaryFromRecord(record: ProjectRecord): ProjectSummary {
+    return {
+        id: record.id,
+        title: record.title,
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+        session_count: record.sessions.length,
+        coordinator_count: record.sessions.filter((session) => session.role === "coordinator").length,
+        sessions: record.sessions.map(({ id, role }) => ({ id, role })),
+    };
+}
+
 export function projectSessionIds(record: ProjectRecord): readonly string[] {
     return record.sessions.map((session) => session.id);
 }

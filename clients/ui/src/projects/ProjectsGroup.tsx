@@ -10,6 +10,8 @@ export interface ProjectsViewProps {
     readonly rows: ReadonlyMap<string, SessionRow>;
     readonly now: number;
     readonly pinned: readonly string[];
+    // Pinned rows in pin order, including rows read by id outside the loaded pages.
+    readonly pinnedProjects: readonly ProjectSummary[];
     readonly expanded: ReadonlySet<string>;
     readonly threadLimits: ReadonlyMap<string, number>;
     readonly onToggleProject: (id: string) => void;
@@ -153,41 +155,54 @@ function ProjectRows(props: ProjectsViewProps) {
 }
 
 export function PinnedProjects(props: ProjectsViewProps) {
-    const projects = props.pinned
-        .map((id) => props.projects.find((project) => project.id === id))
-        .filter((project): project is ProjectSummary => project !== undefined);
-    if (projects.length === 0) return null;
-    return <ProjectRows {...props} projects={projects} />;
+    if (props.pinnedProjects.length === 0) return null;
+    return <ProjectRows {...props} projects={props.pinnedProjects} />;
 }
 
 export function PinnedProjectsSection(props: ProjectsViewProps) {
-    const projects = props.pinned
-        .map((id) => props.projects.find((project) => project.id === id))
-        .filter((project): project is ProjectSummary => project !== undefined);
-    if (projects.length === 0) return null;
+    if (props.pinnedProjects.length === 0) return null;
     return (
         <section className="session-group" data-group="pinned" data-kind="pinned" data-open="true">
             <div className="group-head" data-kind="pinned">
                 <span className="group-title" data-kind="pinned">Pinned</span>
             </div>
-            <ProjectRows {...props} projects={projects} />
+            <ProjectRows {...props} projects={props.pinnedProjects} />
         </section>
     );
 }
 
-export function ProjectsGroup(props: ProjectsViewProps & { readonly state: ProjectsState }) {
+export interface ProjectsGroupProps extends ProjectsViewProps {
+    readonly state: ProjectsState;
+    readonly collapsed: boolean;
+    readonly onToggleCollapsed: () => void;
+}
+
+export function ProjectsGroup(props: ProjectsGroupProps) {
     const projects = props.state.projects.filter((project) => !props.pinned.includes(project.id));
-    if (projects.length === 0 && props.state.status !== "ready") return null;
-    if (projects.length === 0) return null;
+    const more = canShowMoreProjects(props.state);
+    if (projects.length === 0 && !more) return null;
     return (
-        <section className="session-group" data-group="projects" data-kind="projects" data-open="true">
+        <section className="session-group" data-group="projects" data-kind="projects" data-open={!props.collapsed}>
             <div className="group-head" data-kind="projects">
-                <span className="group-title" data-kind="projects">Projects</span>
+                <button
+                    type="button"
+                    className="group-disclose"
+                    aria-label={props.collapsed ? "Expand Projects" : "Collapse Projects"}
+                    aria-expanded={!props.collapsed}
+                    onClick={props.onToggleCollapsed}
+                >
+                    <ChevronRightIcon className="group-chevron" />
+                </button>
+                <button type="button" className="group-title" data-kind="projects" onClick={props.onToggleCollapsed}>Projects</button>
             </div>
-            <ProjectRows {...props} projects={projects} />
-            {canShowMoreProjects(props.state) ? (
-                <button type="button" className="sessions-show-more" onClick={showMoreProjects}>Show more</button>
-            ) : null}
+            {props.collapsed ? null : (
+                <>
+                    <ProjectRows {...props} projects={projects} />
+                    {more ? (
+                        <button type="button" className="sessions-show-more" onClick={showMoreProjects}>Show more</button>
+                    ) : null}
+                </>
+            )}
         </section>
     );
 }
