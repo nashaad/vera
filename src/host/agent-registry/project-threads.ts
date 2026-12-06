@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 
 import type { ModelMessage } from "../../model/types.ts";
+import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../model/forwarded-source.ts";
 import { SessionStore } from "../../store/session-store.ts";
 import { canonicalPermissionPath } from "../../engine/workspace-scope.ts";
 import type { ToolOutput } from "../../tools/types.ts";
@@ -102,6 +103,8 @@ async function startThread(
             ? effect.folder
             : resolve(callerEntry.store.header.cwd, effect.folder);
     const threadId = randomUUID();
+    // The caller's turn may have been cancelled; cleanup still has to run.
+    const cleanup = new AbortController().signal;
     try {
         await projectRequest(registry, "add-session", {
             project_id: caller.id,
@@ -109,6 +112,10 @@ async function startThread(
             role: "thread",
         }, signal);
     } catch {
+        await projectRequest(registry, "remove-session", {
+            project_id: caller.id,
+            session_id: threadId,
+        }, cleanup).catch(() => undefined);
         return failure("The thread could not be started.");
     }
     let created;
@@ -147,7 +154,8 @@ async function startThread(
             false,
             forwarded === undefined
                 ? undefined
-                : { content: forwarded, from: "project_chat" },
+                : { content: forwarded, from: PROJECT_CHAT_FORWARDED_SOURCE },
+            callerId,
         );
         return success(JSON.stringify({
             thread_id: threadId,
@@ -155,8 +163,6 @@ async function startThread(
             workspace: created.workspace,
         }));
     } catch (error) {
-        // The caller's turn may have been cancelled; cleanup still has to run.
-        const cleanup = new AbortController().signal;
         await registry.closeAgent(threadId).catch(() => undefined);
         await projectRequest(registry, "remove-session", {
             project_id: caller.id,
@@ -204,17 +210,31 @@ async function messageThread(
             false,
             forwarded === undefined
                 ? undefined
-                : { content: forwarded, from: "project_chat" },
+                : { content: forwarded, from: PROJECT_CHAT_FORWARDED_SOURCE },
+            effect.message === undefined ? undefined : callerId,
         );
     } catch {
         return failure("The message could not be sent.");
     }
     // A closed value on a thread that just accepted a message is stale; clearing it is bookkeeping after the send.
-    await projectRequest(registry, "set-values", {
-        project_id: caller.id,
-        session_id: effect.threadId,
-        set: { closed: { value: null, by: "coordinator" } },
-    }, signal).catch(() => undefined);
+    const cleanup = new AbortController().signal;
+    try {
+        await projectRequest(registry, "set-values", {
+            project_id: caller.id,
+            session_id: effect.threadId,
+            set: { closed: { value: null, by: "coordinator" } },
+        }, cleanup);
+    } catch (error) {
+        try {
+            registry.options.hostLog?.({
+                type: "project_thread_closed_clear_failed",
+                level: "warn",
+                session_id: effect.threadId,
+                message: error instanceof Error ? error.message : String(error),
+            });
+        } catch {
+        }
+    }
     return success(JSON.stringify({ thread_id: effect.threadId, sent: true }));
 }
 

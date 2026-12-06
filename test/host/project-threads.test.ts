@@ -58,6 +58,9 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     const order: string[] = [];
     const requestSignals: { name: string; aborted: boolean }[] = [];
     let beforeSend: (() => void) | undefined;
+    let failAddSession = false;
+    let failSetValues = false;
+    const hostLogs: { type: string; level: string; session_id?: string; message?: string }[] = [];
     let coordinatorStore: SessionStore;
 
     const projectRequest = async (
@@ -92,6 +95,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                     added_at: Date.now(),
                     values: {},
                 });
+                if (failAddSession) throw new Error("add-session response lost");
                 return { session: sessions.at(-1) };
             case "remove-session": {
                 const index = sessions.findIndex((session) => session.id === input.session_id);
@@ -101,6 +105,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
             case "get":
                 return { sessions, values: {} };
             case "set-values": {
+                if (failSetValues) throw new Error("set-values unavailable");
                 const session = sessions.find((candidate) => candidate.id === input.session_id);
                 if (session !== undefined) {
                     for (const [key, value] of Object.entries(
@@ -160,7 +165,12 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
 
     const registry = {
         agents,
-        options: { projectRequest },
+        options: {
+            projectRequest,
+            hostLog: (entry: { type: string; level: string; session_id?: string; message?: string }) => {
+                hostLogs.push(entry);
+            },
+        },
         create: createAgent,
         closeAgent: async (id: string) => {
             order.push("close");
@@ -222,9 +232,12 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         sent,
         order,
         requestSignals,
+        hostLogs,
         registry: registry as unknown as AgentRegistry,
         projectRequest,
         setBeforeSend: (hook: (() => void) | undefined) => { beforeSend = hook; },
+        setFailAddSession: (value: boolean) => { failAddSession = value; },
+        setFailSetValues: (value: boolean) => { failSetValues = value; },
         setCoordinatorStore: (store: SessionStore) => { coordinatorStore = store; },
         getCoordinatorStore: () => coordinatorStore,
     };
@@ -352,8 +365,60 @@ test("@core message_thread resumes a stored thread and clears its closed value",
     expect(h.sent.get(threadId)).toEqual([{
         content: "Carry on.",
         forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        sourceAgentId: h.coordinatorId,
     }]);
     expect(h.sessions.find((session) => session.id === threadId)?.values.closed).toBeUndefined();
+});
+
+test("@core start_thread clears a thread row when the add-session response is lost", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    h.setFailAddSession(true);
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(h.sessions).toHaveLength(1);
+    expect(h.requestSignals).toContainEqual({ name: "remove-session", aborted: false });
+});
+
+test("@core message_thread clears closed with its own signal and logs a failed clear", async () => {
+    const h = harness();
+    const coordinator = await addCoordinator(h);
+    await coordinator.appendMessage(user("Please fix the crow."));
+    const threadId = "thread-1";
+    const threadStore = await SessionStore.create(join(h.root, "thread-1.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", values: { closed: { value: true, by: "coordinator", at: 1 } } });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    h.setFailSetValues(true);
+    const controller = new AbortController();
+    h.setBeforeSend(() => controller.abort());
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, controller.signal));
+    expect(result.isError).toBe(false);
+    expect(h.sent.get(threadId)?.[0]?.content).toBe("Carry on.");
+    expect(h.requestSignals.filter((request) => request.name === "set-values"))
+        .toEqual([{ name: "set-values", aborted: false }]);
+    expect(h.hostLogs).toContainEqual(expect.objectContaining({
+        type: "project_thread_closed_clear_failed",
+        level: "warn",
+        session_id: threadId,
+    }));
 });
 
 test("@core read_thread returns recent user and assistant text and one message page", async () => {
