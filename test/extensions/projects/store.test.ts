@@ -589,7 +589,7 @@ test("@core projects: for-project returns the project plan, and no project for a
         .toEqual({ project: null });
 });
 
-test("@core projects: the coordinator has twelve project and artifact tools and the thread has no list", () => {
+test("@core projects: the coordinator has fourteen project and artifact tools and the thread has no list", () => {
     expect(COORDINATOR_AGENT.name).toBe("coordinator");
     expect(COORDINATOR_AGENT.tools).toEqual([
         "start_thread",
@@ -597,6 +597,8 @@ test("@core projects: the coordinator has twelve project and artifact tools and 
         "read_thread",
         "thread_status",
         "close_thread",
+        "read_description",
+        "write_description",
         "read",
         "list",
         "grep",
