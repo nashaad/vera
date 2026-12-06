@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 
 import { AttachmentStore } from "../attachments/store.ts";
 import type { ModelMessage, UserMessage } from "../model/types.ts";
-import { SessionStore, type SessionMessageEntry } from "./session-store.ts";
+import { SessionStore, sessionTurnTextPart, startsSessionTurn, type SessionMessageEntry } from "./session-store.ts";
 
 export interface CreateSessionBranchOptions {
     readonly source: SessionStore;
@@ -48,6 +48,152 @@ export async function completedBranchDelta(
     if (additions.length === 0 || turns === 0) return { status: "unchanged" };
     additions.reverse();
     return { status: "ready", entries: additions, turns };
+}
+
+export interface ProjectContextTurn {
+    readonly person: string | null;
+    readonly reply: string | null;
+}
+
+export interface CompletedProjectPageOptions {
+    readonly firstSight?: true;
+    readonly afterTimestamp?: string;
+    readonly pageEntries?: number;
+    readonly pageBytes?: number;
+}
+
+export type CompletedProjectPage =
+    | {
+        readonly status: "unchanged";
+        readonly cursor: string | null;
+        readonly nextCursor: string | null;
+        readonly nextTimestamp: string | null;
+    }
+    | {
+        readonly status: "ready";
+        readonly cursor: string | null;
+        readonly nextCursor: string;
+        readonly nextTimestamp: string;
+        readonly turns: readonly ProjectContextTurn[];
+    };
+
+export const PROJECT_CONTEXT_PAGE_ENTRIES = 256;
+export const PROJECT_CONTEXT_PAGE_BYTES = 256 * 1024;
+
+/** The last completed turn's final assistant entry, or undefined when no turn completed. */
+export async function completedProjectHead(
+    source: SessionStore,
+    headId: string | null = source.activeHeadId(),
+): Promise<{ readonly id: string; readonly timestamp: string } | undefined> {
+    if (headId === null) return undefined;
+    for await (const entry of source.walkMessageAncestors(headId)) {
+        if (entry.message.role === "assistant"
+            && entry.message.internal !== true
+            && entry.message.stopReason !== "tool_use") {
+            return { id: entry.id, timestamp: entry.timestamp };
+        }
+    }
+    return undefined;
+}
+
+export async function completedProjectPage(
+    source: SessionStore,
+    cursor: string | null,
+    options: CompletedProjectPageOptions = {},
+): Promise<CompletedProjectPage> {
+    const headId = source.activeHeadId();
+    if (headId === null) return unchangedPage(cursor, options.afterTimestamp);
+    if (options.firstSight === true) {
+        const head = await completedProjectHead(source, headId);
+        return head === undefined
+            ? unchangedPage(cursor, options.afterTimestamp)
+            : {
+                status: "ready",
+                cursor,
+                nextCursor: head.id,
+                nextTimestamp: head.timestamp,
+                turns: [],
+            };
+    }
+    const maxEntries = options.pageEntries ?? PROJECT_CONTEXT_PAGE_ENTRIES;
+    const maxBytes = options.pageBytes ?? PROJECT_CONTEXT_PAGE_BYTES;
+    const turns: ProjectContextTurn[] = [];
+    let pageEntries = 0;
+    let pageBytes = 0;
+    let nextCursor: SessionMessageEntry | undefined;
+    let current: {
+        entries: number;
+        bytes: number;
+        person: string[];
+        reply: string[];
+        complete: boolean;
+        last?: SessionMessageEntry;
+    } | undefined;
+
+    const finishTurn = (): boolean => {
+        if (current === undefined || !current.complete) return false;
+        pageEntries += current.entries;
+        pageBytes += current.bytes;
+        const person = current.person.length === 0 ? null : current.person.join("\n\n");
+        const reply = current.reply.length === 0 ? null : current.reply.join("\n\n");
+        if (person !== null || reply !== null) turns.push({ person, reply });
+        nextCursor = current.last;
+        current = undefined;
+        return pageEntries >= maxEntries || pageBytes >= maxBytes;
+    };
+
+    for await (const entry of source.walkMessageBranchAfter(headId, {
+        ...(cursor === null ? {} : { id: cursor }),
+        ...(cursor === null || options.afterTimestamp === undefined
+            ? {}
+            : { timestamp: options.afterTimestamp }),
+    })) {
+        if (isProjectContextTurnStart(entry)) {
+            const full = finishTurn();
+            if (full) break;
+            current = { entries: 0, bytes: 0, person: [], reply: [], complete: false };
+        }
+        if (current === undefined) continue;
+        current.entries += 1;
+        const part = sessionTurnTextPart(entry.message);
+        if (part !== undefined) {
+            if (part.role === "assistant") {
+                current.reply.push(part.text);
+                current.bytes += Buffer.byteLength(part.text, "utf8");
+            } else if (entry.deliveryId === undefined) {
+                current.person.push(part.text);
+                current.bytes += Buffer.byteLength(part.text, "utf8");
+            }
+        }
+        if (entry.message.role === "assistant"
+            && entry.message.internal !== true
+            && entry.message.stopReason !== "tool_use") {
+            current.complete = true;
+            current.last = entry;
+        }
+    }
+    finishTurn();
+    if (nextCursor === undefined) return unchangedPage(cursor, options.afterTimestamp);
+    return {
+        status: "ready",
+        cursor,
+        nextCursor: nextCursor.id,
+        nextTimestamp: nextCursor.timestamp,
+        turns,
+    };
+}
+
+function unchangedPage(cursor: string | null, afterTimestamp: string | undefined): CompletedProjectPage {
+    return {
+        status: "unchanged",
+        cursor,
+        nextCursor: cursor,
+        nextTimestamp: afterTimestamp ?? null,
+    };
+}
+
+function isProjectContextTurnStart(entry: SessionMessageEntry): boolean {
+    return entry.deliveryId !== undefined || startsSessionTurn(entry.message);
 }
 
 export async function createSessionBranch(

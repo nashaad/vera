@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { AttachmentStore } from "../../src/attachments/store.ts";
 import { emptyUsage } from "../../src/model/types.ts";
-import { completedBranchDelta, createSessionBranch } from "../../src/store/session-branch.ts";
+import { completedBranchDelta, completedProjectPage, createSessionBranch } from "../../src/store/session-branch.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 
 test("fork copies history before one prompt and resets execution authority", async () => {
@@ -142,6 +142,146 @@ test("branch sync reads completed messages after its cursor and rejects abandone
     await store.appendMessage(user("replacement"));
     await store.appendMessage(answer("new answer"));
     expect(await completedBranchDelta(store, "a2")).toEqual({ status: "stale_cursor" });
+});
+
+test("@core project context page groups completed turns and skips delivery prompts", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("u1", "a1", "dm1", "a2", "u3", "a3"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const internalUser = (text: string) => ({
+        role: "user" as const,
+        internal: true as const,
+        content: [{ type: "text" as const, text }],
+    });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("ask"));
+    await store.appendMessage(answer("answer"));
+    expect(await store.recordDelivery({
+        id: "delivery-1",
+        sourceAgentId: "peer",
+        kind: "peer",
+        content: "notice",
+    })).toBe(true);
+    await store.appendDeliveryMessage("delivery-1", internalUser("peer words"), { turnStart: true });
+    await store.appendMessage(answer("reply to peer"));
+    await store.appendMessage(user("next"));
+    await store.appendMessage(answer("next answer"));
+
+    const first = await completedProjectPage(store, null);
+    expect(first.status).toBe("ready");
+    if (first.status === "ready") {
+        expect(first.turns).toEqual([
+            { person: "ask", reply: "answer" },
+            { person: null, reply: "reply to peer" },
+            { person: "next", reply: "next answer" },
+        ]);
+        expect(first.nextCursor).toBe("a3");
+    }
+    const afterAnswer = await completedProjectPage(store, "a1");
+    expect(afterAnswer.status).toBe("ready");
+    if (afterAnswer.status === "ready") {
+        expect(afterAnswer.turns).toEqual([
+            { person: null, reply: "reply to peer" },
+            { person: "next", reply: "next answer" },
+        ]);
+    }
+});
+
+test("project context page ends a page at a completed turn and seeds first sight at the head", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("u1", "a1", "u2", "a2", "u3"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("one"));
+    await store.appendMessage(answer("first"));
+    await store.appendMessage(user("two"));
+    await store.appendMessage(answer("second"));
+    const trailing = await store.appendMessage(user("unfinished"));
+
+    const page = await completedProjectPage(store, null, { pageEntries: 2 });
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "one", reply: "first" }]);
+        expect(page.nextCursor).toBe("a1");
+    }
+    const second = await completedProjectPage(store, "a1", { pageEntries: 2 });
+    expect(second.status).toBe("ready");
+    if (second.status === "ready") {
+        expect(second.turns).toEqual([{ person: "two", reply: "second" }]);
+        expect(second.nextCursor).toBe("a2");
+    }
+    expect((await completedProjectPage(store, trailing.id)).status).toBe("unchanged");
+
+    const sight = await completedProjectPage(store, null, { firstSight: true });
+    expect(sight.status).toBe("ready");
+    if (sight.status === "ready") {
+        expect(sight.turns).toEqual([]);
+        expect(sight.nextCursor).toBe("a2");
+        expect(sight.nextTimestamp).toBe("2026-01-01T00:00:04.000Z");
+    }
+    expect((await completedProjectPage(store, "a2")).status).toBe("unchanged");
+});
+
+test("@core project context page restarts a stale cursor from its timestamp after a rewind", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("u1", "a1", "u2", "a2", "u3", "a3"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("one"));
+    const first = await store.appendMessage(answer("first"));
+    await store.appendMessage(user("two"));
+    const abandoned = await store.appendMessage(answer("abandoned"));
+    await store.rewindBefore("u2");
+    await store.appendMessage(user("replacement"));
+    await store.appendMessage(answer("new answer"));
+
+    const page = await completedProjectPage(store, abandoned.id, {
+        afterTimestamp: abandoned.timestamp,
+    });
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "replacement", reply: "new answer" }]);
+    }
+    expect(first.id).toBe("a1");
 });
 
 function values(...items: string[]): () => string {

@@ -1208,14 +1208,64 @@ export class SessionStore {
         try {
             for (let record = 0; record < recordCount; record += 1) {
                 if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
-                const location = this.recordIndex.location(record)!;
-                const value = parseJsonObject(this.path, record + 1,
-                    await readSessionLine(this.path, location.offset, location.length, file));
-                yield parseMessageEntry(this.path, record + 1, value);
+                yield await this.readMessageRecord(record, file);
             }
         } finally {
             if (source === undefined) await file.close();
         }
+    }
+
+    /**
+     * Yields active-branch messages after a cursor, oldest first. A cursor that is no longer
+     * on the branch restarts at the first turn that began after its timestamp.
+     */
+    async *walkMessageBranchAfter(
+        headId: string,
+        after: { readonly id?: string; readonly timestamp?: string },
+    ): AsyncGenerator<SessionMessageEntry> {
+        await this.ensureMessageIndexed(headId);
+        const headNumber = this.recordIndex.messageRecord(headId);
+        if (headNumber === undefined) throw new Error(`Session message ${headId} is unavailable`);
+        const recordCount = this.recordIndex.length;
+        const members = new Uint8Array(Math.ceil(recordCount / 8));
+        let number: number | undefined = headNumber;
+        while (number !== undefined) {
+            members[number >>> 3]! |= 1 << (number & 7);
+            number = this.recordIndex.parent(number);
+        }
+        let start = 0;
+        let started = false;
+        if (after.id !== undefined) {
+            const cursorNumber = this.recordIndex.messageRecord(after.id);
+            if (cursorNumber !== undefined && (members[cursorNumber >>> 3]! & (1 << (cursorNumber & 7))) !== 0) {
+                start = cursorNumber + 1;
+                started = true;
+            }
+        }
+        if (!started && after.timestamp === undefined) started = true;
+        const source = this.readSource;
+        const file = source ?? await open(this.path, "r");
+        try {
+            for (let record = start; record < recordCount; record += 1) {
+                if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
+                const entry = await this.readMessageRecord(record, file);
+                if (!started) {
+                    if (!startsTurnEntry(entry)) continue;
+                    if (entry.timestamp <= after.timestamp!) continue;
+                    started = true;
+                }
+                yield entry;
+            }
+        } finally {
+            if (source === undefined) await file.close();
+        }
+    }
+
+    private async readMessageRecord(record: number, file: FileHandle): Promise<SessionMessageEntry> {
+        const location = this.recordIndex.location(record)!;
+        const value = parseJsonObject(this.path, record + 1,
+            await readSessionLine(this.path, location.offset, location.length, file));
+        return parseMessageEntry(this.path, record + 1, value);
     }
 
     private async ensureMessageIndexed(id: string): Promise<void> {
