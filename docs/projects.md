@@ -86,10 +86,12 @@ place and setting it to `null` removes it. No history is kept.
 store reads it on demand and never caches it, so a hand edit is visible to the
 next `get-description`.
 
-The description's `version` is the SHA-256 of its UTF-8 bytes, as 64 lowercase
-hex characters. A missing file reads as the template, so its version is the
-template's hash. The version is not stored in `project.json`: a hand edit
-changes the hash, while a counter would keep reporting the old version.
+The description's `version` is the SHA-256 of the bytes in the file, as 64
+lowercase hex characters. The bytes are decoded as UTF-8 for `text`, so a file
+that is not valid UTF-8 shows replacement characters while its version still
+covers the stored bytes. A missing file reads as the template, so its version
+is the template's hash. The version is not stored in `project.json`: a hand
+edit changes the hash, while a counter would keep reporting the old version.
 
 Reading a project whose `description.md` is missing returns the template text
 with the template's hash. A read never writes the file.
@@ -100,8 +102,8 @@ template's hash when the file is missing. A stale value is refused with status
 409, code `stale_description_version`, and the message
 `stale description version: current description version is <hash>; read the description again and retry`.
 A `base_version` that is neither a 64-character lowercase hex string nor
-`oversized` is refused with 400. Text that equals the current text writes nothing and returns the
-current version and `updated_at`.
+`oversized` is refused with 400. Text whose UTF-8 bytes hash to the current
+version writes nothing and returns the current version and `updated_at`.
 
 A hand edit that is later reverted restores the earlier hash, so a caller
 holding that hash can write again.

@@ -47,7 +47,7 @@ import type {
 
 const PLAN_TEXT = "# Plan\n\n## Open questions\n";
 const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
-const DESCRIPTION_VERSION = hashText(DESCRIPTION_TEMPLATE);
+const DESCRIPTION_VERSION = hashBytes(Buffer.from(DESCRIPTION_TEMPLATE, "utf8"));
 const OVERSIZED_VERSION = "oversized";
 const VERSION_SHAPE = /^[0-9a-f]{64}$/;
 
@@ -78,7 +78,12 @@ interface RootStamp {
 type DescriptionState =
     | { readonly size: "missing" }
     | { readonly size: "oversized"; readonly path: string }
-    | { readonly size: "present"; readonly text: string; readonly version: string };
+    | {
+        readonly size: "present";
+        readonly bytes: Buffer;
+        readonly text: string;
+        readonly version: string;
+    };
 
 export interface ProjectStoreOptions {
     readonly now?: () => number;
@@ -360,7 +365,6 @@ export class ProjectStore {
                 400,
             );
         }
-        const text = current.size === "missing" ? DESCRIPTION_TEMPLATE : current.text;
         const version = current.size === "missing" ? DESCRIPTION_VERSION : current.version;
         if (input.baseVersion !== version) {
             throw new ProjectRefusal(
@@ -369,7 +373,7 @@ export class ProjectStore {
                 "stale_description_version",
             );
         }
-        if (text === input.text) {
+        if (hashText(input.text) === version) {
             return { version, updated_at: record.updated_at };
         }
         const path = this.descriptionPath(projectId);
@@ -382,7 +386,7 @@ export class ProjectStore {
             this.writeRecord(next);
         } catch (error) {
             if (current.size === "present") {
-                atomicWrite(path, text);
+                atomicWrite(path, current.bytes);
             } else {
                 rmSync(path, { force: true });
             }
@@ -701,8 +705,13 @@ export class ProjectStore {
         }
         if (size > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
         try {
-            const text = readFileSync(path, "utf8");
-            return { size: "present", text, version: hashText(text) };
+            const bytes = readFileSync(path);
+            return {
+                size: "present",
+                bytes,
+                text: bytes.toString("utf8"),
+                version: hashBytes(bytes),
+            };
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") return { size: "missing" };
             throw new ProjectRefusal(`unreadable project description ${path}`, 409);
@@ -859,12 +868,16 @@ function normalizeAsk(value: string): string {
     return value;
 }
 
-function atomicWrite(path: string, content: string): void {
+function atomicWrite(path: string, content: string | Uint8Array): void {
     const temporary = `${path}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
     writeFileSync(temporary, content, { mode: 0o600 });
     renameSync(temporary, path);
 }
 
 function hashText(text: string): string {
-    return createHash("sha256").update(text, "utf8").digest("hex");
+    return hashBytes(Buffer.from(text, "utf8"));
+}
+
+function hashBytes(bytes: Uint8Array): string {
+    return createHash("sha256").update(bytes).digest("hex");
 }

@@ -220,6 +220,44 @@ test("@core projects: a stale description version is refused and keeps the text"
     expect(getDescription(h, id).text).toBe("second");
 });
 
+test("@core projects: an unchanged description is compared by its stored bytes", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const text = "ab\uD800cd";
+    const written = setDescription(h, id, text, TEMPLATE_VERSION);
+    const stored = getDescription(h, id);
+    expect(stored.text).toBe("ab\uFFFDcd");
+    expect(stored.version).toBe(written.version);
+    const path = join(h.root, id, "description.md");
+    const recordPath = join(h.root, id, "project.json");
+    const beforeFile = statSync(path).mtimeMs;
+    const beforeRecord = statSync(recordPath).mtimeMs;
+    h.clock.now += 100;
+    expect(setDescription(h, id, text, written.version)).toEqual({
+        version: written.version,
+        updated_at: written.updated_at,
+    });
+    expect(statSync(path).mtimeMs).toBe(beforeFile);
+    expect(statSync(recordPath).mtimeMs).toBe(beforeRecord);
+});
+
+test("@core projects: the version hashes the stored bytes, not the decoded text", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const path = join(h.root, id, "description.md");
+    const first = Buffer.from([0x68, 0xff, 0xfe, 0x69]);
+    const second = Buffer.from([0x68, 0xfd, 0xfc, 0x69]);
+    writeFileSync(path, first);
+    const one = getDescription(h, id);
+    expect(one.version).toBe(createHash("sha256").update(first).digest("hex"));
+    expect(one.text).toBe("h\uFFFD\uFFFDi");
+    writeFileSync(path, second);
+    const two = getDescription(h, id);
+    expect(two.version).toBe(createHash("sha256").update(second).digest("hex"));
+    expect(two.text).toBe(one.text);
+    expect(two.version).not.toBe(one.version);
+});
+
 test("@core projects: a hand edit makes a held version stale and a revert brings it back", () => {
     const h = harness();
     const id = create(h, "Crow project");
