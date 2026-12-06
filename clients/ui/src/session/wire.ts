@@ -314,6 +314,7 @@ export interface PromptWithdrawnMessage {
         readonly content: string;
         readonly from: string;
     };
+    readonly sourceAgentId?: string;
 }
 
 // A notice correlated to this window's queued-prompt withdrawal by its request id.
@@ -486,7 +487,8 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
         case "prompt_withdrawn": {
             const requestId = str(value.requestId);
             const content = str(value.content);
-            if (requestId === undefined || content === undefined) return undefined;
+            const sourceAgentId = optionalSourceAgentIdOf(value.sourceAgentId);
+            if (requestId === undefined || content === undefined || sourceAgentId === undefined) return undefined;
             const attachmentIds = stringArrayOf(value.attachmentIds);
             return {
                 type: "prompt_withdrawn",
@@ -494,6 +496,7 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
                 ...forwardedOf(value.forwarded),
+                ...sourceAgentId,
             };
         }
         case "notice": {
@@ -805,12 +808,15 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
     const out: QueuedPrompt[] = [];
     for (const item of value) {
         if (!isRecord(item) || typeof item.content !== "string") continue;
+        const sourceAgentId = optionalSourceAgentIdOf(item.sourceAgentId);
+        if (sourceAgentId === undefined) return undefined;
         const attachmentIds = stringArrayOf(item.attachmentIds);
         out.push({
             content: item.content,
             state: item.state === "released" ? "released" : "held",
             ...(attachmentIds === undefined ? {} : { attachmentIds }),
             ...forwardedOf(item.forwarded),
+            ...sourceAgentId,
         });
     }
     return out;
@@ -829,6 +835,12 @@ function isForwardedSource(value: unknown): value is string {
 function forwardedOf(value: unknown): { forwarded?: { content: string; from: string } } {
     if (!isRecord(value) || typeof value.content !== "string" || !isForwardedSource(value.from)) return {};
     return { forwarded: { content: value.content, from: value.from } };
+}
+
+// The host sends a marker only when another session sent the prompt; a malformed one rejects the message.
+function optionalSourceAgentIdOf(value: unknown): { sourceAgentId?: string } | undefined {
+    if (value === undefined) return {};
+    return typeof value === "string" && value.length > 0 ? { sourceAgentId: value } : undefined;
 }
 
 function entriesOf(value: unknown): WireEntry[] | undefined {

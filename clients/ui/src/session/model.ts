@@ -171,6 +171,7 @@ export interface QueuedPrompt {
         readonly content: string;
         readonly from: string;
     };
+    readonly sourceAgentId?: string;
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
 }
@@ -183,6 +184,7 @@ export interface WithdrawnPrompt {
         readonly content: string;
         readonly from: string;
     };
+    readonly sourceAgentId?: string;
 }
 
 export interface WithdrawalNotice {

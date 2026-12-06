@@ -240,6 +240,7 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                     content: message.content,
                     ...(message.attachmentIds === undefined ? {} : { attachmentIds: message.attachmentIds }),
                     ...(message.forwarded === undefined ? {} : { forwarded: message.forwarded }),
+                    ...(message.sourceAgentId === undefined ? {} : { sourceAgentId: message.sourceAgentId }),
                 }].slice(-MAX_WITHDRAWAL_EVENTS),
             };
         case "withdrawal_notice":
