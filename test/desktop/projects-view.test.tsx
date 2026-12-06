@@ -367,6 +367,99 @@ test("the Projects group and Show more stay when every loaded project is pinned"
     expect(group.querySelector("[data-project]")).toBeNull();
 });
 
+function listState(projects: readonly ProjectSummary[], total: number, nextCursor: ProjectsState["nextCursor"]): ProjectsState {
+    return {
+        status: "ready",
+        projects,
+        total,
+        nextCursor,
+        firstNextCursor: null,
+        pagesLoaded: 4,
+        loadingMore: false,
+        pinnedProjects: new Map(),
+    };
+}
+
+test("the cap line shows the loaded cap and the host total and is not a control", async () => {
+    const loaded = Array.from({ length: 200 }, (_, index) => summary(index + 1));
+    const state = listState(loaded, 1_000, null);
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: (
+            <ProjectsGroup
+                {...projectsView(loaded, ["project-1"], [loaded[0]!])}
+                state={state}
+                collapsed={false}
+                onToggleCollapsed={() => {}}
+            />
+        ),
+    }));
+    await waitFor(() => view.window.document.querySelector("[data-project-cap]") !== null);
+    const note = view.window.document.querySelector("[data-project-cap]") as HTMLElement;
+    expect(note.textContent).toBe("Showing the 200 most recently updated of 1000 projects");
+    expect(note.tagName).toBe("P");
+    expect(note.getAttribute("role")).toBeNull();
+    expect(note.tabIndex).toBe(-1);
+    expect(note.closest("button")).toBeNull();
+    expect(note.querySelector("button")).toBeNull();
+});
+
+test("the cap line is hidden below the cap", async () => {
+    const loaded = Array.from({ length: 150 }, (_, index) => summary(index + 1));
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: (
+            <ProjectsGroup
+                {...projectsView(loaded, [], [])}
+                state={listState(loaded, 1_000, { updated_at: 150, id: "project-150" })}
+                collapsed={false}
+                onToggleCollapsed={() => {}}
+            />
+        ),
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-group="projects"]') !== null);
+    expect(view.window.document.querySelector("[data-project-cap]")).toBeNull();
+});
+
+test("the cap line is hidden when the loaded rows cover the total", async () => {
+    const loaded = Array.from({ length: 200 }, (_, index) => summary(index + 1));
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: (
+            <ProjectsGroup
+                {...projectsView(loaded, [], [])}
+                state={listState(loaded, 200, null)}
+                collapsed={false}
+                onToggleCollapsed={() => {}}
+            />
+        ),
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-group="projects"]') !== null);
+    expect(view.window.document.querySelector("[data-project-cap]")).toBeNull();
+});
+
+test("the cap line's numbers follow the host total", async () => {
+    const loaded = Array.from({ length: 200 }, (_, index) => summary(index + 1));
+    let setTotal: ((total: number) => void) | undefined;
+    function TotalView() {
+        const [total, update] = useState(1_000);
+        setTotal = update;
+        return (
+            <ProjectsGroup
+                {...projectsView(loaded, [], [])}
+                state={listState(loaded, total, null)}
+                collapsed={false}
+                onToggleCollapsed={() => {}}
+            />
+        );
+    }
+    const view = keep(await mount(async () => page([], 0, null), { view: <TotalView /> }));
+    await waitFor(() => view.window.document.querySelector("[data-project-cap]") !== null);
+    expect(view.window.document.querySelector("[data-project-cap]")?.textContent).toContain("of 1000 projects");
+    await act(async () => {
+        setTotal?.(1_250);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.window.document.querySelector("[data-project-cap]")?.textContent).toContain("of 1250 projects");
+});
+
 test("a missing pinned project renders no pinned group", async () => {
     const view = keep(await mount(async () => page([], 0, null), {
         view: <PinnedProjectsSection {...projectsView([], ["project-gone"], [])} />,

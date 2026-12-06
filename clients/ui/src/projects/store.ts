@@ -12,7 +12,7 @@ import {
 import { mergeProjectSummaries } from "./threadRows.ts";
 
 const PAGE = 50;
-const MAX_PROJECTS = 200;
+export const MAX_PROJECTS = 200;
 export const PROJECT_RELOAD_DEBOUNCE_MS = 1_000;
 export const PROJECT_FOCUS_RELOAD_MS = 30_000;
 
@@ -279,6 +279,14 @@ export function resetProjects(): void {
 
 export function canShowMoreProjects(state: ProjectsState): boolean {
     return state.status === "ready" && state.nextCursor !== null && state.projects.length < state.total;
+}
+
+// True only when the page size stopped the list before every project was read.
+export function projectListCapped(state: ProjectsState): boolean {
+    return state.status === "ready"
+        && state.nextCursor === null
+        && state.projects.length >= MAX_PROJECTS
+        && state.total > state.projects.length;
 }
 
 function isMissingProjectReason(reason: string): boolean {

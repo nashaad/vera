@@ -5,7 +5,7 @@ import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
-import { canShowMoreProjects, showMoreProjects, type ProjectsState } from "./store.ts";
+import { canShowMoreProjects, MAX_PROJECTS, projectListCapped, showMoreProjects, type ProjectsState } from "./store.ts";
 import { projectCoordinator, projectRowFor, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectRowLookup, type ProjectThread } from "./threadRows.ts";
 
 export interface ProjectsViewProps {
@@ -227,7 +227,8 @@ export interface ProjectsGroupProps extends ProjectsViewProps {
 export function ProjectsGroup(props: ProjectsGroupProps) {
     const projects = props.state.projects.filter((project) => !props.pinned.includes(project.id));
     const more = canShowMoreProjects(props.state);
-    if (projects.length === 0 && !more) return null;
+    const capped = projectListCapped(props.state);
+    if (projects.length === 0 && !more && !capped) return null;
     return (
         <section className="session-group" data-group="projects" data-kind="projects" data-open={!props.collapsed}>
             <div className="group-head" data-kind="projects">
@@ -247,6 +248,10 @@ export function ProjectsGroup(props: ProjectsGroupProps) {
                     <ProjectRows {...props} projects={projects} />
                     {more ? (
                         <button type="button" className="sessions-show-more" onClick={showMoreProjects}>Show more</button>
+                    ) : capped ? (
+                        <p className="view-note project-list-note" data-project-cap="true">
+                            {`Showing the ${MAX_PROJECTS} most recently updated of ${props.state.total} projects`}
+                        </p>
                     ) : null}
                 </>
             )}
