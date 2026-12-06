@@ -340,6 +340,43 @@ test("explicit inbox reads are recognized routine operations", () => {
     ).behavior).toBe("allow");
 });
 
+test("project thread tools are routine allows in ask and auto", () => {
+    const names = [
+        "start_thread",
+        "message_thread",
+        "read_thread",
+        "thread_status",
+        "close_thread",
+    ];
+    const threadTools: RegisteredTool[] = names.map((name) => ({
+        definition: {
+            name,
+            description: "Work with a project thread.",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        },
+        permissionOperation: "project.thread",
+        async execute() {
+            return { kind: "output", output: "", isError: false };
+        },
+    }));
+    expect(CORE_PERMISSION_OPERATIONS.has("project.thread")).toBe(true);
+    for (const name of names) {
+        for (const mode of ["ask", "auto"] as const) {
+            expect(decideToolPermission(mode, toolCall(name, {}), workspace, [], {
+                homeDirectory,
+                extensionTools: threadTools,
+            })).toEqual({
+                behavior: "allow",
+                actions: [{
+                    action: { tool: name, verb: "unknown", operation: "project.thread" },
+                    outcome: "allow",
+                    rule: "routine.project_thread",
+                }],
+            });
+        }
+    }
+});
+
 test("2>&1 duplicates an fd rather than writing to a file named 1", () => {
     expect(
         extractPermissionActions({

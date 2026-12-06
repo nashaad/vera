@@ -19,6 +19,7 @@ export const CORE_PERMISSION_OPERATIONS = new Set([
     "memory.write",
     "process.kill",
     "process.read",
+    "project.thread",
     "web.download",
     "web.fetch",
     "web.search",

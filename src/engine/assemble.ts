@@ -26,6 +26,7 @@ export interface AssembleSystemPromptInput {
     readonly contributionOrder?: readonly string[];
     readonly additionalContextualContributions?: readonly PromptContribution[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface AssembleStableSystemPromptInput {
@@ -38,6 +39,7 @@ export interface AssembleStableSystemPromptInput {
     /** Which contributions render, and in what order. Absent uses the built-in order. */
     readonly contributionOrder?: readonly string[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface AssembleContextualSystemPromptInput {

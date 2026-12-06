@@ -663,3 +663,29 @@ test("a projection may carry an attachment the request holds, and no other", () 
         validateProposal({ projection: [imageOnly("image-2")] }, request)
     ).toThrow(CompactionRejectedError);
 });
+
+test("promptWords keeps a forwarded label", () => {
+    const prompt: UserMessage = {
+        role: "user",
+        content: [{ type: "text", text: "the tide turns at noon" }],
+        forwardedFrom: "project_chat",
+    };
+
+    expect(promptWords(prompt)).toEqual(prompt);
+});
+
+test("projectionHoldsPrompt does not treat forwarded words as the prompt itself", () => {
+    const forwarded: UserMessage = {
+        role: "user",
+        content: [{ type: "text", text: "charlie" }],
+        forwardedFrom: "project_chat",
+    };
+    const prompt: UserMessage = {
+        role: "user",
+        content: [{ type: "text", text: "charlie" }],
+    };
+
+    expect(projectionHoldsPrompt([forwarded], prompt)).toBe(false);
+    expect(projectionHoldsPrompt([prompt], forwarded)).toBe(false);
+    expect(projectionHoldsPrompt([forwarded], forwarded)).toBe(true);
+});

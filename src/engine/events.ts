@@ -90,6 +90,10 @@ export interface PromptWithdrawnEvent {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
 }
 
 export interface AbortRequestedEvent {

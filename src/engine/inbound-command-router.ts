@@ -885,6 +885,9 @@ export class InboundCommandRouter {
             ...(prompt.attachmentIds === undefined
                 ? {}
                 : { attachmentIds: [...prompt.attachmentIds] }),
+            ...(prompt.forwarded === undefined
+                ? {}
+                : { forwarded: { ...prompt.forwarded } }),
         });
     }
 
@@ -1156,6 +1159,9 @@ export class InboundCommandRouter {
                                     ...queued.prompt.attachmentIds,
                                 ],
                             }),
+                        ...(queued.prompt.forwarded === undefined
+                            ? {}
+                            : { forwarded: { ...queued.prompt.forwarded } }),
                         state: boundaryIndex >= index ? "released" : "held",
                     } as const]
             ),
@@ -2800,7 +2806,9 @@ function samePromptQueueState(
                 && (prompt.attachmentIds ?? []).every(
                     (id, attachmentIndex) =>
                         id === other.attachmentIds?.[attachmentIndex],
-                );
+                )
+                && prompt.forwarded?.content === other.forwarded?.content
+                && prompt.forwarded?.from === other.forwarded?.from;
         });
 }
 

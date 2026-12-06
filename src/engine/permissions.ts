@@ -250,6 +250,11 @@ const ROUTINE_RULES: readonly PermissionRule[] = [
         then: "allow",
     },
     {
+        name: "routine.project_thread",
+        when: { operation: "project.thread" },
+        then: "allow",
+    },
+    {
         name: "routine.process_read",
         when: { operation: "process.read" },
         then: "allow",

@@ -107,6 +107,31 @@ test("subagent guidance prefers waiting and explains the child's context", () =>
     );
 });
 
+test("a subagent is told not to start another subagent", () => {
+    const tools = [{
+        name: "subagent",
+        description: "Launch a focused subagent.",
+        inputSchema: { type: "object", properties: {} },
+    }];
+    const parent = collectBuiltInPromptContributions({
+        tools,
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 21),
+        projectInstructions: { files: [], warnings: [] },
+    }).find((contribution) => contribution.id === "core.subagents");
+    const child = collectBuiltInPromptContributions({
+        tools,
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 21),
+        projectInstructions: { files: [], warnings: [] },
+        isSubagent: true,
+    }).find((contribution) => contribution.id === "core.subagents");
+    expect(parent?.content).not.toContain("A subagent should not start another subagent.");
+    expect(child?.content).toContain(
+        "A subagent should not start another subagent. Do the work yourself or report back to your parent.",
+    );
+});
+
 test("prompt contribution metadata records final order, bytes, and hashes", () => {
     const contributions = collectBuiltInPromptContributions({
         tools: [],

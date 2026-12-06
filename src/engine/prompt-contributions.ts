@@ -51,6 +51,8 @@ export interface PromptContributionInput {
     readonly contributionOrder?: readonly string[];
     readonly additionalContextualContributions?: readonly PromptContribution[];
     readonly agentInstructions?: string;
+    /** Renders the paragraph that tells a spawned agent not to spawn its own. */
+    readonly isSubagent?: boolean;
 }
 
 export interface StablePromptContributionInput {
@@ -66,6 +68,7 @@ export interface StablePromptContributionInput {
      */
     readonly contributionOrder?: readonly string[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface ContextualPromptContributionInput {
@@ -175,7 +178,11 @@ const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
                     + "duplicate work you have delegated (if a subagent is "
                     + "researching something, do not run the same searches "
                     + "yourself). The child starts with only the description "
-                    + "you pass; it cannot see this conversation.",
+                    + "you pass; it cannot see this conversation."
+                    + (input.isSubagent === true
+                        ? "\n\nA subagent should not start another subagent. "
+                            + "Do the work yourself or report back to your parent."
+                        : ""),
             } : null,
     },
     {
