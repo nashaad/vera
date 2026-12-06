@@ -309,12 +309,34 @@ export class ProjectStore {
 
     forSession(sessionId: string): SessionPlan {
         requireSessionId(sessionId);
+        this.refreshIfCold();
+        const cachedId = this.owners.get(sessionId);
+        if (cachedId !== undefined) {
+            const cached = this.projects.get(cachedId);
+            if (cached !== undefined && this.recordCurrent(cachedId, cached)) {
+                return this.sessionPlan(cachedId, cached, sessionId);
+            }
+        }
         this.refresh();
         const projectId = this.owners.get(sessionId);
         if (projectId === undefined) return { project: null };
         const project = this.projects.get(projectId);
-        const session = project?.sessions.find((entry) => entry.id === sessionId);
-        if (project === undefined || session === undefined) return { project: null };
+        if (project === undefined) return { project: null };
+        return this.sessionPlan(projectId, project, sessionId);
+    }
+
+    private recordCurrent(id: string, project: CachedProject): boolean {
+        try {
+            const stat = statSync(this.recordPath(id));
+            return stat.mtimeMs === project.mtimeMs && stat.size === project.size;
+        } catch {
+            return false;
+        }
+    }
+
+    private sessionPlan(projectId: string, project: CachedProject, sessionId: string): SessionPlan {
+        const session = project.sessions.find((entry) => entry.id === sessionId);
+        if (session === undefined) return { project: null };
         const folder = this.projectFolder(projectId);
         return {
             project: {
