@@ -598,19 +598,29 @@ Eight views ship with the app:
   Above the session groups, a Projects group lists every project with its title,
   project icon, status, time and Pin or Unpin button. Its first 50 projects load
   with their session IDs and roles, and `Show more` adds 50 at a time. A pinned
-  project moves under Pinned before the pinned sessions. The most recently
+  project moves under Pinned before the pinned sessions. A pinned project
+  outside the loaded pages is read by id and still shows under Pinned; one the
+  host no longer has is hidden and its pin stays. The group and its `Show more`
+  stay while more pages exist, even when every loaded project is pinned. The
+  loaded pages reload when the window gains focus and when the session list
+  gains a session id, at most once a second. Collapsing the Projects group
+  drops it to the first 50 projects; the pinned rows stay. The most recently
   updated project starts expanded. An expanded project shows up to 25 thread
   rows, and `Show more` adds 25. A project is Waiting on you when any of its
   sessions waits, otherwise Working when any works, otherwise Idle. Thread rows
   show the session title, status and time, or the first eight characters of the
-  session ID when the session has no live row. Project pins are kept like
-  session pins; expansion and thread page size last while the window is open.
+  session ID when the session has no live row. A thread or coordinator missing
+  from the loaded session rows is read by id, so its title still shows. Project
+  pins are kept like session pins; expansion and thread page size last while
+  the window is open.
 
   Clicking a project opens its first coordinator, and clicking a thread opens
   that session. Either opens Artifacts in the center for the session and its
   Chat tab in the right pane, opening the pane if it was hidden. A tab already
-  showing that session is focused instead of duplicated; a Chat tab in the
-  center moves to the right pane. A project with no coordinator opens nothing. A session-only Artifacts page shows the session's
+  showing that session is focused instead of duplicated; a Chat tab already
+  open in the center is focused where it is. When the window has no Artifacts
+  page, it opens Chat and says `Vera's pages are not available`. A project with no
+  coordinator opens nothing. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
   with artifact_write.`
