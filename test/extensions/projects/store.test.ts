@@ -315,6 +315,21 @@ test("@core projects: description limits refuse without a write", () => {
         .toBe(404);
 });
 
+test("@core projects: the description cap counts UTF-8 bytes", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const multibyte = "é".repeat(32_768);
+    expect(Buffer.byteLength(multibyte, "utf8")).toBe(65_536);
+    expect(setDescription(h, id, multibyte, TEMPLATE_VERSION)).toEqual({
+        version: hash(multibyte),
+        updated_at: h.clock.now,
+    });
+    const over = `${multibyte}a`;
+    expect(Buffer.byteLength(over, "utf8")).toBe(65_537);
+    expect(failure(() => setDescription(h, id, over, hash(multibyte))).status).toBe(400);
+    expect(getDescription(h, id).text).toBe(multibyte);
+});
+
 test("@core projects: a record that carries description_version is read and ignored", () => {
     const h = harness();
     const id = create(h, "Crow project");
@@ -436,38 +451,44 @@ test("@core projects: a description is read on demand and a missing file reads a
     reopened.dispose();
 });
 
-test("@core projects: list and get never read a description", () => {
+test("@core projects: list, get, refresh and for-session never open a description", () => {
     const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
     homes.push(dir);
     const profile = join(dir, "profile");
     mkdirSync(profile, { recursive: true });
     const store = new ProjectStore(profile);
     const id = store.create({ title: "Crow project" }).id;
+    const session = "proof-thread-1";
+    store.addSession({ projectId: id, sessionId: session, role: "thread" });
     store.setDescription({ projectId: id, text: "x".repeat(1_000), baseVersion: TEMPLATE_VERSION });
-    const internals = store as unknown as {
-        inspectDescription: (projectId: string) => unknown;
-    };
-    const original = internals.inspectDescription.bind(store);
-    let reads = 0;
-    internals.inspectDescription = (projectId) => {
-        reads += 1;
-        return original(projectId);
-    };
-    store.list({});
-    store.list({ query: "Crow" });
-    store.get(id);
-    expect(reads).toBe(0);
-    expect(store.getDescription(id).text).toHaveLength(1_000);
-    expect(reads).toBe(1);
+    const path = join(profile, "projects", id, "description.md");
 
-    writeFileSync(join(profile, "projects", id, "description.md"), "x".repeat(65_537));
-    reads = 0;
-    store.list({});
-    store.get(id);
-    expect(reads).toBe(0);
-    expect(() => store.getDescription(id)).toThrow("project description is larger than 65536 bytes");
-    expect(reads).toBe(1);
+    rmSync(path);
+    symlinkSync("description.md", path);
+    expect(store.list({}).total).toBe(1);
+    expect(store.get(id).id).toBe(id);
+    expect(store.forSession(session).project?.id).toBe(id);
     store.dispose();
+
+    const reopened = new ProjectStore(profile);
+    expect(reopened.list({}).total).toBe(1);
+    expect(reopened.get(id).id).toBe(id);
+    expect(reopened.forSession(session).project?.id).toBe(id);
+    expect(() => reopened.getDescription(id)).toThrow("project description is not a regular file");
+
+    rmSync(path);
+    mkdirSync(path);
+    expect(reopened.list({}).total).toBe(1);
+    expect(reopened.get(id).id).toBe(id);
+    expect(reopened.forSession(session).project?.id).toBe(id);
+    expect(() => reopened.getDescription(id)).toThrow("project description is not a regular file");
+    reopened.dispose();
+
+    const directoryReopened = new ProjectStore(profile);
+    expect(directoryReopened.list({}).total).toBe(1);
+    expect(directoryReopened.get(id).id).toBe(id);
+    expect(directoryReopened.forSession(session).project?.id).toBe(id);
+    directoryReopened.dispose();
 });
 
 test("@core projects: a failed record write restores an oversized description", () => {

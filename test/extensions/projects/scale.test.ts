@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,7 +40,6 @@ interface ScaleReport {
     readonly descriptionBytes: number;
     readonly coldListMs: number;
     readonly coldForSessionMs: number;
-    readonly descriptionReadsDuringListGet: number;
     readonly timings: Record<string, Timing>;
     readonly refusedAtCaps: boolean;
 }
@@ -226,25 +225,31 @@ test("projects: the record stays fast at ten times expected size", () => {
         });
 
         const direct = new ProjectStore(profile, { now: () => clock++ });
-        const internals = direct as unknown as {
-            inspectDescription: (projectId: string) => unknown;
-        };
-        const original = internals.inspectDescription.bind(direct);
-        let descriptionReads = 0;
-        internals.inspectDescription = (projectId) => {
-            descriptionReads += 1;
-            return original(projectId);
-        };
-        for (let index = 0; index < RUNS; index += 1) {
-            direct.list({});
-            direct.list({ query: "north route" });
-            direct.get(ids[index]!);
-        }
-        const descriptionReadsDuringListGet = descriptionReads;
-        expect(descriptionReadsDuringListGet).toBe(0);
         expect(direct.getDescription(ids[0]!).text).toHaveLength(DESCRIPTION_BYTES);
-        expect(descriptionReads).toBe(1);
         direct.dispose();
+
+        const descriptionPaths = ids.map((id) => join(root, id, "description.md"));
+        for (const path of descriptionPaths) {
+            rmSync(path, { force: true });
+            symlinkSync("description.md", path);
+        }
+        const loopStore = new ProjectStore(profile, { now: () => clock++ });
+        expect(loopStore.list({}).total).toBe(PROJECTS);
+        expect(loopStore.get(ids[0]!).id).toBe(ids[0]);
+        expect(loopStore.forSession(sessionIds[0]!).project).not.toBeNull();
+        expect(() => loopStore.getDescription(ids[0]!)).toThrow("is not a regular file");
+        loopStore.dispose();
+
+        for (const path of descriptionPaths) {
+            rmSync(path, { force: true });
+            mkdirSync(path);
+        }
+        const directoryStore = new ProjectStore(profile, { now: () => clock++ });
+        expect(directoryStore.list({}).total).toBe(PROJECTS);
+        expect(directoryStore.get(ids[0]!).id).toBe(ids[0]);
+        expect(directoryStore.forSession(sessionIds[0]!).project).not.toBeNull();
+        expect(() => directoryStore.getDescription(ids[0]!)).toThrow("is not a regular file");
+        directoryStore.dispose();
 
         const report: ScaleReport = {
             projects: PROJECTS,
@@ -253,7 +258,6 @@ test("projects: the record stays fast at ten times expected size", () => {
             descriptionBytes: DESCRIPTION_BYTES,
             coldListMs,
             coldForSessionMs,
-            descriptionReadsDuringListGet,
             timings,
             refusedAtCaps,
         };
