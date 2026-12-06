@@ -15,7 +15,7 @@ import { setDiscoverSharing } from "../state/discoverSharing.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { requestProviderWizard } from "../pages/settings/requestedProvider.ts";
 import { discoverThemeKey } from "./discoverTheme.ts";
-import { addToChatTarget } from "./add-to-chat.ts";
+import { addToChatStatus, addToChatTarget } from "./add-to-chat.ts";
 import "../styles/discover.css";
 
 interface Props {
@@ -58,7 +58,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const [confirm, setConfirm] = useState<{ readonly entry: ModelEntry; readonly agentId: string } | undefined>();
     const [consent, setConsent] = useState(false);
     const [listPage, setListPage] = useState(0);
-    const [draftAdded, setDraftAdded] = useState<string | undefined>();
     const [stripExpanded, setStripExpanded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [stopFailed, setStopFailed] = useState(false);
@@ -126,7 +125,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
 
     useEffect(() => {
         setChosenProvider(undefined);
-        setDraftAdded(undefined);
     }, [selected]);
 
     useEffect(() => {
@@ -145,7 +143,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             if (message.type === "open-post") { void bridge?.openExternalUrl(message.url); return; }
             if (message.type === "post") {
                 setStripExpanded(false);
-                setDraftAdded(undefined);
                 return;
             }
             if (message.type === "pick") { setStripExpanded(true); return; }
@@ -158,10 +155,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                 if (entry === undefined) return;
                 const target = addToChatTarget(router.route, activeSession(), newChat, rightPane);
                 if (target.kind === "session") setConfirm({ entry, agentId: target.session.agentId });
-                else if (target.kind === "new-chat") {
-                    target.newChat.pick({ provider: entry.provider, model: entry.model });
-                    setDraftAdded(entry.label);
-                }
+                else if (target.kind === "new-chat") target.newChat.pick({ provider: entry.provider, model: entry.model });
             }
         };
         window.addEventListener("message", receive);
@@ -242,10 +236,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const target = addToChatTarget(router.route, session, newChat, rightPane);
     const add = (entry: ModelEntry): void => {
         if (target.kind === "session") setConfirm({ entry, agentId: target.session.agentId });
-        else if (target.kind === "new-chat") {
-            target.newChat.pick({ provider: entry.provider, model: entry.model });
-            setDraftAdded(entry.label);
-        }
+        else if (target.kind === "new-chat") target.newChat.pick({ provider: entry.provider, model: entry.model });
         setStripExpanded(false);
     };
     const addButton = (entry: ModelEntry, compact = false) => <button
@@ -259,10 +250,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const barName = match?.label ?? (selected === undefined ? "Discover" : selected);
     const barStatus = (compact: boolean) => selected === undefined ? "Select a model to see availability."
         : match === undefined ? "Not on your providers"
-            : draftAdded !== undefined ? (compact ? "In New Chat" : `New Chat will use ${draftAdded}`)
-                : compact && target.kind === "session" ? "In this chat"
-                    : compact && target.kind === "none" ? "No chat open"
-                        : `Via ${providerName(match.provider)}`;
+            : addToChatStatus(target, match, providerName, compact);
     const frameSource = `${annex.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
     return <div className="discover-frame">
         <iframe key={`${annex.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
@@ -280,9 +268,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                 ) : (
                     <div className="discover-strip-row">
                         {addButton(match)}
-                        {target.kind === "none" ? <span className="discover-available">Open a chat to add this model</span> : target.kind === "new-chat" && draftAdded !== undefined ? (
-                            <span className="discover-available" role="status">New Chat will use {draftAdded}</span>
-                        ) : <span className="discover-available">You have this via {providerName(match.provider)}</span>}
+                        <span className="discover-available" role={target.kind === "new-chat" ? "status" : undefined}>{addToChatStatus(target, match, providerName, false)}</span>
                         {matches.length > 1 ? <label className="discover-provider-choice">
                             <span>Provider</span>
                             <select aria-label="Provider" value={match.provider} onChange={(event) => setChosenProvider(event.currentTarget.value)}>

@@ -1384,8 +1384,8 @@ Escape closes the popover. Hovering the track shows the level's description.
 The reset button at the top right goes back to the model's default level; it is
 dimmed while the model already runs that level and left out when the model
 lists no default. The desktop picker grows to about 70% of the window height
-before its rows scroll; search stays at the top and the All models footer at
-the bottom.
+on every page before its rows scroll, never covering its own pill; search stays
+at the top and the All models footer at the bottom.
 
 When the composer is too narrow for every pill, the approval pill shows only its
 hand icon, and if that is not enough the effort pill hides, so the model's name
@@ -1404,7 +1404,12 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   selected. `Use in chat` also sits at the end of the name row, so it never
   covers the name. The footer counts every listed model and names the ones no
   connected provider offers, such as `404 models, 3 not offered now`; the model
-  pickers still leave those out. A narrow toolbar moves the provider filter onto its own row
+  pickers still leave those out. A wide section keeps the details beside the
+  list and the list fills the height; a narrow section stacks the details under
+  the list, caps the list so the details stay reachable, and scrolls the details
+  into view when you select a row. The header wraps when it is narrow, so the
+  current-chat chip drops under the title and shortens its model name instead of
+  covering it. A narrow toolbar moves the provider filter onto its own row
   and keeps `Connect provider` on one line, with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
@@ -1442,7 +1447,8 @@ posts` switches to another post in the feed. The page selects the first pick
 when it loads and keeps that selection when Vera sends its model list.
 
 The strip under the page starts as a slim bar with the selected model's name,
-its availability and `Add to chat`. Selecting a model expands it to the full
+its availability and `Add to chat`. The availability follows the page you are
+on: `In this chat`, `In New Chat`, `Via <provider>`, or `No chat open`. Selecting a model expands it to the full
 strip; `Hide` or `Not now` collapses it again, and the bar returns to the slim
 form when another post loads. At a window 800 pixels tall the collapsed bar
 leaves the post's detail and `Earlier posts` readable. The full strip says

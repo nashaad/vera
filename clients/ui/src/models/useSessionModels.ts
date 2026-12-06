@@ -59,7 +59,7 @@ export function useSessionModels(
 
     return {
         settings,
-        choice: settings === undefined ? undefined : choiceOf(settings),
+        choice: settings === undefined || settings.model === "" ? undefined : choiceOf(settings),
         enabled: watch.phase === "attached" && settings !== undefined,
         ...(refused ? { note: REFUSED } : waiting ? { note: WAITING } : {}),
         ...(folder === undefined ? {} : { workspace: folder }),

@@ -6,6 +6,8 @@ import type { HomeRoute } from "../pages/routes.ts";
 // The model New Chat will start on, for panes such as Discover that sit outside the composer.
 export interface NewChatModel {
     readonly route: HomeRoute;
+    // The current choice, so another pane can tell whether New Chat already uses a model.
+    readonly choice?: ModelChoice;
     readonly pick: (choice: ModelChoice) => void;
 }
 

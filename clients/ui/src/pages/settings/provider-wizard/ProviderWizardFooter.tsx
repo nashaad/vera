@@ -20,6 +20,8 @@ export function ProviderWizardFooter({ step, provider, replacing, busy, id, apiK
     const showKeyAction = step === "key";
     const keyActionDisabled = busy || (!continueExisting && !canConnect);
     const keyActionLabel = busy ? "Connecting…" : continueExisting || local ? "Continue" : browser ? "Sign in" : "Continue";
+    // The provider list has no action of its own; an empty footer would leave a strip at the sheet edge.
+    if (note === undefined && !showKeyAction && step !== "model" && step !== "extras") return null;
 
     return (
         <footer className="provider-wizard-foot">

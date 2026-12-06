@@ -64,7 +64,7 @@ export function useDraftModels(bridge: DesktopBridge, folder: string | undefined
         };
     }, [bridge, folder]);
 
-    const base = settings === undefined ? undefined : choiceOf(settings);
+    const base = settings === undefined || settings.model === "" ? undefined : choiceOf(settings);
     const model = picked ?? base;
     const shownEffort = effort === undefined ? model?.effort : effort ?? undefined;
     const choice = model === undefined

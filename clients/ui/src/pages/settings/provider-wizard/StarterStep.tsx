@@ -17,6 +17,8 @@ interface StarterStepProps {
 export function StarterStep({ models, provider, providerName, model, query, onModelChange, onQueryChange }: StarterStepProps) {
     const [showList, setShowList] = useState(false);
     const starters = recommendedModels(models, new Set([provider]));
+    // Reserve the role line only when at least one card has something to put there.
+    const hasRoles = starters.some((entry) => entry.role !== undefined && entry.role !== "");
     return <div className="provider-wizard-starters">
         <p className="provider-wizard-overline">Connected to {providerName}</p>
         <h2>Pick a model to start with</h2>
@@ -24,7 +26,7 @@ export function StarterStep({ models, provider, providerName, model, query, onMo
         <div className="provider-wizard-starter-cards" role="radiogroup" aria-label="Starting model">
             {starters.map((entry) => <label className="provider-wizard-starter" key={entry.model} data-selected={model === entry.model}>
                 <input type="radio" name="starter-model" checked={model === entry.model} onChange={() => onModelChange(entry.model)} />
-                <span className="provider-wizard-starter-role">{entry.role ?? ""}</span>
+                {hasRoles ? <span className="provider-wizard-starter-role">{entry.role ?? ""}</span> : null}
                 <strong className="provider-wizard-starter-name">{entry.label}</strong>
                 {entry.description === "" || entry.description === undefined ? null : <span className="provider-wizard-starter-blurb">{entry.description}</span>}
             </label>)}

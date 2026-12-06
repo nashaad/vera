@@ -10,7 +10,7 @@ type PlacedStyle = CSSProperties & { readonly "--popover-room": string };
 // The popover is the root's direct child marked data-popover="<above|below>-<start|end>". It is
 // position: fixed, so a narrow pane cannot clip it; the returned style keeps it inside the nearest
 // sheet or dialog, else the window, and flips it to the other side when that side has more room.
-export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement | null>, contentVersion?: string | number, minRoom?: number): PlacedStyle | undefined {
+export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement | null>, contentVersion?: string | number, maxRoom?: number): PlacedStyle | undefined {
     const [style, setStyle] = useState<PlacedStyle | undefined>(undefined);
     useLayoutEffect(() => {
         if (!open) return undefined;
@@ -31,7 +31,7 @@ export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement |
                 height: uncappedHeight(popover),
                 gap: parseFloat(side === "below" ? margins.marginTop : margins.marginBottom),
                 edge: EDGE,
-                minRoom,
+                maxRoom,
             });
             const { room, ...inset } = placed;
             setStyle({ ...inset, [ROOM]: `${room}px` });
@@ -39,7 +39,7 @@ export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement |
         place();
         window.addEventListener("resize", place);
         return () => window.removeEventListener("resize", place);
-    }, [open, root, contentVersion, minRoom]);
+    }, [open, root, contentVersion, maxRoom]);
     return style;
 }
 

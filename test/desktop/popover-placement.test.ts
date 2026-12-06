@@ -101,13 +101,21 @@ describe("placePopover", () => {
         expect(placed.room).toBeGreaterThanOrEqual(0);
     });
 
-    test("@core a tall picker grows past its anchor while a short one keeps its side room", () => {
-        const anchor = { top: 500, bottom: 530, left: 600, right: 900 };
-        const tall = placePopover(input({ side: "above", anchor, height: 900, minRoom: 560 }));
+    test("@core a picker room cap shortens a tall menu but never covers its trigger", () => {
+        const high = { top: 700, bottom: 730, left: 600, right: 900 };
+        const tall = placePopover(input({ side: "above", anchor: high, height: 900, maxRoom: 560 }));
         expect(tall.room).toBe(560);
-        expect(tall.bottom).toBe(800 - 500 - (560 - (500 - GAP - EDGE)));
-        const short = placePopover(input({ side: "above", anchor, height: 200, minRoom: 560 }));
-        expect(short.room).toBe(500 - GAP - EDGE);
-        expect(short.bottom).toBe(800 - 500);
+        expect(tall.bottom).toBe(800 - 700);
+        const short = placePopover(input({ side: "above", anchor: high, height: 200, maxRoom: 560 }));
+        expect(short.room).toBe(700 - GAP - EDGE);
+        expect(short.bottom).toBe(800 - 700);
+    });
+
+    test("@core a capped picker takes the roomier side rather than spilling over its trigger", () => {
+        const anchor = { top: 300, bottom: 330, left: 600, right: 900 };
+        const placed = placePopover(input({ side: "above", anchor, height: 900, maxRoom: 560 }));
+        expect(placed.top).toBe(330 + GAP);
+        expect(placed.room).toBe(800 - 330 - GAP - EDGE);
+        expect(placed.top).toBeGreaterThanOrEqual(anchor.bottom);
     });
 });

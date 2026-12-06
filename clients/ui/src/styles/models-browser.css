@@ -36,6 +36,7 @@
 .sheet-head {
     display: flex;
     flex: 0 0 auto;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
@@ -47,6 +48,16 @@
     min-width: 0;
     font-size: var(--vera-font-size-body);
     color: var(--vera-text);
+}
+
+/* When the title and these cannot share a line, the pair wraps below it. */
+.models-head-actions {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    min-width: 0;
+    gap: calc(var(--vera-space) * 2);
+    margin-left: auto;
 }
 
 .sheet-head .button {
@@ -232,6 +243,8 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container-type: inline-size;
+    container-name: models-list-column;
 }
 
 .models-list {
@@ -885,6 +898,8 @@
 .models-current-chat {
     flex: 0 1 auto;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: var(--vera-space) calc(var(--vera-space) * 2);
     border: thin solid var(--vera-border);
     border-radius: var(--vera-radius-xl);
@@ -892,8 +907,6 @@
     font-size: var(--vera-font-size-label);
     white-space: nowrap;
     max-width: calc(var(--vera-space) * 70);
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .models-text-link {
@@ -928,6 +941,7 @@
     flex-direction: column;
     min-height: 0;
     container-type: inline-size;
+    container-name: models-section;
 }
 
 .models-settings-content {
@@ -949,9 +963,9 @@
     min-height: 0;
 }
 
-/* The info panel stacks under the list once the section is too narrow for both. */
-@container (max-width: 51lh) {
-    /* The section scrolls as a whole, and the list keeps about eight rows before the panel. */
+/* The info panel stacks under the list once the section cannot hold the panel beside a usable list. */
+@container models-section (max-width: 37lh) {
+    /* The section scrolls as a whole; the capped list keeps the panel top in view in a short window. */
     .sheet-body {
         overflow-y: auto;
     }
@@ -984,7 +998,7 @@
 
     .models-list {
         flex: 0 0 auto;
-        height: calc(var(--vera-space) * 112);
+        height: calc(var(--vera-space) * 88);
     }
 
     /* The note cannot sit beside wrapped tabs without clipping. */
@@ -1003,8 +1017,39 @@
     }
 }
 
-/* Columns leave before the name column starts to shrink. */
-@container (max-width: 30lh) {
+/* A wrapped header, tabs or footer eat the room above the panel, so the list gives up rows first. */
+@container models-section (max-width: 22lh) {
+    .models-list {
+        height: calc(var(--vera-space) * 78);
+    }
+}
+
+@container models-section (max-width: 20lh) {
+    .models-list {
+        height: calc(var(--vera-space) * 70);
+    }
+}
+
+@container models-section (max-width: 15lh) {
+    .models-list {
+        height: calc(var(--vera-space) * 58);
+    }
+}
+
+/* Columns leave before the name column starts to shrink. The list column is the one that runs out. */
+@container models-list-column (max-width: 24lh) {
+    .models-col-image {
+        display: none;
+    }
+}
+
+@container models-list-column (max-width: 21lh) {
+    .models-col-context {
+        display: none;
+    }
+}
+
+@container models-section (max-width: 30lh) {
     .models-col-context {
         display: none;
     }
@@ -1020,14 +1065,8 @@
     }
 }
 
-@container (max-width: 24lh) {
-    .models-col-image {
-        display: none;
-    }
-}
-
 /* No row can hold its minimum at this width, so the name takes what is left. */
-@container (max-width: 20lh) {
+@container models-section (max-width: 20lh) {
     .models-col-name {
         min-width: 0;
     }

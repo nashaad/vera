@@ -110,16 +110,19 @@
     font: inherit;
     text-align: left;
     background: transparent;
-    border: 0;
+    border: thin solid transparent;
     white-space: normal;
 }
 
+/* The selected fill alone is faint on the menu; the line makes hover and keyboard focus unmistakable. */
 .model-menu .model-item:not([aria-disabled="true"]):hover {
     background: var(--vera-surface-selected);
+    border-color: var(--vera-border-input);
 }
 
 .model-menu .model-item[data-focused="true"]:not([aria-disabled="true"]) {
     background: var(--vera-surface-selected);
+    border-color: var(--vera-focus);
 }
 
 .model-row .model-item {

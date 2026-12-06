@@ -115,10 +115,11 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         if (!active || activeRoute === undefined) return undefined;
         return publishNewChatFolder({ bridge, folder, route: activeRoute });
     }, [active, activeRoute, bridge, draftRoute, folder]);
+    const draftChoice = models.choice;
     useLayoutEffect(() => {
         if (!active || draftRoute === undefined) return undefined;
-        return publishNewChatModel({ route: draftRoute, pick: pickDraftModel });
-    }, [active, draftRoute, pickDraftModel]);
+        return publishNewChatModel({ route: draftRoute, ...(draftChoice === undefined ? {} : { choice: draftChoice }), pick: pickDraftModel });
+    }, [active, draftRoute, pickDraftModel, draftChoice?.provider, draftChoice?.model, draftChoice?.effort]);
     useEffect(() => {
         if (captureOwner === undefined) return undefined;
         return captureOwner.recipient.subscribe((capture) => {

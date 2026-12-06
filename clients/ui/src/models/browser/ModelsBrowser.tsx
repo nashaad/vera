@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, LayersIcon, SearchIcon } from "../../components/Icons.tsx";
@@ -48,6 +48,8 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
     const [problem, setProblem] = useState<string | undefined>(undefined);
+    const splitRef = useRef<HTMLDivElement>(null);
+    const detailRef = useRef<HTMLElement>(null);
     const { settings, enabled, choice, actions } = controls;
 
     const everything = useMemo(() => (settings === undefined ? [] : allModels(settings)), [settings]);
@@ -89,6 +91,15 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
         actions.pick({ provider: entry.provider, model: entry.model });
     };
 
+    // Stacked, the panel sits below the list; selecting a row brings it into view. Side by side it is already there.
+    const select = (entry: ModelEntry) => {
+        setSelectedKey(entryKey(entry));
+        if (splitRef.current === null || typeof getComputedStyle !== "function" || getComputedStyle(splitRef.current).flexDirection !== "column") return;
+        requestAnimationFrame(() => {
+            if (typeof detailRef.current?.scrollIntoView === "function") detailRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+    };
+
     const providerName = (provider: string): string => (settings === undefined ? provider : providerLabel(settings, provider));
     const chatName = choice === undefined ? "Loading" : settings === undefined ? choice.model : shortModelName(settings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
@@ -100,8 +111,10 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                 <div className="sheet-head">
                     <LayersIcon className="models-head-icon" />
                     <span className="models-title">Models</span>
-                    {hasTargetChat ? <span className="models-current-chat" title={`Current chat: ${chatName}`}>Current chat: {chatName}</span> : null}
-                    <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
+                    <div className="models-head-actions">
+                        {hasTargetChat ? <span className="models-current-chat" title={`Current chat: ${chatName}`}>Current chat: {chatName}</span> : null}
+                        <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
+                    </div>
                 </div>
 
                 <div className="models-tabs" role="tablist">
@@ -164,7 +177,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                                     Hide not offered
                                 </label>
                             </div>
-                            <div className="models-split">
+                            <div className="models-split" ref={splitRef}>
                                 <div className="models-list-column">
                                     <ModelList
                                         rows={rows}
@@ -174,7 +187,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                                         pinned={pinned}
                                         enabled={enabled}
                                         providerName={providerName}
-                                        onSelect={(entry) => setSelectedKey(entryKey(entry))}
+                                        onSelect={select}
                                         onPick={pick}
                                         onPin={(entry, on) => void pin(entry, on)}
                                     />
@@ -184,6 +197,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                                     </div>
                                 </div>
                                 <ModelDetail
+                                    detailRef={detailRef}
                                     entry={selected}
                                     pinned={selected !== undefined && pinned.has(entryKey(selected))}
                                     enabled={enabled}

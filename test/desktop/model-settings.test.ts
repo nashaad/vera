@@ -57,6 +57,12 @@ describe("model settings", () => {
         expect(parseModelSettings({ provider: "x" })).toBeUndefined();
     });
 
+    test("@core an empty current model keeps the provider's rows", () => {
+        const settings = parseModelSettings({ model: "", availableModels: [{ provider: "deepseek", model: "flash", label: "Flash" }] });
+        expect(settings?.model).toBe("");
+        expect(settings?.catalog.map((entry) => entry.label)).toEqual(["Flash"]);
+    });
+
     test("decodes valid refresh attempts and rejects malformed attempts", () => {
         const valid = { at: "2026-11-01T00:00:00Z", outcome: "failure" as const, hasSavedList: true };
         const rows = [{ id: "crow", label: "Crow", lastAttempt: valid },

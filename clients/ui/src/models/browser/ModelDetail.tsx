@@ -1,9 +1,12 @@
+import type { Ref } from "react";
+
 import { useDiscover } from "../../pagepane/useDiscover.ts";
 import type { ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { modelFacts, probeLine } from "./rows.ts";
 
 export interface ModelDetailProps {
+    readonly detailRef?: Ref<HTMLElement>;
     readonly entry: ModelEntry | undefined;
     readonly pinned: boolean;
     readonly enabled: boolean;
@@ -19,10 +22,10 @@ export interface ModelDetailProps {
 export function ModelDetail(props: ModelDetailProps) {
     const discover = useDiscover();
     const { entry } = props;
-    if (entry === undefined) return <aside className="models-detail"><div className="models-empty">Select a model</div></aside>;
+    if (entry === undefined) return <aside className="models-detail" ref={props.detailRef}><div className="models-empty">Select a model</div></aside>;
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
     return (
-        <aside className="models-detail">
+        <aside className="models-detail" ref={props.detailRef}>
             <div className="models-detail-info">
                 <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>
                 <div className="models-detail-provider">

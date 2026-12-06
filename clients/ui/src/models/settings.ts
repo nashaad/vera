@@ -103,7 +103,8 @@ type Fields = Record<string, unknown>;
 
 export function parseModelSettings(value: unknown): ModelSettings | undefined {
     if (!isRecord(value)) return undefined;
-    const model = str(value.model);
+    // An empty model means the config has no model key yet; the catalog is still valid.
+    const model = value.model === "" ? "" : str(value.model);
     if (model === undefined) return undefined;
     const provider = str(value.provider);
     const effort = str(value.reasoningEffort);
