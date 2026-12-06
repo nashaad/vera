@@ -99,15 +99,6 @@ export function createTuiUserEntry(
         wrapMode: "word",
         selectable: true,
     });
-    if (entry.kind !== "diff" && entry.forwardedFrom === "project_chat") {
-        body.add(new TextRenderable(renderer, {
-            id: `${id}-forwarded`,
-            content: "Forwarded from project chat",
-            fg: TUI_MUTED,
-            bg: TUI_ELEMENT,
-            selectable: true,
-        }));
-    }
     const attachments = tuiUserEntryAttachments(entry);
     const chipOnCaretLine = entry.text.length === 0 && attachments.length > 0;
     if (!chipOnCaretLine) line.add(text);

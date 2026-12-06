@@ -241,7 +241,6 @@ export function handleSidebarAgentUpdate(rt: TuiRuntime,
             const unsent = update.unsentPrompts?.map((prompt) => ({
                 text: prompt.content,
                 ...(prompt.attachmentIds === undefined ? {} : { attachmentIds: prompt.attachmentIds }),
-                ...(prompt.forwarded === undefined ? {} : { forwarded: prompt.forwarded }),
             })) ?? [];
             if (unsent.length > 0 && !draft.composer.hasRecoveredPrompts()) {
                 draft.composer.setRecoveredPrompts(unsent);

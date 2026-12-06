@@ -207,7 +207,6 @@ function userEntryRows(rt: TuiRuntime, entry: TuiTranscriptEntry): number {
     if (text.length === 0) return USER_ENTRY_CHROME_ROWS + Math.max(1, attachments);
     const width = Math.max(8, mainTranscriptWidth(rt) - USER_ENTRY_CHROME_COLUMNS);
     return USER_ENTRY_CHROME_ROWS
-        + (entry.kind === "diff" || entry.forwardedFrom === undefined ? 0 : 1)
         + transcriptEstimatedRows(rt, text, width)
         + (attachments > 0 ? 1 + attachments : 0);
 }

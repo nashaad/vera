@@ -135,7 +135,6 @@ export interface TuiTextTranscriptEntry {
     // Rows derived from a session's import facts; rebuilt, never stored.
     readonly importRow?: true;
     readonly attachments?: readonly string[];
-    readonly forwardedFrom?: "project_chat";
     readonly header?: string;
     readonly tool?: string;
     readonly active?: boolean;
@@ -986,10 +985,7 @@ function applyTuiUpdate(state: TuiState, update: AgentUpdate): TuiState {
         if (userEntryShows(state.entries.at(-1), update.content, update.attachments)) {
             return nextState;
         }
-        return appendEntry(
-            nextState,
-            userEntry(update.content, update.attachments, undefined, update.forwarded_from),
-        );
+        return appendEntry(nextState, userEntry(update.content, update.attachments));
     }
     if (update.type === "ui_request") {
         return state;
@@ -3174,9 +3170,7 @@ function toSingleTuiTranscriptEntry(
     if (entry.kind === "delivery") {
         return deliveryEntry(entry.sourceAgentId, entry.deliveryKind, entry.content, entry.sourceKind, entry.deliveryId, false, parseMessageAllFacts("facts" in entry ? entry.facts : undefined), sessionId);
     }
-    if (entry.kind === "user") {
-        return userEntry(entry.text, entry.attachments, undefined, entry.forwarded_from);
-    }
+    if (entry.kind === "user") return userEntry(entry.text, entry.attachments);
     if (entry.kind === "assistant") return entry;
     return assertNever(entry);
 }
@@ -3483,7 +3477,6 @@ function userEntry(
     text: string,
     attachments?: readonly AttachmentRef[],
     dimmedPrefix?: number,
-    forwardedFrom?: "project_chat",
 ): TuiTextTranscriptEntry {
     const labels = (attachments ?? []).map(attachmentLabel);
     return {
@@ -3493,7 +3486,6 @@ function userEntry(
         ...(dimmedPrefix === undefined || dimmedPrefix <= 0
             ? {}
             : { dimmedPrefix }),
-        ...(forwardedFrom === undefined ? {} : { forwardedFrom }),
     };
 }
 
