@@ -20,6 +20,8 @@ export interface PopoverPlacementInput {
     readonly edge: number;
     // A picker's own height cap, such as 70% of the window. It never makes the popover cover its anchor.
     readonly maxRoom?: number;
+    // Pickers open where more room is, even when they fit on the preferred side.
+    readonly preferMoreRoom?: boolean;
 }
 
 export interface PopoverPlacement {
@@ -36,7 +38,7 @@ export function placePopover(input: PopoverPlacementInput): PopoverPlacement {
     const above = anchor.top - bound.top - gap - edge;
     const preferred = input.side === "below" ? below : above;
     const other = input.side === "below" ? above : below;
-    const flipped = height > preferred && other > preferred;
+    const flipped = height > preferred ? other > preferred : input.preferMoreRoom === true && other > preferred;
     const side = flipped ? (input.side === "below" ? "above" : "below") : input.side;
 
     const wanted = input.align === "end" ? anchor.right - width : anchor.left;

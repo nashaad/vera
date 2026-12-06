@@ -47,7 +47,7 @@ export function ModelPill({ controls, onBrowse }: ModelPillProps) {
     const maxRoom = typeof window === "undefined" || !Number.isFinite(window.innerHeight)
         ? undefined
         : Math.max(320, Math.round(window.innerHeight * 0.7));
-    const placed = usePopoverPlacement(open, root, undefined, maxRoom);
+    const placed = usePopoverPlacement(open, root, undefined, maxRoom, true);
 
     const { settings, choice } = controls;
     const name = settings === undefined || choice === undefined ? "Model" : shortModelName(settings, choice);

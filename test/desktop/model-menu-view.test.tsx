@@ -159,7 +159,7 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
     expect(footers.textContent).toContain("Discover models · Open pane");
     const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
     expect(css).toContain("    border: thin solid transparent;\n");
-    expect(css).toContain(".model-menu .model-item:not([aria-disabled=\"true\"]):hover {\n    background: var(--vera-surface-selected);\n    border-color: var(--vera-border-input);\n}");
+    expect(css).toContain(".model-menu .model-item:not([aria-disabled=\"true\"]):hover {\n    background: color-mix(in srgb, var(--vera-surface-selected) 92%, var(--vera-text));\n    border-color: var(--vera-border-input);\n}");
     expect(css).toContain(".model-menu .model-item[data-focused=\"true\"]:not([aria-disabled=\"true\"]) {\n    background: var(--vera-surface-selected);\n    border-color: var(--vera-focus);\n}");
 });
 

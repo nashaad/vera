@@ -112,7 +112,12 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                     <LayersIcon className="models-head-icon" />
                     <span className="models-title">Models</span>
                     <div className="models-head-actions">
-                        {hasTargetChat ? <span className="models-current-chat" title={`Current chat: ${chatName}`}>Current chat: {chatName}</span> : null}
+                        {hasTargetChat ? (
+                            <span className="models-current-chat" title={`Current chat: ${chatName}`}>
+                                <span className="models-current-chat-label">Current chat: </span>
+                                <span className="models-current-chat-name">{chatName}</span>
+                            </span>
+                        ) : null}
                         <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
                     </div>
                 </div>

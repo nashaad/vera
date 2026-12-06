@@ -9,7 +9,7 @@ import { loadProviderModels } from "./provider-wizard/load-models.ts";
 import { ModelStep } from "./provider-wizard/ModelStep.tsx";
 import { StarterStep } from "./provider-wizard/StarterStep.tsx";
 import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
-import { recommendedModels } from "../../models/recommendations.ts";
+import { preferredStarter, recommendedModels } from "../../models/recommendations.ts";
 import { assignOnboardingBackground } from "../../models/onboarding-background.ts";
 import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
@@ -170,7 +170,10 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
         if (requestVersion.current !== version) return;
         setModels(rows);
         const current = settings?.provider === provider ? settings.model : "";
-        setModel(rows.some((entry) => entry.model === current) ? current : (firstRun ? recommendedModels(rows, new Set([provider]))[0]?.model : rows.find((entry) => entry.recommended)?.model) ?? rows[0]?.model ?? "");
+        const preferred = firstRun
+            ? preferredStarter(recommendedModels(rows, new Set([provider])))?.model
+            : rows.find((entry) => entry.recommended)?.model ?? rows[0]?.model;
+        setModel(rows.some((entry) => entry.model === current) ? current : preferred ?? "");
         setQuery("");
         setStep("model");
         setError(failure ?? (rows.length === 0 ? "No models were found. Try refreshing the provider." : undefined));

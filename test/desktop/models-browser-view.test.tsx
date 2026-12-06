@@ -50,6 +50,8 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         const many = Array.from({ length: 100 }, (_, index) => make(`item-${index}`, true));
         await act(async () => { root.render(<ModelsBrowser hasTargetChat choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
         expect(container.querySelector(".models-current-chat")?.textContent).toBe("Current chat: alpha");
+        expect(container.querySelector(".models-current-chat-label")?.textContent).toBe("Current chat: ");
+        expect(container.querySelector(".models-current-chat-name")?.textContent).toBe("alpha");
         const list = container.querySelector(".models-list")!;
         for (let index = 0; index < 70; index += 1) {
             await act(async () => { list.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });

@@ -114,9 +114,9 @@
     white-space: normal;
 }
 
-/* The selected fill alone is faint on the menu; the line makes hover and keyboard focus unmistakable. */
+/* The selected fill alone is faint on the menu; the line and a lifted fill make hover and keyboard focus unmistakable. */
 .model-menu .model-item:not([aria-disabled="true"]):hover {
-    background: var(--vera-surface-selected);
+    background: color-mix(in srgb, var(--vera-surface-selected) 92%, var(--vera-text));
     border-color: var(--vera-border-input);
 }
 

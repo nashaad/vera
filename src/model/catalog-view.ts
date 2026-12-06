@@ -218,10 +218,12 @@ function buildPooledModels(
         const verified = isVerifiedPoolEntry(entry);
         const model = knownModels.get(id);
         if (model === undefined) {
+            // The name a catalog gave it outlives the catalog: the saved list still knows the label.
+            const known = lookup(provider, name);
             return [{
                 provider,
                 model: name,
-                label: entry.displayName ?? name,
+                label: entry.displayName ?? known?.label ?? name,
                 ...named,
                 available: false,
                 verified,

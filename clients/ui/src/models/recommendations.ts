@@ -28,3 +28,8 @@ function roleRank(entry: ModelEntry): number {
     const rank = ROLE_ORDER.indexOf(entry.role);
     return rank === -1 ? ROLE_ORDER.length : rank;
 }
+
+// Onboarding starts on the everyday pick when there is one, otherwise on the first card.
+export function preferredStarter(models: readonly ModelEntry[]): ModelEntry | undefined {
+    return models.find((entry) => entry.role === "Everyday") ?? models[0];
+}

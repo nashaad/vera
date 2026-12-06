@@ -1383,9 +1383,10 @@ effort, or use Left and Right, Home and End; the pill follows as it moves.
 Escape closes the popover. Hovering the track shows the level's description.
 The reset button at the top right goes back to the model's default level; it is
 dimmed while the model already runs that level and left out when the model
-lists no default. The desktop picker grows to about 70% of the window height
-on every page before its rows scroll, never covering its own pill; search stays
-at the top and the All models footer at the bottom.
+lists no default. The picker opens above the pill using the
+room there up to about 70% of the window height, or below when there is more
+room below, and never covers the pill; search stays at the top and the All
+models footer at the bottom.
 
 When the composer is too narrow for every pill, the approval pill shows only its
 hand icon, and if that is not enough the effort pill hides, so the model's name
@@ -1404,13 +1405,19 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   selected. `Use in chat` also sits at the end of the name row, so it never
   covers the name. The footer counts every listed model and names the ones no
   connected provider offers, such as `404 models, 3 not offered now`; the model
-  pickers still leave those out. A wide section keeps the details beside the
-  list and the list fills the height; a narrow section stacks the details under
-  the list, caps the list so the details stay reachable, and scrolls the details
-  into view when you select a row. The header wraps when it is narrow, so the
-  current-chat chip drops under the title and shortens its model name instead of
-  covering it. A narrow toolbar moves the provider filter onto its own row
-  and keeps `Connect provider` on one line, with no horizontal scrolling.
+  pickers still leave those out. A section at least about 580 pixels wide keeps
+  the details beside the list in a 300-pixel panel, 320 or 360 when there is
+  room, and the list fills the height. Below that the details stack under a
+  capped list, so the details top and `Use in chat` show in an 800-pixel window;
+  at a very narrow section the details scroll and selecting a row scrolls them
+  into view. Columns drop by the list's own width, Images first and then
+  Context. The header wraps when it is narrow, so the current-chat chip drops
+  under the title and takes the full row; its label never shortens, and only the
+  model name is ellipsized instead of covering it. A model no provider offers
+  shows a known name from the curated list, your favorites or the last catalog
+  that listed it, and the raw id only when none is known. A narrow toolbar
+  moves the provider filter onto its own row and keeps `Connect provider` on
+  one line, with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model

@@ -10,6 +10,7 @@ import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizar
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
 import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
 import type { ModelEntry } from "../../clients/ui/src/models/settings.ts";
+import { preferredStarter } from "../../clients/ui/src/models/recommendations.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
 const providers: readonly ProviderStatus[] = [
@@ -62,6 +63,28 @@ describe("provider wizard components", () => {
         const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", providerName: "DeepSeek", model: "deepseek-v4-pro", query: "", onModelChange: () => undefined, onQueryChange: () => undefined }));
         expect((html.match(/provider-wizard-starter-role/g) ?? []).length).toBe(2);
         expect(html).toContain("Best for hard problems");
+    });
+
+    test("@core no starter cards leave only the title and the full list", () => {
+        const plain = models.map((entry) => ({ ...entry, recommended: false }));
+        const html = renderToStaticMarkup(createElement(StarterStep, { models: plain, provider: "deepseek", providerName: "DeepSeek", model: "", query: "", onModelChange: () => undefined, onQueryChange: () => undefined }));
+        expect(html).toContain("Pick a model to start with");
+        expect(html).toContain("provider-wizard-model-search");
+        expect(html).not.toContain("These are our current picks");
+        expect(html).not.toContain("No recommended models");
+        expect(html).not.toContain("Connected to DeepSeek");
+        expect(html).not.toContain("provider-wizard-starter-cards");
+        expect(html).not.toContain("checked");
+    });
+
+    test("@core the starter preselection is Everyday, else the first card", () => {
+        const cards = [
+            { ...models[0]!, role: "Quick tasks" },
+            { ...models[1]!, role: "Everyday" },
+        ];
+        expect(preferredStarter(cards)?.model).toBe("deepseek-flash");
+        expect(preferredStarter([cards[0]!])?.model).toBe("deepseek-v4-pro");
+        expect(preferredStarter([])).toBeUndefined();
     });
 
     test("Discover step names the chosen model and offers an opt-in card", () => {
