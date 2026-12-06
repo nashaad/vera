@@ -1,0 +1,44 @@
+/* Projects sit above the session groups and own their thread rows. */
+
+.group-head[data-kind="projects"] {
+    padding-left: calc(var(--vera-space) * 2);
+    color: var(--vera-text);
+    font-size: var(--vera-font-size);
+    font-weight: 600;
+}
+
+.project-fold-slot {
+    flex: 0 0 calc(var(--vera-space) * 5);
+}
+
+.project-fold {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 5);
+    padding: 0;
+}
+
+.project-row {
+    flex: 1 1 auto;
+}
+
+.project-thread-list {
+    margin: 0;
+}
+
+.project-thread .session-line {
+    padding-left: calc(var(--vera-space) * 5);
+}
+
+.project-thread .session-row {
+    flex: 1 1 auto;
+}
+
+.project-threads-more {
+    padding-left: calc(var(--vera-space) * 5);
+}
+
+.project-threads-more .sessions-show-more {
+    justify-content: flex-start;
+    margin: 0;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
+}

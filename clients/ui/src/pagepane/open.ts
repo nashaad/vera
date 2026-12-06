@@ -53,7 +53,8 @@ function matchingTab(host: PageHost, path: string): ResolvedTab | undefined {
     });
 }
 
-function openArea(host: PageHost, page: AnnexPage, kind: string, preferredArea?: ContentAreaId): ContentAreaId | undefined {
+function openArea(host: PageHost, page: AnnexPage, kind: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): ContentAreaId | undefined {
+    if (forceArea !== undefined) return canOpenTab(host.layout, kind, forceArea) ? forceArea : undefined;
     const key = pageAreaKey(page.path);
     const chosen = (key === undefined ? undefined : host.layout.pageAreas[key]) ?? preferredArea ?? page.preferredArea ?? "rightPane";
     const other = chosen === "center" ? "rightPane" : "center";
@@ -82,7 +83,7 @@ export function newPageTabId(): string {
 export type PageOpen = "opened" | "shown" | "full";
 
 // Shows a path in its existing tab or opens a tab when there is room.
-function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
+function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
     const center = centerTab(host, path);
     if (center !== undefined) {
         host.dispatch({ type: "activateTab", tab: center });
@@ -94,7 +95,7 @@ function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, prefer
         return { status: "shown", tab: same.id };
     }
     const kind = pageKindId(page.path);
-    const area = openArea(host, page, kind, preferredArea);
+    const area = openArea(host, page, kind, preferredArea, forceArea);
     if (area !== undefined) {
         const id = newPageTabId();
         pageTabs.show(id, path);
@@ -140,7 +141,7 @@ export function openListedPage(host: PageHost, page: AnnexPage, path: string, ca
     return true;
 }
 
-export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId): string | undefined {
+export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): string | undefined {
     const center = centerTab(host, path);
     if (center !== undefined) {
         host.dispatch({ type: "activateTab", tab: center });
@@ -153,11 +154,11 @@ export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, pre
     }
     const own = findContainer(host.layout, pageKindId(page.path));
     if (own !== undefined && own.shown && own.location === "rightPane") {
-        const result = openPageTabTarget(host, page, path, preferredArea);
+        const result = openPageTabTarget(host, page, path, preferredArea, forceArea);
         if (result.status === "full") showToast(pageTabsFull(page.label), "danger");
         return result.tab;
     }
-    const area = openArea(host, page, GENERIC_PAGE_KIND, preferredArea);
+    const area = openArea(host, page, GENERIC_PAGE_KIND, preferredArea, forceArea);
     if (area !== undefined) {
         const id = newPageTabId();
         pageTabs.show(id, path);

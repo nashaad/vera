@@ -37,6 +37,31 @@ export function openChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentArea
     return id;
 }
 
+export interface ChatTabMatch {
+    readonly tab: string;
+    readonly area: ContentAreaId;
+}
+
+// The first open Chat tab on this session, wherever it sits.
+export function findChatTab(host: ChatTabHost, agentId: string): ChatTabMatch | undefined {
+    for (const area of ["center", "rightPane"] as const) {
+        for (const tab of host.layout.panes[area].tabs) {
+            if (tab.container.id !== CHAT_CONTAINER) continue;
+            if (chatTabs.get(tab.id)?.agentId === agentId) return { tab: tab.id, area };
+        }
+    }
+    return undefined;
+}
+
+// Focuses the session's Chat tab when one is open, otherwise opens one.
+export function showOrOpenChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane"): string | undefined {
+    const match = findChatTab(host, seed.agentId);
+    if (match === undefined) return openChatTab(host, seed, area);
+    if (match.area === "rightPane") host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+    showChatTab(host, match.tab);
+    return match.tab;
+}
+
 export function showChatTab(host: ChatTabHost, tab: string): void {
     host.dispatch({ type: "activateTab", tab });
     if (host.centerTab === tab) host.focusCenter?.();
