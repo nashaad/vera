@@ -30,9 +30,26 @@ test("work rows read resident facts and parked branches without histories", asyn
     try {
         await mkdir(join(directory, ".git"));
         await writeFile(join(directory, ".git", "HEAD"), "ref: refs/heads/deck\n");
+        const sessionPath = join(directory, "session.jsonl");
+        await writeFile(sessionPath, "");
+        const updatedAt = "2026-01-02T03:04:05.000Z";
         const stored = new Map([["parked", { id: "parked", workspace: directory }]]);
+        const store = {
+            path: sessionPath,
+            appendedLineCount: () => 0,
+            name: () => "Resident thread",
+            archived: () => false,
+            agentFailure: () => undefined,
+            firstUserFacts: () => undefined,
+            latestMessageTimestamp: () => updatedAt,
+            header: { timestamp: updatedAt },
+        };
         const registry = {
-            agents: new Map([["resident", { agent: { workspace: directory, workRowFacts: { turn_started_at: 123 } } }]]),
+            agents: new Map([["resident", {
+                agent: { id: "resident", workspace: directory, status: "working", workRowFacts: { turn_started_at: 123 } },
+                store,
+                kind: "session",
+            }]]),
             options: {},
         };
         const handlers = createSessionHandlers({
@@ -42,7 +59,17 @@ test("work rows read resident facts and parked branches without histories", asyn
             forgetRestartRecords: () => {}, recentScheduleRuns: () => [], onWorkChanged: () => () => {}, hostLog: () => {},
         } as unknown as Parameters<typeof createSessionHandlers>[0]);
         expect(await handlers.readWorkRows(["resident", "parked", "missing"])).toEqual({
-            resident: { turn_started_at: 123, branch: "deck" }, parked: { branch: "deck" },
+            resident: {
+                turn_started_at: 123,
+                name: "Resident thread",
+                workspace: directory,
+                status: "working",
+                updated_at: Date.parse(updatedAt),
+                live: true,
+                chat: false,
+                branch: "deck",
+            },
+            parked: { workspace: directory, live: false, chat: false, branch: "deck" },
         });
     } finally {
         await rm(directory, { recursive: true, force: true });

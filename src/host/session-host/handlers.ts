@@ -32,6 +32,7 @@ import {
     type RegisteredAgentSummary,
 } from "../agent-registry.ts";
 import type { MoveSessionInput, MoveSessionOutcome } from "../agent-registry/move.ts";
+import { sessionSummary } from "../agent-registry/roster-summary.ts";
 import type { ClosedMember } from "../agent-registry/support.ts";
 import type { ExtensionLoadFailure } from "../protocol.ts";
 import type { ResidentAgent } from "../resident-agent.ts";
@@ -335,9 +336,21 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
                 const entry = registry.agents.get(id);
                 const stored = storedSessionIndex.get(id);
                 if (entry === undefined && stored === undefined) return;
-                const workspace = entry?.agent.workspace ?? stored?.workspace;
-                const branch = workspace === undefined ? undefined : await branchCache.read(workspace);
-                rows[id] = { ...entry?.agent.workRowFacts, ...(branch === undefined ? {} : { branch }) };
+                const summary = entry === undefined ? stored : sessionSummary(entry);
+                if (summary === undefined) return;
+                const branch = await branchCache.read(summary.workspace);
+                const updatedAt = summary.updated_at === undefined ? Number.NaN : Date.parse(summary.updated_at);
+                const name = summary.title ?? summary.name;
+                rows[id] = {
+                    ...entry?.agent.workRowFacts,
+                    ...(name === undefined ? {} : { name }),
+                    workspace: summary.workspace,
+                    ...(summary.status === undefined ? {} : { status: workRowStatus(summary.status) }),
+                    ...(Number.isFinite(updatedAt) ? { updated_at: updatedAt } : {}),
+                    live: summary.live === true,
+                    chat: summary.chat === true,
+                    ...(branch === undefined ? {} : { branch }),
+                };
             }));
             return rows;
         },
@@ -468,6 +481,12 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             ...hostErrorFields(error),
         }),
     };
+}
+
+function workRowStatus(status: RegisteredAgentSummary["status"]): import("../protocol.ts").WorkRowStatus {
+    return status === "idle" || status === "working" || status === "waiting" || status === "completed"
+        ? status
+        : "other";
 }
 
 function hostErrorFields(error: unknown): Record<string, unknown> {

@@ -209,7 +209,15 @@ export interface RefreshCatalogsFailedResponse {
     readonly reason: string;
 }
 
+export type WorkRowStatus = "idle" | "working" | "waiting" | "completed" | "other";
+
 export interface WorkRowFacts {
+    readonly name?: string;
+    readonly workspace?: string;
+    readonly status?: WorkRowStatus;
+    readonly updated_at?: number;
+    readonly live?: boolean;
+    readonly chat?: boolean;
     readonly turn_started_at?: number;
     readonly waiting_started_at?: number;
     readonly last_tool?: { readonly name: string; readonly at: number };
