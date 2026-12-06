@@ -75,7 +75,8 @@ export class ProjectContextFeeder {
         const nextSeen = new Map<string, boolean>();
         const dueProjects = new Set<string>();
         for (const row of rows) {
-            const isIdle = row.live && row.status === "idle";
+            if (!row.live) continue;
+            const isIdle = row.status === "idle";
             nextSeen.set(row.id, isIdle);
             if (!isIdle) continue;
             idle.set(row.id, row);
