@@ -616,7 +616,7 @@ test("@core projects: a failed root touch still drops a cached non-membership", 
     store.dispose();
 });
 
-test("@core projects: a write during a scan leaves the non-member cache stale", () => {
+test("@core projects: a write during a scan is seen by the next non-member lookup", () => {
     const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
     homes.push(dir);
     const profile = join(dir, "profile");
@@ -679,6 +679,50 @@ test("@core projects: a failed root touch drops a cached non-membership for anot
 
     expect(store.forSession("hand-session").project?.id).toBe(projectId);
     store.dispose();
+});
+
+test("@core projects: every record write changes the root token", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const projectId = store.create({ title: "Crow project" }).id;
+    const tokenPath = join(profile, "projects", "index.token");
+    const created = readFileSync(tokenPath, "utf8");
+
+    store.addSession({ projectId, sessionId: "thread-1", role: "thread" });
+    const added = readFileSync(tokenPath, "utf8");
+    expect(added).not.toBe(created);
+
+    store.update({ id: projectId, title: "Changed project" });
+    const updated = readFileSync(tokenPath, "utf8");
+    expect(updated).not.toBe(added);
+    store.dispose();
+});
+
+test("@core projects: a token change refreshes a cached non-membership with an unchanged root stamp", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const writer = new ProjectStore(profile);
+    const reader = new ProjectStore(profile);
+    const projectId = writer.create({ title: "Crow project" }).id;
+    expect(reader.forSession("late-session").project).toBeNull();
+
+    const internals = reader as unknown as {
+        rootCurrent: () => boolean;
+        indexToken: string | undefined;
+    };
+    internals.rootCurrent = () => true;
+    expect(internals.indexToken).toBeDefined();
+
+    writer.addSession({ projectId, sessionId: "late-session", role: "thread" });
+
+    expect(reader.forSession("late-session").project?.id).toBe(projectId);
+    writer.dispose();
+    reader.dispose();
 });
 
 test("@core projects: two stores never miss a session added in a tight loop", () => {

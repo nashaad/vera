@@ -107,6 +107,7 @@ export class ProjectStore {
     private readonly broken = new Map<string, BrokenProject>();
     private readonly owners = new Map<string, string>();
     private indexStamp: RootStamp | undefined;
+    private indexToken: string | undefined;
     private scanned = false;
 
     constructor(profile: string, options: ProjectStoreOptions = {}) {
@@ -328,7 +329,8 @@ export class ProjectStore {
         }
         if (cachedId === undefined
             && this.indexStamp !== undefined
-            && this.rootCurrent(this.indexStamp)) return { project: null };
+            && this.rootCurrent(this.indexStamp)
+            && this.tokenCurrent()) return { project: null };
         if (!cold) this.refresh();
         const projectId = this.owners.get(sessionId);
         if (projectId === undefined) return { project: null };
@@ -366,6 +368,18 @@ export class ProjectStore {
         }
     }
 
+    private tokenCurrent(): boolean {
+        return this.indexToken !== undefined && this.readToken() === this.indexToken;
+    }
+
+    private readToken(): string {
+        try {
+            return readFileSync(this.tokenPath(), "utf8");
+        } catch {
+            return "";
+        }
+    }
+
     private sessionPlan(projectId: string, project: CachedProject, sessionId: string): SessionPlan {
         const session = project.sessions.find((entry) => entry.id === sessionId);
         if (session === undefined) return { project: null };
@@ -388,6 +402,7 @@ export class ProjectStore {
         this.broken.clear();
         this.owners.clear();
         this.indexStamp = undefined;
+        this.indexToken = undefined;
         this.scanned = false;
     }
 
@@ -396,6 +411,9 @@ export class ProjectStore {
     }
 
     private refresh(): void {
+        // The token changes on every record write, including writes a coarse
+        // filesystem clock would leave indistinguishable in the root stamp.
+        const token = this.readToken();
         const stamp = this.rootStamp();
         const seen = new Set<string>();
         if (existsSync(this.root)) {
@@ -436,6 +454,7 @@ export class ProjectStore {
         }
         this.scanned = true;
         this.indexStamp = stamp;
+        this.indexToken = token;
     }
 
     private readRecord(id: string): ProjectRecord {
@@ -477,9 +496,12 @@ export class ProjectStore {
         }
         const path = this.recordPath(record.id);
         atomicWrite(path, text);
-        // The root stamp is the validity signal for sessions cached as non-members.
+        // Both signals are cleared before the root touch so a failed touch
+        // cannot leave a session cached as a non-member.
         this.indexStamp = undefined;
+        this.indexToken = undefined;
         try {
+            atomicWrite(this.tokenPath(), crypto.randomUUID());
             const now = new Date();
             utimesSync(this.root, now, now);
         } finally {
@@ -499,6 +521,7 @@ export class ProjectStore {
 
     private setEntry(record: ProjectRecord, mtimeMs: number, size: number): void {
         this.indexStamp = undefined;
+        this.indexToken = undefined;
         const previous = this.projects.get(record.id);
         if (previous !== undefined) {
             for (const session of previous.sessions) {
@@ -525,6 +548,7 @@ export class ProjectStore {
 
     private dropEntry(id: string): void {
         this.indexStamp = undefined;
+        this.indexToken = undefined;
         const entry = this.projects.get(id);
         if (entry !== undefined) {
             for (const session of entry.sessions) {
@@ -540,6 +564,10 @@ export class ProjectStore {
 
     private recordPath(id: string): string {
         return join(this.root, id, "project.json");
+    }
+
+    private tokenPath(): string {
+        return join(this.root, "index.token");
     }
 
     private writePlan(folder: string): void {
