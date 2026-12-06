@@ -322,6 +322,238 @@ test("@core project context page joins every direct length continuation", async 
     }
 });
 
+test("@core project context page joins length parts across the engine continue prompt", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    let nextId = 0;
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: () => `m${nextId++}`,
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const internalUser = (text: string) => ({
+        role: "user" as const,
+        internal: true as const,
+        content: [{ type: "text" as const, text }],
+    });
+    const answer = (text: string, stopReason: "stop" | "length" = "stop") => ({
+        role: "assistant" as const,
+        content: text === "" ? [] : [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    const thinking = (stopReason: "stop" | "length") => ({
+        role: "assistant" as const,
+        content: [{ type: "thinking" as const, text: "still reasoning" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    const resume = () => internalUser("Output token limit hit. Resume directly.");
+
+    await store.appendMessage(user("direct"));
+    await store.appendMessage(answer("one", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer(" two"));
+
+    await store.appendMessage(user("twice"));
+    await store.appendMessage(answer("three", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer(" four", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer(" five"));
+
+    await store.appendMessage(user("empty"));
+    await store.appendMessage(answer("six", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(thinking("length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer(" seven"));
+
+    await store.appendMessage(user("space"));
+    await store.appendMessage(answer("eight", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer("\n", "length"));
+    await store.appendMessage(resume());
+    await store.appendMessage(answer(" nine"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([
+            { person: "direct", reply: "one two" },
+            { person: "twice", reply: "three four five" },
+            { person: "empty", reply: "six seven" },
+            { person: "space", reply: "eight\n nine" },
+        ]);
+    }
+});
+
+test("@core project context page copies only the final answer after a continued tool call", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "part", "continue", "tool", "result", "final"),
+        now,
+    });
+    const answer = (text: string, stopReason: "stop" | "length" = "stop") => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "ASK" }] });
+    await store.appendMessage(answer("part one cut mid sen", "length"));
+    await store.appendMessage({
+        role: "user",
+        internal: true,
+        content: [{ type: "text", text: "Output token limit hit. Resume directly." }],
+    });
+    await store.appendMessage({
+        role: "assistant",
+        content: [
+            { type: "text", text: "I will read it" },
+            { type: "tool_call", id: "call-1", name: "read", input: {} },
+        ],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    await store.appendMessage({
+        role: "tool_result",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: "tool output" }],
+        isError: false,
+    });
+    await store.appendMessage(answer("Final answer."));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "ASK", reply: "Final answer." }]);
+    }
+});
+
+test("@core project context page keeps an earlier reply when a hook ends at a tool call", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "answer", "hook", "tool"),
+        now,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "ask one" }] });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "answer one" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    });
+    await store.appendMessage({
+        role: "user",
+        internal: true,
+        content: [{ type: "text", text: "hook says continue" }],
+    });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "tool_call", id: "c1", name: "read", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "ask one", reply: "answer one" }]);
+    }
+});
+
+test("@core project context page copies a tool-call turn once a later prompt follows", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "tool", "result", "next", "answer"),
+        now,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "ask one" }] });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "tool_call", id: "c1", name: "read", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    await store.appendMessage({
+        role: "tool_result",
+        toolCallId: "c1",
+        toolName: "read",
+        content: [{ type: "text", text: "tool output" }],
+        isError: false,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "next" }] });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "next answer" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    });
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([
+            { person: "ask one", reply: null },
+            { person: "next", reply: "next answer" },
+        ]);
+    }
+});
+
+test("@core project context page waits for a turn that ends at a tool call", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "tool", "result"),
+        now,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "ask one" }] });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "tool_call", id: "c1", name: "read", input: {} }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    await store.appendMessage({
+        role: "tool_result",
+        toolCallId: "c1",
+        toolName: "read",
+        content: [{ type: "text", text: "tool output" }],
+        isError: false,
+    });
+
+    expect((await completedProjectPage(store, null)).status).toBe("unchanged");
+});
+
 test("@core project context page replaces a cut reply after a hidden assistant message", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));

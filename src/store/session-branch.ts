@@ -147,12 +147,15 @@ export async function completedProjectPage(
         ...(options.afterTimestamp === undefined ? {} : { timestamp: options.afterTimestamp }),
     })) {
         if (isProjectContextTurnStart(entry)) {
+            // A later user prompt ends the previous turn however it ended.
+            if (current !== undefined) current.complete = true;
             const full = finishTurn();
             if (full) break;
             current = { entries: 0, person: [], reply: [], complete: false, replyContinues: false };
         }
         if (current === undefined) continue;
         current.entries += 1;
+        current.last = entry;
         const part = sessionTurnTextPart(entry.message);
         if (part !== undefined && part.role === "user"
             && entry.deliveryId === undefined
@@ -168,7 +171,6 @@ export async function completedProjectPage(
                 const hasText = raw.trim().length > 0;
                 if (toolCall) {
                     current.replyContinues = false;
-                    current.complete = false;
                 } else {
                     const continues = current.replyContinues;
                     if (continues && current.reply.length > 0 && raw.length > 0) {
@@ -176,9 +178,9 @@ export async function completedProjectPage(
                     } else if (hasText) {
                         current.reply = [raw];
                     }
-                    current.replyContinues = hasText && entry.message.stopReason === "length";
+                    // An empty length part carries no text; a later text part still continues the cut reply.
+                    current.replyContinues = entry.message.stopReason === "length" && (hasText || continues);
                     current.complete = true;
-                    current.last = entry;
                 }
             }
         }
