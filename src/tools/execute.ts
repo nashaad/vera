@@ -34,6 +34,7 @@ import {
     startThreadTool,
     threadStatusTool,
 } from "./project-threads.ts";
+import { readDescriptionTool, writeDescriptionTool } from "./project-description.ts";
 import { webFetchTool } from "./web-fetch-tool.ts";
 import { webDownloadTool } from "./web-download.ts";
 import { catalogSearchTool } from "./catalog-search.ts";
@@ -70,6 +71,8 @@ const registeredTools: readonly RegisteredTool[] = [
     readThreadTool,
     threadStatusTool,
     closeThreadTool,
+    readDescriptionTool,
+    writeDescriptionTool,
     subagentTool,
     asyncSubagentTool,
     messageSubagentTool,

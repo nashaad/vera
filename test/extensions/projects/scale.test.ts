@@ -6,6 +6,8 @@ import { join } from "node:path";
 
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import { applyProjectDescriptionEffect } from "../../../src/host/agent-registry/project-description.ts";
+import type { AgentRegistry } from "../../../src/host/agent-registry.ts";
 import { ProjectStore } from "../../../extensions/projects/store.ts";
 import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
 import type { ListProjectsResult, ProjectDescription, ProjectRecord } from "../../../extensions/projects/types.ts";
@@ -44,7 +46,7 @@ interface ScaleReport {
     readonly refusedAtCaps: boolean;
 }
 
-test("projects: the record stays fast at ten times expected size", () => {
+test("projects: the record stays fast at ten times expected size", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vera-projects-scale-"));
     const profile = join(dir, "profile");
     mkdirSync(profile, { recursive: true });
@@ -224,6 +226,47 @@ test("projects: the record stays fast at ten times expected size", () => {
             expect(request<ProjectRecord>(runtime, "get", { id: capId }).sessions).toHaveLength(100);
         });
 
+        const hostRegistry = {
+            options: {
+                projectRequest: async (name: string, payload: unknown) =>
+                    runtime.handle(name as ProjectsRequestName, payload as JsonValue),
+            },
+        } as unknown as AgentRegistry;
+        const hostSession = sessionIds[0]!;
+        const hostRead = () => applyProjectDescriptionEffect(
+            hostRegistry,
+            hostSession,
+            { type: "read_description" },
+            new AbortController().signal,
+        );
+        timings.host_read_description = await measureAsync(RUNS, async () => {
+            const result = await hostRead();
+            expect(result.kind).toBe("output");
+            if (result.kind === "output") expect(result.isError).toBe(false);
+        });
+        let hostVersion = "";
+        const initialHostRead = await hostRead();
+        if (initialHostRead.kind === "output" && !initialHostRead.isError) {
+            hostVersion = (JSON.parse(initialHostRead.output) as { version: string }).version;
+        }
+        expect(hostVersion).toHaveLength(64);
+        let hostWrites = 0;
+        timings.host_write_description = await measureAsync(RUNS, async () => {
+            hostWrites += 1;
+            const text = `${DESCRIPTION_TEXT.slice(0, -1)}${hostWrites % 2 === 0 ? "c" : "d"}`;
+            const result = await applyProjectDescriptionEffect(
+                hostRegistry,
+                hostSession,
+                { type: "write_description", text, baseVersion: hostVersion },
+                new AbortController().signal,
+            );
+            expect(result.kind).toBe("output");
+            if (result.kind === "output") {
+                expect(result.isError).toBe(false);
+                hostVersion = (JSON.parse(result.output) as { version: string }).version;
+            }
+        });
+
         const direct = new ProjectStore(profile, { now: () => clock++ });
         expect(direct.getDescription(ids[0]!).text).toHaveLength(DESCRIPTION_BYTES);
         direct.dispose();
@@ -278,6 +321,20 @@ test("projects: the record stays fast at ten times expected size", () => {
 
 function request<T = unknown>(runtime: ProjectsRuntime, name: ProjectsRequestName, payload?: JsonValue): T {
     return runtime.handle(name, payload) as unknown as T;
+}
+
+async function measureAsync(runs: number, action: () => Promise<void>): Promise<Timing> {
+    for (let index = 0; index < WARMUPS; index += 1) await action();
+    const samples: number[] = [];
+    for (let index = 0; index < runs; index += 1) {
+        const start = performance.now();
+        await action();
+        samples.push(performance.now() - start);
+    }
+    samples.sort((left, right) => left - right);
+    const at = (fraction: number): number =>
+        samples[Math.min(samples.length - 1, Math.floor(fraction * samples.length))]!;
+    return { runs, p50: at(0.5), p95: at(0.95), max: samples[samples.length - 1]! };
 }
 
 function measure(runs: number, action: () => void): Timing {

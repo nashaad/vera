@@ -56,6 +56,7 @@ import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
 import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
 import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
+import { applyProjectDescriptionEffect, isProjectDescriptionEffect } from "./agent-registry/project-description.ts";
 import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent-registry/context-size-levels.ts";
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
 import type { SessionEndReason } from "../sdk/hooks.ts";
@@ -1351,6 +1352,9 @@ export class AgentRegistry {
             if (isProjectThreadEffect(effect)) {
                 return applyProjectThreadEffect(this, agent.id, effect, signal);
             }
+            if (isProjectDescriptionEffect(effect)) {
+                return applyProjectDescriptionEffect(this, agent.id, effect, signal);
+            }
             return applySubagentEffect(effect, signal, context);
         };
         const applyCommittedToolEffect: ApplyCommittedToolEffect = async (
@@ -1390,6 +1394,8 @@ export class AgentRegistry {
                         "read_thread",
                         "thread_status",
                         "close_thread",
+                        "read_description",
+                        "write_description",
                         ...(this.options.inboxDelivery === undefined
                             ? []
                             : ["agent_send" as const, "agent_inbox" as const]),

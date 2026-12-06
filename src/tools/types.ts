@@ -146,6 +146,18 @@ export interface CloseThreadEffect {
     readonly threadId: string;
 }
 
+export interface ReadDescriptionEffect {
+    readonly type: "read_description";
+}
+
+export interface WriteDescriptionEffect {
+    readonly type: "write_description";
+    readonly text: string;
+    readonly baseVersion: string;
+}
+
+export type ProjectDescriptionEffect = ReadDescriptionEffect | WriteDescriptionEffect;
+
 export type ProjectThreadEffect =
     | StartThreadEffect
     | MessageThreadEffect
@@ -163,7 +175,8 @@ export type ToolEffect =
     | AgentRosterEffect
     | AgentSendEffect
     | AgentInboxEffect
-    | ProjectThreadEffect;
+    | ProjectThreadEffect
+    | ProjectDescriptionEffect;
 
 export interface AskUserChoice {
     readonly id: string;
