@@ -53,12 +53,11 @@ export function findChatTab(host: ChatTabHost, agentId: string): ChatTabMatch | 
     return undefined;
 }
 
-// Shows the session's Chat tab in `area`, moving it there when it sits in the other pane.
+// Shows the session's open Chat tab where it sits; only a new tab goes to `area`.
 export function showOrOpenChatTab(host: ChatTabHost, seed: ChatSeed, area: ContentAreaId = "rightPane"): string | undefined {
     const match = findChatTab(host, seed.agentId);
     if (match === undefined) return openChatTab(host, seed, area);
-    if (match.area !== area) host.dispatch({ type: "moveTabToPane", tab: match.tab, area });
-    if (area === "rightPane") host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+    if (match.area === "rightPane") host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
     showChatTab(host, match.tab);
     return match.tab;
 }
