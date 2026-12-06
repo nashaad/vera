@@ -9,8 +9,8 @@ A project record holds one project's title, ask, coordinator and thread
 sessions, and named values. It is not a conversation and not a repo. The
 included `vera.projects` extension owns the records in the selected home and
 serves them through host requests, so the terminal, the desktop, scripts and
-other programs read and change the same data. The extension registers no tools
-and no prompt text.
+other programs read and change the same data. The extension also registers the
+`coordinator` and `thread` agents.
 
 ## Where records live
 
@@ -79,6 +79,7 @@ scripts. Other extensions cannot call these handlers.
 | `remove-session` | `{ project_id, session_id }` | `{ removed: true, updated_at }` |
 | `set-values` | `{ project_id, session_id?, set }` | `{ values, updated_at }` |
 | `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, plan_path } }` or `{ project: null }` |
+| `for-project` | `{ project_id }` | `{ project: { id, title, folder, plan_path } }` or `{ project: null }` |
 
 `list` orders by `updated_at` descending, then `id` descending. The cursor is
 `{ updated_at, id }` and means "after this project". `query` is a
@@ -104,6 +105,44 @@ added, and `value: null` removes a key. An unchanged write does not change
 `for-session` is how a session finds its folder. A coordinator's `plan_path` is
 the project's `plan.md`. A thread's is its own
 `threads/<session id>/plan.md`. An unknown session returns `{ project: null }`.
+`for-project` is the project half: `{ project_id }` returns the project's id,
+title, folder and `plan_path`, or `{ project: null }`.
+
+## Coordinators and threads
+
+`start_project_coordinator` is a host request, not an extension request:
+`{ project_id, workspace }`, both required. It creates a full session with the
+`coordinator` agent, titled after the project. A second coordinator on the same
+project is titled `<title> 2`, a third `<title> 3`. The session is added to the
+record with role `coordinator`.
+
+The `coordinator` agent has twelve tools: `start_thread`, `message_thread`,
+`read_thread`, `thread_status`, `close_thread`, `read`, `list`, `grep`,
+`artifact_write`, `artifact_edit`, `artifact_read` and `artifact_comments`. It
+has no skills.
+
+A thread is a full session with the `thread` agent, not a subagent.
+`start_thread` adds a thread to the project, creates its session in the
+coordinator's workspace or the call's `folder`, and gives it a session
+permission grant to edit and write its `plan.md`. It sends the person's
+forwarded words before the brief in one turn. `message_thread` sends to a live
+thread, or resumes a parked or closed one first, clears its `closed` value and
+sends. `read_thread` returns recent user and assistant text, or one message in
+32 KiB pages. `thread_status` reports each thread's title, status, live flag and
+last update. `close_thread` closes the thread's live tree, keeps its transcript
+and record entry, and sets `closed`.
+
+Forwarded words are accepted only when they are a substring of one of the
+person's last 50 prompts in the coordinator's session. The coordinator passes
+them to `start_thread` or `message_thread`; clients show the exact label
+`Forwarded from project chat`.
+
+A thread title is 1 to 200 bytes, a brief is 1 to 32 KiB, and forwarded words
+are at most 32 KiB. `read_thread` returns 20 messages by default, at most 50,
+each at most 4 KiB and 16 KiB in total; one message page is 32 KiB.
+
+Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
+prompt mentions it.
 
 ## Limits
 
