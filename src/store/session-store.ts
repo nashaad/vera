@@ -4805,7 +4805,8 @@ function isPersonPrompt(message: ModelMessage): boolean {
     return message.role === "user"
         && message.internal !== true
         && message.approvalUserText === undefined
-        && message.forwardedFrom === undefined;
+        && message.forwardedFrom === undefined
+        && message.sourceAgentId === undefined;
 }
 
 function messageText(message: ModelMessage): string {

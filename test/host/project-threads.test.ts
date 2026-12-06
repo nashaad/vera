@@ -758,6 +758,25 @@ test("@core thread effects refuse a non-coordinator caller", async () => {
     expect(result.output).toBe("This session is not a project coordinator.");
 });
 
+test("@core forwarded checks ignore prompts sent by another session", async () => {
+    const h = harness();
+    const store = await addCoordinator(h);
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "Coordinator brief." }],
+        sourceAgentId: "thread-2",
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+        forwarded: "Coordinator brief.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("forwarded must be the person's exact words from this conversation.");
+    expect(h.order).toEqual([]);
+});
+
 test("@core message_thread refuses forwarded words that paraphrase the person's prompt", async () => {
     const h = harness();
     const coordinator = await addCoordinator(h);

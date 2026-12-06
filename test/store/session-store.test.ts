@@ -2968,6 +2968,11 @@ test("@core recent reads stop at their bounds and forwarded words are not person
         await store.appendMessage(userMessage(`prompt ${index}`));
         await store.appendMessage(assistantMessage(`answer ${index}`));
     }
+    const marked = await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "the coordinator briefed this" }],
+        sourceAgentId: "coordinator-9",
+    });
     const forwarded = await store.appendMessage({
         role: "user",
         content: [{ type: "text", text: "the coordinator quoted this" }],
@@ -2989,7 +2994,12 @@ test("@core recent reads stop at their bounds and forwarded words are not person
     expect(prompts[0]).toBe("prompt 59");
     expect(prompts.at(-1)).toBe("prompt 10");
     expect(prompts).not.toContain("the coordinator quoted this");
+    expect(prompts).not.toContain("the coordinator briefed this");
 
+    expect((await store.readActiveMessageEntry(marked.id))?.message).toMatchObject({
+        role: "user",
+        sourceAgentId: "coordinator-9",
+    });
     expect((await store.readActiveMessageEntry(forwarded.id))?.message).toMatchObject({
         role: "user",
         forwardedFrom: "project_chat",
