@@ -142,6 +142,7 @@ import { themesDirectory } from "./theme-store.ts";
 import { parseWindowBackground } from "./window-background.ts";
 import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
 import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
+import { registerProjectHandlers } from "./projects-ipc.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const localPreviews = new LocalPreviewScopes();
@@ -824,6 +825,7 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerProjectHandlers({ socketPath: () => hostSocketPath, fromWindow });
 registerSearchProviderHandlers({
     home: () => selectedVeraHome(),
     socketPath: () => hostSocketPath,

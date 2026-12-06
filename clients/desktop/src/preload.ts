@@ -5,6 +5,7 @@ import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
+import type { ProjectRequestName, ProjectsResult } from "../../ui/src/protocol/projects.ts";
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "../../ui/src/protocol/session-tags.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { SidebarSettings } from "../../ui/src/protocol/sidebarSettings.ts";
@@ -92,6 +93,8 @@ const bridge: DesktopBridge = {
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
     reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),
     arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
+    projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
+        (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,

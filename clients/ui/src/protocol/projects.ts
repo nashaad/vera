@@ -1,0 +1,194 @@
+export const PROJECTS_EXTENSION_ID = "vera.projects";
+
+export const MAX_PROJECT_ROWS = 1_000;
+export const MAX_PROJECT_SESSIONS = 100;
+export const MAX_PROJECT_VALUES = 64;
+
+export type ProjectRequestName = "list" | "get";
+export type ProjectRole = "coordinator" | "thread";
+
+export interface ProjectSessionRef {
+    readonly id: string;
+    readonly role: ProjectRole;
+}
+
+export interface ProjectSummary {
+    readonly id: string;
+    readonly title: string;
+    readonly created_at: number;
+    readonly updated_at: number;
+    readonly session_count: number;
+    readonly coordinator_count: number;
+    readonly sessions?: readonly ProjectSessionRef[];
+}
+
+export interface ProjectListCursor {
+    readonly updated_at: number;
+    readonly id: string;
+}
+
+export interface ProjectListPage {
+    readonly projects: readonly ProjectSummary[];
+    readonly total: number;
+    readonly next_cursor: ProjectListCursor | null;
+}
+
+export interface StoredProjectValue {
+    readonly value: unknown;
+    readonly by: string;
+    readonly at: number;
+}
+
+export interface ProjectSession {
+    readonly id: string;
+    readonly role: ProjectRole;
+    readonly values: Readonly<Record<string, StoredProjectValue>>;
+}
+
+export interface ProjectRecord {
+    readonly schema_version: 1;
+    readonly id: string;
+    readonly title: string;
+    readonly ask: string;
+    readonly created_at: number;
+    readonly updated_at: number;
+    readonly sessions: readonly ProjectSession[];
+    readonly values: Readonly<Record<string, StoredProjectValue>>;
+}
+
+export interface ProjectListRequest {
+    readonly query?: string;
+    readonly cursor?: ProjectListCursor;
+    readonly limit?: number;
+    readonly sessions?: boolean;
+}
+
+export interface ProjectGetRequest {
+    readonly id: string;
+}
+
+export type ProjectsResult<T> =
+    | { readonly ok: true; readonly value: T }
+    | { readonly ok: false; readonly reason: string };
+
+const MAX_ID = 64;
+const MAX_TITLE = 500;
+const MAX_ASK = 16 * 1024;
+const MAX_BY = 200;
+const VALUE_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+function plain(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+        && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function count(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function id(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0 && value.length <= MAX_ID;
+}
+
+function role(value: unknown): value is ProjectRole {
+    return value === "coordinator" || value === "thread";
+}
+
+function values(value: unknown): Readonly<Record<string, StoredProjectValue>> | undefined {
+    if (!plain(value)) return undefined;
+    const entries = Object.entries(value);
+    if (entries.length > MAX_PROJECT_VALUES) return undefined;
+    const result: Record<string, StoredProjectValue> = {};
+    for (const [key, entry] of entries) {
+        if (!VALUE_KEY.test(key)) return undefined;
+        if (!plain(entry) || !Object.hasOwn(entry, "value")) return undefined;
+        if (typeof entry.by !== "string" || entry.by.length > MAX_BY) return undefined;
+        if (typeof entry.at !== "number" || !Number.isFinite(entry.at)) return undefined;
+        result[key] = { value: entry.value, by: entry.by, at: entry.at };
+    }
+    return result;
+}
+
+function sessionRef(value: unknown): ProjectSessionRef | undefined {
+    if (!plain(value) || !id(value.id) || !role(value.role)) return undefined;
+    return { id: value.id, role: value.role };
+}
+
+function session(value: unknown): ProjectSession | undefined {
+    if (!plain(value) || !id(value.id) || !role(value.role)) return undefined;
+    const stored = values(value.values);
+    if (stored === undefined) return undefined;
+    return { id: value.id, role: value.role, values: stored };
+}
+
+function summary(value: unknown): ProjectSummary | undefined {
+    if (!plain(value) || !id(value.id) || typeof value.title !== "string" || value.title.length > MAX_TITLE) {
+        return undefined;
+    }
+    if (!count(value.created_at) || !count(value.updated_at) || !count(value.session_count) || !count(value.coordinator_count)) {
+        return undefined;
+    }
+    let sessions: readonly ProjectSessionRef[] | undefined;
+    if (Object.hasOwn(value, "sessions")) {
+        if (!Array.isArray(value.sessions) || value.sessions.length > MAX_PROJECT_SESSIONS) return undefined;
+        const parsed = value.sessions.map(sessionRef);
+        if (parsed.some((item) => item === undefined)) return undefined;
+        sessions = parsed as ProjectSessionRef[];
+    }
+    return {
+        id: value.id,
+        title: value.title,
+        created_at: value.created_at,
+        updated_at: value.updated_at,
+        session_count: value.session_count,
+        coordinator_count: value.coordinator_count,
+        ...(sessions === undefined ? {} : { sessions }),
+    };
+}
+
+export function parseProjectList(value: unknown): ProjectListPage | undefined {
+    if (!plain(value) || !Array.isArray(value.projects) || value.projects.length > 100) return undefined;
+    if (!count(value.total)) return undefined;
+    const projects = value.projects.map(summary);
+    if (projects.some((item) => item === undefined)) return undefined;
+    let next: ProjectListCursor | null = null;
+    if (value.next_cursor !== null) {
+        if (!plain(value.next_cursor) || !count(value.next_cursor.updated_at) || !id(value.next_cursor.id)) return undefined;
+        next = { updated_at: value.next_cursor.updated_at, id: value.next_cursor.id };
+    }
+    return { projects: projects as ProjectSummary[], total: value.total, next_cursor: next };
+}
+
+export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
+    if (!plain(value) || value.schema_version !== 1 || !id(value.id)) return undefined;
+    if (typeof value.title !== "string" || value.title.length > MAX_TITLE) return undefined;
+    if (typeof value.ask !== "string" || value.ask.length > MAX_ASK) return undefined;
+    if (!count(value.created_at) || !count(value.updated_at)) return undefined;
+    if (!Array.isArray(value.sessions) || value.sessions.length > MAX_PROJECT_SESSIONS) return undefined;
+    const sessions = value.sessions.map(session);
+    if (sessions.some((item) => item === undefined)) return undefined;
+    const stored = values(value.values);
+    if (stored === undefined) return undefined;
+    return {
+        schema_version: 1,
+        id: value.id,
+        title: value.title,
+        ask: value.ask,
+        created_at: value.created_at,
+        updated_at: value.updated_at,
+        sessions: sessions as ProjectSession[],
+        values: stored,
+    };
+}
+
+export function projectSessionIds(record: ProjectRecord): readonly string[] {
+    return record.sessions.map((session) => session.id);
+}
+
+export function projectCoordinator(record: ProjectRecord): ProjectSession | undefined {
+    return record.sessions.find((session) => session.role === "coordinator");
+}
+
+export function projectThreads(record: ProjectRecord): readonly ProjectSession[] {
+    return record.sessions.filter((session) => session.role === "thread");
+}

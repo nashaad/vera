@@ -19,6 +19,7 @@ import type { IncludedExtensionsResult } from "./included-extensions.ts";
 import type { DesktopFlags, FlagPatch } from "../state/desktopFlags.ts";
 import type { SessionPane } from "./panes.ts";
 import type { SavedPins } from "./pins.ts";
+import type { ProjectRequestName, ProjectsResult } from "./projects.ts";
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
@@ -396,6 +397,8 @@ export interface DesktopBridge {
     dismissAllCutShort(): Promise<boolean>;
     reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
+    // The host's project records; the page parses the reply.
+    projects(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;
