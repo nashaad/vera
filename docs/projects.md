@@ -148,7 +148,7 @@ scripts. Other extensions cannot call these handlers.
 
 | Request | Payload | Reply |
 |---|---|---|
-| `list` | `{ query?, cursor?, limit? }` | `{ projects, next_cursor, total }` |
+| `list` | `{ query?, cursor?, limit?, sessions? }` | `{ projects, next_cursor, total }` |
 | `get` | `{ id }` | the project record |
 | `create` | `{ title, ask? }` | `{ id }` |
 | `update` | `{ id, title?, ask? }` | `{ id, title, ask, updated_at }` |
@@ -164,7 +164,10 @@ scripts. Other extensions cannot call these handlers.
 `{ updated_at, id }` and means "after this project". `query` is a
 case-insensitive substring of the title or the ask. `total` counts every match,
 not just the page. A list row holds `{ id, title, created_at, updated_at,
-session_count, coordinator_count }`, without the ask or the values.
+session_count, coordinator_count }`, without the ask or the values. With
+`sessions: true`, each row also carries `sessions: [{ id, role }]` in record
+order, so one page names a project's sessions without a `get` per project.
+A non-boolean `sessions` is refused with 400.
 
 `update` changes only the fields you send and rejects a call that sends
 neither. It changes `updated_at` only when a value changed.
@@ -316,6 +319,32 @@ when the coordinator is trashed. If it is missing or corrupt, the next pass
 treats the project as a first sight and logs one warning. If it cannot be read
 for another reason, that coordinator is skipped and the project stays due for a
 later pass.
+
+## Desktop
+
+The Sessions sidebar shows a Projects group above its session groups. It loads
+the first 50 projects, with their session IDs and roles, and `Show more` adds 50
+at a time up to the 1,000 project cap. A pinned project sits under Pinned before
+the pinned sessions and leaves the Projects group. The most recently updated
+project starts expanded. An expanded project shows up to 25 thread rows, and
+`Show more` adds 25. Project pins persist; expansion and the thread page size
+last for the window run.
+
+A project row shows the project icon, title, status, time and a Pin or Unpin
+button. Its status is Waiting on you when any session waits, otherwise Working
+when any works, otherwise Idle. Thread rows show the session title, status and
+time, or the first eight characters of the session ID when no live row exists.
+
+Clicking a project opens its first coordinator; clicking a thread opens that
+session. Either opens Artifacts in the center with `?session=<session id>` and
+the session's Chat tab in the right pane, which opens if hidden. A tab already
+showing that session is focused instead of duplicated; a Chat tab in the center
+moves to the right pane. A project with no coordinator opens nothing.
+
+A session-only Artifacts page asks `session-tabs?newest=1`, replaces the URL
+with the newest artifact's name and shows it. With no artifacts it shows
+`No artifacts yet. An artifact appears here when an agent writes one with
+artifact_write.`
 
 ## Limits
 
