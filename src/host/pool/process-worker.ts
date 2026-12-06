@@ -286,6 +286,7 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
         extraWorkers: slots.slice(1).map(workerOptions),
         keepResidentOwner: true,
         onWorkerChanged: (listener) => { changes.add(listener); return () => { changes.delete(listener); }; },
+        projectContextWarning: (message) => options.sessionOptions.hostLog({ type: "project_context_cursor_warning", level: "warn", message }),
     });
     const notifyChanges = (): void => { for (const listener of [...changes]) listener(); };
     const recoveryFenced = (slot: WorkerSlot): boolean =>

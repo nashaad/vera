@@ -87,6 +87,7 @@ export async function branchSyncDelta(
         const title = projectContextTitle(request.project.title, id);
         const messages: ModelMessage[] = page.turns.map((turn) => ({
             role: "user",
+            internal: true,
             content: [{ type: "text", text: projectContextTurnText(title, turn) }],
         }));
         return {

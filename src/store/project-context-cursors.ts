@@ -6,14 +6,12 @@ export interface ProjectContextCursor {
     readonly messageId: string | null;
     readonly timestamp: string;
     readonly updatedAt: number;
-    /** Turns applied from non-final pages since the last soft line. */
-    readonly pendingTurns?: number;
 }
 
 export interface ProjectContextCursorFile {
     readonly version: 1;
     readonly projects: Readonly<Record<string, Readonly<Record<string, ProjectContextCursor>>>>;
-    /** Projects whose threads were seeded at first sight; later threads start at their beginning. */
+    /** Projects whose threads were seeded at first sight; later threads start at their added time. */
     readonly seeded?: readonly string[];
 }
 
@@ -68,7 +66,6 @@ export class ProjectContextCursorStore {
         cursor: {
             readonly messageId: string | null;
             readonly timestamp: string;
-            readonly pendingTurns?: number;
         },
     ): Promise<void> {
         const file = await this.read(sessionId);
@@ -133,16 +130,13 @@ function parseCursorFile(text: string): ProjectContextCursorFile {
             if (!isRecord(cursor)
                 || (cursor.messageId !== null && typeof cursor.messageId !== "string")
                 || typeof cursor.timestamp !== "string"
-                || typeof cursor.updatedAt !== "number"
-                || (cursor.pendingTurns !== undefined
-                    && (!Number.isSafeInteger(cursor.pendingTurns) || (cursor.pendingTurns as number) < 0))) {
+                || typeof cursor.updatedAt !== "number") {
                 throw new Error("invalid project context cursor file");
             }
             parsed[threadId] = {
                 messageId: cursor.messageId,
                 timestamp: cursor.timestamp,
                 updatedAt: cursor.updatedAt,
-                ...(cursor.pendingTurns === undefined ? {} : { pendingTurns: cursor.pendingTurns as number }),
             };
         }
         if (Object.keys(parsed).length > 0) projects[projectId] = parsed;

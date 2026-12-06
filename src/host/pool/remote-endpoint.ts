@@ -87,9 +87,7 @@ function validateProjectContextDelta(value: unknown): void {
         throw new Error("Invalid project context delta");
     }
     const fields = project as Record<string, unknown>;
-    if (typeof fields.title !== "string"
-        || (fields.final !== undefined && typeof fields.final !== "boolean")
-        || (fields.total !== undefined && (!Number.isSafeInteger(fields.total) || (fields.total as number) < 0))) {
+    if (typeof fields.title !== "string") {
         throw new Error("Invalid project context delta");
     }
     if (delta.status !== "ready"

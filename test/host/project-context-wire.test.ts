@@ -57,7 +57,7 @@ test("@core project context deltas are validated before apply", async () => {
         turns: 1,
         messages: [message],
         attachments: [],
-        project: { title: "Thread", final: true, total: 1 },
+        project: { title: "Thread" },
         ...overrides,
     });
     const request = { project: { title: "Thread" } };
@@ -73,8 +73,7 @@ test("@core project context deltas are validated before apply", async () => {
         delta({ messages: [{ role: "user", internal: true, content: [{ type: "text", text: `${"x".repeat(9_000)} [Cut nope` }] }] }),
         delta({ messages: Array.from({ length: 257 }, () => message) }),
         delta({ attachments: [{ metadata: {}, data: "x" }] }),
-        delta({ project: { title: "Thread", final: "yes" } }),
-        delta({ project: { title: "Thread", final: true, total: -1 } }),
+        delta({ project: { } }),
     ]) {
         await expect(serveSessionEndpoint(
             endpoint, "applyBranchSync", ["coordinator", invalid, request], signal,

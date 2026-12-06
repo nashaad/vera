@@ -10,6 +10,16 @@ import type { ModelMessage } from "../../model/types.ts";
 import type { ProjectContextCursor, ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
 import type { ProjectMembershipReader } from "./project-membership.ts";
 
+const PROJECT_CONTEXT_CATCH_UP_BYTES = 32 * 1024;
+
+function modelMessageBytes(message: ModelMessage): number {
+    let bytes = 0;
+    for (const part of message.content) {
+        if (part.type === "text") bytes += Buffer.byteLength(part.text, "utf8");
+    }
+    return bytes;
+}
+
 export interface ProjectContextTransport {
     projectContextPage(
         id: string,
@@ -41,6 +51,7 @@ interface ThreadSeed {
 export class ProjectContextFeeder {
     private readonly options: ProjectContextFeederOptions;
     private readonly seen = new Map<string, boolean>();
+    private readonly dueProjects = new Set<string>();
     private unsubscribe: (() => void) | undefined;
     private started = false;
     private closed = false;
@@ -73,7 +84,7 @@ export class ProjectContextFeeder {
         const rows = this.options.list();
         const idle = new Map<string, RegisteredAgentSummary>();
         const nextSeen = new Map<string, boolean>();
-        const dueProjects = new Set<string>();
+        const due = new Set(this.dueProjects);
         for (const row of rows) {
             if (!row.live) continue;
             const isIdle = row.status === "idle";
@@ -81,64 +92,116 @@ export class ProjectContextFeeder {
             if (!isIdle) continue;
             idle.set(row.id, row);
             if (this.seen.get(row.id) === true) continue;
-            const membership = await this.options.membership.forSession(row.id).catch(() => undefined);
-            if (membership !== undefined) dueProjects.add(membership.projectId);
+            let membership;
+            try {
+                membership = await this.options.membership.forSession(row.id);
+            } catch {
+                // Keep the row eligible so a later snapshot retries membership.
+                nextSeen.set(row.id, false);
+                continue;
+            }
+            if (membership !== undefined) due.add(membership.projectId);
         }
         this.seen.clear();
         for (const [id, isIdle] of nextSeen) this.seen.set(id, isIdle);
 
-        for (const projectId of dueProjects) {
+        for (const projectId of due) {
             if (this.closed) return;
-            const project = await this.options.membership.project(projectId).catch(() => undefined);
-            if (project === undefined) continue;
-            const coordinators = [...new Set(project.coordinators)].filter((id) => idle.has(id));
-            const threads = [...new Set(project.threads)].filter((id) => idle.has(id));
-            for (const coordinatorId of coordinators) {
-                const cursors = await this.options.cursors.read(coordinatorId).catch(() => undefined);
-                const projectCursors = cursors?.projects[projectId];
-                const firstSync = cursors?.seeded?.includes(projectId) !== true;
-                let byThread = projectCursors ?? {};
-                if (firstSync) {
-                    const seeds = await this.seedProject(threads, idle);
-                    if (seeds === false) continue;
+            this.dueProjects.add(projectId);
+            if (await this.processProject(projectId, idle)) this.dueProjects.delete(projectId);
+        }
+    }
+
+    private async processProject(
+        projectId: string,
+        idle: ReadonlyMap<string, RegisteredAgentSummary>,
+    ): Promise<boolean> {
+        const project = await this.options.membership.project(projectId).catch(() => undefined);
+        if (project === undefined) return false;
+        const allCoordinators = [...new Set(project.coordinators)];
+        const coordinators = allCoordinators.filter((id) => idle.has(id));
+        if (coordinators.length === 0) return allCoordinators.length === 0;
+        const threads = [...new Set(project.threads)];
+        const idleThreads = threads.filter((id) => idle.has(id));
+        let complete = true;
+        for (const coordinatorId of coordinators) {
+            let cursors;
+            try {
+                cursors = await this.options.cursors.read(coordinatorId);
+            } catch {
+                complete = false;
+                continue;
+            }
+            const projectCursors = cursors.projects[projectId];
+            const firstSync = cursors.seeded?.includes(projectId) !== true;
+            let byThread = projectCursors ?? {};
+            if (firstSync) {
+                // Strictly after keeps a turn completed in the same millisecond.
+                const firstSightTime = new Date(Date.now() - 1).toISOString();
+                const seeds = await this.seedProject(threads, idle, firstSightTime);
+                try {
                     await this.options.cursors.seed(coordinatorId, projectId, seeds.map((seed) => ({
                         threadId: seed.threadId,
                         messageId: seed.cursor.messageId,
                         timestamp: seed.cursor.timestamp,
-                    }))).catch(() => {});
-                    byThread = Object.fromEntries(seeds.map((seed) => [seed.threadId, seed.cursor]));
+                    })));
+                } catch {
+                    complete = false;
+                    continue;
                 }
-                for (const threadId of threads) {
-                    const row = idle.get(threadId)!;
-                    const title = projectContextTitle(row.title, threadId);
-                    const stored = byThread[threadId];
-                    const result = await this.syncThread(coordinatorId, projectId, threadId, title, stored);
-                    if (result === "busy") break;
+                byThread = Object.fromEntries(seeds.map((seed) => [seed.threadId, seed.cursor]));
+            }
+            for (const threadId of idleThreads) {
+                const row = idle.get(threadId)!;
+                const title = projectContextTitle(row.title, threadId);
+                const stored = byThread[threadId] ?? this.joinedCursor(project.threadAddedAt, threadId);
+                const result = await this.syncThread(coordinatorId, projectId, threadId, title, stored);
+                if (result !== "ok") {
+                    complete = false;
+                    break;
                 }
             }
         }
+        return complete;
+    }
+
+    private joinedCursor(
+        addedAt: Readonly<Record<string, number>> | undefined,
+        threadId: string,
+    ): ProjectContextCursor {
+        const joined = addedAt?.[threadId];
+        return {
+            messageId: null,
+            timestamp: new Date((joined ?? Date.now()) - 1).toISOString(),
+            updatedAt: Date.now(),
+        };
     }
 
     private async seedProject(
         threads: readonly string[],
         idle: ReadonlyMap<string, RegisteredAgentSummary>,
-    ): Promise<ThreadSeed[] | false> {
+        firstSightTime: string,
+    ): Promise<ThreadSeed[]> {
         const seeds: ThreadSeed[] = [];
         for (const threadId of threads) {
             const title = projectContextTitle(idle.get(threadId)?.title, threadId);
             const page = await this.options.transport.projectContextPage(threadId, null, {
                 project: { title, firstSight: true },
             }).catch(() => undefined);
-            if (page === undefined || page.status === "not_found" || page.status === "busy") return false;
-            if (page.status !== "ready") continue;
             seeds.push({
                 threadId,
                 title,
-                cursor: {
-                    messageId: page.nextCursor,
-                    timestamp: page.nextTimestamp ?? new Date().toISOString(),
-                    updatedAt: Date.now(),
-                },
+                cursor: page?.status === "ready"
+                    ? {
+                        messageId: page.nextCursor,
+                        timestamp: page.nextTimestamp ?? firstSightTime,
+                        updatedAt: Date.now(),
+                    }
+                    : {
+                        messageId: null,
+                        timestamp: firstSightTime,
+                        updatedAt: Date.now(),
+                    },
             });
         }
         return seeds;
@@ -150,65 +213,95 @@ export class ProjectContextFeeder {
         threadId: string,
         title: string,
         stored: ProjectContextCursor | undefined,
-    ): Promise<"ok" | "busy"> {
+    ): Promise<"ok" | "retry"> {
         const request: ProjectContextRequest = {
             project: {
                 title,
                 ...(stored === undefined ? {} : { afterTimestamp: stored.timestamp }),
             },
         };
-        const messages: ModelMessage[] = [];
         let cursor = stored?.messageId ?? null;
-        let timestamp = stored?.timestamp;
-        let nextCursor = cursor;
-        let nextTimestamp = timestamp;
-        let turns = 0;
-        while (true) {
-            const page = await this.options.transport.projectContextPage(
-                threadId,
-                cursor,
-                request,
-            ).catch(() => undefined);
-            if (page === undefined) break;
-            if (page.status === "busy") return "busy";
-            if (page.status !== "ready") break;
-            if (page.nextCursor === cursor && page.messages.length === 0) break;
-            if (page.messages.length > 0) {
-                messages.push(...page.messages);
-                turns += page.turns;
+        let lastCursor = cursor;
+        let lastTimestamp = stored?.timestamp;
+        const kept: { readonly message: ModelMessage; readonly bytes: number }[] = [];
+        let keptBytes = 0;
+        let dropped = 0;
+        const read = (at: string | null): Promise<BranchSyncPrepared | undefined> =>
+            this.options.transport.projectContextPage(threadId, at, request).catch(() => undefined);
+        const save = async (current: string | null, at: string): Promise<boolean> => {
+            try {
+                await this.options.cursors.update(coordinatorId, projectId, threadId, {
+                    messageId: current,
+                    timestamp: at,
+                });
+                return true;
+            } catch {
+                return false;
             }
-            nextCursor = page.nextCursor;
-            nextTimestamp = page.nextTimestamp ?? nextTimestamp;
-            cursor = page.nextCursor;
+        };
+
+        let sawPage = false;
+        while (true) {
+            const page = await read(cursor);
+            if (page === undefined || page.status === "busy" || page.status === "stale_cursor") return "retry";
+            if (page.status !== "ready") break;
+            sawPage = true;
+            for (const message of page.messages) {
+                const bytes = modelMessageBytes(message);
+                kept.push({ message, bytes });
+                keptBytes += bytes;
+                while (kept.length > 1 && keptBytes > PROJECT_CONTEXT_CATCH_UP_BYTES) {
+                    const removed = kept.shift()!;
+                    keptBytes -= removed.bytes;
+                    dropped += 1;
+                }
+            }
+            const pageCursor = page.nextCursor;
+            lastCursor = pageCursor;
+            lastTimestamp = page.nextTimestamp ?? lastTimestamp;
+            if (pageCursor === cursor && page.messages.length === 0) break;
+            cursor = pageCursor;
             await new Promise<void>((resolve) => setImmediate(resolve));
         }
-        if (messages.length > 0) {
-            if (nextCursor === null) return "ok";
-            const delta: BranchSyncDelta = {
-                status: "ready",
-                cursor: stored?.messageId ?? null,
-                nextCursor,
-                ...(nextTimestamp === undefined ? {} : { nextTimestamp }),
-                turns,
-                messages,
-                attachments: [],
-                project: { title },
-            };
-            const outcome = await this.options.transport.applyProjectContext(
-                coordinatorId,
-                delta,
-                request,
-            ).catch(() => undefined);
-            if (outcome === undefined || outcome.status === "busy") return "busy";
-            if (outcome.status !== "synced" && outcome.status !== "unchanged") return "ok";
+
+        if (!sawPage) {
+            if (stored === undefined) return "ok";
+            return await save(stored.messageId, stored.timestamp) ? "ok" : "retry";
         }
-        if (nextCursor !== null && nextCursor !== (stored?.messageId ?? null)) {
-            await this.options.cursors.update(coordinatorId, projectId, threadId, {
-                messageId: nextCursor,
-                timestamp: nextTimestamp ?? stored?.timestamp ?? new Date().toISOString(),
-            }).catch(() => {});
+        if (lastCursor === null) return "retry";
+        if (kept.length === 0) {
+            return await save(lastCursor, lastTimestamp ?? new Date().toISOString()) ? "ok" : "retry";
         }
-        return "ok";
+        const messages: ModelMessage[] = dropped > 0
+            ? [{
+                role: "user",
+                internal: true,
+                content: [{
+                    type: "text",
+                    text: `[Left out ${dropped} earlier turns from thread "${title}". Read them with read_thread.]`,
+                }],
+            }, ...kept.map((entry) => entry.message)]
+            : kept.map((entry) => entry.message);
+        const delta: BranchSyncDelta = {
+            status: "ready",
+            cursor: stored?.messageId ?? null,
+            nextCursor: lastCursor,
+            ...(lastTimestamp === undefined ? {} : { nextTimestamp: lastTimestamp }),
+            turns: kept.length,
+            messages,
+            attachments: [],
+            project: { title },
+        };
+        const outcome = await this.options.transport.applyProjectContext(
+            coordinatorId,
+            delta,
+            request,
+        ).catch(() => undefined);
+        if (outcome === undefined || outcome.status === "busy" || outcome.status === "stale_cursor") {
+            return "retry";
+        }
+        if (outcome.status !== "synced" && outcome.status !== "unchanged") return "retry";
+        return await save(lastCursor, lastTimestamp ?? new Date().toISOString()) ? "ok" : "retry";
     }
 
     private schedule(): void {

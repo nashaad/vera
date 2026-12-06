@@ -9,7 +9,7 @@ import type { RegisteredAgentSummary } from "../../src/host/agent-registry/suppo
 import { ProjectContextFeeder } from "../../src/host/pool/project-context.ts";
 import type { ProjectMembershipReader } from "../../src/host/pool/project-membership.ts";
 import { emptyUsage } from "../../src/model/types.ts";
-import { ProjectContextCursorStore } from "../../src/store/project-context-cursors.ts";
+import { ProjectContextCursorStore, type ProjectContextCursor } from "../../src/store/project-context-cursors.ts";
 
 test("project context feeder holds up with 100 threads and 100,000 stored sessions", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-scale-"));
@@ -97,10 +97,11 @@ test("project context feeder holds up with 100 threads and 100,000 stored sessio
         const firstSight = performance.now() - firstStarted;
         first.close();
 
+        const syncTimestamps: string[] = [];
         for (const id of threadIds) {
             const store = registry.agents.get(id)!.store;
             await store.appendMessage(user("one more question"));
-            await store.appendMessage(answer("one more answer"));
+            syncTimestamps.push((await store.appendMessage(answer("one more answer"))).timestamp);
         }
         const second = new ProjectContextFeeder({
             list: () => [...live, ...stored],
@@ -114,13 +115,50 @@ test("project context feeder holds up with 100 threads and 100,000 stored sessio
         const sync = performance.now() - secondStarted;
         second.close();
 
+        const stale = await cursors.read("coordinator");
+        const staleThreads: Record<string, ProjectContextCursor> = { ...stale.projects["project-1"] };
+        for (let index = 0; index < threadIds.length; index += 1) {
+            staleThreads[threadIds[index]!] = {
+                messageId: `missing-${index}`,
+                timestamp: syncTimestamps[index]!,
+                updatedAt: Date.now(),
+            };
+        }
+        await cursors.write("coordinator", {
+            ...stale,
+            projects: { ...stale.projects, "project-1": staleThreads },
+        });
+        for (const id of threadIds) {
+            const store = registry.agents.get(id)!.store;
+            await store.appendMessage(user("after rewind"));
+            await store.appendMessage(answer("after rewind"));
+        }
+        const staleFeeder = new ProjectContextFeeder({
+            list: () => [...live, ...stored],
+            onChanged: () => () => {},
+            membership,
+            transport,
+            cursors,
+        });
+        const staleStarted = performance.now();
+        await staleFeeder.syncOnce();
+        const staleSync = performance.now() - staleStarted;
+        staleFeeder.close();
+
+        const staleReadStarted = performance.now();
+        const stalePage = await branchSyncDelta(registry, threadIds[0]!, `missing-0`, {
+            project: { title: "thread-0", afterTimestamp: syncTimestamps[0]! },
+        });
+        const staleRead = performance.now() - staleReadStarted;
+        expect(stalePage.status).toBe("ready");
+
         const cursorFile = await cursors.read("coordinator");
         expect(Object.keys(cursorFile.projects["project-1"] ?? {})).toHaveLength(100);
         expect((await stat(join(root, "project-context", "coordinator.json"))).size)
             .toBeLessThanOrEqual(32 * 1024);
         const hidden = registry.agents.get("coordinator")!.store.messages()
             .filter((message) => message.role === "user" && message.internal === true);
-        expect(hidden).toHaveLength(100);
+        expect(hidden).toHaveLength(200);
 
         console.log(JSON.stringify({
             storedSessions: 100_000,
@@ -129,10 +167,14 @@ test("project context feeder holds up with 100 threads and 100,000 stored sessio
             fillMs: Math.round(fill),
             firstSightMs: Math.round(firstSight * 100) / 100,
             sync100ThreadsMs: Math.round(sync * 100) / 100,
+            staleCursor100ThreadsMs: Math.round(staleSync * 100) / 100,
+            staleReadOneThreadMs: Math.round(staleRead * 100) / 100,
             largestApplyMs: Math.round(largestApply * 100) / 100,
             cursorFileBytes: (await stat(join(root, "project-context", "coordinator.json"))).size,
         }));
         expect(largestApply).toBeLessThan(50);
+        expect(staleSync).toBeLessThan(250);
+        expect(staleRead).toBeLessThan(50);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

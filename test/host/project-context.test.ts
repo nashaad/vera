@@ -25,9 +25,12 @@ const answer = (text: string) => ({
     stopReason: "stop" as const,
 });
 
-function membership(threads: () => readonly string[]): ProjectMembershipReader {
+function membership(
+    threads: () => readonly string[],
+    addedAt: () => Readonly<Record<string, number>> = () => ({}),
+): ProjectMembershipReader {
     return {
-        forSession: async (id: string) => ["thread", "thread-2"].includes(id)
+        forSession: async (id: string) => ["thread", "thread-2", "new-thread"].includes(id)
             ? { projectId: "project-1", title: "Project", role: "thread" as const }
             : id === "coordinator"
                 ? { projectId: "project-1", title: "Project", role: "coordinator" as const }
@@ -37,6 +40,7 @@ function membership(threads: () => readonly string[]): ProjectMembershipReader {
             title: "Project",
             coordinators: ["coordinator"],
             threads: [...threads()],
+            threadAddedAt: addedAt(),
         }),
     } as unknown as ProjectMembershipReader;
 }
@@ -119,7 +123,7 @@ test("@core coordinators receive thread turns as hidden context after first sigh
     }
 });
 
-test("a thread added later is read from its beginning", async () => {
+test("a thread added later starts at its added time", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-context-added-"));
     const registry = new AgentRegistry({
         createAdapter: () => ({ stream: () => { throw new Error("no model turn expected"); } }),
@@ -128,6 +132,7 @@ test("a thread added later is read from its beginning", async () => {
     });
     const cursors = new ProjectContextCursorStore(join(root, "project-context"));
     let threads: readonly string[] = ["thread"];
+    let threadAddedAt: Readonly<Record<string, number>> = {};
 
     try {
         await registry.create({
@@ -144,7 +149,7 @@ test("a thread added later is read from its beginning", async () => {
         const threadStore = registry.agents.get("thread")!.store;
         await threadStore.appendMessage(user("old ask"));
         await threadStore.appendMessage(answer("old answer"));
-        await feed(registry, membership(() => threads), cursors);
+        await feed(registry, membership(() => threads, () => threadAddedAt), cursors);
         expect(coordinatorStore.messages()).toEqual([]);
 
         await registry.create({
@@ -153,13 +158,26 @@ test("a thread added later is read from its beginning", async () => {
             sessionPath: join(root, "thread-2.jsonl"),
         });
         const addedStore = registry.agents.get("thread-2")!.store;
-        await addedStore.appendMessage(user("added ask"));
-        await addedStore.appendMessage(answer("added answer"));
+        await addedStore.appendMessage(user("old added ask"));
+        await addedStore.appendMessage(answer("old added answer"));
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        threadAddedAt = { "thread-2": Date.now() };
         threads = ["thread", "thread-2"];
-        await feed(registry, membership(() => threads), cursors);
-        expect(hiddenTexts(coordinatorStore)).toEqual([
-            'Person in thread "added ask":\nadded ask\n\nThread "added ask" replied:\nadded answer',
-        ]);
+        await feed(registry, membership(() => threads, () => threadAddedAt), cursors);
+        expect(hiddenTexts(coordinatorStore)).toEqual([]);
+        const joined = (await cursors.read("coordinator")).projects["project-1"]?.["thread-2"];
+        expect(joined?.messageId).toBeNull();
+        expect(joined?.timestamp).toBe(new Date(threadAddedAt["thread-2"]! - 1).toISOString());
+
+        await addedStore.appendMessage(user("new added ask"));
+        await addedStore.appendMessage(answer("new added answer"));
+        await feed(registry, membership(() => threads, () => threadAddedAt), cursors);
+        const hidden = hiddenTexts(coordinatorStore);
+        expect(hidden).toHaveLength(1);
+        expect(hidden[0]).toContain("new added ask");
+        expect(hidden[0]).toContain("new added answer");
+        expect(hidden[0]).not.toContain("old added ask\n");
+        expect(hidden[0]).not.toContain("old added answer");
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });
@@ -173,6 +191,48 @@ function hiddenTexts(store: SessionStore): string[] {
             : []
     );
 }
+
+test("@core a thread added before its first turn is copied from that turn", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-context-joined-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => ({ stream: () => { throw new Error("no model turn expected"); } }),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    const cursors = new ProjectContextCursorStore(join(root, "project-context"));
+    let threads: readonly string[] = [];
+    let threadAddedAt: Readonly<Record<string, number>> = {};
+
+    try {
+        await registry.create({
+            id: "coordinator",
+            workspace: root,
+            sessionPath: join(root, "coordinator.jsonl"),
+        });
+        await feed(registry, membership(() => threads, () => threadAddedAt), cursors);
+        const addedAt = Date.now();
+        await registry.create({
+            id: "new-thread",
+            workspace: root,
+            sessionPath: join(root, "new-thread.jsonl"),
+        });
+        const threadStore = registry.agents.get("new-thread")!.store;
+        const coordinatorStore = registry.agents.get("coordinator")!.store;
+        await threadStore.appendMessage(user("first ask"));
+        await threadStore.appendMessage(answer("first answer"));
+        threads = ["new-thread"];
+        threadAddedAt = { "new-thread": addedAt };
+
+        await feed(registry, membership(() => threads, () => threadAddedAt), cursors);
+        const hidden = hiddenTexts(coordinatorStore);
+        expect(hidden).toHaveLength(1);
+        expect(hidden[0]).toContain("first ask");
+        expect(hidden[0]).toContain("first answer");
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("@core a thread message over 8 KiB is cut before it reaches the coordinator", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-context-cut-"));

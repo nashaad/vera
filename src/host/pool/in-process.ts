@@ -132,6 +132,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         workerCanShutdown: () => worker.handlers.canShutdown(),
         workerCanReplace: () => worker.handlers.canReplace(),
         onWorkerChanged: (listener) => worker.handlers.onRosterChanged(listener),
+        projectContextWarning: (message) => options.sessionOptions.hostLog({ type: "project_context_cursor_warning", level: "warn", message }),
     });
     const { router } = routed;
     const hostInbox: HostInboxBridge = new HostInboxBridge(options.host.inboxDelivery, (method, args, signal): Promise<unknown> =>

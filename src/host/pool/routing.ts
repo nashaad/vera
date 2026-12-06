@@ -42,6 +42,7 @@ export interface RoutedHostOptions {
         readonly canReplace: () => boolean | Promise<boolean>;
     })[];
     readonly keepResidentOwner?: boolean;
+    readonly projectContextWarning?: (message: string) => void;
 }
 
 export function prepareRoutedHost(options: RoutedHostOptions) {
@@ -94,7 +95,10 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
             "vera.projects", name, payload, AbortSignal.timeout(5_000),
         )),
         transport: router,
-        cursors: new ProjectContextCursorStore(join(veraRuntimeDirectoryIn(projectHome), "project-context")),
+        cursors: new ProjectContextCursorStore(
+            join(veraRuntimeDirectoryIn(projectHome), "project-context"),
+            options.projectContextWarning,
+        ),
     });
     projectContext?.start();
 
