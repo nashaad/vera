@@ -24,7 +24,6 @@ export interface ProjectRecord {
     readonly ask: string;
     readonly created_at: number;
     readonly updated_at: number;
-    readonly description_version: number;
     readonly sessions: readonly ProjectSession[];
     readonly values: Values;
 }
@@ -46,7 +45,7 @@ export interface ProjectCursor {
 
 export interface ProjectDescription {
     readonly text: string;
-    readonly version: number;
+    readonly version: string;
     readonly updated_at: number;
 }
 

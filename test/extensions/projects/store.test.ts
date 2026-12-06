@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
     chmodSync,
     existsSync,
@@ -98,6 +99,11 @@ function setValues(
 }
 
 const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
+const TEMPLATE_VERSION = hash(DESCRIPTION_TEMPLATE);
+
+function hash(text: string): string {
+    return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 function getDescription(h: Harness, projectId: string): ProjectDescription {
     return request(h, "get-description", { project_id: projectId });
@@ -107,8 +113,8 @@ function setDescription(
     h: Harness,
     projectId: string,
     text: string,
-    baseVersion: number,
-): { version: number; updated_at: number } {
+    baseVersion: string,
+): { version: string; updated_at: number } {
     return request(h, "set-description", { project_id: projectId, text, base_version: baseVersion });
 }
 
@@ -132,44 +138,45 @@ test("@core projects: create makes the record, folder and plan", () => {
         ask: "Find where the shiny buttons went.",
         created_at: h.clock.now,
         updated_at: h.clock.now,
-        description_version: 0,
         sessions: [],
         values: {},
     });
     expect(request<{ project: null }>(h, "for-session", { session_id: "missing-session" })).toEqual({ project: null });
 });
 
-test("@core projects: create writes the description template at version zero", () => {
+test("@core projects: create writes the description template at its content hash", () => {
     const h = harness();
     const id = create(h, "Crow chart");
     const path = join(h.root, id, "description.md");
     expect(readFileSync(path, "utf8")).toBe(DESCRIPTION_TEMPLATE);
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(request<ProjectRecord>(h, "get", { id }).description_version).toBe(0);
+    const record = JSON.parse(readFileSync(join(h.root, id, "project.json"), "utf8")) as Record<string, unknown>;
+    expect(record.description_version).toBeUndefined();
     expect(getDescription(h, id)).toEqual({
         text: DESCRIPTION_TEMPLATE,
-        version: 0,
+        version: TEMPLATE_VERSION,
         updated_at: h.clock.now,
     });
 });
 
-test("@core projects: set-description replaces the text, bumps the version and the project time", () => {
+test("@core projects: set-description replaces the text, moves the version and the project time", () => {
     const h = harness();
     const first = create(h, "First project");
     h.clock.now += 10;
     const second = create(h, "Second project");
     h.clock.now += 10;
     const text = "## Goals\n\nFind the shiny buttons.\n";
-    expect(setDescription(h, first, text, 0)).toEqual({ version: 1, updated_at: h.clock.now });
+    expect(setDescription(h, first, text, TEMPLATE_VERSION)).toEqual({ version: hash(text), updated_at: h.clock.now });
     expect(readFileSync(join(h.root, first, "description.md"), "utf8")).toBe(text);
-    expect(getDescription(h, first)).toEqual({ text, version: 1, updated_at: h.clock.now });
-    expect(request<ProjectRecord>(h, "get", { id: first }).description_version).toBe(1);
+    expect(getDescription(h, first)).toEqual({ text, version: hash(text), updated_at: h.clock.now });
+    expect(request<ProjectRecord>(h, "get", { id: first })).not.toHaveProperty("description_version");
     expect(request<{ projects: ProjectSummary[] }>(h, "list", {}).projects.map((project) => project.id))
         .toEqual([first, second]);
     h.clock.now += 10;
-    expect(setDescription(h, first, "## Budget\n\nThree crows.\n", 1))
-        .toEqual({ version: 2, updated_at: h.clock.now });
-    expect(getDescription(h, first).version).toBe(2);
+    const budget = "## Budget\n\nThree crows.\n";
+    expect(setDescription(h, first, budget, hash(text)))
+        .toEqual({ version: hash(budget), updated_at: h.clock.now });
+    expect(getDescription(h, first).version).toBe(hash(budget));
 });
 
 test("@core projects: an unchanged description writes nothing and keeps its version", () => {
@@ -182,7 +189,7 @@ test("@core projects: an unchanged description writes nothing and keeps its vers
     const beforeRecord = statSync(recordPath).mtimeMs;
     const token = readFileSync(join(h.root, "index.token"), "utf8");
     h.clock.now += 100;
-    expect(setDescription(h, id, DESCRIPTION_TEMPLATE, 0)).toEqual({
+    expect(setDescription(h, id, DESCRIPTION_TEMPLATE, TEMPLATE_VERSION)).toEqual({
         version: before.version,
         updated_at: before.updated_at,
     });
@@ -191,7 +198,7 @@ test("@core projects: an unchanged description writes nothing and keeps its vers
     expect(readFileSync(join(h.root, "index.token"), "utf8")).toBe(token);
 
     rmSync(path);
-    expect(setDescription(h, id, DESCRIPTION_TEMPLATE, 0)).toEqual({
+    expect(setDescription(h, id, DESCRIPTION_TEMPLATE, TEMPLATE_VERSION)).toEqual({
         version: before.version,
         updated_at: before.updated_at,
     });
@@ -201,37 +208,93 @@ test("@core projects: an unchanged description writes nothing and keeps its vers
 test("@core projects: a stale description version is refused and keeps the text", () => {
     const h = harness();
     const id = create(h, "Crow project");
-    setDescription(h, id, "first", 0);
+    setDescription(h, id, "first", TEMPLATE_VERSION);
     h.clock.now += 100;
-    const stale = failure(() => setDescription(h, id, "second", 0));
+    const stale = failure(() => setDescription(h, id, "second", TEMPLATE_VERSION));
     expect(stale.status).toBe(409);
     expect(stale.code).toBe("stale_description_version");
-    expect(stale.message).toContain("current description_version is 1");
-    expect(getDescription(h, id)).toMatchObject({ text: "first", version: 1 });
-    expect(setDescription(h, id, "second", 1).version).toBe(2);
+    expect(stale.message).toContain(`current description version is ${hash("first")}`);
+    expect(getDescription(h, id)).toMatchObject({ text: "first", version: hash("first") });
+    expect(setDescription(h, id, "second", hash("first")).version).toBe(hash("second"));
     expect(getDescription(h, id).text).toBe("second");
+});
+
+test("@core projects: a hand edit makes a held version stale and a revert brings it back", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const path = join(h.root, id, "description.md");
+    const first = "## Goals\n\nfirst\n";
+    const version = setDescription(h, id, first, TEMPLATE_VERSION).version;
+    const setAt = h.clock.now;
+    h.clock.now += 100;
+    const handEdit = "## Goals\n\nhand edit\n";
+    writeFileSync(path, handEdit);
+    const refused = failure(() => setDescription(h, id, "second", version));
+    expect(refused.status).toBe(409);
+    expect(refused.code).toBe("stale_description_version");
+    expect(readFileSync(path, "utf8")).toBe(handEdit);
+
+    const afterEdit = getDescription(h, id);
+    expect(afterEdit).toEqual({ text: handEdit, version: hash(handEdit), updated_at: setAt });
+    expect(setDescription(h, id, "second", afterEdit.version).version).toBe(hash("second"));
+
+    writeFileSync(path, first);
+    expect(getDescription(h, id).version).toBe(version);
+    expect(setDescription(h, id, "third", version).version).toBe(hash("third"));
 });
 
 test("@core projects: description limits refuse without a write", () => {
     const h = harness();
     const id = create(h, "Crow project");
     const exact = "a".repeat(65_536);
-    expect(setDescription(h, id, exact, 0)).toEqual({ version: 1, updated_at: h.clock.now });
+    expect(setDescription(h, id, exact, TEMPLATE_VERSION)).toEqual({ version: hash(exact), updated_at: h.clock.now });
     const before = getDescription(h, id);
-    expect(failure(() => setDescription(h, id, "a".repeat(65_537), 1)).status).toBe(400);
-    expect(failure(() => request(h, "set-description", { project_id: id, text: 5, base_version: 1 })).status).toBe(400);
-    expect(failure(() => request(h, "set-description", { project_id: id, text: "x", base_version: "1" })).status).toBe(400);
-    expect(failure(() => request(h, "set-description", { project_id: id, text: "x", base_version: -1 })).status).toBe(400);
-    expect(failure(() => setDescription(h, id, "x", 1.5)).status).toBe(400);
+    expect(failure(() => setDescription(h, id, "a".repeat(65_537), hash(exact))).status).toBe(400);
+    expect(failure(() => request(h, "set-description", { project_id: id, text: 5, base_version: hash(exact) })).status)
+        .toBe(400);
+    for (const bad of [
+        1,
+        null,
+        {},
+        [],
+        "",
+        "1",
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+        "oversized",
+    ]) {
+        expect(failure(() => request(h, "set-description", { project_id: id, text: "x", base_version: bad })).status)
+            .toBe(400);
+    }
+    expect(failure(() => request(h, "set-description", { project_id: id, text: "x" })).status).toBe(400);
     expect(getDescription(h, id)).toEqual(before);
     expect(failure(() => request(h, "get-description", { project_id: "proj_00000000000000000000000000" })).status)
         .toBe(404);
 });
 
+test("@core projects: a record that carries description_version is read and ignored", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const path = join(h.root, id, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    writeFileSync(path, `${JSON.stringify({ ...record, description_version: 7 }, null, 2)}\n`);
+    const got = request<Record<string, unknown>>(h, "get", { id });
+    expect(got.description_version).toBeUndefined();
+    expect(got.updated_at).toBe(record.updated_at);
+    expect(getDescription(h, id)).toEqual({
+        text: DESCRIPTION_TEMPLATE,
+        version: TEMPLATE_VERSION,
+        updated_at: h.clock.now,
+    });
+    expect(setDescription(h, id, "new", TEMPLATE_VERSION).version).toBe(hash("new"));
+});
+
 test("@core projects: a description is read on demand and a missing file reads as the template", () => {
     const h = harness();
     const id = create(h, "Crow project");
-    setDescription(h, id, "## Goals\n\nfirst\n", 0);
+    setDescription(h, id, "## Goals\n\nfirst\n", TEMPLATE_VERSION);
     const stored = getDescription(h, id);
     h.runtime.dispose();
     const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
@@ -239,17 +302,18 @@ test("@core projects: a description is read on demand and a missing file reads a
     expect(getDescription(runtime, id)).toEqual(stored);
 
     h.clock.now += 100;
-    writeFileSync(join(h.root, id, "description.md"), "## Goals\n\nhand edit\n");
+    const handEdit = "## Goals\n\nhand edit\n";
+    writeFileSync(join(h.root, id, "description.md"), handEdit);
     expect(getDescription(runtime, id)).toEqual({
-        text: "## Goals\n\nhand edit\n",
-        version: stored.version,
+        text: handEdit,
+        version: hash(handEdit),
         updated_at: stored.updated_at,
     });
 
     rmSync(join(h.root, id, "description.md"));
     expect(getDescription(runtime, id)).toEqual({
         text: DESCRIPTION_TEMPLATE,
-        version: stored.version,
+        version: TEMPLATE_VERSION,
         updated_at: stored.updated_at,
     });
 
@@ -273,7 +337,7 @@ test("@core projects: list and get never read a description", () => {
     mkdirSync(profile, { recursive: true });
     const store = new ProjectStore(profile);
     const id = store.create({ title: "Crow project" }).id;
-    store.setDescription({ projectId: id, text: "x".repeat(1_000), baseVersion: 0 });
+    store.setDescription({ projectId: id, text: "x".repeat(1_000), baseVersion: TEMPLATE_VERSION });
     const internals = store as unknown as {
         readDescription: (projectId: string) => { text: string; exists: boolean };
     };
@@ -299,18 +363,19 @@ test("@core projects: a failed description write leaves the old text and version
     mkdirSync(profile, { recursive: true });
     const store = new ProjectStore(profile);
     const id = store.create({ title: "Crow project" }).id;
-    store.setDescription({ projectId: id, text: "first", baseVersion: 0 });
+    store.setDescription({ projectId: id, text: "first", baseVersion: TEMPLATE_VERSION });
     const folder = join(profile, "projects", id);
 
     chmodSync(folder, 0o500);
     try {
-        expect(() => store.setDescription({ projectId: id, text: "second", baseVersion: 1 }))
+        expect(() => store.setDescription({ projectId: id, text: "second", baseVersion: hash("first") }))
             .toThrow();
     } finally {
         chmodSync(folder, 0o700);
     }
-    expect(store.getDescription(id)).toMatchObject({ text: "first", version: 1 });
-    expect(store.setDescription({ projectId: id, text: "second", baseVersion: 1 }).version).toBe(2);
+    expect(store.getDescription(id)).toMatchObject({ text: "first", version: hash("first") });
+    expect(store.setDescription({ projectId: id, text: "second", baseVersion: hash("first") }).version)
+        .toBe(hash("second"));
 
     const internals = store as unknown as { writeRecord: (record: ProjectRecord) => void };
     const original = internals.writeRecord.bind(store);
@@ -318,27 +383,29 @@ test("@core projects: a failed description write leaves the old text and version
         throw new Error("record write failed");
     };
     try {
-        expect(() => store.setDescription({ projectId: id, text: "third", baseVersion: 2 }))
+        expect(() => store.setDescription({ projectId: id, text: "third", baseVersion: hash("second") }))
             .toThrow("record write failed");
     } finally {
         internals.writeRecord = original;
     }
-    expect(store.getDescription(id)).toMatchObject({ text: "second", version: 2 });
-    expect(JSON.parse(readFileSync(join(folder, "project.json"), "utf8")).description_version).toBe(2);
+    expect(store.getDescription(id)).toMatchObject({ text: "second", version: hash("second") });
+    const record = JSON.parse(readFileSync(join(folder, "project.json"), "utf8")) as Record<string, unknown>;
+    expect(record.description_version).toBeUndefined();
 
     rmSync(join(folder, "description.md"));
     internals.writeRecord = () => {
         throw new Error("record write failed");
     };
     try {
-        expect(() => store.setDescription({ projectId: id, text: "third", baseVersion: 2 }))
+        expect(() => store.setDescription({ projectId: id, text: "third", baseVersion: TEMPLATE_VERSION }))
             .toThrow("record write failed");
     } finally {
         internals.writeRecord = original;
     }
     expect(existsSync(join(folder, "description.md"))).toBe(false);
-    expect(store.getDescription(id)).toMatchObject({ text: DESCRIPTION_TEMPLATE, version: 2 });
-    expect(store.setDescription({ projectId: id, text: "third", baseVersion: 2 }).version).toBe(3);
+    expect(store.getDescription(id)).toMatchObject({ text: DESCRIPTION_TEMPLATE, version: TEMPLATE_VERSION });
+    expect(store.setDescription({ projectId: id, text: "third", baseVersion: TEMPLATE_VERSION }).version)
+        .toBe(hash("third"));
     store.dispose();
 });
 
@@ -661,7 +728,7 @@ test("@core projects: a reopened store keeps records, sessions and plans", () =>
     addSession(h, id, "coordinator-1", "coordinator");
     addSession(h, id, "thread-1");
     setValues(h, id, { mood: "calm" }, "thread-1");
-    setDescription(h, id, "## Goals\n\nkeep the crow on course\n", 0);
+    setDescription(h, id, "## Goals\n\nkeep the crow on course\n", TEMPLATE_VERSION);
     writeFileSync(join(h.root, id, "plan.md"), "# Plan\n\n## Open questions\n\n- keep\n");
     h.runtime.dispose();
 
@@ -670,7 +737,7 @@ test("@core projects: a reopened store keeps records, sessions and plans", () =>
     expect(request<ProjectRecord>(runtime, "get", { id }).title).toBe("Crow project");
     expect(getDescription(runtime, id)).toMatchObject({
         text: "## Goals\n\nkeep the crow on course\n",
-        version: 1,
+        version: hash("## Goals\n\nkeep the crow on course\n"),
     });
     expect(request<{ total: number }>(runtime, "list", {}).total).toBe(1);
     expect(request<{ project: { id: string; role: string } | null }>(runtime, "for-session", {

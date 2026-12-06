@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,13 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { startResidentHost } from "../../../src/host/runtime.ts";
 import type { JsonValue } from "../../../src/sdk/json.ts";
 import { socketAndLoopbackTest } from "../../support/socket-probe.ts";
+
+const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
+const TEMPLATE_VERSION = createHash("sha256").update(DESCRIPTION_TEMPLATE, "utf8").digest("hex");
+
+function hash(text: string): string {
+    return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 socketAndLoopbackTest("@core direct host socket requests create and save projects", async () => {
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
@@ -61,22 +69,23 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
             project: { id: created.id, title: "Crow chart revised", role: "thread", plan_path: join(folder, "threads", "host-session", "plan.md") },
         });
         expect(await request("get-description", { project_id: created.id })).toMatchObject({
-            text: "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n",
-            version: 0,
+            text: DESCRIPTION_TEMPLATE,
+            version: TEMPLATE_VERSION,
         });
+        const description = "## Goals\n\nFind the shiny buttons.\n";
         expect(await request("set-description", {
             project_id: created.id,
-            text: "## Goals\n\nFind the shiny buttons.\n",
-            base_version: 0,
-        })).toEqual({ version: 1, updated_at: expect.any(Number) });
+            text: description,
+            base_version: TEMPLATE_VERSION,
+        })).toEqual({ version: hash(description), updated_at: expect.any(Number) });
         expect(await request("get-description", { project_id: created.id })).toMatchObject({
-            text: "## Goals\n\nFind the shiny buttons.\n",
-            version: 1,
+            text: description,
+            version: hash(description),
         });
         await expect(request("set-description", {
             project_id: created.id,
             text: "## Goals\n\nA later edit.\n",
-            base_version: 0,
+            base_version: TEMPLATE_VERSION,
         })).rejects.toThrow("stale description version");
         expect(await request("list", {})).toMatchObject({
             total: 1,

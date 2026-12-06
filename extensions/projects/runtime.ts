@@ -96,10 +96,7 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         const input = inputOf(payload);
         const projectId = projectIdField(input, "project_id");
         const text = stringField(input, "text");
-        const baseVersion = input.base_version;
-        if (typeof baseVersion !== "number" || !Number.isSafeInteger(baseVersion) || baseVersion < 0) {
-            throw new ProjectRefusal("invalid base_version", 400);
-        }
+        const baseVersion = stringField(input, "base_version");
         return store.setDescription({ projectId, text, baseVersion }) as unknown as JsonValue;
     });
     register("for-session", (payload) => {

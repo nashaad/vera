@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,12 @@ const WARMUPS = 3;
 const WARM_BUDGET_MS = 50;
 const DESCRIPTION_BYTES = 64 * 1024;
 const DESCRIPTION_TEXT = "x".repeat(DESCRIPTION_BYTES);
+const TEMPLATE_VERSION = hash("## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n");
+const DESCRIPTION_VERSION = hash(DESCRIPTION_TEXT);
+
+function hash(text: string): string {
+    return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 interface Timing {
     readonly runs: number;
@@ -86,7 +93,7 @@ test("projects: the record stays fast at ten times expected size", () => {
             request(runtime, "set-description", {
                 project_id: id,
                 text: DESCRIPTION_TEXT,
-                base_version: 0,
+                base_version: TEMPLATE_VERSION,
             });
         }
         const capId = ids[filled - 1]!;
@@ -114,7 +121,7 @@ test("projects: the record stays fast at ten times expected size", () => {
             createdIds.push(id);
         });
         for (const id of createdIds) {
-            request(runtime, "set-description", { project_id: id, text: DESCRIPTION_TEXT, base_version: 0 });
+            request(runtime, "set-description", { project_id: id, text: DESCRIPTION_TEXT, base_version: TEMPLATE_VERSION });
         }
         ids.push(...createdIds);
         expect(readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())).toHaveLength(PROJECTS);
@@ -164,13 +171,16 @@ test("projects: the record stays fast at ten times expected size", () => {
             expect(request<ProjectDescription>(runtime, "get-description", { project_id: id }).text)
                 .toHaveLength(DESCRIPTION_BYTES);
         });
+        timings.hash_description = measure(RUNS, () => {
+            hash(DESCRIPTION_TEXT);
+        });
         const writeProject = ids[500]!;
-        let writeVersion = 1;
+        let writeVersion = DESCRIPTION_VERSION;
         let descriptionWrites = 0;
         timings.set_description = measure(RUNS, () => {
             descriptionWrites += 1;
             const text = `${DESCRIPTION_TEXT.slice(0, -1)}${descriptionWrites % 2 === 0 ? "a" : "b"}`;
-            const result = request<{ version: number; updated_at: number }>(runtime, "set-description", {
+            const result = request<{ version: string; updated_at: number }>(runtime, "set-description", {
                 project_id: writeProject,
                 text,
                 base_version: writeVersion,

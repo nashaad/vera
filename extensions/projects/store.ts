@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
     existsSync,
     mkdirSync,
@@ -45,6 +46,8 @@ import type {
 
 const PLAN_TEXT = "# Plan\n\n## Open questions\n";
 const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
+const DESCRIPTION_VERSION = hashText(DESCRIPTION_TEMPLATE);
+const VERSION_SHAPE = /^[0-9a-f]{64}$/;
 
 interface CachedSession {
     readonly id: string;
@@ -105,11 +108,11 @@ export interface SetValuesInput {
 export interface SetDescriptionInput {
     readonly projectId: string;
     readonly text: string;
-    readonly baseVersion: number;
+    readonly baseVersion: string;
 }
 
 export interface SetDescriptionResult {
-    readonly version: number;
+    readonly version: string;
     readonly updated_at: number;
 }
 
@@ -184,7 +187,6 @@ export class ProjectStore {
                 ask,
                 created_at: at,
                 updated_at: at,
-                description_version: 0,
                 sessions: [],
                 values: {},
             };
@@ -319,41 +321,38 @@ export class ProjectStore {
     getDescription(projectId: string): ProjectDescription {
         const id = requireProjectId(projectId);
         const record = this.readRecord(id);
+        const current = this.readDescription(id);
         return {
-            text: this.readDescription(id).text,
-            version: record.description_version,
+            text: current.text,
+            version: current.version,
             updated_at: record.updated_at,
         };
     }
 
     setDescription(input: SetDescriptionInput): SetDescriptionResult {
         const projectId = requireProjectId(input.projectId);
-        if (!Number.isSafeInteger(input.baseVersion) || input.baseVersion < 0) {
-            throw new ProjectRefusal("base_version must be a non-negative integer", 400);
+        if (typeof input.baseVersion !== "string" || !VERSION_SHAPE.test(input.baseVersion)) {
+            throw new ProjectRefusal("base_version must be a 64-character lowercase hex string", 400);
         }
         if (Buffer.byteLength(input.text, "utf8") > MAX_DESCRIPTION_BYTES) {
             throw new ProjectRefusal(`description exceeds the ${MAX_DESCRIPTION_BYTES}-byte limit`, 400);
         }
         const record = this.readRecord(projectId);
-        if (input.baseVersion !== record.description_version) {
+        const current = this.readDescription(projectId);
+        if (input.baseVersion !== current.version) {
             throw new ProjectRefusal(
-                `stale description version: current description_version is ${record.description_version}; read the description again and retry`,
+                `stale description version: current description version is ${current.version}; read the description again and retry`,
                 409,
                 "stale_description_version",
             );
         }
-        const current = this.readDescription(projectId);
         if (current.text === input.text) {
-            return { version: record.description_version, updated_at: record.updated_at };
-        }
-        if (record.description_version >= Number.MAX_SAFE_INTEGER) {
-            throw new ProjectRefusal("description version exhausted", 409);
+            return { version: current.version, updated_at: record.updated_at };
         }
         const path = this.descriptionPath(projectId);
         atomicWrite(path, input.text);
         const next: ProjectRecord = {
             ...record,
-            description_version: record.description_version + 1,
             updated_at: this.now(),
         };
         try {
@@ -366,7 +365,7 @@ export class ProjectStore {
             }
             throw error;
         }
-        return { version: next.description_version, updated_at: next.updated_at };
+        return { version: hashText(input.text), updated_at: next.updated_at };
     }
 
     forProject(projectId: string): ProjectPlanResult {
@@ -643,13 +642,14 @@ export class ProjectStore {
         return join(this.root, id, "description.md");
     }
 
-    private readDescription(id: string): { text: string; exists: boolean } {
+    private readDescription(id: string): { text: string; exists: boolean; version: string } {
         const path = this.descriptionPath(id);
         try {
-            return { text: readFileSync(path, "utf8"), exists: true };
+            const text = readFileSync(path, "utf8");
+            return { text, exists: true, version: hashText(text) };
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-                return { text: DESCRIPTION_TEMPLATE, exists: false };
+                return { text: DESCRIPTION_TEMPLATE, exists: false, version: DESCRIPTION_VERSION };
             }
             throw new ProjectRefusal(`unreadable project description ${path}`, 409);
         }
@@ -675,7 +675,6 @@ function decodeRecord(text: string, id: string): ProjectRecord {
         || typeof value.ask !== "string"
         || !isTimestamp(value.created_at)
         || !isTimestamp(value.updated_at)
-        || (value.description_version !== undefined && !isTimestamp(value.description_version))
         || !Array.isArray(value.sessions)) {
         throw new Error("invalid project record");
     }
@@ -705,7 +704,6 @@ function decodeRecord(text: string, id: string): ProjectRecord {
         ask: value.ask,
         created_at: value.created_at,
         updated_at: value.updated_at,
-        description_version: isTimestamp(value.description_version) ? value.description_version : 0,
         sessions,
         values: decodeValues(value.values),
     };
@@ -811,4 +809,8 @@ function atomicWrite(path: string, content: string): void {
     const temporary = `${path}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
     writeFileSync(temporary, content, { mode: 0o600 });
     renameSync(temporary, path);
+}
+
+function hashText(text: string): string {
+    return createHash("sha256").update(text, "utf8").digest("hex");
 }
