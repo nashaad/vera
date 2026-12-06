@@ -188,6 +188,11 @@
     font: inherit;
 }
 
+.models-search:focus-within {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
 .models-cutoff {
     display: inline-flex;
     align-items: center;
@@ -907,11 +912,11 @@
     color: var(--vera-text-dim);
 }
 
-/* Beside the title when the two fit; the whole line wraps below when they do not. */
+/* Beside the title when the two fit; the model part moves whole to its own line when they do not. */
 .models-target {
     display: flex;
     flex: 1 1 calc(var(--vera-space) * 40);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: baseline;
     min-width: min(100%, calc(var(--vera-space) * 64));
     margin: 0;
@@ -934,15 +939,19 @@
     white-space: normal;
 }
 
+/* `pre` keeps the space before the dot when the span starts a wrapped line. */
 .models-target-now {
     flex: 0 0 auto;
-    white-space: nowrap;
+    white-space: pre;
 }
 
-/* A long chat title gives up its end; the model name after it never does. */
+/* A long chat title gives up its end, but never below about eight characters of
+   its own font, and the model part moves whole to its own line when the pair no
+   longer fits. Four times the label size is eight average characters. */
 .models-target-chat {
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: 1 1 calc(var(--vera-font-size-label) * 4);
+    min-width: calc(var(--vera-font-size-label) * 4);
+    max-width: max-content;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

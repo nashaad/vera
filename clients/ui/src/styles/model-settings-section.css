@@ -36,7 +36,6 @@
 }
 
 .model-settings-search:focus-within {
-    border-color: var(--vera-accent);
     outline: thin solid var(--vera-focus);
     outline-offset: calc(var(--vera-space) / 2);
 }

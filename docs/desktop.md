@@ -1358,8 +1358,9 @@ has the full name and the provider. It opens a menu:
   a leading chevron that turns down when the group is open, the provider's
   logo, its name, and its model count at the right. The current model's
   provider starts open and the others start closed. A group shows its first
-  eight models, then `Show all N in Settings ›`, which opens Settings > Models
-  filtered to that provider. Hovering a refreshable provider's heading shows a
+  eight models, then `Show all N in Settings ›`, where N is the number
+  Settings shows for that provider, which opens Settings > Models filtered to
+  that provider. Hovering a refreshable provider's heading shows a
   `↻ Refresh` text button beside the name, which reads that provider's models
   again.
 - Every row ends with the same slots: the current-model check, the number hint,
@@ -1417,9 +1418,11 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   send a short test request. `Use in chat`, double-clicking a row or pressing
   Enter returns to the current chat and switches its model. The header reads
   `Changes apply to chat <title> · now on <model>`, or `Changes apply to new
-  chats · now on <model>` without a current chat. The title and that target
-  share one line when they fit and the target drops below the title when they
-  do not. A long chat title truncates; the `now on <model>` part never does.
+  chats · now on <model>` without a current chat, where `<model>` is the
+  default new chats start on. The title and that target share one line when
+  they fit; when they do not, the `now on <model>` part takes its own line. A
+  long chat title keeps about eight characters before it truncates; the
+  `now on <model>` part never does.
   Without a current chat, `Use in chat` opens New Chat with that model
   selected. `Use in chat` also sits
   at the end of the name row, so it never covers the name. The footer counts

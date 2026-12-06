@@ -3,6 +3,7 @@
     border: thin solid var(--vera-border);
     border-radius: var(--vera-radius-lg);
     background: var(--vera-surface-input);
+    container-type: inline-size;
 }
 
 .provider-section + .provider-section {
@@ -61,6 +62,18 @@
     align-items: flex-start;
     min-width: 0;
     gap: calc(var(--vera-space) * 0.5);
+}
+
+/* Sized to their content, name and detail would run under the toggle in a narrow column. */
+.provider-card-main > * {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.provider-card-label {
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .provider-card-detail {
@@ -134,6 +147,13 @@
 .provider-card-row:hover,
 .provider-card-entry:hover .provider-card-connected-row {
     background: var(--vera-surface);
+}
+
+/* The row gaps eat the column once the card is narrower than about eight characters. */
+@container (max-width: 15.384615lh) {
+    .provider-card-row {
+        gap: calc(var(--vera-space) * 1);
+    }
 }
 
 .provider-card-action {

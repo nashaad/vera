@@ -65,6 +65,13 @@ describe("buildMenuRows", () => {
         expect(buildMenuRows(settings([], [delta]), undefined, "delta").catalogTotal).toBe(1);
     });
 
+    test("a group's Show all count is the number Settings shows for that provider", () => {
+        const group = buildMenuRows(settings([], [alpha, beta, gamma]), undefined, "")
+            .groups.find((item) => item.provider === "acme");
+        expect(group?.total).toBe(2);
+        expect(group?.listed).toBe(3);
+    });
+
     test("leaves out a favorite its provider dropped", () => {
         const rows = buildMenuRows(settings([alpha, gamma, beta], []), undefined, "");
         expect(rows.shortlist.map((row) => row.entry.model)).toEqual(["alpha", "beta"]);

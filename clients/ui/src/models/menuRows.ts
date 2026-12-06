@@ -16,6 +16,8 @@ export interface MenuModelRow {
 export interface MenuModelGroup {
     readonly provider: string;
     readonly total: number;
+    /** Every model the provider lists, which is the number Settings shows behind its provider filter. */
+    readonly listed: number;
     readonly rows: readonly MenuModelRow[];
 }
 
@@ -63,6 +65,8 @@ export function buildMenuRows(
         }
     }
     const catalog = searching ? [] : allModels(settings).filter(shown);
+    const listed = new Map<string, number>();
+    for (const entry of allModels(settings)) listed.set(entry.provider, (listed.get(entry.provider) ?? 0) + 1);
     const groups = new Map<string, MenuModelRow[]>();
     for (const entry of catalog) {
         const rows = groups.get(entry.provider) ?? [];
@@ -71,7 +75,7 @@ export function buildMenuRows(
     }
     return {
         searching, search, recommended, shortlist, recent,
-        groups: [...groups].map(([provider, rows]) => ({ provider, total: rows.length, rows })),
+        groups: [...groups].map(([provider, rows]) => ({ provider, total: rows.length, listed: listed.get(provider) ?? rows.length, rows })),
         catalogTotal: searching ? search.length : catalog.length,
     };
 }

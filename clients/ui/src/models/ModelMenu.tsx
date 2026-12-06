@@ -144,7 +144,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             if (!open) continue;
             addRows(`group:${group.provider}`, group.rows.slice(0, PROVIDER_ROW_LIMIT), (row) => row.entry.role ?? "");
             if (group.total > PROVIDER_ROW_LIMIT) {
-                items.push({ kind: "more", id: `more:${group.provider}`, provider: group.provider, total: group.total });
+                items.push({ kind: "more", id: `more:${group.provider}`, provider: group.provider, total: group.listed });
             }
         }
     }

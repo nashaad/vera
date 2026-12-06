@@ -110,7 +110,13 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
     };
 
     const providerName = (provider: string): string => (liveSettings === undefined ? provider : providerLabel(liveSettings, provider));
-    const chatName = choice === undefined ? "no model yet" : liveSettings === undefined ? choice.model : shortModelName(liveSettings, choice);
+    // With no chat of its own the header names the default the composer runs on.
+    const defaultName = liveSettings === undefined || liveSettings.model === ""
+        ? "no model yet"
+        : shortModelName(liveSettings, { provider: liveSettings.provider, model: liveSettings.model });
+    const chatName = choice === undefined
+        ? defaultName
+        : liveSettings === undefined ? choice.model : shortModelName(liveSettings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
