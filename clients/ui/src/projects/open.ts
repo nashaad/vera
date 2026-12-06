@@ -1,4 +1,5 @@
 import { showOrOpenChatTab, type ChatTabHost } from "../chat/open.ts";
+import { showToast } from "../overlays/toasts.ts";
 import type { ContentAreaId } from "../layout/model.ts";
 import type { ResolvedLayout } from "../layout/resolve.ts";
 import { ARTIFACTS_PAGE } from "../overlays/search-open.ts";
@@ -11,6 +12,7 @@ import type { SessionRow } from "../protocol/sessions.ts";
 import { projectCoordinator, shortProjectSessionId } from "./threadRows.ts";
 
 export const PROJECT_ARTIFACTS_PAGE = ARTIFACTS_PAGE;
+export const PAGES_NOT_AVAILABLE = "Vera's pages are not available";
 
 export interface ProjectTabMatch {
     readonly tab: string;
@@ -59,6 +61,8 @@ export function openProjectSession(
         host.dispatch({ type: "activateTab", tab: match.tab });
     } else if (artifactsPage !== undefined) {
         openAnnexPath(host, artifactsPage, projectArtifactsPath(session.id), undefined, "center");
+    } else {
+        showToast(PAGES_NOT_AVAILABLE, "danger");
     }
     showOrOpenChatTab(host, {
         kind: "session",
