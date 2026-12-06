@@ -382,12 +382,12 @@ export function configureDisplayPath(rt: TuiRuntime, path: string): string {
 }
 
 export function configureFiles(rt: TuiRuntime): readonly TuiConfigureFile[] {
-    const profileConfig = veraConfigPath();
+    const homeConfig = veraConfigPath();
     const files: TuiConfigureFile[] = [{
-        label: "Profile config",
-        path: profileConfig,
-        displayPath: configureDisplayPath(rt, profileConfig),
-        scope: "Profile",
+        label: "Home config",
+        path: homeConfig,
+        displayPath: configureDisplayPath(rt, homeConfig),
+        scope: "Home",
         createIfMissing: true,
     }];
     const tuiPreferences = tuiThemePreferencePath();
@@ -396,7 +396,7 @@ export function configureFiles(rt: TuiRuntime): readonly TuiConfigureFile[] {
             label: "TUI preferences",
             path: tuiPreferences,
             displayPath: configureDisplayPath(rt, tuiPreferences),
-            scope: "Profile",
+            scope: "Home",
             createIfMissing: false,
         });
     }

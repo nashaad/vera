@@ -213,7 +213,7 @@ export interface TuiConfigureFile {
     readonly label: string;
     readonly path: string;
     readonly displayPath: string;
-    readonly scope: "Profile" | "Repo";
+    readonly scope: "Home" | "Repo";
     readonly createIfMissing: boolean;
 }
 

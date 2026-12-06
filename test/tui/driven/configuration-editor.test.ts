@@ -47,7 +47,7 @@ test("configure chooses the profile config and reports when its editor closes", 
         expect(picker).toContain(
             "These files are the daily Vera home.",
         );
-        expect(picker).toContain("Profile config");
+        expect(picker).toContain("Home config");
         expect(picker).not.toContain("TUI preferences");
         expect(picker).not.toContain("Repo config");
         session.sendKey("Enter");
@@ -55,12 +55,12 @@ test("configure chooses the profile config and reports when its editor closes", 
         expect(editorOpenings).toBe(1);
         expect(openedPath?.endsWith("/config.json")).toBe(true);
         expect(session.captureVisiblePane()).not.toContain(
-            "Profile config editor closed:",
+            "Home config editor closed:",
         );
         closeEditor!();
 
         const pane = await session.waitForVisiblePane(
-            "Profile config editor closed:",
+            "Home config editor closed:",
         );
         expect(pane.replace(/\s+/g, "")).toContain(openedPath!.replace(/\s+/g, ""));
     } finally {
@@ -101,10 +101,10 @@ test("configure lists existing optional files and refuses one removed before Ent
         const picker = await session.waitForVisiblePane(
             "Choose a configuration file to edit",
         );
-        expect(picker).toContain("Profile config");
+        expect(picker).toContain("Home config");
         expect(picker).toContain("TUI preferences");
         expect(picker).toContain("Repo config");
-        expect(picker).toContain("Profile");
+        expect(picker).toContain("Home");
         expect(picker).toContain("Repo");
 
         session.sendKey("Down");

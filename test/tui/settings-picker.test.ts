@@ -1400,16 +1400,16 @@ test("escape closes the settings picker", () => {
 
 test("configure picker lists concrete files by scope without search", async () => {
     const files = [{
-        label: "Profile config",
+        label: "Home config",
         path: "/home/nash/.vera/profiles/dev/config.json",
         displayPath: "~/.vera/profiles/dev/config.json",
-        scope: "Profile",
+        scope: "Home",
         createIfMissing: true,
     }, {
         label: "TUI preferences",
         path: "/home/nash/.vera/profiles/dev/tui.json",
         displayPath: "~/.vera/profiles/dev/tui.json",
-        scope: "Profile",
+        scope: "Home",
         createIfMissing: false,
     }, {
         label: "Repo config",
@@ -1425,8 +1425,8 @@ test("configure picker lists concrete files by scope without search", async () =
         option.description,
         option.group,
     ])).toEqual([
-        ["Profile config", "~/.vera/profiles/dev/config.json", "Profile"],
-        ["TUI preferences", "~/.vera/profiles/dev/tui.json", "Profile"],
+        ["Home config", "~/.vera/profiles/dev/config.json", "Home"],
+        ["TUI preferences", "~/.vera/profiles/dev/tui.json", "Home"],
         ["Repo config", ".vera/config.json", "Repo"],
     ]);
     expect(pickerFooter(picker)).toBe("↑↓ move · ⏎ edit · esc close");
@@ -1440,7 +1440,7 @@ test("configure picker lists concrete files by scope without search", async () =
     expect(frame).toContain(
         "These files are the daily Vera home.",
     );
-    expect(frame).toContain("Profile");
+    expect(frame).toContain("Home");
     expect(frame).toContain("Repo");
     expect(frame).not.toContain("Search");
 
