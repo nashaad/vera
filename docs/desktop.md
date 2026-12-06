@@ -1363,7 +1363,8 @@ has the full name and the provider. It opens a menu:
 - `Refresh models` refreshes all enabled providers that support catalog refresh
   in place. The menu reports catalogs that need a refresh or whose latest refresh
   failed; a saved list remains available after a failure.
-- The `All models` footer opens Settings > Models. `Discover models` opens Discover.
+- The `All models` footer opens Settings > Models. `Discover models · Open pane`
+  opens Discover.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1418,17 +1419,32 @@ Settings > Models has four tabs:
 
 Discover compares models in posts with a cost or time chart. Its included feed
 is an example, not measured results; an extension feed URL can provide posts.
-The selected model's action strip says whether it is available from a connected
-provider. `Add to chat` asks for confirmation and changes only the open chat,
-not the default for new chats. `Undo` restores the previous model when it is
-still available. The model cannot be switched when no chat is open.
+The page shows its post title, three picks of equal height, and a chart with
+labelled axes and points. A point with a ring is the selected pick, a hollow
+point is not on your providers, and the line marks the Pareto frontier. The
+`Cost` and `Time` segments switch the x axis, the price axis is logarithmic,
+and the caption names the index. The selected pick's detail shows the score,
+cost and time, a note, and a link that opens the post externally. `Earlier
+posts` switches to another post in the feed. The page selects the first pick
+when it loads and keeps that selection when Vera sends its model list.
 
-Discover starts without the list of your models. `Personalize` asks whether to
-share model names and their providers and offers the exact list before you
-decide. It does not share credentials, plans, conversations, files, usage or
-spend. After sharing, `Only mine` filters the comparison. `Stop sharing` in
-Discover or Settings > Privacy revokes the choice and reloads the page without
-the list. Settings > Show controls its sidebar entry.
+The strip under the page says whether your list is shared, and whether the
+selected model is available from a connected provider. `Add to chat` names the
+provider, offers a provider choice when the model is on more than one connected
+provider, asks for confirmation and changes only the open chat, not the default
+for new chats. The toast names the model now in use and `Undo` restores the
+previous model when it is still available. A model that is not on your
+providers offers `Connect`, which opens setup for its provider. The model
+cannot be switched when no chat is open.
+
+Discover starts without the list of your models. The banner above the page
+offers `Personalize`, which asks whether to share model names and their
+providers and offers the exact list before you decide. It does not share
+credentials, plans, conversations, files, usage or spend. Sharing covers only
+the models named in the current post, and the banner says how many of them are
+yours. After sharing, `Only mine` filters the comparison and `Stop sharing` in
+the banner or Settings > Privacy revokes the choice. Settings > Show controls
+its sidebar entry.
 
 Settings > Providers groups connected providers and providers you can add.
 Select a connected provider to manage its credential. `Turn off` keeps its
@@ -1993,7 +2009,8 @@ A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
 already uses it. Annex pages in the desktop, including Notes, Usage and
 Artifacts, follow the chosen or previewed theme and Appearance settings. Discover
-uses the system's light or dark color scheme in its isolated page. An annex page
+also follows the chosen or previewed theme; the page receives the theme's
+colors and light or dark scheme in its frame URL. An annex page
 opened in a browser, or in an older desktop, also uses the system's scheme.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and

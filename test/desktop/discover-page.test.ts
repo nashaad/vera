@@ -15,5 +15,11 @@ test("Discover serves a self-contained page with a restrictive CSP", async () =>
     expect(csp).toContain("script-src 'nonce-");
     expect(csp).not.toContain("unsafe-inline");
     expect(html).toContain("Example comparison");
+    expect(html).toContain("Earlier posts");
+    expect(html).toContain("Read the post");
+    expect(html).toContain("Extension");
+    expect(html).toContain("--discover-bg");
+    expect(html).not.toContain("Personalize");
+    expect(html).not.toContain("Add to chat");
     expect(html).not.toContain("vera-pane-context-v1");
 });

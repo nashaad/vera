@@ -6,6 +6,11 @@ import { loadFeed } from "../../extensions/discover/page-server.ts";
 test("Discover validates its fixture feed", () => {
     const posts = parseFeed(fixture);
     expect(posts?.[0]?.points[0]?.id).toBe("example-model");
+    expect(posts?.[0]?.url).toBe("https://example.com/vera/discover/example-comparison");
+    expect(posts?.[0]?.index).toBe("Agent Arena Index");
+    expect(posts?.[0]?.points[0]?.provider).toBe("Example provider one");
+    expect(parseFeed({ posts: [{ ...fixture.posts[0], url: "http://example.com/post" }] })).toBeUndefined();
+    expect(parseFeed({ posts: [{ ...fixture.posts[0], url: "not a url" }] })).toBeUndefined();
     expect(parseFeed({ posts: [{ ...fixture.posts[0], points: [{ ...fixture.posts[0]!.points[0], score: NaN }] }] })).toBeUndefined();
     expect(parseFeed({ posts: Array.from({ length: 101 }, () => fixture.posts[0]) })).toBeUndefined();
 });

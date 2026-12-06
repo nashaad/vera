@@ -107,6 +107,7 @@ export const CHANNELS = {
     annexSaveComplete: "vera:annex-save-complete",
     annexSaveCancel: "vera:annex-save-cancel",
     annexOpen: "vera:annex-open",
+    externalOpen: "vera:external-open",
     browser: "vera:browser",
     browserFindSearch: "vera:browser-find-search",
     browserFindMove: "vera:browser-find-move",

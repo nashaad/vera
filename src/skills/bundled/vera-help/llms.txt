@@ -176,8 +176,8 @@ Ctrl+G or the scope control switches between Favorites and every connected model
 In Switch model, Ctrl+R refreshes enabled refreshable catalogs without closing the picker.
 The desktop model pill offers recommended, favorite and recently used models, searches the catalog, and opens Settings > Models from All models.
 The desktop model pill's Refresh models item refreshes enabled refreshable catalogs in place.
-Open Discover from the desktop model picker or model details to compare models and add one to the current chat without changing the new-chat default.
-Discover receives your model names and providers only if you consent; stop sharing from Discover or Settings > Privacy. Manual: `docs/desktop.md`.
+Open Discover from the desktop model picker or model details to compare models in a post, pick one, and add it to the current chat without changing the new-chat default.
+Discover receives the model names and providers named in the current post only if you consent; stop sharing from the Discover banner or Settings > Privacy. Manual: `docs/desktop.md`.
 Settings > Models lets you search and filter models, manage favorites and defaults, probe a model, and use a model in the originating chat or New Chat.
 The model picker reports catalogs that need a refresh or whose latest refresh failed.
 Every row in Switch model names the provider it is connected through.

@@ -288,6 +288,7 @@ const bridge: DesktopBridge = {
         return { identity: result.identity, generation: result.generation, documentGeneration: result.documentGeneration };
     },
     openAnnexPage: async (path: string) => (await ipcRenderer.invoke(CHANNELS.annexOpen, path)) === true,
+    openExternalUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.externalOpen, url)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>
         (await ipcRenderer.invoke(CHANNELS.browser, command, value)) as BrowserState,
     searchBrowserFind: (query: string) => ipcRenderer.send(CHANNELS.browserFindSearch, query),

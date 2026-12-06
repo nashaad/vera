@@ -17,10 +17,10 @@ function entry(model: string, extra: Partial<ModelEntry> = {}): ModelEntry {
     };
 }
 
-function fixtureSettings(): ModelSettings {
+function fixtureSettings(plainRecommended = false): ModelSettings {
     const hard = entry("Hard", { recommended: true, recommendedOrder: 2, role: "Best for hard problems" });
     const everyday = entry("Everyday", { recommended: true, recommendedOrder: 1, role: "Everyday" });
-    const quick = entry("Quick", { recommended: true, recommendedOrder: 0, role: "Quick tasks" });
+    const quick = entry("Quick", { recommended: true, recommendedOrder: 0, ...(plainRecommended ? {} : { role: "Quick tasks" }) });
     const favorite = entry("Favorite");
     const recent = entry("Recent model");
     const extra = Array.from({ length: 45 }, (_, index) => entry(`Item ${String(index).padStart(2, "0")}`));
@@ -38,7 +38,7 @@ afterEach(async () => {
     cleanup = undefined;
 });
 
-async function setup(deferProviders = false, usePill = false) {
+async function setup(deferProviders = false, usePill = false, plainRecommended = false) {
     const window = new Window({ url: "https://example.test/" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
@@ -53,7 +53,7 @@ async function setup(deferProviders = false, usePill = false) {
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
     const state = { loads: 0, closes: 0, browses: 0, refreshes: 0, reloads: 0, picks: [] as ModelChoice[] };
-    const settings = fixtureSettings();
+    const settings = fixtureSettings(plainRecommended);
     const providerResult = { ok: true, providers: [{ id: "one", name: "Provider One", connected: true, enabled: true }] };
     let connectProviders = (): void => {};
     const deferredProviders = new Promise<typeof providerResult>((resolve) => {
@@ -132,6 +132,8 @@ test("the picker renders its sections and loads recents only when opened", async
     expect(container.querySelector(".model-catalog-provider")?.textContent).toBe("Provider One");
     expect(container.querySelector(".model-catalog-window-row .model-item-sub")).toBeNull();
     expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("All models 50 · Settings");
+    expect(Array.from(container.querySelectorAll(".model-menu-footer .model-item-name")).map((node) => node.textContent))
+        .toEqual(["All models 50 · Settings", "Discover models · Open pane"]);
     expect(state.loads).toBe(1);
     await key("ArrowDown");
     await key("ArrowDown");
@@ -139,6 +141,19 @@ test("the picker renders its sections and loads recents only when opened", async
     await key("Enter");
     expect(state.picks).toEqual([{ provider: "one", model: "Everyday" }]);
     expect(state.closes).toBe(1);
+});
+
+test("a recommended row without a curated role has no role line or raw provider id", async () => {
+    const { container } = await setup(false, false, true);
+    const headings = Array.from(container.querySelectorAll(".model-label"));
+    const recommended: Element[] = [];
+    for (let row = headings[0]!.nextElementSibling; row !== null && !row.classList.contains("model-label"); row = row.nextElementSibling) {
+        recommended.push(row);
+    }
+    const plain = recommended.find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
+    expect(plain).toBeDefined();
+    expect(plain?.querySelector(".model-item-sub")).toBeNull();
+    expect(plain?.textContent).not.toContain("one");
 });
 
 test("search, windowed keyboard navigation, refresh and the settings footer operate in the rendered menu", async () => {

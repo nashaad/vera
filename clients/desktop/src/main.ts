@@ -1241,6 +1241,14 @@ ipcMain.handle(CHANNELS.annexOpen, async (event, path: unknown): Promise<boolean
     await shell.openExternal(address);
     return true;
 });
+ipcMain.handle(CHANNELS.externalOpen, async (event, value: unknown): Promise<boolean> => {
+    if (!fromWindow(event) || typeof value !== "string" || value.length > 2048) return false;
+    let parsed: URL;
+    try { parsed = new URL(value); } catch { return false; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    await shell.openExternal(parsed.toString());
+    return true;
+});
 ipcMain.handle(CHANNELS.browser, async (event, command: unknown, value: unknown) => {
     if (!fromWindow(event) || browserPane === undefined) return { tabs: [], active: null, toolsEnabled: false, toolsAvailable: false, toolsOffBehavior: "ask", defaultBrowser: "ask" };
     const pane = browserPane;

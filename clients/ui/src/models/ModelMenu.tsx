@@ -153,7 +153,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             {rows.recommended.length === 0 ? null : (
                 <>
                     <div className="model-label">Recommended</div>
-                    {rows.recommended.map((row) => renderRow(row, "recommended", row.entry.role ?? providerLabel(settings, row.entry.provider)))}
+                    {rows.recommended.map((row) => renderRow(row, "recommended", row.entry.role ?? ""))}
                 </>
             )}
             {rows.searching ? null : (
@@ -216,7 +216,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                     <ChevronRightIcon className="model-chevron" />
                 </button>
                 <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
-                    <span className="model-item-name">Discover models</span>
+                    <span className="model-item-name">Discover models · Open pane</span>
                     <ChevronRightIcon className="model-chevron" />
                 </button>
             </div>

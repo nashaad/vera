@@ -8,6 +8,7 @@ import { KeyStep } from "./provider-wizard/KeyStep.tsx";
 import { loadProviderModels } from "./provider-wizard/load-models.ts";
 import { ModelStep } from "./provider-wizard/ModelStep.tsx";
 import { StarterStep } from "./provider-wizard/StarterStep.tsx";
+import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
 import { recommendedModels } from "../../models/recommendations.ts";
 import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
@@ -288,13 +289,13 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, initialP
                             <ProviderStep providers={providers} runningProvider={runningProvider} query={providerQuery} onChoose={choose} onCustom={chooseCustom} />
                         </div> : null}
                         {step === "key" ? <KeyStep provider={selected} custom={custom} id={id} endpoint={endpoint} apiKey={key} replacing={replacing} busy={busy} onIdChange={setId} onEndpointChange={setEndpoint} onKeyChange={setKey} onReplace={() => { setReplacing(true); setKey(""); }} /> : null}
-                        {step === "model" && firstRun ? <StarterStep models={models} provider={selected?.id ?? id} model={model} onModelChange={setModel} /> : null}
-                        {step === "model" ? <ModelStep models={models} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
-                        {step === "extras" ? <div><h3>Like comparing models?</h3><p>Discover shows model comparisons in an optional pane.</p><label><input type="checkbox" checked={showDiscover} onChange={(event) => setShowDiscover(event.currentTarget.checked)} /> Show Discover in the sidebar</label></div> : null}
+                        {step === "model" && firstRun ? <StarterStep models={models} provider={selected?.id ?? id} providerName={selected?.name ?? id} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
+                        {step === "model" && !firstRun ? <ModelStep models={models} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
+                        {step === "extras" ? <DiscoverStep chosenModel={models.find((entry) => entry.model === model)?.label ?? model} showDiscover={showDiscover} onShowDiscoverChange={setShowDiscover} /> : null}
                         {step === "model" && keyConfirmation !== undefined ? <KeySaveConfirmation message={keyConfirmation} /> : null}
                         {error === undefined ? null : <p className="provider-wizard-error" role="alert">{error}</p>}
                     </div>
-                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} id={id} apiKey={key} model={model} />
+                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} id={id} apiKey={key} model={model} note={step === "model" ? "No scores or prices here. Just what each one is good at." : step === "extras" ? "Discover lives in its own pane and can only suggest a model." : undefined} />
                 </form>
             </div>
         </div>

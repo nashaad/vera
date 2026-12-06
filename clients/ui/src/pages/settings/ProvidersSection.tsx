@@ -7,6 +7,7 @@ import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { parseModelSettings } from "../../models/settings.ts";
 import { ProviderCards } from "./ProviderCards.tsx";
 import { ProviderWizard } from "./ProviderWizard.tsx";
+import { takeRequestedProviderWizard } from "./requestedProvider.ts";
 import { SettingRow } from "./SettingRow.tsx";
 
 const UNREADABLE = "The host did not list its models.";
@@ -25,7 +26,7 @@ export function ProvidersSection() {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const [state, setState] = useState<LoadState>({ status: "loading" });
     const [token, setToken] = useState(0);
-    const [wizard, setWizard] = useState<{ readonly provider?: ProviderStatus; readonly custom: boolean; readonly replace: boolean } | undefined>();
+    const [wizard, setWizard] = useState<{ readonly provider?: ProviderStatus; readonly initialProvider?: string; readonly custom: boolean; readonly replace: boolean } | undefined>();
 
     useEffect(() => {
         if (bridge === undefined) return;
@@ -57,6 +58,14 @@ export function ProvidersSection() {
             live = false;
         };
     }, [bridge, token]);
+
+    useEffect(() => {
+        if (state.status !== "ready") return;
+        const id = takeRequestedProviderWizard();
+        if (id === undefined) return;
+        const provider = state.data.providers.find((candidate) => candidate.id === id);
+        setWizard(provider === undefined ? { initialProvider: id, custom: false, replace: false } : { provider, custom: false, replace: false });
+    }, [state]);
 
     const reload = useCallback(() => {
         setState((current) => current.status === "ready" ? current : { status: "loading" });
@@ -95,6 +104,7 @@ export function ProvidersSection() {
                 <ProviderWizard
                     onClose={closeWizard}
                     {...(wizard.provider === undefined ? {} : { initialProviderStatus: wizard.provider })}
+                    {...(wizard.initialProvider === undefined ? {} : { initialProvider: wizard.initialProvider })}
                     initialCustom={wizard.custom}
                     initialReplace={wizard.replace}
                 />

@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DISCOVER_CHANNEL, parseDiscoverMessage } from "../../../../extensions/discover/messages.ts";
+import { CheckIcon } from "../components/Icons.tsx";
 import { freshRequestId } from "../composer/requests.ts";
 import { showTarget } from "../commands/show-target.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { discoverModels, sharedDiscoverModels } from "../models/discover.ts";
+import { discoverModels, discoverPostCounts, discoverProviderChoice, discoverProviderOrder, sharedDiscoverModels } from "../models/discover.ts";
 import { switchSessionModelCommand } from "../models/commands.ts";
 import { parseModelSettings, type ModelChoice, type ModelEntry, type ModelSettings } from "../models/settings.ts";
 import type { AnnexPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
 import { activeSession, useActiveSession } from "../session/activeSession.ts";
 import { setDiscoverSharing } from "../state/discoverSharing.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
+import { requestProviderWizard } from "../pages/settings/requestedProvider.ts";
+import { discoverThemeKey } from "./discoverTheme.ts";
 import "../styles/discover.css";
 
 interface Props {
@@ -30,6 +33,8 @@ interface PendingSwitch {
     readonly waitsForTurn?: boolean;
 }
 
+const PAGE_PATH = "x/vera.discover/discover/api/view";
+
 export function DiscoverFrame({ annex, round, visible, suspended = false }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
     const { run } = useWorkbench();
@@ -41,21 +46,43 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const [availabilityReady, setAvailabilityReady] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [selected, setSelected] = useState<string | undefined>();
+    const [selectedFeedProvider, setSelectedFeedProvider] = useState<string | undefined>();
+    const [chosenProvider, setChosenProvider] = useState<string | undefined>();
+    const [postModels, setPostModels] = useState<readonly string[] | undefined>();
+    const [onlyMine, setOnlyMine] = useState(false);
     const [confirm, setConfirm] = useState<{ readonly entry: ModelEntry; readonly agentId: string } | undefined>();
     const [consent, setConsent] = useState(false);
-    const [listPage, setListPage] = useState<number | undefined>();
+    const [listPage, setListPage] = useState(0);
     const [busy, setBusy] = useState(false);
     const [stopFailed, setStopFailed] = useState(false);
     const [error, setError] = useState<string | undefined>();
     const [pending, setPending] = useState<PendingSwitch | undefined>();
     const [undo, setUndo] = useState<PendingSwitch | undefined>();
+    const [themeKey, setThemeKey] = useState(() => typeof document === "undefined" ? "" : discoverThemeKey(document.documentElement));
     const settings = session?.watch.models?.settings ?? fallback;
     const available = useMemo(() => discoverModels(settings, providers), [settings, providers]);
-    const list = useMemo(() => sharedDiscoverModels(settings, providers), [settings, providers]);
-    const match = available.find((entry) => entry.model === selected);
+    const list = useMemo(() => postModels === undefined ? [] : sharedDiscoverModels(settings, providers, postModels), [settings, providers, postModels]);
+    const matches = discoverProviderOrder(
+        available.filter((entry) => entry.model === selected),
+        providers.map((provider) => provider.id),
+    );
+    const currentProvider = settings?.provider ?? available.find((entry) => entry.model === settings?.model)?.provider;
+    const chosen = chosenProvider !== undefined && matches.some((entry) => entry.provider === chosenProvider)
+        ? chosenProvider
+        : discoverProviderChoice(matches, currentProvider, providers.map((provider) => provider.id));
+    const match = matches.find((entry) => entry.provider === chosen);
     const unconnected = settings?.catalog.find((entry) => entry.model === selected);
+    const counts = discoverPostCounts(postModels, available);
     const providerName = (id: string): string => providers.find((provider) => provider.id === id)?.name ?? id;
     const bridge = window.veraDesktop;
+
+    useEffect(() => {
+        const update = (): void => setThemeKey(discoverThemeKey(document.documentElement));
+        update();
+        const observer = new MutationObserver(update);
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme", "data-color-scheme"] });
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         if (bridge === undefined) return;
@@ -73,29 +100,51 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
 
     useEffect(() => {
         setLoaded(false);
-    }, [shared, annex.url, round]);
+        setPostModels(undefined);
+        setSelected(undefined);
+        setSelectedFeedProvider(undefined);
+    }, [annex.url, round, themeKey]);
 
     useEffect(() => {
-        if (!loaded || !shared || !availabilityReady || !visible || suspended) return;
-        frame.current?.contentWindow?.postMessage({ channel: DISCOVER_CHANNEL, type: "model-list", models: list }, "*");
-    }, [loaded, shared, availabilityReady, visible, suspended, list]);
+        if (!loaded || !availabilityReady || !visible || suspended || postModels === undefined) return;
+        frame.current?.contentWindow?.postMessage({
+            channel: DISCOVER_CHANNEL,
+            type: "model-list",
+            shared,
+            models: shared ? list : [],
+            onlyMine: shared && onlyMine,
+        }, "*");
+    }, [loaded, shared, availabilityReady, visible, suspended, list, onlyMine, postModels]);
+
+    useEffect(() => {
+        setChosenProvider(undefined);
+    }, [selected]);
 
     useEffect(() => {
         const receive = (event: MessageEvent): void => {
-            if (!visible || suspended || event.source !== frame.current?.contentWindow || event.origin !== "null") return;
+            if (suspended || event.source !== frame.current?.contentWindow || event.origin !== "null") return;
             const message = parseDiscoverMessage(event.data);
             if (message === undefined) return;
             if (message.type === "request-model-list") { setConsent(true); return; }
+            if (message.type === "post-models") {
+                setPostModels((current) => current !== undefined && current.length === message.models.length
+                    && current.every((model, index) => model === message.models[index]) ? current : message.models);
+                return;
+            }
+            if (message.type === "open-post") { void bridge?.openExternalUrl(message.url); return; }
             setSelected(message.model);
+            if (message.type === "select") setSelectedFeedProvider(message.provider);
             if (message.type === "add-to-chat") {
-                const entry = available.find((candidate) => candidate.model === message.model);
+                const entries = available.filter((candidate) => candidate.model === message.model);
+                const provider = discoverProviderChoice(entries, currentProvider, providers.map((item) => item.id));
+                const entry = entries.find((candidate) => candidate.provider === provider);
                 const current = activeSession();
                 if (entry !== undefined && current !== undefined) setConfirm({ entry, agentId: current.agentId });
             }
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [visible, suspended, available]);
+    }, [suspended, available, settings, bridge, providers]);
 
     useEffect(() => {
         if (pending === undefined || session?.agentId !== pending.agentId) return;
@@ -114,6 +163,12 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         const timer = setTimeout(() => { setPending(undefined); setError("The host did not confirm the model switch."); }, 15_000);
         return () => clearTimeout(timer);
     }, [pending]);
+
+    useEffect(() => {
+        if (undo === undefined) return;
+        const timer = setTimeout(() => setUndo(undefined), 6000);
+        return () => clearTimeout(timer);
+    }, [undo]);
 
     const switchTo = async (entry: ModelEntry, expectedAgent: string, revert?: PendingSwitch): Promise<void> => {
         const current = activeSession();
@@ -144,34 +199,89 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             setError(cause instanceof Error ? cause.message : "Could not switch this chat's model.");
         } finally { setBusy(false); }
     };
-    const stopSharing = (): void => { setBusy(true); void setDiscoverSharing(false).then((saved) => { setStopFailed(!saved); setError(saved ? undefined : "Could not save this change. Sharing may resume after restart."); }).finally(() => setBusy(false)); };
+    const stopSharing = (): void => {
+        setBusy(true);
+        void setDiscoverSharing(false).then((saved) => {
+            if (saved) setOnlyMine(false);
+            setStopFailed(!saved);
+            setError(saved ? undefined : "Could not save this change. Sharing may resume after restart.");
+        }).finally(() => setBusy(false));
+    };
+    const connectSelected = (): void => {
+        if (unconnected !== undefined) requestProviderWizard(unconnected.provider);
+        showTarget("settings.providers", run);
+    };
     const old = undo === undefined ? undefined : available.find((entry) => entry.provider === undo.before.provider && entry.model === undo.before.model);
     const slot = (agentId: string): Element | undefined => Array.from(document.querySelectorAll("[data-discover-agent]"))
         .find((element) => element.getAttribute("data-discover-agent") === agentId && element.closest(".session-page:not([hidden])") !== null);
     const confirmSlot = confirm === undefined ? undefined : slot(confirm.agentId);
     const undoSlot = undo === undefined ? undefined : slot(undo.agentId);
+    const frameSource = `${annex.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
     return <div className="discover-frame">
-        <iframe key={`${annex.url}:${round}:${shared}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={`${annex.url}x/vera.discover/discover/api/view`} onLoad={() => setLoaded(true)} />
+        {shared ? (
+            <div className="discover-share" data-shared="true">
+                <CheckIcon className="discover-share-check" />
+                <p>Model list shared{postModels === undefined ? "" : ` · ${counts.mine} of ${counts.total} in this post are yours`}</p>
+                <label className="discover-only-mine"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.currentTarget.checked)} /> Only mine</label>
+                <button type="button" className="discover-text-button" disabled={busy} onClick={stopSharing}>Stop sharing</button>
+            </div>
+        ) : (
+            <div className="discover-share" data-shared="false">
+                <p>Showing every model in the post. Share your model list to see which ones you can use.</p>
+                <button type="button" className="button" disabled={!loaded} onClick={() => setConsent(true)}>Personalize…</button>
+            </div>
+        )}
+        <iframe key={`${annex.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
         <div className="discover-actions">
-            {selected === undefined ? <span>Select a model to see availability.</span> : match === undefined
-                ? <><button type="button" className="button" onClick={() => showTarget("settings.providers", run)}>Connect {unconnected === undefined ? "provider" : providerName(unconnected.provider)}</button><span>Not on your providers yet</span></>
-                : <><button type="button" className="button" disabled={session === undefined || busy || pending !== undefined} onClick={() => { if (session !== undefined) setConfirm({ entry: match, agentId: session.agentId }); }}>Add to chat</button><span>You have this via {providerName(match.provider)}</span></>}
-            {shared ? <button type="button" className="button" disabled={busy} onClick={stopSharing}>Stop sharing</button> : <button type="button" className="button" onClick={() => setConsent(true)}>Personalize…</button>}
+            <div className="discover-kicker">Vera · checked on this device, {shared ? "list shared" : "not shared"}</div>
+            {selected === undefined ? <p className="discover-note">Select a model to see availability.</p> : match === undefined ? (
+                <div className="discover-strip-row">
+                    <button type="button" className="button" onClick={connectSelected}>Connect {unconnected === undefined ? selectedFeedProvider ?? "provider" : providerName(unconnected.provider)}</button>
+                    <span className="discover-warning">Not on your providers yet</span>
+                </div>
+            ) : (
+                <div className="discover-strip-row">
+                    <button type="button" className="button button-primary" disabled={session === undefined || busy || pending !== undefined} onClick={() => { if (session !== undefined) setConfirm({ entry: match, agentId: session.agentId }); }}>Add to chat</button>
+                    <span className="discover-available">You have this via {providerName(match.provider)}</span>
+                    {matches.length > 1 ? <label className="discover-provider-choice">
+                        <span>Provider</span>
+                        <select aria-label="Provider" value={match.provider} onChange={(event) => setChosenProvider(event.currentTarget.value)}>
+                            {matches.map((entry) => <option key={entry.provider} value={entry.provider}>{providerName(entry.provider)}</option>)}
+                        </select>
+                    </label> : null}
+                </div>
+            )}
         </div>
-        {error === undefined ? null : <p role="alert">{error} {stopFailed ? <button type="button" disabled={busy} onClick={stopSharing}>Retry saving</button> : null}</p>}
+        {error === undefined ? null : <p className="discover-error" role="alert">{error} {stopFailed ? <button type="button" className="discover-text-button" disabled={busy} onClick={stopSharing}>Retry saving</button> : null}</p>}
         {confirm === undefined || confirmSlot === undefined ? null : createPortal(<div className="discover-confirm" role="dialog" aria-label="Confirm model switch">
-            <p>Use {confirm.entry.label} in this chat? Runs through {providerName(confirm.entry.provider)}. Only the model name was shared with Vera. Your defaults and other chats stay as they are.</p>
-            <button type="button" className="button button-primary" disabled={busy || pending !== undefined} onClick={() => { void switchTo(confirm.entry, confirm.agentId); }}>Use in this chat</button>
-            <button type="button" className="button" onClick={() => setConfirm(undefined)}>Not now</button>
+            <div className="discover-confirm-head"><span className="discover-kicker">From Discover</span><p>Use <strong>{confirm.entry.label}</strong> in this chat?</p></div>
+            <p className="discover-confirm-detail">Runs through {providerName(confirm.entry.provider)}. Only the model name was shared with Vera. Your defaults and other chats stay as they are.</p>
+            <div className="discover-confirm-actions">
+                <button type="button" className="button button-primary" disabled={busy || pending !== undefined} onClick={() => { void switchTo(confirm.entry, confirm.agentId); }}>Use in this chat</button>
+                <button type="button" className="button" onClick={() => setConfirm(undefined)}>Not now</button>
+            </div>
         </div>, confirmSlot)}
-        {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status">{undo.waitsForTurn ? `Will use ${undo.name} after the current turn.` : `Using ${undo.name} in this chat.`} <button type="button" disabled={old === undefined || busy || pending !== undefined || session?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
-        {consent ? <div className="discover-card" role="dialog" aria-modal="true" aria-label="Share your model list with Discover?">
-            <h2>Share your model list with Discover?</h2>
-            <p>Shared: model names and which provider each is on.</p>
-            <p>Never shared: keys, plans, chats, files, usage, spend.</p>
-            {availabilityReady ? <button type="button" onClick={() => setListPage(listPage === undefined ? 0 : undefined)}>See the exact list ({list.length} models)</button> : <p>{error ?? "Loading model availability…"}</p>}
-            {listPage === undefined ? null : <><ul>{list.slice(listPage * 50, (listPage + 1) * 50).map((item) => <li key={`${item.provider}/${item.model}`}>{item.model} · {providerName(item.provider)}</li>)}</ul><button type="button" disabled={listPage === 0} onClick={() => setListPage(listPage - 1)}>Previous</button><button type="button" disabled={(listPage + 1) * 50 >= list.length} onClick={() => setListPage(listPage + 1)}>Next</button></>}
-            <div><button type="button" className="button" onClick={() => setConsent(false)}>Keep it generic</button> <button type="button" className="button button-primary" disabled={busy || !availabilityReady} onClick={() => { setBusy(true); void setDiscoverSharing(true).then((saved) => { if (saved) setConsent(false); else setError("Could not save sharing consent."); }).finally(() => setBusy(false)); }}>Share model list</button></div>
+        {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status"><span>This chat now uses {undo.name}</span><button type="button" className="discover-text-button" disabled={old === undefined || busy || pending !== undefined || session?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
+        {consent ? <div className="discover-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) setConsent(false); }}>
+            <div className="discover-card" role="dialog" aria-modal="true" aria-labelledby="discover-consent-title">
+                <p className="discover-overline">Discover is asking for your model list</p>
+                <h2 id="discover-consent-title">Share your model list with Discover?</h2>
+                <p>Discover can then mark the models you can use and pick the best ones you have. The list goes to the Vera site each time the pane loads, until you stop sharing.</p>
+                <div className="discover-consent-grid">
+                    <div className="discover-consent-box" data-kind="shared"><strong>Shared</strong><span>Model names<br />Which provider each is on</span></div>
+                    <div className="discover-consent-box" data-kind="private"><strong>Never shared</strong><span>API keys and plans<br />Chats, files, usage, spend</span></div>
+                </div>
+                {availabilityReady && postModels !== undefined ? <details className="discover-exact">
+                    <summary>See the exact list ({list.length} models)</summary>
+                    <ul>{list.slice(listPage * 50, (listPage + 1) * 50).map((item) => <li key={`${item.provider}/${item.model}`}>{item.model} · {providerName(item.provider)}</li>)}</ul>
+                    {list.length > 50 ? <div className="discover-exact-pages"><button type="button" className="button" disabled={listPage === 0} onClick={() => setListPage(listPage - 1)}>Previous</button><button type="button" className="button" disabled={(listPage + 1) * 50 >= list.length} onClick={() => setListPage(listPage + 1)}>Next</button></div> : null}
+                </details> : <p>{error ?? "Loading model availability…"}</p>}
+                <p className="discover-fineprint">Stop any time from the Discover pane or Settings › Privacy.</p>
+                <div className="discover-card-actions">
+                    <button type="button" className="button" onClick={() => { setConsent(false); setListPage(0); }}>Keep it generic</button>
+                    <button type="button" className="button button-primary" disabled={busy || !availabilityReady || postModels === undefined} onClick={() => { setBusy(true); void setDiscoverSharing(true).then((saved) => { if (saved) { setConsent(false); setListPage(0); } else setError("Could not save sharing consent."); }).finally(() => setBusy(false)); }}>Share model list</button>
+                </div>
+            </div>
         </div> : null}
     </div>;
 }

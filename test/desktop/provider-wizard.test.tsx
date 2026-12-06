@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { KeyStep, keyEcho } from "../../clients/ui/src/pages/settings/provider-wizard/KeyStep.tsx";
 import { ModelStep } from "../../clients/ui/src/pages/settings/provider-wizard/ModelStep.tsx";
 import { StarterStep } from "../../clients/ui/src/pages/settings/provider-wizard/StarterStep.tsx";
+import { DiscoverStep } from "../../clients/ui/src/pages/settings/provider-wizard/DiscoverStep.tsx";
 import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
 import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
@@ -30,13 +31,43 @@ describe("provider wizard components", () => {
             { ...models[0]!, provider: "other", model: "other-model", label: "Other model" },
             { ...models[0]!, model: "unavailable", label: "Unavailable", available: false },
         ];
-        const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", model: "deepseek-v4-pro", onModelChange: () => undefined }));
+        const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", providerName: "DeepSeek", model: "deepseek-v4-pro", query: "", onModelChange: () => undefined, onQueryChange: () => undefined }));
+        expect(html).toContain("Connected to DeepSeek");
+        expect(html).toContain("These are our current picks from what DeepSeek offers.");
+        expect(html).toContain("Choose another model");
         expect(html).toContain("Best for hard problems");
         expect(html).toContain("Quick tasks");
         expect(html).toContain("For hard problems");
         expect(html).not.toContain("Other model");
         expect(html).not.toContain("Unavailable");
         expect(html).not.toContain("$0.1");
+    });
+
+    test("a starter with no curated role has no role line and no provider id", () => {
+        const choices = [{ ...models[1]!, recommended: true, role: undefined, description: "Plain description" }];
+        const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", providerName: "DeepSeek", model: "deepseek-flash", query: "", onModelChange: () => undefined, onQueryChange: () => undefined }));
+        expect(html).toContain("Connected to DeepSeek");
+        expect(html).toContain("Plain description");
+        expect(html).not.toContain("provider-wizard-starter-role");
+        expect(html).not.toContain(">deepseek<");
+    });
+
+    test("Discover step names the chosen model and offers an opt-in card", () => {
+        const html = renderToStaticMarkup(createElement(DiscoverStep, { chosenModel: "DeepSeek V4 Pro", showDiscover: false, onShowDiscoverChange: () => undefined }));
+        expect(html).toContain("You&#x27;re set with DeepSeek V4 Pro");
+        expect(html).toContain("Like comparing models?");
+        expect(html).toContain("Discover is an optional side pane with the charts our team posts");
+        expect(html).toContain("Show Discover in the sidebar");
+        expect(html).toContain("Off by default. Turn it on or off later from the toolbar.");
+        expect(html).toContain("type=\"checkbox\"");
+        expect(html).not.toContain("checked");
+    });
+
+    test("wizard footer carries the step's line", () => {
+        const modelFoot = renderToStaticMarkup(createElement(ProviderWizardFooter, { step: "model", replacing: false, busy: false, id: "", apiKey: "", model: "deepseek-v4-pro", note: "No scores or prices here. Just what each one is good at." }));
+        expect(modelFoot).toContain("No scores or prices here. Just what each one is good at.");
+        const extrasFoot = renderToStaticMarkup(createElement(ProviderWizardFooter, { step: "extras", replacing: false, busy: false, id: "", apiKey: "", model: "deepseek-v4-pro", note: "Discover lives in its own pane and can only suggest a model." }));
+        expect(extrasFoot).toContain("Discover lives in its own pane and can only suggest a model.");
     });
     test("successful key save confirmation renders with both bundled models", () => {
         const confirmation = keySaveConfirmation("DeepSeek", "fake-key", true);

@@ -56,9 +56,9 @@ describe("Settings Models section", () => {
         const browser = renderToStaticMarkup(createElement(ModelsBrowser, { controls }));
         expect(browser).toContain("Search models");
         expect(browser).toContain("Hide not offered");
-        expect(browser).toContain("Current chat: model-0");
+        expect(browser).toContain("Model 0");
         expect(browser).toContain("Compare in Discover");
-        expect(browser).toContain("Next");
+        expect(browser).toContain("Showing 62 of 62");
         expect(browser).not.toContain("WA score");
         const empty = renderToStaticMarkup(createElement(ModelsEmptyState, { onProviders: () => undefined }));
         expect(empty).toContain(">Connect a provider</button> to choose its models.");
