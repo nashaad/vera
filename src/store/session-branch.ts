@@ -154,23 +154,29 @@ export async function completedProjectPage(
         if (current === undefined) continue;
         current.entries += 1;
         const part = sessionTurnTextPart(entry.message);
-        const finalAssistant = entry.message.role === "assistant"
-            && entry.message.internal !== true
-            && entry.message.stopReason !== "tool_use";
         if (part !== undefined && part.role === "user"
             && entry.deliveryId === undefined
             && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
             current.person.push(part.text);
         }
-        if (finalAssistant) {
+        if (entry.message.role === "assistant" && entry.message.internal !== true) {
+            const toolCall = entry.message.stopReason === "tool_use";
             const raw = assistantRawText(entry.message);
-            if (current.replyContinues && current.reply.length > 0) {
-                current.reply[current.reply.length - 1] += raw;
+            const hasText = raw.trim().length > 0;
+            if (toolCall) {
+                current.replyContinues = false;
+                current.complete = false;
+            } else {
+                const continues = current.replyContinues;
+                if (continues && current.reply.length > 0 && raw.length > 0) {
+                    current.reply[current.reply.length - 1] += raw;
+                } else if (hasText) {
+                    current.reply = [raw];
+                }
+                current.replyContinues = hasText && entry.message.stopReason === "length";
+                current.complete = true;
+                current.last = entry;
             }
-            else current.reply = [raw];
-            current.replyContinues = entry.message.stopReason === "length";
-            current.complete = true;
-            current.last = entry;
         }
     }
     finishTurn();

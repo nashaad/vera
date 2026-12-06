@@ -292,6 +292,111 @@ test("@core project context page keeps the final reply across hook and length co
     }
 });
 
+test("@core project context page joins every direct length continuation", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "part-one", "part-two", "part-three"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string, stopReason: "stop" | "length" = "stop") => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    await store.appendMessage(user("length ask"));
+    await store.appendMessage(answer("part one", "length"));
+    await store.appendMessage(answer(" part two", "length"));
+    await store.appendMessage(answer(" part three"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "length ask", reply: "part one part two part three" }]);
+    }
+});
+
+test("@core project context page replaces a cut reply after a tool call", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "cut", "tool", "result", "final"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string, stopReason: "stop" | "length" = "stop") => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason,
+    });
+    await store.appendMessage(user("ASK"));
+    await store.appendMessage(answer("part one cut mid sen", "length"));
+    await store.appendMessage({
+        role: "assistant",
+        content: [
+            { type: "text", text: "I will read it" },
+            { type: "tool_call", id: "call-1", name: "read", input: {} },
+        ],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    });
+    await store.appendMessage({
+        role: "tool_result",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: "tool output" }],
+        isError: false,
+    });
+    await store.appendMessage(answer("Final answer."));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "ASK", reply: "Final answer." }]);
+    }
+});
+
+test("@core project context page keeps text when a later assistant message is empty", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "first", "empty"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: text === "" ? [] : [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("ASK"));
+    await store.appendMessage(answer("first answer"));
+    await store.appendMessage(answer(""));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "ASK", reply: "first answer" }]);
+    }
+});
+
 test("@core project context page skips forwarded person words", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));

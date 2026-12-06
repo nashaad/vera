@@ -168,10 +168,12 @@ person text: only what the person typed is copied. Words forwarded from
 project chat contribute no person text because the coordinator already has
 them. Replies from turns that began with a delivery are copied without a
 person block. Only the turn's final assistant message is copied; text before a
-tool call is not. A hook continuation replaces the earlier assistant message.
-A message that stops for length is continued by the next assistant message, and
-the two form one reply. Several text parts in one message are joined with a
-blank line.
+tool call is not. A hook continuation replaces the earlier assistant message,
+and an empty assistant message does not replace it. A message that stops for
+length is continued only by the assistant message directly after it; a tool
+call or another assistant message in between discards the cut text, and the
+final answer replaces it. Several text parts in one message join with a blank
+line, and length continuations join without one.
 
 After the messages the host appends one soft harness line:
 `Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
