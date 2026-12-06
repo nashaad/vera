@@ -85,6 +85,7 @@ your first conversation.
 - [Manage extensions](extensions.md)
 - [Plugins](plugins.md)
 - [Included extensions](included-extensions.md)
+- [Project records](projects.md)
 - [Extension credentials](extension-credentials.md)
 - [Extension APIs](extension-apis.md)
 - [Permission modes and rules](permission-rules.md)

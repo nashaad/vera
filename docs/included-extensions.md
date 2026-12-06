@@ -35,7 +35,7 @@ core       vera.arc, vera.command-hooks, vera.context, vera.customize,
            vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.feedback, vera.mcp, vera.notes, vera.titles
+           vera.feedback, vera.mcp, vera.notes, vera.projects, vera.titles
 ```
 
 ## BTW and Pair
@@ -100,6 +100,11 @@ conversation and opens and focuses it even when a file is selected.
 
 `@sidekick`, `@peer`, and `@vera` address the currently visible conversation;
 `@all` addresses both visible conversations.
+
+## Project records
+
+The included `vera.projects` extension stores project records and serves them
+through host requests. See [Project records](projects.md).
 
 ## Inspect changes and context
 
