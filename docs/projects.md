@@ -99,8 +99,8 @@ lowercase hex string. It must equal the hash of the current file, or the
 template's hash when the file is missing. A stale value is refused with status
 409, code `stale_description_version`, and the message
 `stale description version: current description version is <hash>; read the description again and retry`.
-A `base_version` that is not a 64-character lowercase hex string is refused
-with 400. Text that equals the current text writes nothing and returns the
+A `base_version` that is neither a 64-character lowercase hex string nor
+`oversized` is refused with 400. Text that equals the current text writes nothing and returns the
 current version and `updated_at`.
 
 A hand edit that is later reverted restores the earlier hash, so a caller
@@ -111,8 +111,8 @@ When `description.md` is larger than 65,536 bytes, a hand edit made it so.
 `project description is larger than 65536 bytes` without reading the file.
 `set-description` checks the size before hashing the current file. To replace
 such a file, send `base_version: "oversized"`; the string is refused with 400
-when the file is within the cap, and any other `base_version` is refused with
-409 while the file is oversized. The replacement text must still be at most
+when the file is within the cap, and any 64-character `base_version` is
+refused with 409 while the file is oversized. The replacement text must still be at most
 65,536 bytes.
 
 A change writes `description.md` first and `project.json` second, and moves
