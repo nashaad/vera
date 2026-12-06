@@ -440,6 +440,12 @@ export interface CreateAgentRequest {
     readonly read_roots?: readonly string[];
 }
 
+export interface StartProjectCoordinatorRequest {
+    readonly type: "start_project_coordinator";
+    readonly project_id: string;
+    readonly workspace: string;
+}
+
 export interface ResumeAgentRequest {
     readonly type: "resume_agent";
     readonly session_path: string;
@@ -1220,6 +1226,7 @@ export type HostRequest =
     | RestartRecordsRequest
     | RestartRecordDismissRequest
     | CreateAgentRequest
+    | StartProjectCoordinatorRequest
     | ResumeAgentRequest
     | BranchAgentRequest
     | CommitAgentBranchRequest
@@ -1748,6 +1755,19 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         };
     }
     if (
+        value?.type === "start_project_coordinator"
+        && typeof value.project_id === "string"
+        && value.project_id.length > 0
+        && typeof value.workspace === "string"
+        && value.workspace.length > 0
+    ) {
+        return {
+            type: "start_project_coordinator",
+            project_id: value.project_id as string,
+            workspace: value.workspace as string,
+        };
+    }
+    if (
         value?.type === "create_agent"
         && (value.workspace === undefined
             || (typeof value.workspace === "string" && value.workspace.length > 0))
@@ -2267,6 +2287,67 @@ function isAgentLocationFailureReason(
     return value === "not_found"
         || value === "starting"
         || value === "worker_unavailable";
+}
+
+export function requestStartProjectCoordinator(
+    socketPath: string,
+    projectId: string,
+    workspace: string,
+    signal?: AbortSignal,
+): Promise<AgentReadyResponse | AgentStartFailedResponse | undefined> {
+    return new Promise((resolve) => {
+        let socket: Socket;
+        try {
+            socket = createConnection(socketPath);
+        } catch {
+            resolve(undefined);
+            return;
+        }
+        let finished = false;
+        let buffered = "";
+        const deadline = setTimeout(() => finish(undefined), 20_000);
+        const onAbort = (): void => finish(undefined);
+        const finish = (reply: AgentReadyResponse | AgentStartFailedResponse | undefined): void => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(deadline);
+            signal?.removeEventListener("abort", onAbort);
+            socket.destroy();
+            resolve(reply);
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        socket.setEncoding("utf8");
+        socket.once("connect", () => {
+            socket.write(`${JSON.stringify({
+                type: "start_project_coordinator",
+                project_id: projectId,
+                workspace,
+            })}\n`);
+        });
+        socket.on("data", (chunk: string) => {
+            buffered += chunk;
+            if (buffered.length > 65_536) {
+                finish(undefined);
+                return;
+            }
+            const newline = buffered.indexOf("\n");
+            if (newline !== -1) finish(parseAgentStartReply(buffered.slice(0, newline)));
+        });
+        socket.once("error", () => finish(undefined));
+        socket.once("end", () => finish(undefined));
+        socket.once("close", () => finish(undefined));
+    });
+}
+
+function parseAgentStartReply(line: string): AgentReadyResponse | AgentStartFailedResponse | undefined {
+    try {
+        const value = JSON.parse(line) as { type?: unknown };
+        return value.type === "agent_ready" || value.type === "agent_start_failed"
+            ? value as AgentReadyResponse | AgentStartFailedResponse
+            : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 export function requestHostIdentity(

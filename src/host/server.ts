@@ -54,6 +54,9 @@ import {
     type UnblockSessionRequest,
     type MessageSessionResult,
     type MessageSessionsRequest,
+    type StartProjectCoordinatorRequest,
+    type AgentReadyResponse,
+    type AgentStartFailedResponse,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
 import type {
@@ -207,6 +210,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
     switch (request.type) {
         case "message_sessions":
         case "create_agent":
+        case "start_project_coordinator":
         case "resume_agent":
         case "list_agents":
         case "get_work_rows":
@@ -375,9 +379,12 @@ export interface StartHostServerOptions {
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
+    readonly startProjectCoordinator?: (
+        request: StartProjectCoordinatorRequest,
+    ) => Promise<AgentReadyResponse | AgentStartFailedResponse>;
     readonly resumeAgent?: (sessionPath: string) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
     readonly branchAgent?: (
         options: BranchRegisteredAgentOptions,
@@ -678,6 +685,7 @@ async function startListener(
             options.createAgent ?? (() => Promise.reject(
                 new Error("Agent creation is unavailable"),
             )),
+            options.startProjectCoordinator,
             options.resumeAgent ?? (() => Promise.reject(
                 new Error("Agent resume is unavailable"),
             )),
@@ -992,6 +1000,7 @@ function receiveConnection(
             "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
+    startProjectCoordinator: StartHostServerOptions["startProjectCoordinator"],
     resumeAgent: (sessionPath: string) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
     branchAgent: (
         options: BranchRegisteredAgentOptions,
@@ -2347,6 +2356,30 @@ function receiveConnection(
                 (error) => send({
                     type: "schedule_failed",
                     reason: userFacingMessage(error) ?? "Schedule operation failed",
+                }),
+            ).then(() => socket.end(), () => socket.destroy())
+                .finally(operationClosed);
+            return;
+        }
+        if (request?.type === "start_project_coordinator") {
+            clearDeadline();
+            finished = true;
+            const start = startProjectCoordinator;
+            if (start === undefined) {
+                void send({
+                    type: "agent_start_failed",
+                    operation: "create",
+                    reason: "The coordinator could not be started.",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const operationClosed = operationOpened();
+            void start(request).then(
+                (reply) => send(reply),
+                () => send({
+                    type: "agent_start_failed",
+                    operation: "create",
+                    reason: "The coordinator could not be started.",
                 }),
             ).then(() => socket.end(), () => socket.destroy())
                 .finally(operationClosed);

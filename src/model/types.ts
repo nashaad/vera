@@ -61,6 +61,8 @@ export interface UserMessage {
     readonly compactionBarrier?: boolean;
     /** Stored raw; the model request wraps it as a message sent while the turn was running. */
     readonly arrivedDuringTurn?: boolean;
+    /** Set when another person's words were forwarded into this session. Clients own the label. */
+    readonly forwardedFrom?: "project_chat";
 }
 
 export interface ModelInputUserMessage {

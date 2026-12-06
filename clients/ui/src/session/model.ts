@@ -83,6 +83,7 @@ export interface UserBlock {
     readonly entryId?: string;
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwardedFrom?: "project_chat";
     readonly at?: number;
 }
 

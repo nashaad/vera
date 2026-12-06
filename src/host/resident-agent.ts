@@ -421,7 +421,11 @@ export class ResidentAgent {
         }
     }
 
-    sendPrompt(content: string, releaseHeld = false): void {
+    sendPrompt(
+        content: string,
+        releaseHeld = false,
+        forwarded?: { readonly content: string; readonly from: "project_chat" },
+    ): void {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
         }
@@ -439,7 +443,13 @@ export class ResidentAgent {
         this.pendingPromptCommands += 1;
         try {
             this.inbound.push({
-                command: { type: "prompt", content },
+                command: {
+                    type: "prompt",
+                    content,
+                    ...(forwarded === undefined
+                        ? {}
+                        : { forwarded: { ...forwarded } }),
+                },
                 countsTowardLimit: true,
             });
             if (releaseHeld) {

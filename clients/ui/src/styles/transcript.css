@@ -77,6 +77,12 @@
     margin: calc(var(--vera-space) * 5.5) 0 calc(var(--vera-space) * 4.5);
 }
 
+.user-forwarded {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin-bottom: 0.25em;
+}
+
 .user-bubble {
     max-width: 78%;
     padding: calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 3.5);

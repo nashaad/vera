@@ -144,6 +144,20 @@ export interface SessionTurnStartEntry extends Omit<SessionMessageEntry, "type">
 export interface UnsentPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: "project_chat";
+    };
+}
+
+export interface RecentSessionMessage {
+    readonly id: string;
+    readonly role: ModelMessage["role"];
+    readonly text: string;
+    readonly forwardedFrom?: "project_chat";
+    readonly toolName?: string;
+    readonly isError?: boolean;
+    readonly internal?: boolean;
 }
 
 export interface SessionQueuedPromptEntry extends UnsentPrompt {
@@ -1084,6 +1098,61 @@ export class SessionStore {
         return parseMessageEntry(this.path, number + 1, value);
     }
 
+    async readActiveMessageEntry(id: string): Promise<SessionMessageEntry | undefined> {
+        const head = this.projection.leafId;
+        if (head === null) return undefined;
+        for await (const entry of this.walkMessageAncestors(head)) {
+            if (entry.id === id) return entry;
+        }
+        return undefined;
+    }
+
+    async readRecentSessionMessages(
+        maxPrompts: number,
+        maxEntries: number,
+    ): Promise<readonly RecentSessionMessage[]> {
+        const head = this.projection.leafId;
+        if (head === null) return [];
+        const messages: RecentSessionMessage[] = [];
+        let entries = 0;
+        let prompts = 0;
+        for await (const entry of this.walkMessageAncestors(head)) {
+            entries += 1;
+            const message = entry.message;
+            if (isPersonPrompt(message)) prompts += 1;
+            messages.push({
+                id: entry.id,
+                role: message.role,
+                text: messageText(message),
+                ...(message.role === "user" && message.forwardedFrom !== undefined
+                    ? { forwardedFrom: message.forwardedFrom }
+                    : {}),
+                ...(message.role === "tool_result"
+                    ? { toolName: message.toolName, isError: message.isError }
+                    : {}),
+                ...(message.internal === true ? { internal: true } : {}),
+            });
+            if (entries >= maxEntries || prompts >= maxPrompts) break;
+        }
+        return messages.reverse();
+    }
+
+    async recentPersonPrompts(
+        maxPrompts: number,
+        maxEntries: number,
+    ): Promise<readonly string[]> {
+        const head = this.projection.leafId;
+        if (head === null) return [];
+        const prompts: string[] = [];
+        let entries = 0;
+        for await (const entry of this.walkMessageAncestors(head)) {
+            entries += 1;
+            if (isPersonPrompt(entry.message)) prompts.push(messageText(entry.message));
+            if (entries >= maxEntries || prompts.length >= maxPrompts) break;
+        }
+        return prompts;
+    }
+
     async readApplicableCompaction(): Promise<SessionCompactionEntry | undefined> {
         if (this.projection.leafId !== null) await this.ensureMessageIndexed(this.projection.leafId);
         const number = this.recordIndex.latestApplicableCompaction(this.projection.leafId);
@@ -1396,6 +1465,9 @@ export class SessionStore {
                 timestamp: this.now().toISOString(),
                 content: snapshot.content,
                 ...(snapshot.attachmentIds === undefined ? {} : { attachmentIds: snapshot.attachmentIds }),
+                ...(snapshot.forwarded === undefined
+                    ? {}
+                    : { forwarded: { ...snapshot.forwarded } }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
                 throw new Error("Cannot append an invalid or duplicate queued prompt");
@@ -4570,7 +4642,22 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && typeof value.content === "string"
         && (value.attachmentIds === undefined
             || (Array.isArray(value.attachmentIds)
-                && value.attachmentIds.every((id) => typeof id === "string" && id.length > 0)));
+                && value.attachmentIds.every((id) => typeof id === "string" && id.length > 0)))
+        && (value.forwarded === undefined
+            || (isRecord(value.forwarded)
+                && typeof value.forwarded.content === "string"
+                && value.forwarded.from === "project_chat"));
+}
+
+function isPersonPrompt(message: ModelMessage): boolean {
+    return message.role === "user"
+        && message.internal !== true
+        && message.approvalUserText === undefined
+        && message.forwardedFrom === undefined;
+}
+
+function messageText(message: ModelMessage): string {
+    return message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
 }
 
 function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt): boolean {
@@ -5261,6 +5348,7 @@ function isModelMessage(value: unknown): value is ModelMessage {
             && (message.internal === undefined
                 || typeof message.internal === "boolean")
             && (message.approvalUserText === undefined || typeof message.approvalUserText === "string")
+            && (message.forwardedFrom === undefined || message.forwardedFrom === "project_chat")
             && (message.compactionBarrier === undefined
                 || typeof message.compactionBarrier === "boolean")
             && (message.arrivedDuringTurn === undefined

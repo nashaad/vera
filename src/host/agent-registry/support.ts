@@ -433,6 +433,12 @@ export interface AgentRegistryOptions {
     readonly updateApprovalDefault?: (mode: ApprovalMode) => unknown;
     readonly trashSessionArtifacts?: (artifacts: SessionArtifacts) => Promise<void>;
     readonly extensionTools?: readonly RegisteredTool[];
+    /** Calls one of the projects extension's requests from the host that runs the session. */
+    readonly projectRequest?: (
+        name: string,
+        payload: import("../../sdk/json.ts").JsonValue,
+        signal: AbortSignal,
+    ) => Promise<import("../../sdk/json.ts").JsonValue>;
     readonly extensionToolsForSession?: (
         sessionId: string,
         isActive: () => boolean,
@@ -492,6 +498,10 @@ export type CloseDescendantTreeResult =
 
 export interface CreateRegisteredAgentOptions {
     readonly id?: string;
+    /** Selects this agent before the first prompt, for sessions the host starts itself. */
+    readonly agentName?: string;
+    /** The session name to write, for sessions the host starts itself. */
+    readonly title?: string;
     /** Omitted for a chat: the session works in its own folder beside the session file. */
     readonly workspace?: string;
     readonly sessionPath?: string;

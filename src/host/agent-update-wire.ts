@@ -231,6 +231,8 @@ function parseKnownAgentUpdate(
     if (update.type === "user_prompt") {
         return typeof update.content === "string"
                 && isOptionalAttachments(update.attachments)
+                && (update.forwarded_from === undefined
+                    || update.forwarded_from === "project_chat")
             ? value as AgentUpdate
             : undefined;
     }
@@ -1106,7 +1108,9 @@ function isTranscriptEntry(value: unknown): value is TranscriptEntry {
     }
     if (entry?.kind === "user") {
         return typeof entry.text === "string"
-            && isOptionalAttachments(entry.attachments);
+            && isOptionalAttachments(entry.attachments)
+            && (entry.forwarded_from === undefined
+                || entry.forwarded_from === "project_chat");
     }
     if (entry?.kind === "assistant" || entry?.kind === "reasoning") {
         return typeof entry.text === "string";

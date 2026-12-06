@@ -55,6 +55,7 @@ import { loadCustomizationCatalog } from "../customize/catalog.ts";
 import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
 import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
+import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
 import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent-registry/context-size-levels.ts";
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
 import type { SessionEndReason } from "../sdk/hooks.ts";
@@ -190,7 +191,22 @@ export class AgentRegistry {
     async create(
         options: CreateRegisteredAgentOptions,
     ): Promise<ResidentAgent> {
-        return registryLifecycle.create(this, options);
+        const agent = await registryLifecycle.create(this, options);
+        try {
+            if (options.agentName !== undefined) {
+                const selected = await this.applySelectedAgent(agent.id, options.agentName);
+                if (selected === undefined) {
+                    throw new UserFacingError("The session agent is unavailable.");
+                }
+            }
+            if (options.title !== undefined) {
+                await this.updateSessionName(agent.id, options.title);
+            }
+        } catch (error) {
+            await this.closeAgent(agent.id).catch(() => undefined);
+            throw error;
+        }
+        return agent;
     }
 
     async closeAgent(
@@ -1332,6 +1348,9 @@ export class AgentRegistry {
             if (effect.type === "agent_inbox") {
                 return this.applyAgentInboxEffect(agent.id, effect);
             }
+            if (isProjectThreadEffect(effect)) {
+                return applyProjectThreadEffect(this, agent.id, effect, signal);
+            }
             return applySubagentEffect(effect, signal, context);
         };
         const applyCommittedToolEffect: ApplyCommittedToolEffect = async (
@@ -1366,6 +1385,11 @@ export class AgentRegistry {
                         "close_subagent",
                         "pool_add",
                         "agent_roster",
+                        "start_thread",
+                        "message_thread",
+                        "read_thread",
+                        "thread_status",
+                        "close_thread",
                         ...(this.options.inboxDelivery === undefined
                             ? []
                             : ["agent_send" as const, "agent_inbox" as const]),

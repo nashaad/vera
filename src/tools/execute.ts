@@ -27,6 +27,13 @@ import { asyncSubagentTool } from "./async-subagent.ts";
 import { messageSubagentTool } from "./message-subagent.ts";
 import { closeSubagentTool } from "./close-subagent.ts";
 import { notifyParentTool } from "./notify-parent.ts";
+import {
+    closeThreadTool,
+    messageThreadTool,
+    readThreadTool,
+    startThreadTool,
+    threadStatusTool,
+} from "./project-threads.ts";
 import { webFetchTool } from "./web-fetch-tool.ts";
 import { webDownloadTool } from "./web-download.ts";
 import { catalogSearchTool } from "./catalog-search.ts";
@@ -58,6 +65,11 @@ const ordinaryTools: readonly RegisteredTool[] = [
 const registeredTools: readonly RegisteredTool[] = [
     ...ordinaryTools,
     askUserTool,
+    startThreadTool,
+    messageThreadTool,
+    readThreadTool,
+    threadStatusTool,
+    closeThreadTool,
     subagentTool,
     asyncSubagentTool,
     messageSubagentTool,

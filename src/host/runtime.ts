@@ -229,6 +229,7 @@ import { offerInterruptingTurnMessage, offerTurnMessage } from "../engine/turn-m
 import { subagentPoolPolicy } from "./subagent-policy.ts";
 
 import { startSessionHost, type SessionHost, type StartSessionHostOptions } from "./session-host.ts";
+import { startProjectCoordinator } from "./project-coordinator.ts";
 import type { SessionHostServices } from "./session-host/types.ts";
 import { inProcessWorkerSocket, prepareInProcessWorker, workerSessionOptions, type InProcessWorker } from "./pool/in-process.ts";
 import type { SessionShard } from "./shard.ts";
@@ -1568,6 +1569,52 @@ async function startHostRuntime(
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                startProjectCoordinator: async (request) => {
+                    const signal = new AbortController().signal;
+                    const create = inProcessWorker?.hostHandlers.createAgent
+                        ?? sessionHost.handlers.createAgent;
+                    const close = inProcessWorker?.hostHandlers.closeAgent
+                        ?? sessionHost.handlers.closeAgent;
+                    if (create === undefined) {
+                        return {
+                            type: "agent_start_failed" as const,
+                            operation: "create" as const,
+                            reason: "The coordinator could not be started.",
+                        };
+                    }
+                    return await startProjectCoordinator(request, {
+                        forProject: async (projectId) => {
+                            const reply = await extensions.handleRequest(
+                                "vera.projects",
+                                "for-project",
+                                { project_id: projectId },
+                                signal,
+                            ) as { project: { id: string; title: string; folder: string } | null };
+                            return reply.project;
+                        },
+                        coordinatorCount: async (projectId) => {
+                            const record = await extensions.handleRequest(
+                                "vera.projects",
+                                "get",
+                                { id: projectId },
+                                signal,
+                            ) as { sessions: readonly { role: string }[] };
+                            return record.sessions.filter(
+                                (session) => session.role === "coordinator",
+                            ).length;
+                        },
+                        createAgent: create,
+                        addSession: async (projectId, sessionId) => {
+                            await extensions.handleRequest(
+                                "vera.projects",
+                                "add-session",
+                                { project_id: projectId, session_id: sessionId, role: "coordinator" },
+                                signal,
+                            );
+                        },
+                        ...(close === undefined ? {} : { closeAgent: close }),
+                    });
+                },
                 readApprovalDefault: () => currentConfig().approval_mode,
                 annexExtensionCalls: {
                     credential: annexCredential,

@@ -19,6 +19,7 @@ import {
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
 } from "../../src/host/capabilities.ts";
 import { connectHost } from "../../src/host/connection.ts";
+import { requestStartProjectCoordinator } from "../../src/host/protocol.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
 socketTest(
@@ -254,6 +255,46 @@ socketTest(
                 reason: "unsupported_options",
             });
             expect(called).toBe(false);
+        } finally {
+            await host.close();
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
+
+socketTest(
+    "start_project_coordinator sends the required workspace",
+    async () => {
+        const root = await mkdtemp(join(tmpdir(), "vera-coordinator-client-"));
+        const socketPath = join(root, "host.sock");
+        const seen: unknown[] = [];
+        const host = await startHostServer({
+            socketPath,
+            lockPath: join(root, "host.json"),
+            startProjectCoordinator: async (request) => {
+                seen.push(request);
+                return {
+                    type: "agent_ready",
+                    agent_id: "coordinator-1",
+                    workspace: "/work/project",
+                };
+            },
+        });
+        try {
+            expect(await requestStartProjectCoordinator(
+                socketPath,
+                "project-1",
+                "/work/project",
+            )).toEqual({
+                type: "agent_ready",
+                agent_id: "coordinator-1",
+                workspace: "/work/project",
+            });
+            expect(seen).toEqual([{
+                type: "start_project_coordinator",
+                project_id: "project-1",
+                workspace: "/work/project",
+            }]);
         } finally {
             await host.close();
             await rm(root, { recursive: true, force: true });

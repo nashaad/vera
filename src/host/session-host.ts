@@ -361,6 +361,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         extensionTools,
         extensionToolsForSession: (sessionId, isActive) =>
             bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
+        projectRequest: (name, payload, signal) =>
+            extensions.handleRequest("vera.projects", name, payload, signal),
         ...(extensionConfigWatch === undefined
             ? {}
             : { readExtensionConfigDrift: () => extensionConfigWatch.drift() }),

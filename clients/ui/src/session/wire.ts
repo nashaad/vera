@@ -178,6 +178,7 @@ export interface UserPromptMessage {
     readonly type: "user_prompt";
     readonly content: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwarded_from?: "project_chat";
 }
 
 export interface AssistantDeltaMessage {
@@ -613,7 +614,14 @@ function parseLive(type: string, value: Fields): LiveMessage | undefined {
         case "user_prompt": {
             const content = str(value.content);
             const attachments = sentImagesOf(value.attachments);
-            return content === undefined ? undefined : { type: "user_prompt", content, ...(attachments === undefined ? {} : { attachments }) };
+            return content === undefined ? undefined : {
+                type: "user_prompt",
+                content,
+                ...(attachments === undefined ? {} : { attachments }),
+                ...(value.forwarded_from === "project_chat"
+                    ? { forwarded_from: "project_chat" as const }
+                    : {}),
+            };
         }
         case "assistant_delta": {
             const text = str(value.text);
@@ -697,7 +705,15 @@ function parseEntry(raw: unknown): WireEntry {
     switch (raw.kind) {
         case "user": {
             const attachments = sentImagesOf(raw.attachments);
-            return body === undefined ? OTHER : { kind: "user", ...base, text: body, ...(attachments === undefined ? {} : { attachments }) };
+            return body === undefined ? OTHER : {
+                kind: "user",
+                ...base,
+                text: body,
+                ...(attachments === undefined ? {} : { attachments }),
+                ...(raw.forwarded_from === "project_chat"
+                    ? { forwardedFrom: "project_chat" as const }
+                    : {}),
+            };
         }
         case "assistant":
             return body === undefined ? OTHER : { kind: "assistant", ...base, text: body };

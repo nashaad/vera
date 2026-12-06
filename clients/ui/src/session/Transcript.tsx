@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
@@ -122,9 +122,9 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     return (
         <div className="turn">
             {turn.user === undefined ? null : first ? (
-                <div className="user-turn" data-find-entry={turn.user.entryId}>{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div>
+                <div className="user-turn" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div>
             ) : (
-                <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div></div>
+                <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div></div>
             )}
             {turn.work.length > 0 && !live ? (
                 <button type="button" className="working-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -163,10 +163,16 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     );
 });
 
+function forwardedLabel(from: "project_chat" | undefined): ReactNode {
+    return from === "project_chat"
+        ? <div className="user-forwarded">Forwarded from project chat</div>
+        : null;
+}
+
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {
     switch (block.kind) {
         case "user":
-            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{block.text}<SentImageCards attachments={block.attachments ?? []} /></div></div>;
+            return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} /></div></div>;
         case "thought":
             return <Thought block={block} next={next} />;
         case "text":

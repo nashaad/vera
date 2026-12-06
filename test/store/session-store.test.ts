@@ -2958,6 +2958,41 @@ async function countedStore(
     });
 }
 
+test("@core recent reads stop at their bounds and forwarded words are not person prompts", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "recent.jsonl"), {
+        sessionId: "recent",
+        cwd: "/work/vera",
+    });
+    for (let index = 0; index < 60; index += 1) {
+        await store.appendMessage(userMessage(`prompt ${index}`));
+        await store.appendMessage(assistantMessage(`answer ${index}`));
+    }
+    const forwarded = await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "the coordinator quoted this" }],
+        forwardedFrom: "project_chat",
+    });
+
+    const recent = await store.readRecentSessionMessages(50, 500);
+    expect(recent[0]?.text).toBe("prompt 10");
+    expect(recent.some((entry) => entry.forwardedFrom === "project_chat")).toBe(true);
+    expect(recent.filter((entry) => entry.role === "user").at(-1)?.text)
+        .toBe("the coordinator quoted this");
+
+    const prompts = await store.recentPersonPrompts(50, 500);
+    expect(prompts).toHaveLength(50);
+    expect(prompts[0]).toBe("prompt 59");
+    expect(prompts.at(-1)).toBe("prompt 10");
+    expect(prompts).not.toContain("the coordinator quoted this");
+
+    expect((await store.readActiveMessageEntry(forwarded.id))?.message).toMatchObject({
+        role: "user",
+        forwardedFrom: "project_chat",
+    });
+    expect(await store.readActiveMessageEntry("missing-message")).toBeUndefined();
+});
+
 function userMessage(text: string): ModelMessage {
     return { role: "user", content: [{ type: "text", text }] };
 }

@@ -114,6 +114,45 @@ export interface AgentInboxEffect {
     readonly messageId?: number;
 }
 
+export interface StartThreadEffect {
+    readonly type: "start_thread";
+    readonly title: string;
+    readonly brief: string;
+    readonly forwarded?: string;
+    readonly folder?: string;
+}
+
+export interface MessageThreadEffect {
+    readonly type: "message_thread";
+    readonly threadId: string;
+    readonly message?: string;
+    readonly forwarded?: string;
+}
+
+export interface ReadThreadEffect {
+    readonly type: "read_thread";
+    readonly threadId: string;
+    readonly limit?: number;
+    readonly messageId?: string;
+    readonly offset?: number;
+}
+
+export interface ThreadStatusEffect {
+    readonly type: "thread_status";
+}
+
+export interface CloseThreadEffect {
+    readonly type: "close_thread";
+    readonly threadId: string;
+}
+
+export type ProjectThreadEffect =
+    | StartThreadEffect
+    | MessageThreadEffect
+    | ReadThreadEffect
+    | ThreadStatusEffect
+    | CloseThreadEffect;
+
 export type ToolEffect =
     | SpawnSubagentEffect
     | SpawnAsyncSubagentEffect
@@ -123,7 +162,8 @@ export type ToolEffect =
     | PoolAddEffect
     | AgentRosterEffect
     | AgentSendEffect
-    | AgentInboxEffect;
+    | AgentInboxEffect
+    | ProjectThreadEffect;
 
 export interface AskUserChoice {
     readonly id: string;
