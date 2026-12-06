@@ -322,6 +322,32 @@ test("@core project context page joins every direct length continuation", async 
     }
 });
 
+test("@core project context page joins text parts in one message with nothing", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("ask", "answer"),
+        now,
+    });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "ask" }] });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "alpha" }, { type: "text", text: "beta" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    });
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "ask", reply: "alphabeta" }]);
+    }
+});
+
 test("@core project context page joins length parts across the engine continue prompt", async () => {
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
