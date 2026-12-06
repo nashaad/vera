@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 
 import {
+    closeThreadTool,
     messageThreadTool,
+    readThreadTool,
     startThreadTool,
+    threadStatusTool,
 } from "../../src/tools/project-threads.ts";
 import type { ToolEffect } from "../../src/tools/types.ts";
 
@@ -62,6 +65,22 @@ test("thread tools commit trimmed message and brief", async () => {
         thread_id: "thread-1",
         message: "  Carry on.  ",
     }))).toMatchObject({ message: "Carry on." });
+});
+
+test("thread tools report existing agent operations", () => {
+    expect({
+        start_thread: startThreadTool.permissionOperation,
+        message_thread: messageThreadTool.permissionOperation,
+        read_thread: readThreadTool.permissionOperation,
+        thread_status: threadStatusTool.permissionOperation,
+        close_thread: closeThreadTool.permissionOperation,
+    }).toEqual({
+        start_thread: "agent.spawn",
+        message_thread: "agent.message",
+        read_thread: "agent.roster",
+        thread_status: "agent.roster",
+        close_thread: "agent.close",
+    });
 });
 
 test("thread tools commit trimmed forwarded words", async () => {

@@ -4,7 +4,7 @@ const MAX_TEXT_BYTES = 32_768;
 
 export const startThreadTool: RegisteredTool = {
     effectType: "start_thread",
-    permissionOperation: "project.thread",
+    permissionOperation: "agent.spawn",
     agents: ["coordinator"],
     definition: {
         name: "start_thread",
@@ -58,7 +58,7 @@ export const startThreadTool: RegisteredTool = {
 
 export const messageThreadTool: RegisteredTool = {
     effectType: "message_thread",
-    permissionOperation: "project.thread",
+    permissionOperation: "agent.message",
     agents: ["coordinator"],
     definition: {
         name: "message_thread",
@@ -108,7 +108,7 @@ export const messageThreadTool: RegisteredTool = {
 
 export const readThreadTool: RegisteredTool = {
     effectType: "read_thread",
-    permissionOperation: "project.thread",
+    permissionOperation: "agent.roster",
     parallel: true,
     agents: ["coordinator"],
     definition: {
@@ -168,7 +168,7 @@ export const readThreadTool: RegisteredTool = {
 
 export const threadStatusTool: RegisteredTool = {
     effectType: "thread_status",
-    permissionOperation: "project.thread",
+    permissionOperation: "agent.roster",
     parallel: true,
     agents: ["coordinator"],
     definition: {
@@ -190,7 +190,7 @@ export const threadStatusTool: RegisteredTool = {
 
 export const closeThreadTool: RegisteredTool = {
     effectType: "close_thread",
-    permissionOperation: "project.thread",
+    permissionOperation: "agent.close",
     agents: ["coordinator"],
     definition: {
         name: "close_thread",
