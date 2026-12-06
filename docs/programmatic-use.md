@@ -115,8 +115,9 @@ The first message is `stdio_attached`; its `capabilities` list names the host
 features available through this attachment at attach time. To take a queued
 prompt back for editing, send `withdraw_queued_prompt` with a `requestId` only
 when that list contains `prompt-queue.withdraw-correlated.v1`. The matching
-`prompt_withdrawn` reply repeats the `requestId`, the prompt `content` and its
-`attachmentIds`. A refusal arrives as a `notice` with the same `requestId`.
+`prompt_withdrawn` reply repeats the `requestId`, the prompt `content`, its
+`attachmentIds` and, when another session sent the prompt, its `sourceAgentId`.
+A refusal arrives as a `notice` with the same `requestId`.
 Without the capability, `vera stdio` rejects the command with `stdio_rejected`
 instead of risking a withdrawal it cannot match to a result. An attachment that
 cannot check the capability and send in one step is rejected the same way. The
