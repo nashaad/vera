@@ -109,6 +109,23 @@ describe("provider wizard components", () => {
         }
     });
 
+    test("first run fills the window and a later opening keeps the modal", () => {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+        Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
+        try {
+            const page = renderToStaticMarkup(createElement(ProviderWizard, { onClose: () => undefined, initialProviderStatus: providers[0], firstRun: true, mode: "page" }));
+            expect(page).toContain('class="provider-wizard-page"');
+            expect(page).toContain("provider-wizard-sheet-page");
+            expect(page).not.toContain("provider-wizard-scrim");
+            const modal = renderToStaticMarkup(createElement(ProviderWizard, { onClose: () => undefined, initialProviderStatus: providers[0] }));
+            expect(modal).toContain('class="provider-wizard-scrim"');
+            expect(modal).not.toContain("provider-wizard-sheet-page");
+        } finally {
+            if (previous === undefined) Reflect.deleteProperty(globalThis, "window");
+            else Object.defineProperty(globalThis, "window", previous);
+        }
+    });
+
     test("provider list shows key and local connection methods and custom row", () => {
         const html = renderToStaticMarkup(createElement(ProviderStep, { providers, runningProvider: "custom", query: "", onChoose: () => undefined, onCustom: () => undefined }));
         expect(html).toContain("Connected");

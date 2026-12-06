@@ -9,7 +9,7 @@ export interface NewChatFolder {
     readonly route: HomeRoute;
 }
 
-let current: NewChatFolder | undefined;
+const entries: NewChatFolder[] = [];
 const listeners = new Set<() => void>();
 const folders = new WeakMap<HomeRoute, string | undefined>();
 
@@ -25,18 +25,20 @@ function notify(): void {
     for (const listener of listeners) listener();
 }
 
+// Withdrawing removes only this entry, so another mounted New Chat keeps publishing.
 export function publishNewChatFolder(entry: NewChatFolder): () => void {
-    current = entry;
+    entries.push(entry);
     notify();
     return () => {
-        if (current !== entry) return;
-        current = undefined;
-        notify();
+        const index = entries.lastIndexOf(entry);
+        if (index === -1) return;
+        entries.splice(index, 1);
+        if (index === entries.length) notify();
     };
 }
 
 export function currentNewChatFolder(): NewChatFolder | undefined {
-    return current;
+    return entries[entries.length - 1];
 }
 
 export function subscribeNewChatFolder(listener: () => void): () => void {

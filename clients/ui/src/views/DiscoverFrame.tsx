@@ -3,17 +3,19 @@ import { createPortal } from "react-dom";
 import { DISCOVER_CHANNEL, parseDiscoverMessage } from "../../../../extensions/discover/messages.ts";
 import { freshRequestId } from "../composer/requests.ts";
 import { showTarget } from "../commands/show-target.ts";
+import { useRouter } from "../pages/router.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { discoverModels, discoverProviderChoice, discoverProviderOrder, groupSharedModels, sharedDiscoverModels } from "../models/discover.ts";
 import { useNewChatModel } from "../composer/newChatModel.ts";
 import { switchSessionModelCommand } from "../models/commands.ts";
 import { parseModelSettings, type ModelChoice, type ModelEntry, type ModelSettings } from "../models/settings.ts";
 import type { AnnexPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
-import { activeSession, useActiveSession } from "../session/activeSession.ts";
+import { activeSession, sessionForPlacement, useActiveSession } from "../session/activeSession.ts";
 import { setDiscoverSharing } from "../state/discoverSharing.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { requestProviderWizard } from "../pages/settings/requestedProvider.ts";
 import { discoverThemeKey } from "./discoverTheme.ts";
+import { addToChatTarget } from "./add-to-chat.ts";
 import "../styles/discover.css";
 
 interface Props {
@@ -37,7 +39,9 @@ const PAGE_PATH = "x/vera.discover/discover/api/view";
 
 export function DiscoverFrame({ annex, round, visible, suspended = false }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
-    const { run } = useWorkbench();
+    const router = useRouter();
+    const { run, layout } = useWorkbench();
+    const rightPane = layout.locations.rightPane;
     const session = useActiveSession();
     const newChat = useNewChatModel();
     const flags = useDesktopFlags();
@@ -55,13 +59,15 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const [consent, setConsent] = useState(false);
     const [listPage, setListPage] = useState(0);
     const [draftAdded, setDraftAdded] = useState<string | undefined>();
+    const [stripExpanded, setStripExpanded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [stopFailed, setStopFailed] = useState(false);
     const [error, setError] = useState<string | undefined>();
     const [pending, setPending] = useState<PendingSwitch | undefined>();
     const [undo, setUndo] = useState<PendingSwitch | undefined>();
     const [themeKey, setThemeKey] = useState(() => typeof document === "undefined" ? "" : discoverThemeKey(document.documentElement));
-    const settings = session?.watch.models?.settings ?? fallback;
+    const placedSession = sessionForPlacement(router.route, session, rightPane);
+    const settings = placedSession?.watch.models?.settings ?? fallback;
     const available = useMemo(() => discoverModels(settings, providers), [settings, providers]);
     const list = useMemo(() => postModels === undefined ? [] : sharedDiscoverModels(settings, providers, postModels), [settings, providers, postModels]);
     const groups = useMemo(() => groupSharedModels(list, providers.map((provider) => provider.id)), [list, providers]);
@@ -137,24 +143,30 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                 return;
             }
             if (message.type === "open-post") { void bridge?.openExternalUrl(message.url); return; }
+            if (message.type === "post") {
+                setStripExpanded(false);
+                setDraftAdded(undefined);
+                return;
+            }
+            if (message.type === "pick") { setStripExpanded(true); return; }
             setSelected(message.model);
             if (message.type === "select") setSelectedFeedProvider(message.provider);
             if (message.type === "add-to-chat") {
                 const entries = available.filter((candidate) => candidate.model === message.model);
                 const provider = discoverProviderChoice(entries, currentProvider, providers.map((item) => item.id));
                 const entry = entries.find((candidate) => candidate.provider === provider);
-                const current = activeSession();
                 if (entry === undefined) return;
-                if (current !== undefined) setConfirm({ entry, agentId: current.agentId });
-                else if (newChat !== undefined) {
-                    newChat.pick({ provider: entry.provider, model: entry.model });
+                const target = addToChatTarget(router.route, activeSession(), newChat, rightPane);
+                if (target.kind === "session") setConfirm({ entry, agentId: target.session.agentId });
+                else if (target.kind === "new-chat") {
+                    target.newChat.pick({ provider: entry.provider, model: entry.model });
                     setDraftAdded(entry.label);
                 }
             }
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [suspended, available, settings, bridge, providers, shared, newChat]);
+    }, [suspended, available, settings, bridge, providers, shared, newChat, router.route, rightPane]);
 
     useEffect(() => {
         if (pending === undefined || session?.agentId !== pending.agentId) return;
@@ -181,14 +193,14 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     }, [undo]);
 
     const switchTo = async (entry: ModelEntry, expectedAgent: string, revert?: PendingSwitch): Promise<void> => {
-        const current = activeSession();
+        const current = sessionForPlacement(router.route, activeSession(), rightPane);
         if (current === undefined || current.agentId !== expectedAgent || current.watch.phase !== "attached" || current.watch.models === undefined || bridge === undefined) {
             setError("Open a chat before switching models."); return;
         }
         setBusy(true);
         try {
             const result = await bridge.listProviders();
-            const currentAgain = activeSession();
+            const currentAgain = sessionForPlacement(router.route, activeSession(), rightPane);
             if (!result.ok || currentAgain?.agentId !== current.agentId || currentAgain.watch.phase !== "attached") throw new Error("The chat or provider is no longer available.");
             setProviders(result.providers);
             const models = discoverModels(currentAgain.watch.models?.settings, result.providers);
@@ -203,6 +215,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             setPending({ id, agentId: current.agentId, before: revert?.before ?? before, name: entry.label, undo: revert !== undefined, target: { provider: entry.provider, model: entry.model } });
             currentAgain.send(switchSessionModelCommand(id, entry.provider, entry.model, revert === undefined ? undefined : revert.before.effort ?? null));
             setConfirm(undefined);
+            setStripExpanded(false);
             setError(undefined);
         } catch (cause) {
             setPending(undefined);
@@ -226,40 +239,78 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         .find((element) => element.getAttribute("data-discover-agent") === agentId && element.closest(".session-page:not([hidden])") !== null);
     const confirmSlot = confirm === undefined ? undefined : slot(confirm.agentId);
     const undoSlot = undo === undefined ? undefined : slot(undo.agentId);
+    const target = addToChatTarget(router.route, session, newChat, rightPane);
+    const add = (entry: ModelEntry): void => {
+        if (target.kind === "session") setConfirm({ entry, agentId: target.session.agentId });
+        else if (target.kind === "new-chat") {
+            target.newChat.pick({ provider: entry.provider, model: entry.model });
+            setDraftAdded(entry.label);
+        }
+        setStripExpanded(false);
+    };
+    const addButton = (entry: ModelEntry, compact = false) => <button
+        type="button"
+        className="button button-primary"
+        disabled={busy || pending !== undefined || target.kind === "none"}
+        title={target.kind === "none" ? "Open a chat to add this model" : undefined}
+        aria-label={compact ? "Add to chat" : undefined}
+        onClick={() => add(entry)}
+    >{compact ? "Add" : "Add to chat"}</button>;
+    const barName = match?.label ?? (selected === undefined ? "Discover" : selected);
+    const barStatus = (compact: boolean) => selected === undefined ? "Select a model to see availability."
+        : match === undefined ? "Not on your providers"
+            : draftAdded !== undefined ? (compact ? "In New Chat" : `New Chat will use ${draftAdded}`)
+                : compact && target.kind === "session" ? "In this chat"
+                    : compact && target.kind === "none" ? "No chat open"
+                        : `Via ${providerName(match.provider)}`;
     const frameSource = `${annex.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
     return <div className="discover-frame">
         <iframe key={`${annex.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
-        <div className="discover-actions">
-            <div className="discover-kicker">Vera · checked on this device, {shared ? "list shared" : "not shared"}</div>
-            {selected === undefined ? <p className="discover-note">Select a model to see availability.</p> : match === undefined ? (
-                <div className="discover-strip-row">
-                    <button type="button" className="button" onClick={connectSelected}>Connect {unconnected === undefined ? selectedFeedProvider ?? "provider" : providerName(unconnected.provider)}</button>
-                    <span className="discover-warning">Not on your providers yet</span>
+        <div className="discover-actions" data-expanded={stripExpanded}>
+            {stripExpanded ? <>
+                <div className="discover-strip-head">
+                    <div className="discover-kicker">Vera · checked on this device, {shared ? "list shared" : "not shared"}</div>
+                    <button type="button" className="discover-text-button" aria-expanded="true" onClick={() => setStripExpanded(false)}>Hide</button>
                 </div>
-            ) : (
-                <div className="discover-strip-row">
-                    <button
-                        type="button"
-                        className="button button-primary"
-                        disabled={busy || pending !== undefined || (session === undefined && newChat === undefined)}
-                        title={session === undefined && newChat === undefined ? "Open a chat to add this model" : undefined}
-                        onClick={() => {
-                            if (session !== undefined) setConfirm({ entry: match, agentId: session.agentId });
-                            else if (newChat !== undefined) {
-                                newChat.pick({ provider: match.provider, model: match.model });
-                                setDraftAdded(match.label);
-                            }
+                {selected === undefined ? <p className="discover-note">Select a model to see availability.</p> : match === undefined ? (
+                    <div className="discover-strip-row">
+                        <button type="button" className="button" onClick={connectSelected}>Connect {unconnected === undefined ? selectedFeedProvider ?? "provider" : providerName(unconnected.provider)}</button>
+                        <span className="discover-warning">Not on your providers yet</span>
+                    </div>
+                ) : (
+                    <div className="discover-strip-row">
+                        {addButton(match)}
+                        {target.kind === "none" ? <span className="discover-available">Open a chat to add this model</span> : target.kind === "new-chat" && draftAdded !== undefined ? (
+                            <span className="discover-available" role="status">New Chat will use {draftAdded}</span>
+                        ) : <span className="discover-available">You have this via {providerName(match.provider)}</span>}
+                        {matches.length > 1 ? <label className="discover-provider-choice">
+                            <span>Provider</span>
+                            <select aria-label="Provider" value={match.provider} onChange={(event) => setChosenProvider(event.currentTarget.value)}>
+                                {matches.map((entry) => <option key={entry.provider} value={entry.provider}>{providerName(entry.provider)}</option>)}
+                            </select>
+                        </label> : null}
+                    </div>
+                )}
+            </> : (
+                <div className="discover-bar-row">
+                    <div
+                        className="discover-bar"
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded="false"
+                        aria-label="Show Discover details"
+                        onClick={() => setStripExpanded(true)}
+                        onKeyDown={(event) => {
+                            if (event.key !== "Enter" && event.key !== " ") return;
+                            event.preventDefault();
+                            setStripExpanded(true);
                         }}
-                    >Add to chat</button>
-                    {session === undefined && newChat === undefined ? <span className="discover-available">Open a chat to add this model</span> : draftAdded !== undefined ? (
-                        <span className="discover-available" role="status">New Chat will use {draftAdded}</span>
-                    ) : <span className="discover-available">You have this via {providerName(match.provider)}</span>}
-                    {matches.length > 1 ? <label className="discover-provider-choice">
-                        <span>Provider</span>
-                        <select aria-label="Provider" value={match.provider} onChange={(event) => setChosenProvider(event.currentTarget.value)}>
-                            {matches.map((entry) => <option key={entry.provider} value={entry.provider}>{providerName(entry.provider)}</option>)}
-                        </select>
-                    </label> : null}
+                    >
+                        <span className="discover-bar-name">{barName}</span>
+                        <span className={match === undefined ? "discover-warning discover-bar-status" : "discover-bar-status"}>{barStatus(true)}</span>
+                        <span className="discover-bar-hint">Details</span>
+                    </div>
+                    {selected !== undefined && match !== undefined ? addButton(match, true) : null}
                 </div>
             )}
         </div>
@@ -269,10 +320,10 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             <p className="discover-confirm-detail">Runs through {providerName(confirm.entry.provider)}. Only the model name was shared with Vera. Your defaults and other chats stay as they are.</p>
             <div className="discover-confirm-actions">
                 <button type="button" className="button button-primary" disabled={busy || pending !== undefined} onClick={() => { void switchTo(confirm.entry, confirm.agentId); }}>Use in this chat</button>
-                <button type="button" className="button" onClick={() => setConfirm(undefined)}>Not now</button>
+                <button type="button" className="button" onClick={() => { setConfirm(undefined); setStripExpanded(false); }}>Not now</button>
             </div>
         </div>, confirmSlot)}
-        {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status"><span>This chat now uses {undo.name}</span><button type="button" className="discover-text-button" disabled={old === undefined || busy || pending !== undefined || session?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
+        {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status"><span>This chat now uses {undo.name}</span><button type="button" className="discover-text-button" disabled={old === undefined || busy || pending !== undefined || placedSession?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
         {consent ? createPortal(<div className="discover-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) setConsent(false); }}>
             <div className="discover-card" role="dialog" aria-modal="true" aria-labelledby="discover-consent-title">
                 <p className="discover-overline">Discover is asking for your model list</p>

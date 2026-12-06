@@ -8,6 +8,7 @@ import {
     entryKey,
     fromProvider,
     modelFacts,
+    modelCountText,
     pickSelection,
     probeLine,
     providerOrder,
@@ -78,6 +79,14 @@ describe("modelFacts", () => {
     test("context is shown in thousands or millions", () => {
         expect(value(modelFacts(entry({ contextWindow: 200_000 }), false), "Context")).toBe("200K");
         expect(value(modelFacts(entry({ contextWindow: 1_000_000 }), false), "Context")).toBe("1M");
+    });
+});
+
+describe("model counts", () => {
+    test("names the total and the not-offered part only when it exists", () => {
+        expect(modelCountText(404, 3)).toBe("404 models, 3 not offered now");
+        expect(modelCountText(1, 1)).toBe("1 model, 1 not offered now");
+        expect(modelCountText(9, 0)).toBe("9 models");
     });
 });
 

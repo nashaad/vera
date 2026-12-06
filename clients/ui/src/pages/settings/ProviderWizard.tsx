@@ -31,6 +31,7 @@ export function KeySaveConfirmation({ message }: { readonly message: string }) {
 interface ProviderWizardProps {
     readonly onClose: () => void;
     readonly firstRun?: boolean;
+    readonly mode?: "page" | "modal";
     readonly onComplete?: () => void;
     readonly initialProvider?: string;
     readonly initialProviderStatus?: ProviderStatus;
@@ -38,7 +39,7 @@ interface ProviderWizardProps {
     readonly initialReplace?: boolean;
 }
 
-export function ProviderWizard({ onClose, onComplete, firstRun = false, initialProvider, initialProviderStatus, initialCustom = false, initialReplace = false }: ProviderWizardProps) {
+export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = firstRun ? "page" : "modal", initialProvider, initialProviderStatus, initialCustom = false, initialReplace = false }: ProviderWizardProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
     const [providersLoaded, setProvidersLoaded] = useState(initialProviderStatus !== undefined);
@@ -278,8 +279,8 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, initialP
     if (!providersLoaded) return null;
 
     return (
-        <div className="provider-wizard-scrim" data-prompt="true">
-            <div ref={sheet} className="provider-wizard-sheet" role="dialog" aria-modal="true" aria-label={step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : step === "extras" ? "Discover" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`} onKeyDown={onSheetKeyDown}>
+        <div className={mode === "page" ? "provider-wizard-page" : "provider-wizard-scrim"} data-prompt="true">
+            <div ref={sheet} className={mode === "page" ? "provider-wizard-sheet provider-wizard-sheet-page" : "provider-wizard-sheet"} role="dialog" aria-modal="true" aria-label={step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : step === "extras" ? "Discover" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`} onKeyDown={onSheetKeyDown}>
                 <header className="provider-wizard-head">
                     <button type="button" aria-label="Back" onClick={() => { if (step === "provider") onClose(); else goTo(step === "extras" ? "model" : step === "model" ? "key" : "provider"); }}><ArrowLeftIcon /></button>
                     <LayersIcon className="provider-wizard-head-icon" />

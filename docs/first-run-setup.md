@@ -7,7 +7,8 @@ description: "Connect an API, subscription, or local server and make its models 
 
 In the window, choose a provider on first run, enter its key or sign in in the
 browser, then choose a recommended model or search for another and choose
-**Check and use**. Optionally turn on Discover before choosing **Start chatting**.
+**Check and use**. On first run setup fills the window; opened later it is a
+dialog over the app. Optionally turn on Discover before choosing **Start chatting**.
 New Chat shows the selected model and effort when the host's settings are available. The back
 arrow and Escape return to the previous screen, or close setup from the provider
 list.

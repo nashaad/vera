@@ -58,7 +58,7 @@ describe("Settings Models section", () => {
         expect(browser).toContain("Hide not offered");
         expect(browser).toContain("Model 0");
         expect(browser).toContain("Compare in Discover");
-        expect(browser).toContain("Showing 62 of 62");
+        expect(browser).toContain("62 models");
         expect(browser).not.toContain("WA score");
         const empty = renderToStaticMarkup(createElement(ModelsEmptyState, { onProviders: () => undefined }));
         expect(empty).toContain(">Connect a provider</button> to choose its models.");

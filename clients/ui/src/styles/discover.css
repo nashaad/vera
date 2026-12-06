@@ -4,6 +4,7 @@
     height: 100%;
     min-height: 0;
     position: relative;
+    container-type: inline-size;
 }
 
 .discover-frame > iframe {
@@ -26,6 +27,77 @@
     background: var(--vera-surface-raised);
     border: thin solid var(--vera-border);
     border-radius: var(--vera-radius-lg);
+}
+
+.discover-actions[data-expanded="false"] {
+    padding: calc(var(--vera-space) * 1.5);
+}
+
+.discover-strip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.discover-bar-row {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    min-width: 0;
+}
+
+.discover-bar {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    min-width: 0;
+    cursor: pointer;
+}
+
+.discover-bar:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) * 0.5);
+    border-radius: var(--vera-radius-sm);
+}
+
+.discover-bar-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.discover-bar-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.discover-bar-hint {
+    margin-left: auto;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    white-space: nowrap;
+}
+
+.discover-bar-row .button {
+    flex: none;
+    white-space: nowrap;
+}
+
+@container (max-width: 26lh) {
+    .discover-bar-hint {
+        display: none;
+    }
 }
 
 .discover-kicker {

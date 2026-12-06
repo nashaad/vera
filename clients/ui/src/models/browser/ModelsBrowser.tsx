@@ -17,6 +17,7 @@ import {
     type BrowserTab,
     entryKey,
     fromProvider,
+    modelCountText,
     pickSelection,
     providerOrder,
     tabRows,
@@ -63,6 +64,9 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
         [pool, shownProvider, query, hideNotOffered],
     );
     const selected = pickSelection(rows, selectedKey, choice);
+    const notOffered = pool.filter((entry) => !entry.available).length;
+    const unfiltered = query === "" && shownProvider === ANY_PROVIDER && !hideNotOffered;
+    const totalText = modelCountText(pool.length, notOffered);
     const selectedId = selected === undefined ? undefined : entryKey(selected);
     const probeOutcome = probed !== undefined && probed.key === selectedId ? probed.outcome : undefined;
 
@@ -116,7 +120,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                                 <span className="models-tab-count">{settings.shortlist.length}</span>
                             )}
                             {name === "All models" && settings !== undefined && (
-                                <span className="models-tab-count">{everything.length}</span>
+                                <span className="models-tab-count" title={modelCountText(everything.length, everything.filter((entry) => !entry.available).length)}>{everything.length}</span>
                             )}
                         </button>
                     ))}
@@ -175,7 +179,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
                                         onPin={(entry, on) => void pin(entry, on)}
                                     />
                                     <div className="models-list-footer">
-                                        <span>Showing {rows.length} of {pool.length}</span>
+                                        <span>{unfiltered ? totalText : `Showing ${rows.length} of ${totalText}`}</span>
                                         <span>Click: info · Double-click or Enter: use in chat</span>
                                     </div>
                                 </div>

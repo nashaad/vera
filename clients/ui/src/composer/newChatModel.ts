@@ -1,32 +1,36 @@
 import { useSyncExternalStore } from "react";
 
 import type { ModelChoice } from "../models/settings.ts";
+import type { HomeRoute } from "../pages/routes.ts";
 
 // The model New Chat will start on, for panes such as Discover that sit outside the composer.
 export interface NewChatModel {
+    readonly route: HomeRoute;
     readonly pick: (choice: ModelChoice) => void;
 }
 
-let current: NewChatModel | undefined;
+const entries: NewChatModel[] = [];
 const listeners = new Set<() => void>();
 
 function notify(): void {
     for (const listener of listeners) listener();
 }
 
-// Returns a function that withdraws this entry; one that a later entry replaced is left alone.
+// Returns a function that withdraws this entry; it removes only that entry, so a
+// composer that stays mounted keeps publishing after another one goes away.
 export function publishNewChatModel(entry: NewChatModel): () => void {
-    current = entry;
+    entries.push(entry);
     notify();
     return () => {
-        if (current !== entry) return;
-        current = undefined;
-        notify();
+        const index = entries.lastIndexOf(entry);
+        if (index === -1) return;
+        entries.splice(index, 1);
+        if (index === entries.length) notify();
     };
 }
 
 export function currentNewChatModel(): NewChatModel | undefined {
-    return current;
+    return entries[entries.length - 1];
 }
 
 function subscribe(listener: () => void): () => void {
@@ -35,5 +39,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useNewChatModel(): NewChatModel | undefined {
-    return useSyncExternalStore(subscribe, () => current);
+    return useSyncExternalStore(subscribe, currentNewChatModel);
 }

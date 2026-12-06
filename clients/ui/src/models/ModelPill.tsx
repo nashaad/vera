@@ -43,7 +43,10 @@ export function ModelPill({ controls, onBrowse }: ModelPillProps) {
         return PILL_DONE;
     });
     useMenuDismiss(open, root, close);
-    const placed = usePopoverPlacement(open, root);
+    const minRoom = typeof window === "undefined" || !Number.isFinite(window.innerHeight)
+        ? undefined
+        : Math.max(320, Math.round(window.innerHeight * 0.7));
+    const placed = usePopoverPlacement(open, root, undefined, minRoom);
 
     const { settings, choice } = controls;
     const name = settings === undefined || choice === undefined ? "Model" : shortModelName(settings, choice);

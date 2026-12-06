@@ -100,4 +100,14 @@ describe("placePopover", () => {
         const placed = placePopover(input({ anchor: { top: 790, bottom: 799, left: 600, right: 900 }, height: 100 }));
         expect(placed.room).toBeGreaterThanOrEqual(0);
     });
+
+    test("@core a tall picker grows past its anchor while a short one keeps its side room", () => {
+        const anchor = { top: 500, bottom: 530, left: 600, right: 900 };
+        const tall = placePopover(input({ side: "above", anchor, height: 900, minRoom: 560 }));
+        expect(tall.room).toBe(560);
+        expect(tall.bottom).toBe(800 - 500 - (560 - (500 - GAP - EDGE)));
+        const short = placePopover(input({ side: "above", anchor, height: 200, minRoom: 560 }));
+        expect(short.room).toBe(500 - GAP - EDGE);
+        expect(short.bottom).toBe(800 - 500);
+    });
 });

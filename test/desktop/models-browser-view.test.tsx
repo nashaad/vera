@@ -25,7 +25,7 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         await act(async () => { root.render(<ModelsBrowser controls={controls} />); });
         const rows = () => Array.from(container.querySelectorAll(".models-row:not(.models-row-head)"));
         expect(container.querySelector(".models-list-head")?.textContent).toContain("Context");
-        expect(container.querySelector(".models-list-footer")?.textContent).toContain("Showing 3 of 3");
+        expect(container.querySelector(".models-list-footer")?.textContent).toContain("3 models, 1 not offered now");
         const firstRow = rows()[0]!;
         const nameCell = firstRow.children[0]!;
         expect(nameCell.classList.contains("models-col-name")).toBe(true);

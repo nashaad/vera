@@ -138,7 +138,10 @@
 
     function choose(id, announce) {
         selected = id;
-        if (announce) sendSelect(id);
+        if (announce) {
+            sendSelect(id);
+            send("pick");
+        }
         draw();
     }
 
@@ -147,6 +150,7 @@
         selected = defaultSelection(posts[index]);
         sendSelect(selected);
         sendPostModels(posts[index]);
+        send("post");
         draw();
     }
 
@@ -179,7 +183,7 @@
             const button = node("button", "pick");
             button.type = "button";
             button.setAttribute("aria-pressed", String(selected === pick.model));
-            if (pick.role !== "") button.append(node("span", "pick-role", pick.role));
+            button.append(node("span", "pick-role", pick.role));
             button.append(node("span", "pick-name", pointFor(post, pick.model)?.name ?? pick.model));
             if (pick.blurb !== "") button.append(node("span", "pick-blurb", pick.blurb));
             button.addEventListener("click", () => choose(pick.model, true));

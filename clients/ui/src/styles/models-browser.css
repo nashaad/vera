@@ -298,7 +298,7 @@
 
 .models-col-name {
     flex: 1 1 auto;
-    min-width: calc(var(--vera-space) * 34);
+    min-width: calc(var(--vera-space) * 65);
     align-items: center;
     justify-content: flex-start;
     font-family: var(--vera-font-ui);
@@ -313,11 +313,11 @@
     min-width: 0;
 }
 
-/* The action takes room in the name column, so a long name ends before it instead of underneath it. */
-.models-row-use {
+/* The action leaves the name row until the row is hovered or selected. */
+.models-row .models-row-use {
+    display: none;
     flex: 0 0 auto;
     margin-left: auto;
-    visibility: hidden;
     white-space: nowrap;
 }
 
@@ -941,7 +941,7 @@
 .models-row:hover .models-row-use,
 .models-row[data-on="true"] .models-row-use,
 .models-row:focus-within .models-row-use {
-    visibility: visible;
+    display: inline-flex;
 }
 
 .models-settings-browser .models-split {
@@ -950,7 +950,7 @@
 }
 
 /* The info panel stacks under the list once the section is too narrow for both. */
-@container (max-width: 39lh) {
+@container (max-width: 51lh) {
     /* The section scrolls as a whole, and the list keeps about eight rows before the panel. */
     .sheet-body {
         overflow-y: auto;
@@ -1004,14 +1004,31 @@
 }
 
 /* Columns leave before the name column starts to shrink. */
-@container (max-width: 20lh) {
+@container (max-width: 30lh) {
     .models-col-context {
+        display: none;
+    }
+
+    /* The selected row keeps its whole name until the pointer or focus asks for the action. */
+    .models-row[data-on="true"] .models-row-use {
+        display: none;
+    }
+
+    .models-row[data-on="true"]:hover .models-row-use,
+    .models-row[data-on="true"]:focus-within .models-row-use {
+        display: inline-flex;
+    }
+}
+
+@container (max-width: 24lh) {
+    .models-col-image {
         display: none;
     }
 }
 
-@container (max-width: 18lh) {
-    .models-col-image {
-        display: none;
+/* No row can hold its minimum at this width, so the name takes what is left. */
+@container (max-width: 20lh) {
+    .models-col-name {
+        min-width: 0;
     }
 }

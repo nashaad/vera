@@ -18,6 +18,8 @@ export interface PopoverPlacementInput {
     // The CSS margin on the preferred side, kept as the gap when the popover flips.
     readonly gap: number;
     readonly edge: number;
+    // A tall picker may extend past its anchor toward the far edge of the bound.
+    readonly minRoom?: number;
 }
 
 export interface PopoverPlacement {
@@ -41,10 +43,16 @@ export function placePopover(input: PopoverPlacementInput): PopoverPlacement {
     const left = Math.max(bound.left + edge, Math.min(wanted, bound.right - width - edge));
     // The CSS margin sits on the preferred side only, so a flipped popover carries the gap in its inset.
     const inset = flipped ? gap : 0;
-    const room = Math.max(0, side === "below" ? below : above);
+    const ownRoom = Math.max(0, side === "below" ? below : above);
+    const boundHeight = Math.max(0, bound.bottom - bound.top);
+    const stretched = input.minRoom !== undefined && height > ownRoom
+        ? Math.max(0, Math.min(input.minRoom, boundHeight - edge * 2))
+        : ownRoom;
+    const room = Math.max(ownRoom, stretched);
+    const overlap = room - ownRoom;
     return side === "below"
-        ? { left, top: anchor.bottom + inset, room }
-        : { left, bottom: viewport.height - anchor.top + inset, room };
+        ? { left, top: anchor.bottom + inset - overlap, room }
+        : { left, bottom: viewport.height - anchor.top + inset - overlap, room };
 }
 
 function windowBox(viewport: { readonly width: number; readonly height: number }): Box {

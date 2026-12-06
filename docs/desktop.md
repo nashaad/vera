@@ -1383,7 +1383,9 @@ effort, or use Left and Right, Home and End; the pill follows as it moves.
 Escape closes the popover. Hovering the track shows the level's description.
 The reset button at the top right goes back to the model's default level; it is
 dimmed while the model already runs that level and left out when the model
-lists no default.
+lists no default. The desktop picker grows to about 70% of the window height
+before its rows scroll; search stays at the top and the All models footer at
+the bottom.
 
 When the composer is too narrow for every pill, the approval pill shows only its
 hand icon, and if that is not enough the effort pill hides, so the model's name
@@ -1400,7 +1402,9 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   Enter returns to the current chat and switches its model. The header names
   that chat's model. Without a current chat, it opens New Chat with that model
   selected. `Use in chat` also sits at the end of the name row, so it never
-  covers the name. A narrow toolbar moves the provider filter onto its own row
+  covers the name. The footer counts every listed model and names the ones no
+  connected provider offers, such as `404 models, 3 not offered now`; the model
+  pickers still leave those out. A narrow toolbar moves the provider filter onto its own row
   and keeps `Connect provider` on one line, with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
@@ -1437,7 +1441,12 @@ cost and time, a note, and a link that opens the post externally. `Earlier
 posts` switches to another post in the feed. The page selects the first pick
 when it loads and keeps that selection when Vera sends its model list.
 
-The strip under the page says whether your list is shared, and whether the
+The strip under the page starts as a slim bar with the selected model's name,
+its availability and `Add to chat`. Selecting a model expands it to the full
+strip; `Hide` or `Not now` collapses it again, and the bar returns to the slim
+form when another post loads. At a window 800 pixels tall the collapsed bar
+leaves the post's detail and `Earlier posts` readable. The full strip says
+whether your list is shared, and whether the
 selected model is available from a connected provider. `Add to chat` names the
 provider, offers a provider choice when the model is on more than one connected
 provider, asks for confirmation and changes only the open chat, not the default

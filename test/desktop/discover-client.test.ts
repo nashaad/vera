@@ -41,6 +41,18 @@ test("the page opens on the first pick and sends the post's model ids", () => {
     window.close();
 });
 
+test("a pick reports its model and an earlier post reports the change", () => {
+    const { window, document, sent } = loadPage();
+    expect(sent).not.toContainEqual({ channel: DISCOVER_CHANNEL, type: "pick" });
+    const picks = [...document.querySelectorAll(".pick")] as unknown as Array<{ click(): void }>;
+    picks[1]?.click();
+    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "pick" });
+    const earlier = document.querySelector(".earlier button") as unknown as { click(): void } | null;
+    earlier?.click();
+    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "post" });
+    window.close();
+});
+
 test("the chart draws every point and label at finite coordinates", () => {
     const { window, document } = loadPage();
     const circles = [...document.querySelectorAll("circle.point")];

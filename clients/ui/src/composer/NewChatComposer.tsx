@@ -116,9 +116,9 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
         return publishNewChatFolder({ bridge, folder, route: activeRoute });
     }, [active, activeRoute, bridge, draftRoute, folder]);
     useLayoutEffect(() => {
-        if (!active || activeRoute === undefined) return undefined;
-        return publishNewChatModel({ pick: pickDraftModel });
-    }, [active, activeRoute, pickDraftModel]);
+        if (!active || draftRoute === undefined) return undefined;
+        return publishNewChatModel({ route: draftRoute, pick: pickDraftModel });
+    }, [active, draftRoute, pickDraftModel]);
     useEffect(() => {
         if (captureOwner === undefined) return undefined;
         return captureOwner.recipient.subscribe((capture) => {

@@ -51,6 +51,12 @@ export function cutoffLabel(cutoff: string): string {
     return cutoff === "any" ? "Any" : `${cutoff}+`;
 }
 
+// The total the picker's offered models are a subset of, so the two counts agree.
+export function modelCountText(total: number, notOffered: number): string {
+    const models = `${total} ${total === 1 ? "model" : "models"}`;
+    return notOffered > 0 ? `${models}, ${notOffered} not offered now` : models;
+}
+
 export function isCurrent(entry: ModelEntry, choice: ModelChoice | undefined): boolean {
     return choice !== undefined && sameModel(entry, choice);
 }
