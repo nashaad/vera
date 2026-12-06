@@ -424,7 +424,8 @@ export class ResidentAgent {
     sendPrompt(
         content: string,
         releaseHeld = false,
-        forwarded?: { readonly content: string; readonly from: "project_chat" },
+        forwarded?: { readonly content: string; readonly from: string },
+        sourceAgentId?: string,
     ): void {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
@@ -449,6 +450,7 @@ export class ResidentAgent {
                     ...(forwarded === undefined
                         ? {}
                         : { forwarded: { ...forwarded } }),
+                    ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                 },
                 countsTowardLimit: true,
             });

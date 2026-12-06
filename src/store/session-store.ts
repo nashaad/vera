@@ -148,8 +148,9 @@ export interface UnsentPrompt {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
+    readonly sourceAgentId?: string;
 }
 
 export interface RecentSessionMessage {
@@ -157,7 +158,7 @@ export interface RecentSessionMessage {
     readonly role: ModelMessage["role"];
     readonly text: string;
     readonly truncated?: boolean;
-    readonly forwardedFrom?: "project_chat";
+    readonly forwardedFrom?: string;
     readonly toolName?: string;
     readonly isError?: boolean;
     readonly internal?: boolean;
@@ -1553,6 +1554,9 @@ export class SessionStore {
                 ...(snapshot.forwarded === undefined
                     ? {}
                     : { forwarded: { ...snapshot.forwarded } }),
+                ...(snapshot.sourceAgentId === undefined
+                    ? {}
+                    : { sourceAgentId: snapshot.sourceAgentId }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
                 throw new Error("Cannot append an invalid or duplicate queued prompt");
@@ -1593,10 +1597,11 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
                 ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
+                ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
             this.requireActive();
@@ -4777,11 +4782,13 @@ function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt)
     if (prompt.content.length === 0 && prompt.forwarded !== undefined) {
         return message.forwardedFrom === prompt.forwarded.from
             && text === prompt.forwarded.content
-            && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? []);
+            && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? [])
+            && message.sourceAgentId === prompt.sourceAgentId;
     }
     return message.forwardedFrom === undefined
         && text === prompt.content
-        && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? []);
+        && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? [])
+        && message.sourceAgentId === prompt.sourceAgentId;
 }
 
 function parseDeliveryEntry(
@@ -5462,7 +5469,12 @@ function isModelMessage(value: unknown): value is ModelMessage {
             && (message.internal === undefined
                 || typeof message.internal === "boolean")
             && (message.approvalUserText === undefined || typeof message.approvalUserText === "string")
-            && (message.forwardedFrom === undefined || message.forwardedFrom === "project_chat")
+            && (message.forwardedFrom === undefined
+                || (typeof message.forwardedFrom === "string"
+                    && message.forwardedFrom.length > 0))
+            && (message.sourceAgentId === undefined
+                || (typeof message.sourceAgentId === "string"
+                    && message.sourceAgentId.length > 0))
             && (message.compactionBarrier === undefined
                 || typeof message.compactionBarrier === "boolean")
             && (message.arrivedDuringTurn === undefined
