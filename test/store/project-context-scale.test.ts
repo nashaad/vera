@@ -8,6 +8,70 @@ import { completedProjectHead, completedProjectPage } from "../../src/store/sess
 import { ProjectContextCursorStore } from "../../src/store/project-context-cursors.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 
+test("a stale cursor on an abandoned branch scans 20,000 records within budget", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-stale-"));
+    let created = 0;
+    let tick = 0;
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: () => `m${created++}`,
+        now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, 0, tick++)),
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+
+    const started = performance.now();
+    for (let turn = 0; turn < 5_000; turn += 1) {
+        await store.appendMessage(user(`question ${turn} ${"q".repeat(120)}`));
+        await store.appendMessage({
+            role: "assistant",
+            content: [{ type: "tool_call", id: `call-${turn}`, name: "read", input: {} }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(),
+            stopReason: "tool_use",
+        });
+        await store.appendMessage({
+            role: "tool_result",
+            toolCallId: `call-${turn}`,
+            toolName: "read",
+            content: [{ type: "text", text: "contents" }],
+            isError: false,
+        });
+        await store.appendMessage(answer(`answer ${turn} ${"a".repeat(120)}`));
+    }
+    const abandonedPrompt = await store.appendMessage(user("abandoned prompt"));
+    const abandonedAnswer = await store.appendMessage(answer("abandoned answer"));
+    await store.rewindBefore(abandonedPrompt.id);
+    await store.appendMessage(user("replacement prompt"));
+    await store.appendMessage(answer("replacement answer"));
+    const filled = performance.now() - started;
+
+    const pageStarted = performance.now();
+    const page = await completedProjectPage(store, abandonedAnswer.id, {
+        afterTimestamp: abandonedAnswer.timestamp,
+        pageEntries: 256,
+    });
+    const pageMs = performance.now() - pageStarted;
+    console.log(JSON.stringify({
+        turns: 5_000,
+        entries: 20_004,
+        staleFillMs: Math.round(filled),
+        stalePageMs: Math.round(pageMs * 100) / 100,
+    }));
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns[0]).toMatchObject({ person: "replacement prompt", reply: "replacement answer" });
+    }
+    expect(pageMs).toBeLessThan(50);
+}, 120_000);
+
 test("project context paging stays bounded on a 10,000-turn thread", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-scale-"));
     let created = 0;
