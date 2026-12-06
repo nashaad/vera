@@ -1,6 +1,6 @@
 import { UserFacingError } from "../../user-facing-error.ts";
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type { HostRequest } from "../protocol.ts";
 import type { StartHostServerOptions } from "../server.ts";
 import type { SessionHost } from "../session-host.ts";
@@ -14,6 +14,10 @@ import { RoutedSnapshots } from "./snapshots.ts";
 import { titlesFromSortedSummaries } from "../session-titles.ts";
 import { workspaceFromSessionWorkers } from "../session-workspaces.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
+import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
+import { ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
+import { ProjectContextFeeder } from "./project-context.ts";
+import { ProjectMembershipReader } from "./project-membership.ts";
 
 export interface RoutedHostOptions {
     readonly host: SessionHost;
@@ -82,6 +86,17 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
     const stopHostTracking = options.host.handlers.onRosterChanged(() => snapshots.refresh());
     const stopWorkerTracking = options.onWorkerChanged(() => snapshots.refresh());
     snapshots.refresh();
+    const projectHome = options.host.registry.options.home;
+    const projectContext = projectHome === undefined ? undefined : new ProjectContextFeeder({
+        list: () => snapshots.list(),
+        onChanged: (listener) => snapshots.onChanged(listener),
+        membership: new ProjectMembershipReader((name, payload) => options.host.handlers.handleExtensionRequest(
+            "vera.projects", name, payload, AbortSignal.timeout(5_000),
+        )),
+        transport: router,
+        cursors: new ProjectContextCursorStore(join(veraRuntimeDirectoryIn(projectHome), "project-context")),
+    });
+    projectContext?.start();
 
     const route = (from: SessionOwner) => (request: HostRequest): Promise<string | undefined> => {
         const target = sessionTarget(request);
@@ -210,7 +225,11 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         renameSession: (id: string, name: string | null) => reserveAgent(id, (reserved) => router.rename(id, name, reserved)),
         setSessionArchived: (id: string, archived: boolean) => reserveAgent(id, (reserved) => router.setArchived(id, archived, reserved)),
         moveSession: (id: string, request: Parameters<HostRouter["move"]>[1]) => reserveAgent(id, (reserved) => router.move(id, request, reserved)),
-        trashSession: (id: string) => reserveAgent(id, (reserved) => router.trash(id, reserved)),
+        trashSession: (id: string) => reserveAgent(id, async (reserved) => {
+            const outcome = await router.trash(id, reserved);
+            if (outcome === "trashed") await projectContext?.removeCursor(id);
+            return outcome;
+        }),
         closeAgent: (id: string, reason?: Parameters<HostRouter["close"]>[1]) => router.close(id, reason),
         blockSession: (request: Parameters<HostRouter["block"]>[0]) => router.block(request),
         unblockSession: (request: Parameters<HostRouter["unblock"]>[0]) => router.unblock(request),
@@ -279,6 +298,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         removeScratchIfUnowned: (id: string, detach: GuardedScratchDetach) => router.removeScratchIfUnowned(id, detach),
         attachments, common, branch, route, reserveAgent, snapshots, hostHandlers,
         close() {
+            projectContext?.close();
             options.host.setExtensionSessions(options.host.localExtensionSessions);
             options.host.registry.peerSessions = undefined;
             options.host.registry.subagentSessions = undefined;

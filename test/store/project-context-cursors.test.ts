@@ -46,6 +46,20 @@ test("a corrupt cursor file is treated as first sight", async () => {
     expect(await store.read("coordinator")).toEqual({ version: 1, projects: {} });
 });
 
+test("a project seed marker survives later cursor writes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const store = new ProjectContextCursorStore(join(root, "project-context"));
+    await store.seed("coordinator", "project-1", []);
+    expect((await store.read("coordinator")).seeded).toEqual(["project-1"]);
+    await store.update("coordinator", "project-1", "thread-1", {
+        messageId: "message-1",
+        timestamp: "2026-01-01T00:00:01.000Z",
+    });
+    const file = await store.read("coordinator");
+    expect(file.seeded).toEqual(["project-1"]);
+    expect(file.projects["project-1"]?.["thread-1"]?.messageId).toBe("message-1");
+});
+
 test("@core project context cursor files keep the newest 200 entries", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
     const directory = join(root, "project-context");

@@ -2,7 +2,7 @@ import type { CreateRegisteredAgentOptions, RegisteredAgentSummary, RenameSessio
 import type { MoveSessionInput, MoveSessionOutcome } from "../agent-registry/move.ts";
 import type { PeerSessionServices } from "../agent-registry/peer-services.ts";
 import type { SubagentSessionServices } from "../agent-registry/subagent-services.ts";
-import type { BranchSyncDelta, BranchSyncInfo, BranchSyncOutcome, BranchSyncPrepared } from "../agent-registry/context-sync.ts";
+import type { BranchSyncDelta, BranchSyncInfo, BranchSyncOutcome, BranchSyncPrepared, ProjectContextRequest } from "../agent-registry/context-sync.ts";
 import type { BlockSessionRequest, UnblockSessionRequest } from "../protocol.ts";
 import type { BlockSessionOutcome, CloseAgentOutcome, UnblockSessionOutcome } from "../server.ts";
 import type { StoredSessionTreeRow } from "../session-block.ts";
@@ -106,8 +106,8 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     sync(id: string): Promise<BranchSyncOutcome>;
     branchSyncInfo(id: string): Promise<BranchSyncInfo | undefined>;
     branchSourceReady(id: string): Promise<boolean | undefined>;
-    branchSyncDelta(id: string, cursor: string | null): Promise<BranchSyncPrepared>;
-    applyBranchSync(id: string, delta: BranchSyncDelta): Promise<BranchSyncOutcome>;
+    branchSyncDelta(id: string, cursor: string | null, request?: ProjectContextRequest): Promise<BranchSyncPrepared>;
+    applyBranchSync(id: string, delta: BranchSyncDelta, request?: ProjectContextRequest): Promise<BranchSyncOutcome>;
     facts(sessions: readonly RegisteredAgentSummary[], include: readonly SessionFactName[]): Promise<readonly RegisteredAgentSummary[]>;
     search(query: SessionSearchQuery): Promise<SessionSearchResults>;
     searchShard(query: SessionSearchQuery, includePaths?: readonly string[], excludePaths?: readonly string[]): Promise<SessionSearchShard>;

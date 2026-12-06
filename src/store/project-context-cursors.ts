@@ -11,6 +11,8 @@ export interface ProjectContextCursor {
 export interface ProjectContextCursorFile {
     readonly version: 1;
     readonly projects: Readonly<Record<string, Readonly<Record<string, ProjectContextCursor>>>>;
+    /** Projects whose threads were seeded at first sight; later threads start at their beginning. */
+    readonly seeded?: readonly string[];
 }
 
 export const PROJECT_CONTEXT_CURSOR_ENTRIES = 200;
@@ -66,7 +68,35 @@ export class ProjectContextCursorStore {
             ...projects[projectId],
             [threadId]: { ...cursor, updatedAt: Date.now() },
         };
-        await this.write(sessionId, { version: 1, projects });
+        await this.write(sessionId, {
+            version: 1,
+            projects,
+            ...(file.seeded === undefined ? {} : { seeded: file.seeded }),
+        });
+    }
+
+    async seed(
+        sessionId: string,
+        projectId: string,
+        seeds: readonly { readonly threadId: string; readonly messageId: string; readonly timestamp: string }[],
+    ): Promise<void> {
+        const file = await this.read(sessionId);
+        const projects = { ...file.projects };
+        const threads = { ...projects[projectId] };
+        const updatedAt = Date.now();
+        for (const seed of seeds) {
+            threads[seed.threadId] = {
+                messageId: seed.messageId,
+                timestamp: seed.timestamp,
+                updatedAt,
+            };
+        }
+        projects[projectId] = threads;
+        await this.write(sessionId, {
+            version: 1,
+            projects,
+            seeded: [...new Set([...(file.seeded ?? []), projectId])],
+        });
     }
 
     async remove(sessionId: string): Promise<void> {
@@ -101,7 +131,10 @@ function parseCursorFile(text: string): ProjectContextCursorFile {
         }
         if (Object.keys(parsed).length > 0) projects[projectId] = parsed;
     }
-    return { version: 1, projects };
+    const seeded = Array.isArray(value.seeded)
+        ? value.seeded.filter((projectId): projectId is string => typeof projectId === "string")
+        : [];
+    return { version: 1, projects, ...(seeded.length === 0 ? {} : { seeded }) };
 }
 
 function pruneCursorFile(file: ProjectContextCursorFile): string {
@@ -118,23 +151,31 @@ function pruneCursorFile(file: ProjectContextCursorFile): string {
     }
     entries.sort((left, right) => right.cursor.updatedAt - left.cursor.updatedAt);
     let kept = entries.slice(0, PROJECT_CONTEXT_CURSOR_ENTRIES);
-    while (kept.length > 0 && Buffer.byteLength(serialize(kept), "utf8") > PROJECT_CONTEXT_CURSOR_BYTES) {
+    let seeded = [...new Set(file.seeded ?? [])].slice(0, PROJECT_CONTEXT_CURSOR_ENTRIES);
+    while (kept.length > 0 && Buffer.byteLength(serialize(kept, seeded), "utf8") > PROJECT_CONTEXT_CURSOR_BYTES) {
         kept = kept.slice(0, -1);
     }
-    return serialize(kept);
+    while (seeded.length > 0 && Buffer.byteLength(serialize(kept, seeded), "utf8") > PROJECT_CONTEXT_CURSOR_BYTES) {
+        seeded = seeded.slice(0, -1);
+    }
+    return serialize(kept, seeded);
 }
 
 function serialize(entries: readonly {
     projectId: string;
     threadId: string;
     cursor: ProjectContextCursor;
-}[]): string {
+}[], seeded: readonly string[] = []): string {
     const projects: Record<string, Record<string, ProjectContextCursor>> = {};
     for (const entry of entries) {
         projects[entry.projectId] ??= {};
         projects[entry.projectId]![entry.threadId] = entry.cursor;
     }
-    return JSON.stringify({ version: 1, projects });
+    return JSON.stringify({
+        version: 1,
+        projects,
+        ...(seeded.length === 0 ? {} : { seeded }),
+    });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

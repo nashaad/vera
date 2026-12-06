@@ -44,6 +44,26 @@ export async function serveSessionEndpoint(
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid work rows request");
         return endpoint.workRows(ids.slice(0, 100));
     }
+    validateProjectContextRequest(method, args[2]);
     const invoke = endpoint[method as keyof SessionEndpoint] as (...values: unknown[]) => Promise<unknown>;
     return await invoke.apply(endpoint, method === "askSession" || method === "investigate" ? [...args, signal] : [...args]);
+}
+
+function validateProjectContextRequest(method: string, value: unknown): void {
+    if (method !== "branchSyncDelta" && method !== "applyBranchSync") return;
+    if (value === undefined) return;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("Invalid project context request");
+    }
+    const project = (value as { project?: unknown }).project;
+    if (project === undefined) return;
+    if (typeof project !== "object" || project === null || Array.isArray(project)) {
+        throw new Error("Invalid project context request");
+    }
+    const fields = project as Record<string, unknown>;
+    if (typeof fields.title !== "string"
+        || (fields.firstSight !== undefined && fields.firstSight !== true)
+        || (fields.afterTimestamp !== undefined && typeof fields.afterTimestamp !== "string")) {
+        throw new Error("Invalid project context request");
+    }
 }

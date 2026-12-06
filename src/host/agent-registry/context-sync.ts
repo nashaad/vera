@@ -1,8 +1,14 @@
 import { AttachmentStore } from "../../attachments/store.ts";
 import type { ModelMessage } from "../../model/types.ts";
 import type { SessionImageAttachmentMetadata } from "../../store/session-store.ts";
-import { completedBranchDelta } from "../../store/session-branch.ts";
+import { completedBranchDelta, completedProjectPage } from "../../store/session-branch.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
+import type { RegisteredAgentEntry } from "./support.ts";
+import {
+    projectContextSoftLine,
+    projectContextTitle,
+    projectContextTurnText,
+} from "./project-context-text.ts";
 
 export interface BranchSyncInfo {
     readonly sourceId?: string;
@@ -15,6 +21,18 @@ export interface BranchSyncAttachment {
     readonly data: string;
 }
 
+export interface ProjectContextRequest {
+    readonly project: {
+        readonly title: string;
+        readonly firstSight?: true;
+        readonly afterTimestamp?: string;
+    };
+}
+
+export interface BranchSyncProject {
+    readonly title: string;
+}
+
 export interface BranchSyncDelta {
     readonly status: "ready";
     readonly cursor: string | null;
@@ -22,6 +40,8 @@ export interface BranchSyncDelta {
     readonly turns: number;
     readonly messages: readonly ModelMessage[];
     readonly attachments: readonly BranchSyncAttachment[];
+    readonly project?: BranchSyncProject;
+    readonly nextTimestamp?: string;
 }
 
 export interface BranchSyncRefusal {
@@ -49,10 +69,37 @@ export function branchSourceReady(reg: AgentRegistry, id: string): boolean | und
     return source === undefined ? undefined : !source.agent.closed && !source.agent.failed && source.agent.status === "idle";
 }
 
-export async function branchSyncDelta(reg: AgentRegistry, id: string, cursor: string | null): Promise<BranchSyncPrepared> {
+export async function branchSyncDelta(
+    reg: AgentRegistry,
+    id: string,
+    cursor: string | null,
+    request?: ProjectContextRequest,
+): Promise<BranchSyncPrepared> {
     const source = reg.agents.get(id);
     if (source === undefined) return { status: "not_found" };
     if (source.agent.closed || source.agent.failed || source.agent.status !== "idle") return { status: "busy" };
+    if (request?.project !== undefined) {
+        const page = await completedProjectPage(source.store, cursor, {
+            ...(request.project.firstSight === true ? { firstSight: true as const } : {}),
+            ...(request.project.afterTimestamp === undefined ? {} : { afterTimestamp: request.project.afterTimestamp }),
+        });
+        if (page.status !== "ready") return page;
+        const title = projectContextTitle(request.project.title, id);
+        const messages: ModelMessage[] = page.turns.map((turn) => ({
+            role: "user",
+            content: [{ type: "text", text: projectContextTurnText(title, turn) }],
+        }));
+        return {
+            status: "ready",
+            cursor,
+            nextCursor: page.nextCursor,
+            ...(page.nextTimestamp === null ? {} : { nextTimestamp: page.nextTimestamp }),
+            turns: messages.length,
+            messages,
+            attachments: [],
+            project: { title },
+        };
+    }
     const delta = await completedBranchDelta(source.store, cursor);
     if (delta.status !== "ready") return delta;
     const additions = delta.entries;
@@ -72,11 +119,28 @@ export async function branchSyncDelta(reg: AgentRegistry, id: string, cursor: st
     return { status: "ready", cursor, nextCursor: additions.at(-1)!.id, turns, messages, attachments };
 }
 
-export async function applyBranchSync(reg: AgentRegistry, id: string, delta: BranchSyncDelta): Promise<BranchSyncOutcome> {
+export async function applyBranchSync(
+    reg: AgentRegistry,
+    id: string,
+    delta: BranchSyncDelta,
+    _request?: ProjectContextRequest,
+): Promise<BranchSyncOutcome> {
     const target = reg.agents.get(id);
     if (target === undefined) return { status: "not_found", turns: 0 };
-    if (target.agent.closed || target.agent.failed || target.agent.status !== "idle" || target.inbound === undefined
-        || (target.syncedSourceEntryId ?? target.store.header.origin?.entryId ?? null) !== delta.cursor) {
+    if (target.agent.closed || target.agent.failed || target.agent.status !== "idle" || target.inbound === undefined) {
+        return { status: "busy", turns: 0 };
+    }
+    if (delta.project !== undefined) {
+        if (delta.messages.length === 0) return { status: "unchanged", turns: 0 };
+        const appended = await appendHiddenContext(target, delta.messages, {
+            text: projectContextSoftLine(delta.turns, delta.project.title),
+            tone: "soft",
+        });
+        return appended
+            ? { status: "synced", turns: delta.turns }
+            : { status: "busy", turns: 0 };
+    }
+    if ((target.syncedSourceEntryId ?? target.store.header.origin?.entryId ?? null) !== delta.cursor) {
         return { status: "busy", turns: 0 };
     }
     const files = new AttachmentStore(target.store.path);
@@ -84,11 +148,21 @@ export async function applyBranchSync(reg: AgentRegistry, id: string, delta: Bra
         const stored = await files.saveImage(Buffer.from(attachment.data, "base64"), attachment.metadata, attachment.metadata.name);
         await target.store.appendAttachment(stored);
     }
-    const appended = await target.inbound.appendContext(delta.messages, {
+    const appended = await appendHiddenContext(target, delta.messages, {
         text: `Caught up with ${delta.turns} new ${delta.turns === 1 ? "turn" : "turns"} from the primary conversation.`,
         tone: "soft",
     });
     if (!appended) return { status: "busy", turns: 0 };
     target.syncedSourceEntryId = delta.nextCursor;
     return { status: "synced", turns: delta.turns };
+}
+
+export async function appendHiddenContext(
+    target: RegisteredAgentEntry,
+    messages: readonly ModelMessage[],
+    harnessMessage: { readonly text: string; readonly tone: "primary" | "soft" | "error" },
+): Promise<boolean> {
+    return target.inbound === undefined
+        ? false
+        : target.inbound.appendContext(messages, harnessMessage);
 }
