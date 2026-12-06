@@ -13,6 +13,11 @@ import {
     ProviderFailureError,
     type ProviderFailure,
 } from "../model/provider-failure.ts";
+import {
+    jitterRetryDelay,
+    modelRetryPolicy,
+    waitForModelRetry,
+} from "./recovery.ts";
 import type {
     ReviewLog,
     ReviewLogOutcome,
@@ -68,6 +73,7 @@ export interface ToolReviewerSettings {
     readonly models: readonly ToolReviewerModelSettings[];
     readonly policy?: string;
     readonly timeoutMs?: number;
+    readonly retryDelayMs?: number;
     readonly twoTier?: boolean;
     readonly escalationModel?: ToolReviewerModelSettings;
     readonly log?: ReviewLog;
@@ -79,6 +85,8 @@ export interface CreateToolReviewerOptions {
     readonly provider?: string;
     readonly reasoningEffort?: ModelReasoningEffort;
     readonly timeoutMs?: number;
+    // Fixed retry wait for tests; production takes it from the retry policy.
+    readonly retryDelayMs?: number;
     readonly policy?: string;
     readonly log?: ReviewLog;
     readonly tier?: ReviewLogTier;
@@ -105,6 +113,9 @@ export function createRoutedToolReviewer(
                 ...(settings.timeoutMs === undefined
                     ? {}
                     : { timeoutMs: settings.timeoutMs }),
+                ...(settings.retryDelayMs === undefined
+                    ? {}
+                    : { retryDelayMs: settings.retryDelayMs }),
                 ...(settings.policy === undefined
                     ? {}
                     : { policy: settings.policy }),
@@ -123,6 +134,9 @@ export function createRoutedToolReviewer(
                 ...(settings.timeoutMs === undefined
                     ? {}
                     : { timeoutMs: settings.timeoutMs }),
+                ...(settings.retryDelayMs === undefined
+                    ? {}
+                    : { retryDelayMs: settings.retryDelayMs }),
                 ...(settings.policy === undefined
                     ? {}
                     : { policy: settings.policy }),
@@ -180,6 +194,9 @@ export function createEscalatingToolReviewer(
         ...(options.timeoutMs === undefined
             ? {}
             : { timeoutMs: options.timeoutMs }),
+        ...(options.retryDelayMs === undefined
+            ? {}
+            : { retryDelayMs: options.retryDelayMs }),
         ...(options.policy === undefined
             ? {}
             : { policy: options.policy }),
@@ -199,6 +216,9 @@ export function createEscalatingToolReviewer(
         ...(options.timeoutMs === undefined
             ? {}
             : { timeoutMs: options.timeoutMs }),
+        ...(options.retryDelayMs === undefined
+            ? {}
+            : { retryDelayMs: options.retryDelayMs }),
         ...(options.policy === undefined
             ? {}
             : { policy: options.policy }),
@@ -318,54 +338,133 @@ export function createToolReviewer(
                 role: "user",
                 content: [{ type: "text", text: prompt }],
             };
+            // One deadline for the whole review: the retry waits and runs
+            // inside it, so it never lengthens what a person waits.
             const timeout = AbortSignal.timeout(timeoutMs);
             const combined = AbortSignal.any([signal, timeout]);
+            const deadlineAt = Date.now() + timeoutMs;
+            // A retry only starts when the delay and the call it starts both
+            // fit before the deadline; otherwise the failure stands at once.
+            const hasRetryBudget = (delayMs: number): boolean =>
+                deadlineAt - Date.now() >= delayMs + MINIMUM_RETRY_CALL_MS;
+            const retryDelayFor = (failure: ProviderFailure): number =>
+                options.retryDelayMs ?? policyRetryDelayMs(failure);
+            // Undefined means the delay elapsed and the retry may run;
+            // otherwise it is the terminal decision the wait ended as.
+            const pauseForRetry = async (
+                failure: ProviderFailure,
+                detail: string,
+                delayMs: number,
+            ): Promise<ToolReviewDecision | undefined> => {
+                try {
+                    await waitForModelRetry(delayMs, combined);
+                } catch {
+                    // Which signal ended the wait is read from below.
+                }
+                if (signal.aborted) {
+                    trace.outcome = "cancelled";
+                    return reviewCancelled();
+                }
+                if (timeout.aborted) {
+                    // The wait ran into the deadline; the original failure is
+                    // what the person can act on.
+                    return classifierFailed(detail, classifier, failure);
+                }
+                return undefined;
+            };
+            let retried = false;
             let message: AssistantMessage;
-            try {
-                const stream = options.adapter.stream({
-                    ...(options.provider === undefined
-                        ? {}
-                        : { provider: options.provider }),
-                    model: options.model,
-                    ...(options.reasoningEffort === undefined
-                        ? {}
-                        : { reasoningEffort: options.reasoningEffort }),
-                    systemPrompt,
-                    messages: [...baseHistory, question],
-                    signal: combined,
-                });
-                const reply = await withDeadline(readClassifierReply(stream), combined);
-                message = reply.message;
-                trace.stopReason = message.stopReason;
-                if (signal.aborted) {
-                    trace.outcome = "cancelled";
-                    return reviewCancelled();
+            for (;;) {
+                try {
+                    const stream = options.adapter.stream({
+                        ...(options.provider === undefined
+                            ? {}
+                            : { provider: options.provider }),
+                        model: options.model,
+                        ...(options.reasoningEffort === undefined
+                            ? {}
+                            : { reasoningEffort: options.reasoningEffort }),
+                        systemPrompt,
+                        messages: [...baseHistory, question],
+                        signal: combined,
+                    });
+                    const reply = await withDeadline(readClassifierReply(stream), combined);
+                    message = reply.message;
+                    trace.stopReason = message.stopReason;
+                    if (signal.aborted) {
+                        trace.outcome = "cancelled";
+                        return reviewCancelled();
+                    }
+                    if (timeout.aborted) {
+                        recordFailedAttempt(trace, "timed out");
+                        return classifierTimedOut(timeoutMs, classifier);
+                    }
+                    if (message.stopReason !== "stop") {
+                        const detail = message.errorMessage
+                            ?? `stopped with ${message.stopReason}`;
+                        const failure = reply.failure;
+                        if (retried) {
+                            recordFailedAttempt(trace, detail);
+                            return classifierFailed(detail, classifier, failure);
+                        }
+                        if (failure !== undefined
+                            && shouldRetryClassifierCall(failure)) {
+                            const delayMs = retryDelayFor(failure);
+                            if (!hasRetryBudget(delayMs)) {
+                                return classifierFailed(detail, classifier, failure);
+                            }
+                            recordFailedAttempt(trace, detail);
+                            retried = true;
+                            const paused = await pauseForRetry(
+                                failure,
+                                detail,
+                                delayMs,
+                            );
+                            if (paused !== undefined) {
+                                return paused;
+                            }
+                            markRetried(trace);
+                            continue;
+                        }
+                        return classifierFailed(detail, classifier, failure);
+                    }
+                    break;
+                } catch (error) {
+                    if (signal.aborted) {
+                        trace.outcome = "cancelled";
+                        return reviewCancelled();
+                    }
+                    const summary = errorSummary(error);
+                    const failure = error instanceof ProviderFailureError
+                        ? error.failure
+                        : undefined;
+                    recordFailedAttempt(trace, summary);
+                    if (timeout.aborted) {
+                        return classifierTimedOut(timeoutMs, classifier);
+                    }
+                    if (retried) {
+                        return classifierFailed(summary, classifier, failure);
+                    }
+                    if (failure !== undefined
+                        && shouldRetryClassifierCall(failure)) {
+                        const delayMs = retryDelayFor(failure);
+                        if (!hasRetryBudget(delayMs)) {
+                            return classifierFailed(summary, classifier, failure);
+                        }
+                        retried = true;
+                        const paused = await pauseForRetry(
+                            failure,
+                            summary,
+                            delayMs,
+                        );
+                        if (paused !== undefined) {
+                            return paused;
+                        }
+                        markRetried(trace);
+                        continue;
+                    }
+                    return classifierFailed(summary, classifier, failure);
                 }
-                if (timeout.aborted) {
-                    trace.error = "timed out";
-                    return classifierTimedOut(timeoutMs, classifier);
-                }
-                if (message.stopReason !== "stop") {
-                    return classifierFailed(
-                        message.errorMessage ?? `stopped with ${message.stopReason}`,
-                        classifier,
-                        reply.failure,
-                    );
-                }
-            } catch (error) {
-                if (signal.aborted) {
-                    trace.outcome = "cancelled";
-                    return reviewCancelled();
-                }
-                trace.error = errorSummary(error);
-                if (timeout.aborted) {
-                    return classifierTimedOut(timeoutMs, classifier);
-                }
-                return classifierFailed(
-                    errorSummary(error),
-                    classifier,
-                    error instanceof ProviderFailureError ? error.failure : undefined,
-                );
             }
 
             const text = message.content
@@ -689,6 +788,39 @@ function classifierFailed(
         detail: failure?.providerMessage ?? detail,
         ...(failure?.resetsAt === undefined ? {} : { resetsAt: failure.resetsAt }),
     });
+}
+
+// A second attempt clears a dropped connection or a provider server error;
+// rate limits, auth, and timeouts need the route or the user to change.
+function shouldRetryClassifierCall(failure: ProviderFailure | undefined): boolean {
+    return failure !== undefined
+        && failure.resolution === "retry"
+        && (failure.kind === "connection" || failure.kind === "server");
+}
+
+// A retry needs its delay plus room for the call it starts.
+const MINIMUM_RETRY_CALL_MS = 5_000;
+
+function policyRetryDelayMs(failure: ProviderFailure): number {
+    return jitterRetryDelay(
+        modelRetryPolicy(failure).delaysMs[0] ?? 0,
+        Math.random,
+    );
+}
+
+// The review log has no retry field, so each failed attempt lands in the
+// error line and the one that was retried says so.
+function recordFailedAttempt(trace: ReviewTrace, summary: string): void {
+    trace.error = trace.error === undefined
+        ? summary
+        : `${trace.error}; ${summary}`;
+}
+
+// Mark only a retry whose second call actually started.
+function markRetried(trace: ReviewTrace): void {
+    if (trace.error !== undefined) {
+        trace.error = `${trace.error} (retried once)`;
+    }
 }
 
 interface ClassifierReply {
