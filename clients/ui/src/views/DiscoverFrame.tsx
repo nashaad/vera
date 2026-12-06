@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DISCOVER_CHANNEL, parseDiscoverMessage } from "../../../../extensions/discover/messages.ts";
-import { CheckIcon } from "../components/Icons.tsx";
 import { freshRequestId } from "../composer/requests.ts";
 import { showTarget } from "../commands/show-target.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { discoverModels, discoverPostCounts, discoverProviderChoice, discoverProviderOrder, sharedDiscoverModels } from "../models/discover.ts";
+import { discoverModels, discoverProviderChoice, discoverProviderOrder, sharedDiscoverModels } from "../models/discover.ts";
 import { switchSessionModelCommand } from "../models/commands.ts";
 import { parseModelSettings, type ModelChoice, type ModelEntry, type ModelSettings } from "../models/settings.ts";
 import type { AnnexPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
@@ -72,7 +71,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         : discoverProviderChoice(matches, currentProvider, providers.map((provider) => provider.id));
     const match = matches.find((entry) => entry.provider === chosen);
     const unconnected = settings?.catalog.find((entry) => entry.model === selected);
-    const counts = discoverPostCounts(postModels, available);
     const providerName = (id: string): string => providers.find((provider) => provider.id === id)?.name ?? id;
     const bridge = window.veraDesktop;
 
@@ -126,6 +124,8 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             const message = parseDiscoverMessage(event.data);
             if (message === undefined) return;
             if (message.type === "request-model-list") { setConsent(true); return; }
+            if (message.type === "only-mine") { setOnlyMine(message.value && shared); return; }
+            if (message.type === "stop-sharing") { stopSharing(); return; }
             if (message.type === "post-models") {
                 setPostModels((current) => current !== undefined && current.length === message.models.length
                     && current.every((model, index) => model === message.models[index]) ? current : message.models);
@@ -144,7 +144,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [suspended, available, settings, bridge, providers]);
+    }, [suspended, available, settings, bridge, providers, shared]);
 
     useEffect(() => {
         if (pending === undefined || session?.agentId !== pending.agentId) return;
@@ -218,19 +218,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const undoSlot = undo === undefined ? undefined : slot(undo.agentId);
     const frameSource = `${annex.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
     return <div className="discover-frame">
-        {shared ? (
-            <div className="discover-share" data-shared="true">
-                <CheckIcon className="discover-share-check" />
-                <p>Model list shared{postModels === undefined ? "" : ` · ${counts.mine} of ${counts.total} in this post are yours`}</p>
-                <label className="discover-only-mine"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.currentTarget.checked)} /> Only mine</label>
-                <button type="button" className="discover-text-button" disabled={busy} onClick={stopSharing}>Stop sharing</button>
-            </div>
-        ) : (
-            <div className="discover-share" data-shared="false">
-                <p>Showing every model in the post. Share your model list to see which ones you can use.</p>
-                <button type="button" className="button" disabled={!loaded} onClick={() => setConsent(true)}>Personalize…</button>
-            </div>
-        )}
         <iframe key={`${annex.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
         <div className="discover-actions">
             <div className="discover-kicker">Vera · checked on this device, {shared ? "list shared" : "not shared"}</div>
@@ -262,7 +249,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             </div>
         </div>, confirmSlot)}
         {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status"><span>This chat now uses {undo.name}</span><button type="button" className="discover-text-button" disabled={old === undefined || busy || pending !== undefined || session?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
-        {consent ? <div className="discover-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) setConsent(false); }}>
+        {consent ? createPortal(<div className="discover-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) setConsent(false); }}>
             <div className="discover-card" role="dialog" aria-modal="true" aria-labelledby="discover-consent-title">
                 <p className="discover-overline">Discover is asking for your model list</p>
                 <h2 id="discover-consent-title">Share your model list with Discover?</h2>
@@ -282,6 +269,6 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
                     <button type="button" className="button button-primary" disabled={busy || !availabilityReady || postModels === undefined} onClick={() => { setBusy(true); void setDiscoverSharing(true).then((saved) => { if (saved) { setConsent(false); setListPage(0); } else setError("Could not save sharing consent."); }).finally(() => setBusy(false)); }}>Share model list</button>
                 </div>
             </div>
-        </div> : null}
+        </div>, document.body) : null}
     </div>;
 }

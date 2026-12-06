@@ -104,6 +104,14 @@
     white-space: normal;
 }
 
+.model-menu .model-item:not([aria-disabled="true"]):hover {
+    background: var(--vera-surface-hover);
+}
+
+.model-menu .model-item[data-focused="true"]:not([aria-disabled="true"]) {
+    background: var(--vera-surface-selected);
+}
+
 .model-row .model-item {
     width: auto;
     padding-block: calc(var(--vera-space) * 1.25);
@@ -114,9 +122,9 @@
     gap: calc(var(--vera-space) * 0.5);
 }
 
+/* The menu is the only scroller; the catalog list grows inside it. */
 .model-catalog-page {
-    max-height: calc(var(--vera-space) * 70);
-    overflow-y: auto;
+    position: relative;
 }
 
 /* Heights match PROVIDER_SPAN and CATALOG_ROW_SPAN in ModelMenu.tsx. */
@@ -136,9 +144,12 @@
 }
 
 .model-provider {
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.5);
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.75);
+    overflow: hidden;
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .model-item-text {
@@ -176,6 +187,7 @@
 .model-menu .model-menu-footers {
     position: sticky;
     bottom: calc(var(--vera-space) * -1.5);
+    margin-top: calc(var(--vera-space) * 0.5);
     z-index: 1;
     background: var(--vera-surface-menu);
     border-top: thin solid var(--vera-border);

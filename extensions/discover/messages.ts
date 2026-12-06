@@ -19,6 +19,15 @@ export interface DiscoverRequestModelList {
     readonly type: "request-model-list";
 }
 
+export interface DiscoverOnlyMine {
+    readonly type: "only-mine";
+    readonly value: boolean;
+}
+
+export interface DiscoverStopSharing {
+    readonly type: "stop-sharing";
+}
+
 export interface DiscoverPostModels {
     readonly type: "post-models";
     readonly models: readonly string[];
@@ -29,7 +38,7 @@ export interface DiscoverOpenPost {
     readonly url: string;
 }
 
-export type DiscoverMessage = DiscoverSelect | DiscoverAddToChat | DiscoverRequestModelList | DiscoverPostModels | DiscoverOpenPost;
+export type DiscoverMessage = DiscoverSelect | DiscoverAddToChat | DiscoverRequestModelList | DiscoverOnlyMine | DiscoverStopSharing | DiscoverPostModels | DiscoverOpenPost;
 
 function modelList(value: unknown): readonly string[] | undefined {
     if (!Array.isArray(value) || value.length > MAX_POST_MODELS) return undefined;
@@ -55,6 +64,8 @@ export function parseDiscoverMessage(value: unknown): DiscoverMessage | undefine
     const row = value as Record<string, unknown>;
     if (row.channel !== DISCOVER_CHANNEL) return undefined;
     if (row.type === "request-model-list" && Object.keys(row).length === 2) return { type: row.type };
+    if (row.type === "stop-sharing" && Object.keys(row).length === 2) return { type: row.type };
+    if (row.type === "only-mine" && Object.keys(row).length === 3 && typeof row.value === "boolean") return { type: row.type, value: row.value };
     if ((row.type === "select" || row.type === "add-to-chat") && Object.keys(row).length === 3
         && typeof row.model === "string" && row.model.length > 0 && row.model.length <= MAX_MODEL_ID) {
         return { type: row.type, model: row.model };

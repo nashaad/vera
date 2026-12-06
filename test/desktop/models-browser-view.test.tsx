@@ -39,8 +39,9 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         expect(picks).toHaveLength(2);
         expect(rows()[2]!.querySelector(".models-row-use")).toBeNull();
         await act(async () => { rows()[2]!.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
-        expect(container.querySelector(".models-detail-name .models-unavailable")?.textContent).toBe("not offered now");
-        expect(container.textContent).toContain("Listed by one but not offered right now.");
+        expect(container.querySelector(".models-detail-name")?.textContent).toBe("gone");
+        expect(container.querySelector(".models-detail-provider")?.textContent).toContain("not offered now");
+        expect(container.textContent).not.toContain("Listed by one but not offered right now.");
         const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
         await act(async () => { checkbox.click(); });
         expect(rows()).toHaveLength(2);

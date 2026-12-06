@@ -17,46 +17,6 @@
     display: none;
 }
 
-.discover-share {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--vera-space) * 1.5);
-    flex-wrap: wrap;
-    margin: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) 0;
-    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
-    font-size: var(--vera-font-size-label);
-    border-radius: var(--vera-radius);
-}
-
-.discover-share[data-shared="false"] {
-    border: thin dashed var(--vera-border);
-    background: var(--vera-surface-raised);
-}
-
-.discover-share[data-shared="true"] {
-    border: thin solid color-mix(in srgb, var(--vera-success) 35%, var(--vera-border));
-    background: color-mix(in srgb, var(--vera-success) 10%, var(--vera-surface-raised));
-}
-
-.discover-share p {
-    flex: 1;
-    margin: 0;
-}
-
-.discover-share-check {
-    width: calc(var(--vera-space) * 3.5);
-    height: calc(var(--vera-space) * 3.5);
-    color: var(--vera-success);
-}
-
-.discover-only-mine {
-    display: flex;
-    align-items: center;
-    gap: var(--vera-space);
-    color: var(--vera-text-muted);
-    white-space: nowrap;
-}
-
 .discover-actions {
     display: flex;
     flex-direction: column;
@@ -139,9 +99,9 @@
 }
 
 .discover-scrim {
-    position: absolute;
+    position: fixed;
     inset: 0;
-    z-index: 20;
+    z-index: 1000;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -150,8 +110,8 @@
 }
 
 .discover-card {
-    width: min(calc(var(--vera-space) * 136), 100%);
-    max-height: 90%;
+    width: min(calc(var(--vera-space) * 120), 100%);
+    max-height: calc(100% - var(--vera-space) * 6);
     overflow: auto;
     padding: calc(var(--vera-space) * 4);
     background: var(--vera-surface-raised);
@@ -186,7 +146,7 @@
 
 .discover-consent-box {
     padding: calc(var(--vera-space) * 1.5);
-    border: thin solid var(--vera-border);
+    border: thin solid var(--vera-border-input);
     border-radius: var(--vera-radius);
 }
 
@@ -206,6 +166,10 @@
 
 .discover-consent-box[data-kind="shared"] {
     border-color: color-mix(in srgb, var(--vera-success) 40%, var(--vera-border));
+}
+
+.discover-consent-box[data-kind="private"] {
+    border-color: var(--vera-border-input);
 }
 
 .discover-exact {
@@ -248,9 +212,21 @@
     border-radius: var(--vera-radius-lg);
 }
 
+.discover-confirm-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--vera-space) calc(var(--vera-space) * 1.5);
+    margin-bottom: calc(var(--vera-space) * 0.5);
+}
+
 .discover-confirm-head p {
-    margin: calc(var(--vera-space) * 0.5) 0;
+    margin: 0;
     font-size: var(--vera-font-size);
+}
+
+.discover-confirm-head .discover-kicker {
+    white-space: nowrap;
 }
 
 .discover-confirm-detail {

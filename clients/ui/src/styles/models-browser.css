@@ -129,9 +129,13 @@
 }
 
 .models-tab-note {
+    flex: 1 1 auto;
+    min-width: 0;
     margin-left: auto;
-    flex: 0 1 calc(var(--vera-space) * 65);
+    overflow: hidden;
     text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
 }
@@ -218,6 +222,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container-type: inline-size;
 }
 
 .models-list {
@@ -241,6 +246,7 @@
 }
 
 .models-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: calc(var(--vera-space) * 2.5);
@@ -283,7 +289,7 @@
 
 .models-col-name {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: calc(var(--vera-space) * 34);
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
@@ -376,7 +382,7 @@
 
 .models-detail {
     display: flex;
-    flex: 0 0 35%;
+    flex: 0 0 calc(var(--vera-space) * 90);
     min-width: 0;
     flex-direction: column;
     min-height: 0;
@@ -405,6 +411,10 @@
     margin-bottom: calc(var(--vera-space) * 2);
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
+}
+
+.models-detail-status {
+    color: var(--vera-text-muted);
 }
 
 .models-description {
@@ -848,23 +858,30 @@
     color: var(--vera-text-dim);
 }
 
-.models-current-chat, .models-unavailable {
+.models-current-chat {
     padding: var(--vera-space) calc(var(--vera-space) * 2);
     border: thin solid var(--vera-border);
     border-radius: var(--vera-radius-xl);
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size-label);
     white-space: nowrap;
-}
-
-.models-current-chat {
     max-width: calc(var(--vera-space) * 70);
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.models-unavailable {
-    margin-left: calc(var(--vera-space) * 2);
+.models-text-link {
+    padding: 0;
+    font: inherit;
+    color: var(--vera-link);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.models-text-link:disabled {
+    color: var(--vera-text-disabled);
+    cursor: default;
 }
 
 .models-discover-note {
@@ -872,17 +889,39 @@
     padding-top: calc(var(--vera-space) * 3);
 }
 
-.models-settings-content {
+.settings-col[data-models="true"] {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    min-height: calc(var(--vera-space) * 130);
+    height: 100%;
+    box-sizing: border-box;
 }
 
+.models-settings-browser {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    container-type: inline-size;
+}
+
+.models-settings-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* The action overlays the row's end, so its width never squeezes the name column. */
 .models-row-use {
-    flex: 0 0 auto;
+    position: absolute;
+    top: 50%;
+    right: calc(var(--vera-space) * 9);
+    z-index: 1;
     visibility: hidden;
     white-space: nowrap;
+    background: var(--vera-surface-raised);
+    transform: translateY(-50%);
 }
 
 .models-row:hover .models-row-use,
@@ -892,6 +931,36 @@
 }
 
 .models-settings-browser .models-split {
-    height: calc(var(--vera-space) * 100);
-    min-height: calc(var(--vera-space) * 80);
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* The info panel stacks under the list once the section is too narrow for both. */
+@container (max-width: 39lh) {
+    .models-split {
+        flex-direction: column;
+    }
+
+    .models-detail {
+        flex: 0 0 auto;
+        border-top: thin solid var(--vera-border);
+        border-left: 0;
+    }
+
+    .models-detail-info {
+        overflow: visible;
+    }
+}
+
+/* Columns leave before the name column starts to shrink. */
+@container (max-width: 20lh) {
+    .models-col-context {
+        display: none;
+    }
+}
+
+@container (max-width: 18lh) {
+    .models-col-image {
+        display: none;
+    }
 }

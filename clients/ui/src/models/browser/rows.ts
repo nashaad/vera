@@ -9,7 +9,7 @@ export const BROWSER_TABS: readonly BrowserTab[] = ["Favorites", "All models", "
 export const TAB_NOTES: Record<BrowserTab, string> = {
     Favorites: "The models the composer offers first",
     "All models": "Every model your connected providers list",
-    Defaults: "Models for background work. Your conversation model stays as it is.",
+    Defaults: "Models for background work. Your chat model stays as it is.",
     Help: "What the marks in these tabs mean",
 };
 

@@ -21,6 +21,7 @@
     let models;
     let shared = false;
     let onlyMine = false;
+    let connected = false;
     let selected;
     let postIndex = 0;
     let axis = "cost";
@@ -51,6 +52,7 @@
         const message = { channel, type };
         if (type === "post-models") message.models = value;
         if (type === "open-post") message.url = value;
+        if (type === "only-mine") message.value = value === true;
         parent.postMessage(message, "*");
     }
 
@@ -105,6 +107,35 @@
         send("post-models", postModelIds(post));
     }
 
+    function drawShare(post) {
+        if (!connected) return undefined;
+        const banner = node("div", "share");
+        banner.dataset.shared = String(shared);
+        if (shared) {
+            const ids = postModelIds(post);
+            const mine = ids.filter((id) => hasModel(id)).length;
+            banner.append(node("span", "share-check", "✓"));
+            banner.append(node("p", "share-copy", `Model list shared${ids.length === 0 ? "" : ` · ${mine} of ${ids.length} in this post are yours`}`));
+            const label = node("label", "share-only-mine");
+            const input = node("input");
+            input.type = "checkbox";
+            input.checked = onlyMine;
+            input.addEventListener("change", () => send("only-mine", input.checked));
+            label.append(input, " Only mine");
+            const stop = node("button", "share-text", "Stop sharing");
+            stop.type = "button";
+            stop.addEventListener("click", () => send("stop-sharing"));
+            banner.append(label, stop);
+        } else {
+            banner.append(node("p", "share-copy", "Showing every model in the post. Share your model list to see which ones you can use."));
+            const personalize = node("button", "share-action", "Personalize…");
+            personalize.type = "button";
+            personalize.addEventListener("click", () => send("request-model-list"));
+            banner.append(personalize);
+        }
+        return banner;
+    }
+
     function choose(id, announce) {
         selected = id;
         if (announce) sendSelect(id);
@@ -136,6 +167,8 @@
             root.append(page);
             return;
         }
+        const share = drawShare(post);
+        if (share !== undefined) page.append(share);
         page.append(
             node("div", "byline", `Vera Picks · posted ${formatDate(post.date)} by the Vera team`),
             node("h2", "post-title", post.title),
@@ -283,7 +316,7 @@
         const onFrontier = new Set(frontier.map((point) => point.id));
         for (const point of points) {
             const x = xAt(point);
-            const y = yAt(point);
+            const y = yAt(point.score);
             const off = onFrontier.has(point.id) ? "" : " off-frontier";
             const hollow = shared && !hasModel(point.id) ? " hollow" : "";
             const current = selected === point.id ? " selected" : "";
@@ -322,7 +355,7 @@
             const point = pointFor(post, id);
             if (point === undefined || !points.includes(point)) continue;
             const x = xAt(point);
-            const y = yAt(point);
+            const y = yAt(point.score);
             const label = svgNode("text", "point-label");
             const rightSide = x > left + plotWidth * 0.62;
             label.setAttribute("x", String(rightSide ? x - 8 : x + 8));
@@ -344,12 +377,14 @@
                 if (value >= low * 0.75 && value <= high * 1.33) ticks.push(Number(value.toPrecision(3)));
             }
         }
-        return ticks.length >= 2 ? ticks : [low, high];
+        if (ticks.length >= 2) return ticks;
+        return low === high ? [low] : [low, high];
     }
 
     function timeTicks(low, high) {
         const ticks = [1, 2, 5, 10, 15, 30, 60, 120, 300].filter((value) => value >= low * 0.8 && value <= high * 1.3);
-        return ticks.length >= 2 ? ticks : [low, Math.max(low * 1.5, high)];
+        if (ticks.length >= 2) return ticks;
+        return low === high ? [low] : [low, Math.max(low * 1.5, high)];
     }
 
     function drawDetail(post, point) {
@@ -399,6 +434,7 @@
         if (event.source !== parent) return;
         const data = event.data;
         if (data === null || typeof data !== "object" || data.channel !== channel || data.type !== "model-list") return;
+        connected = true;
         shared = data.shared === true;
         onlyMine = shared && data.onlyMine === true;
         models = shared && Array.isArray(data.models)

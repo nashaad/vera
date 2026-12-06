@@ -126,7 +126,7 @@ function buildAvailableModelsWithLevels(
             label: entry?.displayName ?? model.label,
             ...(entry?.learned?.probe === undefined ? {} : { verified: isVerifiedPoolEntry(entry) }),
             ...(entry?.learned?.probe?.error === undefined ? {} : { verificationError: entry.learned.probe.error }),
-            description: model.description,
+            description: (model.description ?? "") === "" ? catalogModel?.description ?? "" : model.description ?? "",
             ...(model.contextWindow === undefined
                 ? {}
                 : { contextWindow: model.contextWindow }),

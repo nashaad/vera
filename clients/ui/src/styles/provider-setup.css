@@ -66,11 +66,13 @@
 
 .provider-wizard-form {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
 }
 
 .provider-wizard-body {
+    flex: 1 1 auto;
     min-height: calc(var(--vera-space) * 22.5);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 5) calc(var(--vera-space) * 4);
     overflow: auto;
@@ -210,10 +212,16 @@
     pointer-events: none;
 }
 
+/* Two role lines keep every name at the same height when a role wraps. */
 .provider-wizard-starter-role {
+    display: block;
+    min-height: calc(var(--vera-space) * 7.5);
+    max-height: calc(var(--vera-space) * 7.5);
+    overflow: hidden;
     font-size: var(--vera-font-size-label);
     font-weight: 600;
     letter-spacing: calc(var(--vera-font-size) * 0.07 / 13);
+    line-height: 1.25;
     text-transform: uppercase;
     color: var(--vera-text-muted);
 }
@@ -223,7 +231,6 @@
 }
 
 .provider-wizard-starter-blurb {
-    margin-top: auto;
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-muted);
 }
@@ -252,7 +259,7 @@
 
 .provider-wizard-discover-option {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3);
     background: var(--vera-surface-raised);
@@ -262,7 +269,6 @@
 }
 
 .provider-wizard-discover-option input {
-    margin-top: calc(var(--vera-space) * 0.5);
     accent-color: var(--vera-accent);
 }
 
@@ -310,10 +316,9 @@
     outline: none;
 }
 
+/* The wizard body is the only scroller; the list grows inside it. */
 .provider-wizard-model-list {
     display: grid;
-    max-height: calc(var(--vera-space) * 40);
-    overflow: auto;
 }
 
 .provider-wizard-model-row {

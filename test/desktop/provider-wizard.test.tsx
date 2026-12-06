@@ -43,12 +43,12 @@ describe("provider wizard components", () => {
         expect(html).not.toContain("$0.1");
     });
 
-    test("a starter with no curated role has no role line and no provider id", () => {
+    test("a starter with no curated role keeps an empty slot and no provider id", () => {
         const choices = [{ ...models[1]!, recommended: true, role: undefined, description: "Plain description" }];
         const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", providerName: "DeepSeek", model: "deepseek-flash", query: "", onModelChange: () => undefined, onQueryChange: () => undefined }));
         expect(html).toContain("Connected to DeepSeek");
         expect(html).toContain("Plain description");
-        expect(html).not.toContain("provider-wizard-starter-role");
+        expect(html).toContain('class="provider-wizard-starter-role"></span>');
         expect(html).not.toContain(">deepseek<");
     });
 

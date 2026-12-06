@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import { catalogRefreshNotice } from "../../../shared/catalog-freshness.ts";
 import type { ProviderStatus } from "../protocol/bridge.ts";
@@ -77,16 +77,46 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         { kind: "provider" as const, provider: group.provider },
         ...group.rows.map((row) => ({ kind: "row" as const, row })),
     ]);
-    const windowed = useWindowedSpans(catalogItems.map((item) => (item.kind === "provider" ? PROVIDER_SPAN : CATALOG_ROW_SPAN)), 56);
+    // The menu is the only scroller. The catalog list measures where it starts inside it so the
+    // windowed rows follow the menu's scroll position.
+    const menuRef = useRef<HTMLDivElement>(null);
+    const catalogRef = useRef<HTMLDivElement>(null);
+    const [view, setView] = useState({ top: 0, height: 0, offset: 0 });
+    const measure = useCallback(() => {
+        const menu = menuRef.current;
+        const catalog = catalogRef.current;
+        if (menu === null || catalog === null) return;
+        const next = { top: menu.scrollTop, height: menu.clientHeight, offset: catalog.offsetTop };
+        setView((current) => (current.top === next.top && current.height === next.height && current.offset === next.offset ? current : next));
+    }, []);
+    useLayoutEffect(() => {
+        measure();
+    }, [measure, query, rows.catalogTotal, rows.searching, settings.shortlist.length]);
+    useEffect(() => {
+        const menu = menuRef.current;
+        if (menu === null || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(menu);
+        return () => observer.disconnect();
+    }, [measure]);
+    const windowed = useWindowedSpans(
+        catalogItems.map((item) => (item.kind === "provider" ? PROVIDER_SPAN : CATALOG_ROW_SPAN)),
+        56,
+        { ...view, height: view.height === 0 ? 400 : view.height, scroller: menuRef },
+    );
     useEffect(() => {
         if (focused === undefined) return;
         const index = catalogItems.findIndex((item) => item.kind === "row" && item.row === focused);
-        if (index >= 0) windowed.reveal(index);
-    }, [focus, query]);
+        if (index < 0) return;
+        windowed.reveal(index);
+        measure();
+    }, [focus, query, measure]);
     // A new search starts at the top even when the old list was scrolled.
     useEffect(() => {
-        windowed.reveal(0);
-    }, [query]);
+        if (menuRef.current === null) return;
+        menuRef.current.scrollTop = 0;
+        measure();
+    }, [query, measure]);
 
     const pick = (entry: ModelEntry): void => {
         controls.actions.pick({ provider: entry.provider, model: entry.model });
@@ -129,7 +159,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
     );
 
     return (
-        <div className="model-menu menu" role="menu" data-popover="above-end" style={style} onKeyDown={onKeyDown}>
+        <div ref={menuRef} className="model-menu menu" role="menu" data-popover="above-end" style={style} onKeyDown={onKeyDown} onScroll={measure}>
             <label className="model-search">
                 <input
                     autoFocus
@@ -172,7 +202,7 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             )}
             <div className="model-label">{rows.searching ? "Search results" : "All models"}</div>
             {rows.catalogTotal === 0 ? <p className="model-empty">{rows.searching ? "No model matches" : "No models available"}</p> : (
-                <div className="model-catalog-page" ref={windowed.ref} onScroll={windowed.onScroll} aria-label={rows.searching ? "Search results" : "All models"}>
+                <div className="model-catalog-page" ref={catalogRef} aria-label={rows.searching ? "Search results" : "All models"}>
                     <div style={{ height: windowed.top }} />
                     {catalogItems.slice(windowed.start, windowed.end).map((item) => item.kind === "provider" ? (
                         <div key={`provider:${item.provider}`} className="model-catalog-provider">

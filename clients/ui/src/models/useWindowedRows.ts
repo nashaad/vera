@@ -75,22 +75,42 @@ export function useWindowedRows(count: number, fallbackRowHeight: number) {
     return { ref: metrics.ref, onScroll: metrics.onScroll, reveal, start, end, top: start * rowHeight, bottom: (count - end) * rowHeight };
 }
 
+// A scroller that holds the list further down its content, such as a menu with headings above the list.
+export interface WindowedViewport {
+    readonly top: number;
+    readonly height: number;
+    // The list's offset from the top of the scrollable content.
+    readonly offset: number;
+    readonly scroller?: RefObject<HTMLDivElement | null>;
+}
+
 // Items whose heights are given in space units, for lists that interleave shorter headings with rows.
-export function useWindowedSpans(spans: readonly number[], fallbackRowHeight: number) {
+export function useWindowedSpans(spans: readonly number[], fallbackRowHeight: number, viewport?: WindowedViewport) {
     const metrics = useScrollMetrics(fallbackRowHeight);
     const offsets: number[] = [0];
     for (const span of spans) offsets.push(offsets[offsets.length - 1]! + span * metrics.space);
     const count = spans.length;
     const total = offsets[count] ?? 0;
-    const start = Math.max(0, Math.min(count, firstItemAfter(offsets, metrics.scrollTop) - OVERSCAN));
-    const end = Math.min(count, firstItemAfter(offsets, metrics.scrollTop + metrics.viewportHeight) + OVERSCAN);
+    const scrollTop = viewport === undefined ? metrics.scrollTop : Math.max(0, viewport.top - viewport.offset);
+    const viewportHeight = viewport?.height ?? metrics.viewportHeight;
+    const start = Math.max(0, Math.min(count, firstItemAfter(offsets, scrollTop) - OVERSCAN));
+    const end = Math.min(count, firstItemAfter(offsets, scrollTop + viewportHeight) + OVERSCAN);
     const { elementRef, sync } = metrics;
+    const scroller = viewport?.scroller;
+    const offset = viewport?.offset;
     const reveal = useCallback((index: number) => {
-        if (elementRef.current === null || index < 0 || index >= count) return;
+        if (index < 0 || index >= count) return;
         const top = offsets[index] ?? 0;
-        revealInto(elementRef.current, top, (offsets[index + 1] ?? top) - top);
+        const height = (offsets[index + 1] ?? top) - top;
+        const target = scroller?.current;
+        if (target !== undefined && target !== null && offset !== undefined) {
+            revealInto(target, offset + top, height);
+            return;
+        }
+        if (elementRef.current === null) return;
+        revealInto(elementRef.current, top, height);
         sync();
-    }, [count, elementRef, offsets, sync]);
+    }, [count, elementRef, offsets, offset, scroller, sync]);
     return { ref: metrics.ref, onScroll: metrics.onScroll, reveal, start, end, top: offsets[start] ?? 0, bottom: total - (offsets[end] ?? total) };
 }
 

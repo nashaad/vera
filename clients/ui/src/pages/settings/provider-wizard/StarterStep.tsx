@@ -23,7 +23,7 @@ export function StarterStep({ models, provider, providerName, model, query, onMo
         <div className="provider-wizard-starter-cards" role="radiogroup" aria-label="Starting model">
             {starters.map((entry) => <label className="provider-wizard-starter" key={entry.model} data-selected={model === entry.model}>
                 <input type="radio" name="starter-model" checked={model === entry.model} onChange={() => onModelChange(entry.model)} />
-                {(entry.role ?? "") === "" ? null : <span className="provider-wizard-starter-role">{entry.role}</span>}
+                <span className="provider-wizard-starter-role">{entry.role ?? ""}</span>
                 <strong className="provider-wizard-starter-name">{entry.label}</strong>
                 {entry.description === "" || entry.description === undefined ? null : <span className="provider-wizard-starter-blurb">{entry.description}</span>}
             </label>)}

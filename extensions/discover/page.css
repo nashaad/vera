@@ -60,6 +60,61 @@ summary {
     padding: 2px 8px;
 }
 
+.share {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border: 1px dashed var(--discover-border-strong);
+    border-radius: 10px;
+    background: var(--discover-surface);
+    color: var(--discover-muted);
+    font-size: 12px;
+}
+
+.share[data-shared="true"] {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--discover-success) 40%, var(--discover-border));
+    background: color-mix(in srgb, var(--discover-success) 8%, var(--discover-surface));
+    color: var(--discover-text);
+}
+
+.share-copy {
+    flex: 1;
+    margin: 0;
+}
+
+.share-check {
+    color: var(--discover-success);
+    font-weight: 700;
+}
+
+.share-only-mine {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    color: var(--discover-muted);
+}
+
+.share-action {
+    padding: 4px 10px;
+    border: 1px solid var(--discover-border-strong);
+    border-radius: 7px;
+    background: var(--discover-surface-raised);
+    color: var(--discover-text);
+    cursor: pointer;
+}
+
+.share-text {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--discover-accent);
+    cursor: pointer;
+}
+
 .byline {
     margin-top: -8px;
     font-size: 12px;

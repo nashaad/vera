@@ -288,6 +288,36 @@ test("curated roles and list order reach catalog settings across providers", () 
     expect(isModelTurnSettings({ ...wire, availableModels: [{ ...available[0], recommendedOrder: -1 }] })).toBe(false);
 });
 
+test("a curated note fills in a missing provider description", () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-curated-notes-"));
+    for (const [provider, id, label] of [
+        ["openai-codex", "gpt-6.1-terra", "Terra"],
+        ["openrouter", "deepseek/deepseek-v4-pro", "DeepSeek"],
+    ] as const) {
+        writeFileSync(join(cacheDir, `${provider}.json`), JSON.stringify({
+            schema_version: 2, build_id: cacheBuildId(), provider,
+            models: [{ id, label, levels: [] }],
+        }));
+    }
+    const options = {
+        cacheDir,
+        userPath: join(cacheDir, "pool.json"),
+        projectPath: join(cacheDir, "project-pool.json"),
+        curated: [
+            { make: "DeepSeek", model: "deepseek-v4-pro", note: "Best for hard problems" },
+            { make: "OpenAI", model: "gpt-6.1-terra", note: "Everyday work" },
+        ],
+    };
+    const available = availableModelsWithLevels([
+        { provider: "openai-codex", model: "gpt-6.1-terra", label: "Terra", description: "" },
+        { provider: "openrouter", model: "deepseek/deepseek-v4-pro", label: "DeepSeek", description: "Provider copy" },
+    ], options);
+    expect(available.map(({ description }) => description)).toEqual([
+        "Everyday work",
+        "Provider copy",
+    ]);
+});
+
 test("the cache file the writer leaves behind parses as JSON", () => {
     const path = tempPath();
     writeCuratedCache(

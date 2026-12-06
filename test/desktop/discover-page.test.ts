@@ -19,7 +19,8 @@ test("Discover serves a self-contained page with a restrictive CSP", async () =>
     expect(html).toContain("Read the post");
     expect(html).toContain("Extension");
     expect(html).toContain("--discover-bg");
-    expect(html).not.toContain("Personalize");
+    expect(html).not.toContain('class="share"');
+    expect(html).not.toContain(">Personalize…<");
     expect(html).not.toContain("Add to chat");
     expect(html).not.toContain("vera-pane-context-v1");
 });
