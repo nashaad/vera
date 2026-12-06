@@ -235,7 +235,7 @@ test("projects: the record stays fast at ten times expected size", () => {
         }
         const loopStore = new ProjectStore(profile, { now: () => clock++ });
         expect(loopStore.list({}).total).toBe(PROJECTS);
-        expect(loopStore.get(ids[0]!).id).toBe(ids[0]);
+        expect(loopStore.get(ids[0]!).id).toBe(ids[0]!);
         expect(loopStore.forSession(sessionIds[0]!).project).not.toBeNull();
         expect(() => loopStore.getDescription(ids[0]!)).toThrow("is not a regular file");
         loopStore.dispose();
@@ -246,7 +246,7 @@ test("projects: the record stays fast at ten times expected size", () => {
         }
         const directoryStore = new ProjectStore(profile, { now: () => clock++ });
         expect(directoryStore.list({}).total).toBe(PROJECTS);
-        expect(directoryStore.get(ids[0]!).id).toBe(ids[0]);
+        expect(directoryStore.get(ids[0]!).id).toBe(ids[0]!);
         expect(directoryStore.forSession(sessionIds[0]!).project).not.toBeNull();
         expect(() => directoryStore.getDescription(ids[0]!)).toThrow("is not a regular file");
         directoryStore.dispose();
