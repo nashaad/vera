@@ -73,6 +73,7 @@ export function projectModelRequest(
                 if (message.role === "user") {
                     const modelMessage = message.approvalUserText === undefined
                             && message.forwardedFrom === undefined
+                            && message.sourceAgentId === undefined
                         ? message
                         : withoutUserOnlyMetadata(message);
                     return modelMessage.arrivedDuringTurn === true
@@ -158,6 +159,7 @@ function withoutUserOnlyMetadata(message: UserMessage): UserMessage {
     const {
         approvalUserText: _approvalUserText,
         forwardedFrom: _forwardedFrom,
+        sourceAgentId: _sourceAgentId,
         ...rest
     } = message;
     return rest;

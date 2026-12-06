@@ -888,6 +888,9 @@ export class InboundCommandRouter {
             ...(prompt.forwarded === undefined
                 ? {}
                 : { forwarded: { ...prompt.forwarded } }),
+            ...(prompt.sourceAgentId === undefined
+                ? {}
+                : { sourceAgentId: prompt.sourceAgentId }),
         });
     }
 
@@ -1162,6 +1165,9 @@ export class InboundCommandRouter {
                         ...(queued.prompt.forwarded === undefined
                             ? {}
                             : { forwarded: { ...queued.prompt.forwarded } }),
+                        ...(queued.prompt.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: queued.prompt.sourceAgentId }),
                         state: boundaryIndex >= index ? "released" : "held",
                     } as const]
             ),
@@ -1475,11 +1481,12 @@ export class InboundCommandRouter {
                 }
                 if (command.type === "prompt") {
                     await this.contextAppend;
+                    const prompt = acceptedPrompt(command);
                     if (this.haltReason !== undefined) {
                         this.noteNotStarted(this.haltReason);
                         if (command.requestId !== undefined) this.events.emit({
                             type: "prompt_admission", requestId: command.requestId,
-                            content: command.content, status: "rejected", reason: this.haltReason,
+                            content: prompt.content, status: "rejected", reason: this.haltReason,
                         });
                         continue;
                     }
@@ -1493,12 +1500,12 @@ export class InboundCommandRouter {
                         : undefined;
                     if (queuedPromptId !== undefined) {
                         try {
-                            await this.options.appendQueuedPrompt!(queuedPromptId, command);
+                            await this.options.appendQueuedPrompt!(queuedPromptId, prompt);
                         } catch {
                             if (command.requestId !== undefined) {
                                 this.events.emit({
                                     type: "prompt_admission", requestId: command.requestId,
-                                    content: command.content, status: "rejected",
+                                    content: prompt.content, status: "rejected",
                                     reason: "Could not save the queued prompt.",
                                 });
                             } else {
@@ -1514,14 +1521,14 @@ export class InboundCommandRouter {
                         }
                     }
                     this.enqueueTurn({
-                        prompt: queuedPromptId === undefined ? command : { ...command, queuedPromptId },
+                        prompt: queuedPromptId === undefined ? prompt : { ...prompt, queuedPromptId },
                         ...(settings === undefined
                             ? {}
                             : { modelSettings: copyModelSettings(settings) }),
                     });
                     if (command.requestId !== undefined) this.events.emit({
                         type: "prompt_admission", requestId: command.requestId,
-                        content: command.content,
+                        content: prompt.content,
                         status: this.haltReason === undefined ? "accepted" : "rejected",
                         ...(this.haltReason === undefined ? {} : { reason: this.haltReason }),
                     });
@@ -2790,7 +2797,7 @@ function sameTurnModel(
         && left?.requestedReasoningEffort === right?.requestedReasoningEffort;
 }
 
-function samePromptQueueState(
+export function samePromptQueueState(
     left: PromptQueueState,
     right: PromptQueueState,
 ): boolean {
@@ -2808,8 +2815,16 @@ function samePromptQueueState(
                         id === other.attachmentIds?.[attachmentIndex],
                 )
                 && prompt.forwarded?.content === other.forwarded?.content
-                && prompt.forwarded?.from === other.forwarded?.from;
+                && prompt.forwarded?.from === other.forwarded?.from
+                && prompt.sourceAgentId === other.sourceAgentId;
         });
+}
+
+// A marker labels the prompt's own text, so a prompt with no text has none.
+function acceptedPrompt(prompt: PromptCommand): PromptCommand {
+    if (prompt.content.length > 0 || prompt.sourceAgentId === undefined) return prompt;
+    const { sourceAgentId: _sourceAgentId, ...rest } = prompt;
+    return rest;
 }
 
 function questionResult(

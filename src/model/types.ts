@@ -62,7 +62,9 @@ export interface UserMessage {
     /** Stored raw; the model request wraps it as a message sent while the turn was running. */
     readonly arrivedDuringTurn?: boolean;
     /** Set when another person's words were forwarded into this session. Clients own the label. */
-    readonly forwardedFrom?: "project_chat";
+    readonly forwardedFrom?: string;
+    /** The session that sent this as a prompt rather than the person typing it. */
+    readonly sourceAgentId?: string;
 }
 
 export interface ModelInputUserMessage {

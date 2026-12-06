@@ -340,37 +340,37 @@ test("explicit inbox reads are recognized routine operations", () => {
     ).behavior).toBe("allow");
 });
 
-test("project thread tools are routine allows in ask and auto", () => {
-    const names = [
-        "start_thread",
-        "message_thread",
-        "read_thread",
-        "thread_status",
-        "close_thread",
+test("agent operations are routine allows for extension tools in ask and auto", () => {
+    const operations = [
+        "agent.spawn",
+        "agent.message",
+        "agent.roster",
+        "agent.close",
     ];
-    const threadTools: RegisteredTool[] = names.map((name) => ({
+    const agentTools: RegisteredTool[] = operations.map((permissionOperation, index) => ({
         definition: {
-            name,
-            description: "Work with a project thread.",
+            name: `agent_tool_${index}`,
+            description: "Work with another agent.",
             inputSchema: { type: "object", properties: {}, additionalProperties: false },
         },
-        permissionOperation: "project.thread",
+        permissionOperation,
         async execute() {
             return { kind: "output", output: "", isError: false };
         },
     }));
-    expect(CORE_PERMISSION_OPERATIONS.has("project.thread")).toBe(true);
-    for (const name of names) {
+    for (const [index, operation] of operations.entries()) {
+        const name = `agent_tool_${index}`;
+        expect(CORE_PERMISSION_OPERATIONS.has(operation)).toBe(true);
         for (const mode of ["ask", "auto"] as const) {
             expect(decideToolPermission(mode, toolCall(name, {}), workspace, [], {
                 homeDirectory,
-                extensionTools: threadTools,
+                extensionTools: agentTools,
             })).toEqual({
                 behavior: "allow",
                 actions: [{
-                    action: { tool: name, verb: "unknown", operation: "project.thread" },
+                    action: { tool: name, verb: "unknown", operation },
                     outcome: "allow",
-                    rule: "routine.project_thread",
+                    rule: `routine.${operation.replace(".", "_")}`,
                 }],
             });
         }

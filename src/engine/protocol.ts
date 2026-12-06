@@ -76,7 +76,7 @@ export interface UserTranscriptEntry {
     readonly text: string;
     readonly attachments?: readonly AttachmentRef[];
     /** Set when another person's words were forwarded into this session. */
-    readonly forwarded_from?: "project_chat";
+    readonly forwarded_from?: string;
 }
 
 export interface AssistantTranscriptEntry {
@@ -218,8 +218,10 @@ export interface PromptCommand {
     /** The person's words to commit as their own user message before this prompt. */
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
+    /** The session that sent this prompt rather than the person typing it. */
+    readonly sourceAgentId?: string;
 }
 
 export interface AppendHarnessMessageCommand {
@@ -643,8 +645,9 @@ export interface PromptWithdrawnUpdate {
     readonly attachmentIds?: readonly string[];
     readonly forwarded?: {
         readonly content: string;
-        readonly from: "project_chat";
+        readonly from: string;
     };
+    readonly sourceAgentId?: string;
     readonly seq: number;
 }
 
@@ -741,7 +744,7 @@ export interface UserPromptUpdate {
     readonly content: string;
     readonly attachments?: readonly AttachmentRef[];
     /** Set when another person's words were forwarded into this session. */
-    readonly forwarded_from?: "project_chat";
+    readonly forwarded_from?: string;
     readonly seq: number;
 }
 
@@ -1917,6 +1920,9 @@ export function createProtocolEncoder(
                 ...(event.forwarded === undefined
                     ? {}
                     : { forwarded: { ...event.forwarded } }),
+                ...(event.sourceAgentId === undefined
+                    ? {}
+                    : { sourceAgentId: event.sourceAgentId }),
                 seq,
             });
             return;

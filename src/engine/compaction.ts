@@ -156,6 +156,9 @@ export function promptWords(message: UserMessage): UserMessage | undefined {
         ...(message.forwardedFrom === undefined
             ? {}
             : { forwardedFrom: message.forwardedFrom }),
+        ...(message.sourceAgentId === undefined
+            ? {}
+            : { sourceAgentId: message.sourceAgentId }),
     };
 }
 
@@ -179,6 +182,7 @@ function promptKey(message: UserMessage): string {
         content: words.length > 0 ? words : message.content,
         arrived: message.arrivedDuringTurn === true,
         forwarded: message.forwardedFrom,
+        sourceAgentId: message.sourceAgentId,
     });
 }
 

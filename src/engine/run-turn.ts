@@ -631,6 +631,7 @@ export async function runHeadlessLoop(
             content: prompt.content,
             ...(prompt.attachmentIds === undefined ? {} : { attachmentIds: prompt.attachmentIds }),
             ...(prompt.forwarded === undefined ? {} : { forwarded: { ...prompt.forwarded } }),
+            ...(prompt.sourceAgentId === undefined ? {} : { sourceAgentId: prompt.sourceAgentId }),
         }),
         removeQueuedPrompt: (id) => store.removeQueuedPrompt(id),
         appendHarnessMessage: async (text, tone) => {
@@ -1238,6 +1239,9 @@ export async function runTurn(
                                 attachmentId,
                             })),
                         ],
+                        ...(prompt.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: prompt.sourceAgentId }),
                     },
                     ...(prompt.queuedPromptId === undefined
                         ? {}
@@ -2286,6 +2290,9 @@ export async function runTurn(
                             })),
                         ],
                         arrivedDuringTurn: true,
+                        ...(prompt.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: prompt.sourceAgentId }),
                     };
                     await commitMessage(state, message, prompt.queuedPromptId);
                     if (prompt.queuedPromptId !== undefined) claimedPrompts.delete(prompt.queuedPromptId);

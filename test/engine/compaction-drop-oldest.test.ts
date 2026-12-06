@@ -664,21 +664,37 @@ test("a projection may carry an attachment the request holds, and no other", () 
     ).toThrow(CompactionRejectedError);
 });
 
-test("promptWords keeps a forwarded label", () => {
+test("promptWords keeps a forwarded label and source agent", () => {
     const prompt: UserMessage = {
         role: "user",
         content: [{ type: "text", text: "the tide turns at noon" }],
-        forwardedFrom: "project_chat",
+        forwardedFrom: "source-a",
+        sourceAgentId: "agent-1",
     };
 
     expect(promptWords(prompt)).toEqual(prompt);
+});
+
+test("projectionHoldsPrompt tells apart prompts from different source agents", () => {
+    const fromAgent: UserMessage = {
+        role: "user",
+        content: [{ type: "text", text: "carry on" }],
+        sourceAgentId: "agent-1",
+    };
+    const fromPerson: UserMessage = {
+        role: "user",
+        content: [{ type: "text", text: "carry on" }],
+    };
+
+    expect(projectionHoldsPrompt([fromAgent], fromPerson)).toBe(false);
+    expect(projectionHoldsPrompt([fromPerson], fromAgent)).toBe(false);
 });
 
 test("projectionHoldsPrompt does not treat forwarded words as the prompt itself", () => {
     const forwarded: UserMessage = {
         role: "user",
         content: [{ type: "text", text: "charlie" }],
-        forwardedFrom: "project_chat",
+        forwardedFrom: "source-a",
     };
     const prompt: UserMessage = {
         role: "user",

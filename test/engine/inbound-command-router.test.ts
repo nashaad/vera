@@ -10,7 +10,9 @@ import {
     PERMISSION_SYNC_WARNING,
     PermissionModeSyncError,
     TurnSteeredError,
+    samePromptQueueState,
 } from "../../src/engine/inbound-command-router.ts";
+import type { PromptQueueState } from "../../src/engine/prompt-queue.ts";
 import {
     createInProcessChannel,
     type MessageChannel,
@@ -204,6 +206,45 @@ test("withdrawing takes back the newest held prompt and leaves the rest queued",
     const next = await router.startTurn();
     expect(next.prompt.content).toBe("one");
     router.finishTurn();
+});
+
+test("forwarded prompts keep their forwarded words and source through queue state and withdrawal", async () => {
+    const channel = createInProcessChannel();
+    const events = new EngineEventBus();
+    const observed: EngineEvent[] = [];
+    events.subscribe((event) => observed.push(event));
+    const router = new InboundCommandRouter(channel.engine, events);
+
+    const firstTurn = router.startTurn();
+    channel.client.send({ type: "prompt", content: "active" });
+    await firstTurn;
+    channel.client.send({
+        type: "prompt",
+        content: "two",
+        forwarded: { content: "the person's words", from: "source-a" },
+        sourceAgentId: "agent-1",
+    });
+    await Bun.sleep(0);
+
+    const queued = observed.flatMap((event) =>
+        event.type === "prompt_queue_changed" ? [event.queue.prompts] : []
+    ).at(-1);
+    expect(queued).toEqual([{
+        content: "two",
+        forwarded: { content: "the person's words", from: "source-a" },
+        sourceAgentId: "agent-1",
+        state: "held",
+    }]);
+
+    channel.client.send({ type: "withdraw_queued_prompt", requestId: "r1" });
+    await Bun.sleep(0);
+    expect(observed.filter((event) => event.type === "prompt_withdrawn")).toEqual([{
+        type: "prompt_withdrawn",
+        requestId: "r1",
+        content: "two",
+        forwarded: { content: "the person's words", from: "source-a" },
+        sourceAgentId: "agent-1",
+    }]);
 });
 
 test("withdrawing recalls held prompts newest first, then reports an empty queue", async () => {
@@ -3454,4 +3495,23 @@ test("a refused selection that changed nothing publishes no permission change", 
     expect(observed.some((event) => event.type === "agent_rejected")).toBe(true);
     expect(observed.some((event) => event.type === "permissions_changed")).toBe(false);
     router.finishTurn();
+});
+
+test("queue state changes when only the source agent marker changes", () => {
+    const base: PromptQueueState = {
+        draining: false,
+        prompts: [{ content: "Carry on.", sourceAgentId: "agent-1", state: "held" }],
+    };
+    expect(samePromptQueueState(base, {
+        draining: false,
+        prompts: [{ content: "Carry on.", sourceAgentId: "agent-1", state: "held" }],
+    })).toBe(true);
+    expect(samePromptQueueState(base, {
+        draining: false,
+        prompts: [{ content: "Carry on.", sourceAgentId: "agent-2", state: "held" }],
+    })).toBe(false);
+    expect(samePromptQueueState(base, {
+        draining: false,
+        prompts: [{ content: "Carry on.", state: "held" }],
+    })).toBe(false);
 });
