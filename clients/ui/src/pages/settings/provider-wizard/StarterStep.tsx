@@ -15,8 +15,9 @@ interface StarterStepProps {
 }
 
 export function StarterStep({ models, provider, providerName, model, query, onModelChange, onQueryChange }: StarterStepProps) {
-    const [showList, setShowList] = useState(false);
     const starters = recommendedModels(models, new Set([provider]));
+    // A saved model outside the cards opens the list, so its selection stays visible.
+    const [showList, setShowList] = useState(() => model !== "" && !starters.some((entry) => entry.model === model));
     // Reserve the role line only when at least one card has something to put there.
     const hasRoles = starters.some((entry) => entry.role !== undefined && entry.role !== "");
     const hasCards = starters.length > 0;

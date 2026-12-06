@@ -33,3 +33,13 @@ function roleRank(entry: ModelEntry): number {
 export function preferredStarter(models: readonly ModelEntry[]): ModelEntry | undefined {
     return models.find((entry) => entry.role === "Everyday") ?? models[0];
 }
+
+// A saved model stays selected while the catalog lists it; with no cards and no saved model the step starts empty.
+export function starterSelection(
+    catalog: readonly ModelEntry[],
+    provider: string,
+    savedModel: string,
+): string {
+    if (savedModel !== "" && catalog.some((entry) => entry.model === savedModel)) return savedModel;
+    return preferredStarter(recommendedModels(catalog, new Set([provider])))?.model ?? "";
+}

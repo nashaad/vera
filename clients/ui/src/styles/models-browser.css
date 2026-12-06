@@ -441,11 +441,16 @@
     }
 }
 
-/* The info shrinks and scrolls only when the pane is too short, so the buttons under it never leave view. */
+/* The title stays put; the info below it scrolls only when the pane is too short. */
+.models-detail-head {
+    flex: 0 0 auto;
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4) 0;
+}
+
 .models-detail-info {
     flex: 1 1 auto;
     min-height: 0;
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4) 0;
+    padding: 0 calc(var(--vera-space) * 4);
     overflow-y: auto;
 }
 
@@ -991,7 +996,7 @@
 }
 
 /* The info panel stacks under the list once the section cannot hold the panel beside a usable list. */
-@container models-section (max-width: 30lh) {
+@container models-section (max-width: 31.5lh) {
     /* The section scrolls as a whole; the capped list keeps the panel top in view in a short window. */
     .sheet-body {
         overflow-y: auto;
@@ -1047,10 +1052,14 @@
         border-left: 0;
     }
 
-    /* The facts give up height first, so the buttons under them stay in view. */
+    /* The actions sit under the title; the page scrolls the description and facts. */
+    .models-detail-foot {
+        order: 1;
+    }
+
     .models-detail-info {
-        max-height: calc(var(--vera-space) * 50);
-        overflow-y: auto;
+        order: 2;
+        overflow: visible;
     }
 
     .models-description {

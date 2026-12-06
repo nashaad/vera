@@ -26,13 +26,15 @@ export function ModelDetail(props: ModelDetailProps) {
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
     return (
         <aside className="models-detail" ref={props.detailRef}>
-            <div className="models-detail-info">
+            <div className="models-detail-head">
                 <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>
                 <div className="models-detail-provider">
                     {entry.maker === undefined ? "" : `${entry.maker} · `}
                     {props.providerName(entry.provider)}
                     {!entry.available ? <span className="models-detail-status"> · not offered now</span> : null}
                 </div>
+            </div>
+            <div className="models-detail-info">
                 {entry.description !== undefined && <p className="models-description">{entry.description}</p>}
                 <div className="models-facts">
                     {modelFacts(entry, props.pinned).map((fact) => (

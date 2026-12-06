@@ -6,10 +6,9 @@ import { useSheetLayer } from "../../overlays/sheetStack.ts";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { KeyStep } from "./provider-wizard/KeyStep.tsx";
 import { loadProviderModels } from "./provider-wizard/load-models.ts";
-import { ModelStep } from "./provider-wizard/ModelStep.tsx";
 import { StarterStep } from "./provider-wizard/StarterStep.tsx";
 import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
-import { preferredStarter, recommendedModels } from "../../models/recommendations.ts";
+import { starterSelection } from "../../models/recommendations.ts";
 import { assignOnboardingBackground } from "../../models/onboarding-background.ts";
 import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
@@ -170,10 +169,7 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
         if (requestVersion.current !== version) return;
         setModels(rows);
         const current = settings?.provider === provider ? settings.model : "";
-        const preferred = firstRun
-            ? preferredStarter(recommendedModels(rows, new Set([provider])))?.model
-            : rows.find((entry) => entry.recommended)?.model ?? rows[0]?.model;
-        setModel(rows.some((entry) => entry.model === current) ? current : preferred ?? "");
+        setModel(starterSelection(rows, provider, current));
         setQuery("");
         setStep("model");
         setError(failure ?? (rows.length === 0 ? "No models were found. Try refreshing the provider." : undefined));
@@ -297,8 +293,7 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
                             <ProviderStep providers={providers} runningProvider={runningProvider} query={providerQuery} onChoose={choose} onCustom={chooseCustom} />
                         </div> : null}
                         {step === "key" ? <KeyStep provider={selected} custom={custom} id={id} endpoint={endpoint} apiKey={key} replacing={replacing} busy={busy} onIdChange={setId} onEndpointChange={setEndpoint} onKeyChange={setKey} onReplace={() => { setReplacing(true); setKey(""); }} /> : null}
-                        {step === "model" && firstRun ? <StarterStep models={models} provider={selected?.id ?? id} providerName={selected?.name ?? id} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
-                        {step === "model" && !firstRun ? <ModelStep models={models} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
+                        {step === "model" ? <StarterStep models={models} provider={selected?.id ?? id} providerName={selected?.name ?? id} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
                         {step === "extras" ? <DiscoverStep chosenModel={models.find((entry) => entry.model === model)?.label ?? model} showDiscover={showDiscover} onShowDiscoverChange={setShowDiscover} /> : null}
                         {step === "model" && keyConfirmation !== undefined ? <KeySaveConfirmation message={keyConfirmation} /> : null}
                         {error === undefined ? null : <p className="provider-wizard-error" role="alert">{error}</p>}

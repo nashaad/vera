@@ -10,7 +10,7 @@ import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizar
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
 import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
 import type { ModelEntry } from "../../clients/ui/src/models/settings.ts";
-import { preferredStarter } from "../../clients/ui/src/models/recommendations.ts";
+import { preferredStarter, starterSelection } from "../../clients/ui/src/models/recommendations.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
 const providers: readonly ProviderStatus[] = [
@@ -85,6 +85,16 @@ describe("provider wizard components", () => {
         expect(preferredStarter(cards)?.model).toBe("deepseek-flash");
         expect(preferredStarter([cards[0]!])?.model).toBe("deepseek-v4-pro");
         expect(preferredStarter([])).toBeUndefined();
+    });
+
+    test("@core a later model step starts empty without cards and keeps a saved model", () => {
+        const plain = models.map((entry) => ({ ...entry, recommended: false }));
+        expect(starterSelection(plain, "deepseek", "")).toBe("");
+        expect(starterSelection(plain, "deepseek", "deepseek-flash")).toBe("deepseek-flash");
+        expect(starterSelection(plain, "deepseek", "gone")).toBe("");
+        const cards = [{ ...models[0]!, role: "Quick tasks", recommended: true }, { ...models[1]!, role: "Everyday", recommended: true }];
+        expect(starterSelection(cards, "deepseek", "")).toBe("deepseek-flash");
+        expect(starterSelection(cards, "deepseek", "deepseek-v4-pro")).toBe("deepseek-v4-pro");
     });
 
     test("Discover step names the chosen model and offers an opt-in card", () => {
