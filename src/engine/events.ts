@@ -45,7 +45,7 @@ import type {
     PermissionGrantProposal,
     PermissionInspection,
 } from "./permissions.ts";
-import type { ProjectInstructionMetadata } from "./project-instructions.ts";
+import type { InstructionMetadata } from "./repo-instructions.ts";
 import type { PromptContributionMetadata } from "./prompt-contributions.ts";
 import type { PromptPrefixDrift } from "./prompt-prefix-drift.ts";
 import type { PromptHistoryDrift } from "./prompt-history-drift.ts";
@@ -406,7 +406,7 @@ export interface ModelRequestEvent {
     readonly systemPrompt: string;
     readonly messages: readonly ModelMessage[];
     readonly tools: readonly ModelTool[];
-    readonly projectInstructions?: ProjectInstructionMetadata;
+    readonly projectInstructions?: InstructionMetadata;
     readonly promptContributions: readonly PromptContributionMetadata[];
     readonly toolResultBytes: number;
 }

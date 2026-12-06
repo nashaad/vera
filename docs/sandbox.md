@@ -62,7 +62,7 @@ belongs to another user, the sandbox is unavailable instead.
 
 Inside those folders it still cannot write a path a deny or ask rule names, or
 another git worktree of the same repository nested in the folder. It cannot
-write the project's `.vera/config.json` or `.vera/rules/`, even when they do
+write the repo's `.vera/config.json` or `.vera/rules/`, even when they do
 not exist yet. The rest of `.vera/` stays writable for a command, and the
 `write` and `edit` tools are not affected. Renaming `.vera` to replace them
 is refused too. A folder that has neither `.git` nor `.vera` cannot gain

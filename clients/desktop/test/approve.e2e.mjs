@@ -102,7 +102,7 @@ try {
     // The headline says what is written; the command is visible and there is no fold.
     if ((await card.locator(".request-title").innerText()) !== "Save first-crow.txt in outside?") throw new Error("The approval headline does not name the file and the folder.");
     if (!(await card.locator(".request-command").innerText()).includes("touch")) throw new Error("The approval card does not show the command.");
-    if ((await card.locator(".request-warning").innerText()) !== "This is outside the project folder.") throw new Error("The approval card does not show the outside-write warning.");
+    if ((await card.locator(".request-warning").innerText()) !== "This is outside the repo folder.") throw new Error("The approval card does not show the outside-write warning.");
     if (await card.locator(".request-fold").count() !== 0) throw new Error("A shell approval card has a fold.");
     if (await card.locator(".request-folder").count() !== 0) throw new Error("A shell approval card shows a folder line.");
     await input.focus();

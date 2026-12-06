@@ -218,7 +218,7 @@ paths stay as text in the composer. The read tool reads UTF-8 text and refuses
 binary files, including local PDFs.
 
 Session files live in `~/.vera/runtime/sessions/`. A conversation started
-without a project folder, a chat, keeps its files in a folder beside its session
+without a repo folder, a chat, keeps its files in a folder beside its session
 file, named after it with `.files` added. See
 [Use the chat agent](agents.md#use-the-chat-agent). Moving a chat into a folder
 from the desktop moves those files into the folder. One host owns the home's

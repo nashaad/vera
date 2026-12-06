@@ -81,7 +81,7 @@ const availableCache = createReadCache<readonly AvailableModel[]>();
 const pooledCache = createReadCache<readonly PooledModel[]>();
 
 function viewKey(options: CatalogViewOptions): string {
-    return JSON.stringify([options.userPath, options.projectPath, options.projectRoot,
+    return JSON.stringify([options.userPath, options.repoPath, options.repoRoot,
         options.cacheDir, options.includeUncurated]);
 }
 

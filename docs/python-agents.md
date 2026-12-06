@@ -19,7 +19,7 @@ Run this from an environment where the checkout's `python` directory is on
 from vera.agent import Agent
 from vera.instance import Vera
 
-with Vera.create(workspace="/path/to/project") as vera:
+with Vera.create(workspace="/path/to/repo") as vera:
     reply = vera.run(
         Agent(name="summarizer", instructions="Be brief.", tools=[]),
         "Explain what a Python context manager does.",

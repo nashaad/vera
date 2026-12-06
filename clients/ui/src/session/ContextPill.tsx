@@ -5,7 +5,7 @@ import { usePopoverPlacement } from "../components/usePopoverPlacement.ts";
 import { useMenuDismiss } from "../composer/useMenuDismiss.ts";
 import type { ActiveSession } from "./activeSession.ts";
 import { canStart } from "./liveSession.ts";
-import type { ContextState } from "./model.ts";
+import type { ContextComponent, ContextState } from "./model.ts";
 import { tokenCount } from "./notices.ts";
 import { StartSessionButton } from "./StartSession.tsx";
 import { watchOpening } from "./transcript.ts";
@@ -175,6 +175,12 @@ function ContextPopover({ context, onCompact, onStart, style }: ContextPopoverPr
     );
 }
 
+// Titles are "Repo instructions" and "Repo rules" now; this map relabels only pre-rename measurements.
+const REPO_CONTRIBUTION_LABELS: Readonly<Record<string, string>> = {
+    "core.project-instructions": "Repo instructions",
+    "core.project-rules": "Repo rules",
+};
+
 // Prompt contributions are grouped by name; tool definitions and messages each get one segment.
 // Components are estimates, so whatever the measured total holds beyond them is shown as Other.
 export function contextSegments(context: ContextState): readonly ContextSegment[] {
@@ -186,7 +192,10 @@ export function contextSegments(context: ContextState): readonly ContextSegment[
         counted += component.estimatedTokens;
         if (component.kind === "tool_schema") tools += component.estimatedTokens;
         else if (component.kind === "message") conversation += component.estimatedTokens;
-        else prompts.set(component.displayName, (prompts.get(component.displayName) ?? 0) + component.estimatedTokens);
+        else {
+            const label = contributionLabel(component);
+            prompts.set(label, (prompts.get(label) ?? 0) + component.estimatedTokens);
+        }
     }
     const segments: ContextSegment[] = [];
     let index = 0;
@@ -201,6 +210,10 @@ export function contextSegments(context: ContextState): readonly ContextSegment[
         segments.push({ label: "Free space", tokens: Math.max(0, context.capacity - context.tokens), tone: "free" });
     }
     return segments;
+}
+
+function contributionLabel(component: ContextComponent): string {
+    return REPO_CONTRIBUTION_LABELS[component.id] ?? component.displayName;
 }
 
 function segmentPercent(tokens: number, capacity: number): number {

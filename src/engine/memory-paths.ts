@@ -21,6 +21,6 @@ export function userMemoryDir(): string {
     return join(memoryRoot(), "user");
 }
 
-export function projectMemoryDir(instructionRoot: string): string {
+export function repoMemoryDir(instructionRoot: string): string {
     return join(memoryRoot(), "projects", memoryKey(instructionRoot));
 }

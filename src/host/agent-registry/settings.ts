@@ -163,7 +163,7 @@ export function resolveModelPatch(reg: AgentRegistry, entry: RegisteredAgentEntr
                 : patch.reasoningEffort;
         const scope = {
             ...reg.catalog,
-            projectRoot: entry.store.header.cwd,
+            repoRoot: entry.store.header.cwd,
         };
         const unnarrowed = publishedReasoningLevels(
             provider,
@@ -643,9 +643,9 @@ export async function poolMove(reg: AgentRegistry, id: string, entry: { readonly
         );
     }
 
-export function subagentDefault(reg: AgentRegistry, projectRoot?: string): SubagentModelDefault {
+export function subagentDefault(reg: AgentRegistry, repoRoot?: string): SubagentModelDefault {
     return subagentDefaultOf(
-        reg.options.readPolicy?.(projectRoot) ?? { allowSelf: true },
+        reg.options.readPolicy?.(repoRoot) ?? { allowSelf: true },
         reg.options.subagentModel,
     );
 }

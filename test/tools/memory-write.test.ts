@@ -5,8 +5,9 @@ import { join } from "node:path";
 
 import {
     MEMORY_INDEX_FILENAME,
+    memoryKey,
     memoryRoot,
-    projectMemoryDir,
+    repoMemoryDir,
     userMemoryDir,
 } from "../../src/engine/memory-paths.ts";
 import { memoryWriteTool } from "../../src/tools/memory-write.ts";
@@ -93,7 +94,7 @@ function registerTests(): void {
     });
 
     test("project scope writes under the instruction root's directory", async () => {
-        await write({
+        const result = await write({
             scope: "project",
             file: "layout.md",
             content: "Engine never imports UI.",
@@ -101,7 +102,9 @@ function registerTests(): void {
             hook: "where each layer lives",
         });
 
-        const directory = projectMemoryDir(instructionRoot);
+        const directory = repoMemoryDir(instructionRoot);
+        expect(directory).toBe(join(memoryRoot(), "projects", memoryKey(instructionRoot)));
+        expect(result.output).toContain("Wrote project memory layout.md");
         expect(await read(directory, "layout.md"))
             .toBe("Engine never imports UI.\n");
         expect(await read(directory, MEMORY_INDEX_FILENAME))

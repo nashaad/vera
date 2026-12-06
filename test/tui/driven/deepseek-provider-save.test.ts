@@ -26,7 +26,7 @@ test("@core Settings key save shows DeepSeek confirmation and bundled models", a
         model: model.id,
         label: model.label,
         description: model.description ?? "",
-    })), { cacheDir, curated: curatedSeed(), userPath: join(home, "pool.json"), projectPath: join(home, "project-pool.json") });
+    })), { cacheDir, curated: curatedSeed(), userPath: join(home, "pool.json"), repoPath: join(home, "repo-pool.json") });
     const commands: ClientCommand[] = [];
     let availableModels: typeof deepSeekModels = [];
     const starter = startingVeraConfig();

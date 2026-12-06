@@ -31,20 +31,20 @@ user's message; it does not substitute it into the skill file. A pre-existing
 slash command wins a command-name collision. Skills do not change the active
 agent's tools, restrictions, or approval mode.
 
-The project directory is `<project>/.vera/skills/<name>/`, where the project
+The repo directory is `<repo>/.vera/skills/<name>/`, where the repo
 is the conversation's folder, including a worktree. The home directory is
 `<active Vera home>/skills/<name>/`; the default home is `~/.vera`, but
 `VERA_HOME` can select a different home. Do not assume the shell environment
-identifies the active host's home. With no project folder, there is no project
+identifies the active host's home. With no repo folder, there is no repo
 skill directory.
 
-Discovery reads bundled, enabled extension, enabled plugin, home, then project
+Discovery reads bundled, enabled extension, enabled plugin, home, then repo
 skills. Later valid packages replace earlier packages of the same name with a
 warning. Disabled names remain listed in Skills, but cannot be invoked. A
-project skill can replace a home skill, while a home skill can itself be
-replaced by a project skill. Check both directions and existing destination
-files, including broken packages and symlinks. The current project's catalog
-cannot establish which names exist in other projects; do not claim otherwise.
+repo skill can replace a home skill, while a home skill can itself be
+replaced by a repo skill. Check both directions and existing destination
+files, including broken packages and symlinks. The current repo's catalog
+cannot establish which names exist in other repos; do not claim otherwise.
 
 References and scripts can live alongside `SKILL.md`. Instructions should name
 references by paths relative to the skill directory. Describe every script's

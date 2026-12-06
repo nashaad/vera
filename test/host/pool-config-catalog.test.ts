@@ -224,7 +224,7 @@ socketTest("an override saved through one worker is reloaded by another with the
     }
 }, 60_000);
 
-socketTest("project inbox admissions from both workers and the host are written by the host", async () => {
+socketTest("repo inbox admissions from both workers and the host are written by the host", async () => {
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
     const home = await mkdtemp(join(tmpdir(), "vera-dev", "h7ch-"));
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });

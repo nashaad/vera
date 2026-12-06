@@ -21,7 +21,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera import <path>", description: "Import a Claude Code or Codex session" },
     { usage: "vera inspect <session-path>", docs: "programmatic-use.md", description: "Inspect the latest model request" },
     { usage: "vera configure", docs: "config-reference.md", description: "Open Vera's config file in your editor" },
-    { usage: "vera extension list|install|enable|disable|remove", docs: "extensions.md", description: "Manage home or project extensions" },
+    { usage: "vera extension list|install|enable|disable|remove", docs: "extensions.md", description: "Manage home or repo extensions" },
     { usage: "vera plugin list|show|install|enable|disable|remove|migrate", docs: "plugins.md", description: "Manage installed plugins" },
     { usage: "vera abort <agent-id>", description: "Stop a live agent's active turn; the agent stays live and keeps its queued prompts" },
     { usage: "vera close <agent-id>", description: "End a live agent for good: discard its queued prompts and stop its work; the session is kept and can be resumed" },
@@ -36,7 +36,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera library list", docs: "models.md", description: "List the models you keep" },
     { usage: "vera library add <provider/model> [--verify]", description: "Add a model to your library" },
     { usage: "vera library remove <name|id>", description: "Remove a model from your library" },
-    { usage: "vera rules which <path>", docs: "rules.md", description: "Show which home and project rules apply when that file is read" },
+    { usage: "vera rules which <path>", docs: "rules.md", description: "Show which home and repo rules apply when that file is read" },
     { usage: "vera arc task|todo|project|epic list|show|new|edit|done|archive", docs: "arc.md", description: "Manage Arc records" },
     { usage: "vera arc epic unarchive <epic>", docs: "arc.md", description: "Unarchive an epic" },
     { usage: "vera arc task publish|start|review|done|fail REF", docs: "arc.md", description: "Transition a task" },
@@ -79,7 +79,7 @@ const OPTIONS: readonly [string, string][] = [
 ];
 
 const PROMPT_FLAGS: readonly [string, string][] = [
-    ["--bare", "Skip model extensions, project guidance, memory, and the post-compaction todo"],
+    ["--bare", "Skip model extensions, repo guidance, memory, and the post-compaction todo"],
     ["--prompt-only", "Send only Vera's identity prompt and user message; offer no tools"],
     ["--permission-mode <mode>", "Run under a named permission mode"],
     ["--model <name|id>", "Run on one model in your library, by name or provider/model"],

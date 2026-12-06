@@ -166,7 +166,7 @@ reload the desktop extensions or restart the app to replace running code.
 In the TUI, use `/plugins enable <name>` and `/plugins disable <name>`.
 
 A skill turned off by `disabled_skills` stays off when a plugin brings it. A
-user or project agent of the same name replaces a plugin agent, and Vera
+user or repo agent of the same name replaces a plugin agent, and Vera
 reports the plugin it replaced. See [Use and write skills](skills.md) and
 [Agents and delegated work](agents.md).
 

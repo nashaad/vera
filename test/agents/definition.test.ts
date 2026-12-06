@@ -228,25 +228,25 @@ async function agentRoot(): Promise<string> {
     return mkdtemp(join(tmpdir(), "vera-agents-"));
 }
 
-test("project shadows user shadows extension, and says so", async () => {
+test("repo shadows user shadows extension, and says so", async () => {
     const root = await agentRoot();
     const userDirectory = join(root, "user");
-    const projectDirectory = join(root, "project");
+    const repoDirectory = join(root, "repo");
     await mkdir(userDirectory, { recursive: true });
-    await mkdir(projectDirectory, { recursive: true });
+    await mkdir(repoDirectory, { recursive: true });
     await writeFile(
         join(userDirectory, "reviewer.md"),
         "---\ndescription: mine\n---\nuser body",
     );
     await writeFile(
-        join(projectDirectory, "reviewer.md"),
+        join(repoDirectory, "reviewer.md"),
         "---\ndescription: the team's\n---\nproject body",
     );
 
     const catalog = await loadAgentCatalog({
-        projectRoot: root,
+        repoRoot: root,
         userDirectory,
-        projectDirectory,
+        repoDirectory,
         registered: [{
             name: "reviewer",
             instructions: "extension body",
@@ -261,13 +261,13 @@ test("project shadows user shadows extension, and says so", async () => {
     expect(findCatalogAgent(catalog, "reviewer")?.scope).toBe("project");
     // An extension agent nobody shadowed is still there, and is read-only.
     expect(findCatalogAgent(catalog, "plan")?.writable).toBe(false);
-    expect(catalog.notices.join(" ")).toContain("shadows");
+    expect(catalog.notices).toContain("agent reviewer: repo definition shadows the user one");
 });
 
 test("the bundled default applies until a file shadows it", async () => {
     const root = await agentRoot();
     const userDirectory = join(root, "user");
-    const empty = await loadAgentCatalog({ projectRoot: root, userDirectory, pluginRoots: [] });
+    const empty = await loadAgentCatalog({ repoRoot: root, userDirectory, pluginRoots: [] });
     expect(findCatalogAgent(empty, "default")?.definition).toEqual(DEFAULT_AGENT);
 
 
@@ -276,7 +276,7 @@ test("the bundled default applies until a file shadows it", async () => {
         join(userDirectory, "default.md"),
         "---\ntools: [read]\n---\nmy default",
     );
-    const shadowed = await loadAgentCatalog({ projectRoot: root, userDirectory });
+    const shadowed = await loadAgentCatalog({ repoRoot: root, userDirectory });
     expect(findCatalogAgent(shadowed, "default")?.definition.tools)
         .toEqual(["read"]);
 });
@@ -288,7 +288,7 @@ test("a broken agent file is named and skipped, not fatal", async () => {
     await writeFile(join(userDirectory, "broken.md"), "---\nwidgets: 1\n---\nb");
     await writeFile(join(userDirectory, "fine.md"), "body");
 
-    const catalog = await loadAgentCatalog({ projectRoot: root, userDirectory });
+    const catalog = await loadAgentCatalog({ repoRoot: root, userDirectory });
     expect(findCatalogAgent(catalog, "fine")).toBeDefined();
     expect(findCatalogAgent(catalog, "broken")).toBeUndefined();
     expect(catalog.notices.join(" ")).toContain("unknown key");
@@ -303,7 +303,7 @@ test("the catalog refuses a misplaced or unclosed fence instead of loading an ag
     await writeFile(join(userDirectory, "rules.md"), "Be brief.\n\n---\n\nCheck twice.\n\n---\n\nEnd.");
     await writeFile(join(userDirectory, "closed.md"), "---\ntools: []\n---\nbody");
 
-    const catalog = await loadAgentCatalog({ projectRoot: root, userDirectory });
+    const catalog = await loadAgentCatalog({ repoRoot: root, userDirectory });
 
     expect(findCatalogAgent(catalog, "misplaced")).toBeUndefined();
     expect(findCatalogAgent(catalog, "unclosed")).toBeUndefined();

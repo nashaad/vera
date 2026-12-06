@@ -38,7 +38,7 @@ test("configure chooses the profile config and reports when its editor closes", 
         session.sendText("configure files");
         const palette = await session.waitForVisiblePane("Configure files");
         expect(palette.replace(/\s+/g, " ")).toContain(
-            "choose a profile or project config file to edit",
+            "choose a profile or repo config file to edit",
         );
         session.sendKey("Enter");
         const picker = await session.waitForVisiblePane(
@@ -49,7 +49,7 @@ test("configure chooses the profile config and reports when its editor closes", 
         );
         expect(picker).toContain("Profile config");
         expect(picker).not.toContain("TUI preferences");
-        expect(picker).not.toContain("Project config");
+        expect(picker).not.toContain("Repo config");
         session.sendKey("Enter");
         await session.settle(100);
         expect(editorOpenings).toBe(1);
@@ -74,11 +74,11 @@ test("configure lists existing optional files and refuses one removed before Ent
     const profile = join(home, ".vera");
     const tuiPreferences = join(profile, "tui.json");
     const workspace = join(home, "workspace");
-    const projectConfig = join(workspace, ".vera", "config.json");
+    const repoConfig = join(workspace, ".vera", "config.json");
     mkdirSync(profile, { recursive: true });
     mkdirSync(join(workspace, ".vera"), { recursive: true });
     writeFileSync(tuiPreferences, "{}\n");
-    writeFileSync(projectConfig, "{}\n");
+    writeFileSync(repoConfig, "{}\n");
     const openedPaths: string[] = [];
     const session = await startTuiTestSession({
         home,
@@ -103,15 +103,15 @@ test("configure lists existing optional files and refuses one removed before Ent
         );
         expect(picker).toContain("Profile config");
         expect(picker).toContain("TUI preferences");
-        expect(picker).toContain("Project config");
+        expect(picker).toContain("Repo config");
         expect(picker).toContain("Profile");
-        expect(picker).toContain("Project");
+        expect(picker).toContain("Repo");
 
         session.sendKey("Down");
         session.sendKey("Down");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("Project config editor closed:");
-        expect(openedPaths).toEqual([projectConfig]);
+        await session.waitForVisiblePane("Repo config editor closed:");
+        expect(openedPaths).toEqual([repoConfig]);
 
         session.sendText("/configure");
         session.sendKey("Enter");
@@ -124,7 +124,7 @@ test("configure lists existing optional files and refuses one removed before Ent
         );
         // The 80-column pane wraps the path, so the name can split across a line break.
         expect(error.replace(/\n\s+/g, "")).toContain("tui.json");
-        expect(openedPaths).toEqual([projectConfig]);
+        expect(openedPaths).toEqual([repoConfig]);
     } finally {
         await session.close();
     }

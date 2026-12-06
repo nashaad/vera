@@ -12,7 +12,7 @@ import {
 import { Lexer } from "marked";
 import { veraProfileDirectory } from "../profile-paths.ts";
 
-export const PROJECT_INSTRUCTION_FILENAMES = [
+export const REPO_INSTRUCTION_FILENAMES = [
     "AGENTS.md",
     "AGENTS.local.md",
 ] as const;
@@ -83,7 +83,7 @@ const TEXT_FILE_EXTENSIONS = new Set([
     ".patch",
 ]);
 
-export interface ProjectInstructionFile {
+export interface InstructionFile {
     readonly name: string;
     readonly path: string;
     readonly content: string;
@@ -91,7 +91,7 @@ export interface ProjectInstructionFile {
     readonly sha256: string;
 }
 
-export interface ProjectInstructionMetadata {
+export interface InstructionMetadata {
     readonly files: readonly {
         readonly name: string;
         readonly bytes: number;
@@ -100,8 +100,8 @@ export interface ProjectInstructionMetadata {
     readonly warnings: readonly string[];
 }
 
-export interface ProjectInstructionSnapshot {
-    readonly files: readonly ProjectInstructionFile[];
+export interface InstructionSnapshot {
+    readonly files: readonly InstructionFile[];
     readonly warnings: readonly string[];
 }
 
@@ -111,8 +111,8 @@ interface InstructionScope {
     readonly displayRoot?: string;
 }
 
-const PROJECT_SCOPE: InstructionScope = {
-    label: "project instructions",
+const REPO_SCOPE: InstructionScope = {
+    label: "repo instructions",
     boundary: "the workspace",
 };
 
@@ -126,7 +126,7 @@ interface LoadState {
     readonly scope: InstructionScope;
     readonly workspace: string;
     readonly workspaceRealPath: string;
-    readonly files: ProjectInstructionFile[];
+    readonly files: InstructionFile[];
     readonly warnings: string[];
     readonly loadedPaths: Set<string>;
     totalBytes: number;
@@ -140,20 +140,20 @@ interface MarkdownToken {
     readonly items?: readonly MarkdownToken[];
 }
 
-export async function loadProjectInstructions(
+export async function loadRepoInstructions(
     workspace: string,
-): Promise<ProjectInstructionSnapshot> {
+): Promise<InstructionSnapshot> {
     return await loadInstructionFiles(
         workspace,
-        PROJECT_INSTRUCTION_FILENAMES,
-        PROJECT_SCOPE,
+        REPO_INSTRUCTION_FILENAMES,
+        REPO_SCOPE,
     );
 }
 
-/** Imports stay inside the home, as project imports stay inside the workspace. */
+/** Imports stay inside the home, as repo imports stay inside the workspace. */
 export async function loadUserInstructions(
     home: string = veraProfileDirectory(),
-): Promise<ProjectInstructionSnapshot> {
+): Promise<InstructionSnapshot> {
     return await loadInstructionFiles(home, USER_INSTRUCTION_FILENAMES, USER_SCOPE);
 }
 
@@ -161,7 +161,7 @@ async function loadInstructionFiles(
     workspace: string,
     names: readonly string[],
     scope: InstructionScope,
-): Promise<ProjectInstructionSnapshot> {
+): Promise<InstructionSnapshot> {
     const workspaceRealPath = await realpath(workspace).catch(() =>
         resolve(workspace)
     );
@@ -417,9 +417,9 @@ function displayPath(workspace: string, path: string): string {
         : path;
 }
 
-export function projectInstructionMetadata(
-    snapshot: ProjectInstructionSnapshot,
-): ProjectInstructionMetadata {
+export function instructionMetadata(
+    snapshot: InstructionSnapshot,
+): InstructionMetadata {
     return {
         files: snapshot.files.map(({ name, bytes, sha256 }) => ({
             name,

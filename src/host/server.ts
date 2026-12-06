@@ -274,7 +274,7 @@ export interface StartHostServerOptions {
     readonly buildId?: string;
     readonly log?: (entry: HostLogEntry) => void;
     readonly poolWorkerCount?: number;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly startupClaimPath?: string;
     readonly startupClaim?: HostStartupClaim;
     readonly publishBeforeWorkers?: boolean;
@@ -816,9 +816,9 @@ async function startListener(
                 role: "host" as const,
                 workerCount: options.poolWorkerCount,
             }),
-            ...(options.projectRoot === undefined
+            ...(options.repoRoot === undefined
                 ? {}
-                : { projectRoot: options.projectRoot }),
+                : { repoRoot: options.repoRoot }),
         }).publish() : Promise.resolve(undefined);
         let lock: HostLockRecord | undefined;
         if (worker === undefined && options.publishBeforeWorkers === true) {

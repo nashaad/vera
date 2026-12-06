@@ -15,12 +15,12 @@ const GIT_ENTRIES = [
     join(workspace, ".git", "config"),
 ];
 
-const PROJECT_ENTRIES = [
+const REPO_ENTRIES = [
     `${join(workspace, ".vera", "config.json")}*`,
     `${join(workspace, ".vera", "rules")}*`,
 ];
 
-const PROJECT_ENTRIES_LINUX = [
+const REPO_ENTRIES_LINUX = [
     join(workspace, ".vera", "config.json"),
     join(workspace, ".vera", "rules"),
 ];
@@ -195,7 +195,7 @@ test("@core sandbox policy gives Linux the literal paths only", () => {
     );
     expect(denyWrite).toEqual(new Set([
         ...GIT_ENTRIES,
-        ...PROJECT_ENTRIES_LINUX,
+        ...REPO_ENTRIES_LINUX,
         join(workspace, "shell-startup"),
         join(workspace, "editor-folder"),
         join(workspace, "tool/commands"),
@@ -259,20 +259,20 @@ test("@core sandbox policy does not deny the checkout that holds the workspace",
     expect(compiled.filesystem.denyWrite).toContain(join(holder, "sibling"));
 });
 
-test("@core sandbox policy denies the project's Vera config and rules, existing or not", () => {
+test("@core sandbox policy denies the repo's Vera config and rules, existing or not", () => {
     const denyWrite = new Set(policy([]).filesystem.denyWrite);
-    for (const path of PROJECT_ENTRIES) expect(denyWrite).toContain(path);
+    for (const path of REPO_ENTRIES) expect(denyWrite).toContain(path);
     // The rest of `.vera` stays writable: skills, agents and the model pool.
     expect(denyWrite).not.toContain(join(workspace, ".vera"));
     expect(denyWrite).not.toContain(join(workspace, ".vera", "skills"));
     expect(denyWrite).not.toContain(join(workspace, ".vera", "pool.json"));
 });
 
-test("@core sandbox policy compiles the project settings at the root the caller names", () => {
-    const root = "/elsewhere/project";
+test("@core sandbox policy compiles the repo settings at the root the caller names", () => {
+    const root = "/elsewhere/repo";
     const compiled = compileSandboxPolicy({
         workspace,
-        projectRoot: root,
+        repoRoot: root,
         platform: "linux",
         protectedFiles: [],
         protectedDirectories: [],

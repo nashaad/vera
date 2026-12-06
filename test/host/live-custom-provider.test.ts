@@ -64,7 +64,7 @@ test("a worker adapter prepares a provider declared after it started", async () 
         config: loadVeraConfig({ path: configPath }),
         configPath,
         provider: BOOT.provider,
-        projectRoot: root,
+        repoRoot: root,
         sessionId: "live-provider",
     });
     expect(adapter).toBeInstanceOf(ProviderRoutingAdapter);

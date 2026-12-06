@@ -34,10 +34,17 @@ import { StopWaitRelay } from "./stop-wait-relay.ts";
 import type { ManagedProcessObservationHandlers } from "../../tools/process-runtime.ts";
 
 export type WorkerStartOptions = Pick<StartResidentHostOptions,
-    "config" | "home" | "configPath" | "projectRoot" | "sessionDirectory" | "blockedDirectory"
+    "config" | "home" | "configPath" | "sessionDirectory" | "blockedDirectory"
     | "permissionPreferencesPath" | "eventLogDirectory" | "modelFailureLedgerPath" | "importRoots"
     | "inboxPath" | "inboxUserConfigPath" | "schedulePath" | "arcConfigPath" | "pluginWorkerExtensions"
->;
+> & { readonly repoRoot?: string };
+
+export function workerRuntimeOptions(options: WorkerStartOptions): StartResidentHostOptions {
+    return {
+        ...options,
+        ...(options.repoRoot === undefined ? {} : { projectRoot: options.repoRoot }),
+    };
+}
 
 export interface WorkerBootstrap {
     readonly options: WorkerStartOptions;
@@ -106,7 +113,7 @@ export async function startControlledWorker(
             await peer.requestReconnecting("process.observationInterrupted", [start], AbortSignal.timeout(30_000));
         },
     } satisfies Required<ManagedProcessObservationHandlers>;
-    const runtime = await startSessionWorkerRuntime(bootstrap.options, reservations, {
+    const runtime = await startSessionWorkerRuntime(workerRuntimeOptions(bootstrap.options), reservations, {
         index: hello.index, count: hello.count,
     }, globals, remoteExtensions(peer, bootstrap.extensionCatalog), () => turnsHeld, observations);
     const host = runtime.sessionHost;

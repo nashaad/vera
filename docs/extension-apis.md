@@ -1025,7 +1025,7 @@ export function activate() {}
   segment, or a duplicate entry stops the manifest from loading, and
   `/extension list` shows the extension as failed.
 - A disabled extension contributes no skills.
-- A home or project skill with the same name replaces the extension's.
+- A home or repo skill with the same name replaces the extension's.
 - Vera reads skills from the copy it loads: the installed copy, or the
   checkout named in `VERA_EXTENSIONS`. A change to a skill there shows after
   the next completed turn, without restarting the host. To pick up edits to

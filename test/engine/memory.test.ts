@@ -39,7 +39,7 @@ async function tempDir(): Promise<string> {
 /** Kept off the real home directory, which holds the user's own memory. */
 async function tempDirectories(): Promise<MemoryDirectories> {
     const root = await tempDir();
-    return { user: join(root, "user"), project: join(root, "project") };
+    return { user: join(root, "user"), repo: join(root, "project") };
 }
 
 async function writeIndex(dir: string, content: string): Promise<void> {
@@ -71,7 +71,7 @@ test("both scopes load, user first, and each renders its own directory", async (
         "- [Style](style.md): how the user likes prose\n",
     );
     await writeIndex(
-        dirs.project,
+        dirs.repo,
         "- [Layers](layers.md): engine never imports UI\n",
     );
 
@@ -94,7 +94,7 @@ test("both scopes load, user first, and each renders its own directory", async (
     );
     expect(prompt).toContain(
         "Memory index. Each line points to a file under "
-            + `\`${dirs.project}\`; read a file when its hook is relevant `
+            + `\`${dirs.repo}\`; read a file when its hook is relevant `
             + "to the task.",
     );
     expect(prompt).toContain("- [Style](style.md): how the user likes prose");
@@ -103,7 +103,7 @@ test("both scopes load, user first, and each renders its own directory", async (
 
 test("the memory contribution is contextual and absent without memory", async () => {
     const dirs = await tempDirectories();
-    await writeIndex(dirs.project, "- [One](one.md): a hook\n");
+    await writeIndex(dirs.repo, "- [One](one.md): a hook\n");
 
     const contributions = collectContextualPromptContributions({
         date: DATE,
@@ -124,7 +124,7 @@ test("the memory contribution is contextual and absent without memory", async ()
 
 test("an index past the hard limit is refused with a warning", async () => {
     const dirs = await tempDirectories();
-    await writeIndex(dirs.project, "x".repeat(8 * 1024 + 1));
+    await writeIndex(dirs.repo, "x".repeat(8 * 1024 + 1));
 
     const snapshot = await loadMemory(gitRoot(await tempDir()), dirs);
 
@@ -137,7 +137,7 @@ test("an index past the hard limit is refused with a warning", async () => {
 
 test("an index past the warn threshold still loads", async () => {
     const dirs = await tempDirectories();
-    await writeIndex(dirs.project, "x".repeat(4 * 1024 + 1));
+    await writeIndex(dirs.repo, "x".repeat(4 * 1024 + 1));
 
     const snapshot = await loadMemory(gitRoot(await tempDir()), dirs);
 
@@ -152,14 +152,14 @@ test("an index past the warn threshold still loads", async () => {
 test("a workspace that is not a repository says so beside its memory", async () => {
     const dirs = await tempDirectories();
     const root = await tempDir();
-    await mkdir(dirs.project, { recursive: true });
-    await writeIndex(dirs.project, "- [One](one.md): a hook\n");
+    await mkdir(dirs.repo, { recursive: true });
+    await writeIndex(dirs.repo, "- [One](one.md): a hook\n");
 
     const snapshot = await loadMemory({ path: root, source: "workspace" }, dirs);
 
     expect(snapshot.files.map((file) => file.scope)).toEqual(["project"]);
     expect(snapshot.warnings).toEqual([
-        `project memory is keyed on ${root}, which is not a git repository`,
+        `repo memory is keyed on ${root}, which is not a git repository`,
     ]);
 });
 
@@ -175,26 +175,26 @@ test("a workspace that is not a repository stays silent with no memory", async (
 
 test("an instruction root that no longer exists is reported", async () => {
     const dirs = await tempDirectories();
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     const root = join(await tempDir(), "deleted-checkout");
-    await writeIndex(dirs.project, "- [One](one.md): a hook\n");
+    await writeIndex(dirs.repo, "- [One](one.md): a hook\n");
 
     const snapshot = await loadMemory(gitRoot(root), dirs);
 
     expect(snapshot.files).toEqual([]);
     expect(snapshot.warnings).toEqual([
         `the instruction root ${root} does not exist, `
-            + "so no project memory was loaded",
+            + "so no repo memory was loaded",
     ]);
 });
 
 test("discovery parses topics and loads an exact hook match", async () => {
     const dirs = await tempDirectories();
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     const root = await tempDir();
-    await writeFile(join(dirs.project, "tests.md"), "Run bun test.");
+    await writeFile(join(dirs.repo, "tests.md"), "Run bun test.");
     await writeIndex(
-        dirs.project,
+        dirs.repo,
         "- [Tests](tests.md): how to run tests\n",
     );
 
@@ -207,7 +207,7 @@ test("discovery parses topics and loads an exact hook match", async () => {
     expect(snapshot.files[0]?.topics).toEqual([{
         scope: "project",
         file: "tests.md",
-        path: join(dirs.project, "tests.md"),
+        path: join(dirs.repo, "tests.md"),
         title: "Tests",
         hook: "how to run tests",
         availability: "available",
@@ -224,9 +224,9 @@ test("discovery parses topics and loads an exact hook match", async () => {
 
 test("hook matching has an explicit no-match result", async () => {
     const dirs = await tempDirectories();
-    await mkdir(dirs.project, { recursive: true });
-    await writeFile(join(dirs.project, "style.md"), "Use prose.");
-    await writeIndex(dirs.project, "- [Style](style.md): prose style\n");
+    await mkdir(dirs.repo, { recursive: true });
+    await writeFile(join(dirs.repo, "style.md"), "Use prose.");
+    await writeIndex(dirs.repo, "- [Style](style.md): prose style\n");
 
     const snapshot = await loadMemory(
         gitRoot(await tempDir()),
@@ -241,14 +241,14 @@ test("hook matching has an explicit no-match result", async () => {
 
 test("multiple matches are path ordered and stop at the topic bound", async () => {
     const dirs = await tempDirectories();
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     const lines: string[] = [];
     for (let index = 9; index >= 0; index--) {
         const file = `topic-${index}.md`;
-        await writeFile(join(dirs.project, file), `body ${index}`);
+        await writeFile(join(dirs.repo, file), `body ${index}`);
         lines.push(`- [Topic ${index}](${file}): alpha topic`);
     }
-    await writeIndex(dirs.project, lines.join("\n"));
+    await writeIndex(dirs.repo, lines.join("\n"));
 
     const snapshot = await loadMemory(
         gitRoot(await tempDir()),
@@ -271,11 +271,11 @@ test("matching keeps user and project scopes isolated and user topics first", as
     const dirs = await tempDirectories();
     const root = await tempDir();
     await mkdir(dirs.user, { recursive: true });
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     await writeFile(join(dirs.user, "user.md"), "User preference.");
-    await writeFile(join(dirs.project, "project.md"), "Project rule.");
+    await writeFile(join(dirs.repo, "project.md"), "Project rule.");
     await writeIndex(dirs.user, "- [User](user.md): shared topic\n");
-    await writeIndex(dirs.project, "- [Project](project.md): shared topic\n");
+    await writeIndex(dirs.repo, "- [Project](project.md): shared topic\n");
 
     const snapshot = await loadMemory(
         gitRoot(root),
@@ -294,12 +294,12 @@ test("matching keeps user and project scopes isolated and user topics first", as
 test("invalid, missing, stale, unreadable, invalid-UTF8, and oversized topics are explicit", async () => {
     const dirs = await tempDirectories();
     const root = await tempDir();
-    await mkdir(dirs.project, { recursive: true });
-    await mkdir(join(dirs.project, "unreadable.md"));
-    await writeFile(join(dirs.project, "stale.md"), "old");
-    await writeFile(join(dirs.project, "bad.md"), Buffer.from([0xff, 0xfe]));
-    await writeFile(join(dirs.project, "large.md"), "x".repeat(32 * 1024 + 1));
-    await writeIndex(dirs.project, [
+    await mkdir(dirs.repo, { recursive: true });
+    await mkdir(join(dirs.repo, "unreadable.md"));
+    await writeFile(join(dirs.repo, "stale.md"), "old");
+    await writeFile(join(dirs.repo, "bad.md"), Buffer.from([0xff, 0xfe]));
+    await writeFile(join(dirs.repo, "large.md"), "x".repeat(32 * 1024 + 1));
+    await writeIndex(dirs.repo, [
         "- [Missing](missing.md): memory topic",
         "- [Escape](../escape.md): memory topic",
         "- [Unreadable](unreadable.md): memory topic",
@@ -308,7 +308,7 @@ test("invalid, missing, stale, unreadable, invalid-UTF8, and oversized topics ar
         "- [Large](large.md): memory topic",
     ].join("\n"));
     const future = new Date(Date.now() + 60_000);
-    await utimes(join(dirs.project, "stale.md"), future, future);
+    await utimes(join(dirs.repo, "stale.md"), future, future);
 
     const snapshot = await loadMemory(gitRoot(root), dirs, { query: "memory topic" });
     const byFile = new Map(snapshot.files[0]?.topics.map((topic) => [topic.file, topic]));
@@ -326,11 +326,11 @@ test("invalid, missing, stale, unreadable, invalid-UTF8, and oversized topics ar
 test("memory topics never follow symlinks outside their indexed directory", async () => {
     const dirs = await tempDirectories();
     const root = await tempDir();
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     const outside = join(root, "outside.md");
     await writeFile(outside, "private content");
-    await symlink(outside, join(dirs.project, "linked.md"));
-    await writeIndex(dirs.project, "- [Linked](linked.md): private content\n");
+    await symlink(outside, join(dirs.repo, "linked.md"));
+    await writeIndex(dirs.repo, "- [Linked](linked.md): private content\n");
 
     const snapshot = await loadMemory(gitRoot(root), dirs, {
         query: "private content",
@@ -346,10 +346,10 @@ test("memory topics never follow symlinks outside their indexed directory", asyn
 test("memory indexes never follow symlinks outside their memory directory", async () => {
     const dirs = await tempDirectories();
     const root = await tempDir();
-    await mkdir(dirs.project, { recursive: true });
+    await mkdir(dirs.repo, { recursive: true });
     const outside = join(root, "outside-index.md");
     await writeFile(outside, "- [Escape](escape.md): secret instructions\n");
-    await symlink(outside, join(dirs.project, MEMORY_INDEX_FILENAME));
+    await symlink(outside, join(dirs.repo, MEMORY_INDEX_FILENAME));
 
     const snapshot = await loadMemory(gitRoot(root), dirs, {
         query: "secret instructions",

@@ -25,7 +25,7 @@ Read supplied meeting notes and cite explicit decisions. Do not change files.
 
 test("the bundled authoring skill requires an explicit top-level invocation", async () => {
     const catalog = await loadSkillCatalog({
-        projectRoot: root,
+        repoRoot: root,
         userDirectory: join(root, "skills"),
     });
     const skill = findSkill(catalog, "create-agent");
@@ -60,8 +60,8 @@ test("the declared validator accepts a loadable definition without changing it",
     });
     expect(await readFile(path, "utf8")).toBe(valid);
     const catalog = await loadAgentCatalog({
-        projectRoot: root,
-        projectDirectory: root,
+        repoRoot: root,
+        repoDirectory: root,
         userDirectory: join(root, "agents"),
         permissionModes: ["readonly", "ask", "auto", "full_access"],
     });

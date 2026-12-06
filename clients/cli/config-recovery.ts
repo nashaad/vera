@@ -27,7 +27,7 @@ export interface ConfigRecoveryIo {
     readonly cards?: CardPresenter;
 }
 
-// Only Vera's own config is set aside: a project file the error names is the user's to edit.
+// Only Vera's own config is set aside: a repo file the error names is the user's to edit.
 export function isDefaultConfigError(error: unknown): error is VeraConfigError {
     return error instanceof VeraConfigError
         && error.path === defaultVeraConfigPath();

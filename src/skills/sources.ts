@@ -15,7 +15,7 @@ import { mergeExtensionScopes } from "../extensions/discovery.ts";
 import { withoutPluginExtensionPaths } from "../extensions/plugin-paths.ts";
 import { loadExtensionManifest } from "../extensions/manifest.ts";
 import { selectedVeraHome } from "../profile-paths.ts";
-import { projectVeraConfigPath } from "../project-paths.ts";
+import { repoVeraConfigPath } from "../repo-paths.ts";
 import { readPluginCatalog, type PluginCatalog, type PluginRoot } from "../plugins/catalog.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
 
@@ -51,15 +51,15 @@ type Remembered<T> =
 // Per process and per path. An absent file loads as no settings, so only a file
 // that has never loaded in this process turns every skill off.
 const lastHomeConfigs = new Map<string, { readonly value: VeraConfig | undefined }>();
-const lastProjectLists = new Map<string, { readonly value: readonly string[] }>();
+const lastRepoLists = new Map<string, { readonly value: readonly string[] }>();
 const EVERY_SKILL: readonly string[] = ["*"];
 
 // The host calls this at startup, so a file that breaks before the first
 // session still has the settings the host started with.
-export function rememberSkillSettings(projectRoot?: string): void {
+export function rememberSkillSettings(repoRoot?: string): void {
     readHomeSettings();
-    if (projectRoot !== undefined) {
-        readProjectSkillSettings(projectRoot);
+    if (repoRoot !== undefined) {
+        readRepoSkillSettings(repoRoot);
     }
 }
 
@@ -122,22 +122,22 @@ export function resolveSkillSources(
     };
 }
 
-export interface ProjectSkillSettings {
+export interface RepoSkillSettings {
     readonly disabledSkills: readonly string[];
     readonly warnings: readonly string[];
 }
 
-export function readProjectSkillSettings(
-    projectRoot: string,
-): ProjectSkillSettings {
-    const path = projectVeraConfigPath(projectRoot);
-    const project = remember(lastProjectLists, path, () => loadProjectList(path));
-    if (project.state === "loaded") {
-        return { disabledSkills: project.value, warnings: [] };
+export function readRepoSkillSettings(
+    repoRoot: string,
+): RepoSkillSettings {
+    const path = repoVeraConfigPath(repoRoot);
+    const repo = remember(lastRepoLists, path, () => loadRepoList(path));
+    if (repo.state === "loaded") {
+        return { disabledSkills: repo.value, warnings: [] };
     }
     return {
-        disabledSkills: project.state === "kept" ? project.value : EVERY_SKILL,
-        warnings: [skillSettingsNotice(".vera/config.json", project)],
+        disabledSkills: repo.state === "kept" ? repo.value : EVERY_SKILL,
+        warnings: [skillSettingsNotice(".vera/config.json", repo)],
     };
 }
 
@@ -149,7 +149,7 @@ function readHomeSettings(): Remembered<VeraConfig | undefined> {
     );
 }
 
-function loadProjectList(path: string): readonly string[] {
+function loadRepoList(path: string): readonly string[] {
     let source: string;
     try {
         source = readRegularFileTextSync(path);

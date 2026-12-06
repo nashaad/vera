@@ -15,21 +15,21 @@ import {
     findSkill,
     findSkillByPath,
     loadSkillCatalog,
-    projectSkillDirectory,
+    repoSkillDirectory,
 } from "../../src/skills/catalog.ts";
 import { invocationRefusal } from "../../src/skills/invocation-gate.ts";
 import { SKILL_FILENAME } from "../../src/skills/package.ts";
 
-test("catalog discovery reads immediate user and project skill packages", async () => {
+test("catalog discovery reads immediate user and repo skill packages", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const userDirectory = join(root, "user");
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     writeSkill(userDirectory, "review", "user review");
-    writeSkill(projectSkillDirectory(projectRoot), "consult", "project consult");
+    writeSkill(repoSkillDirectory(repoRoot), "consult", "repo consult");
     writeFileSync(join(userDirectory, "loose.md"), "not a skill\n");
 
     const catalog = await loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         systemDirectory: join(root, "system"),
     });
@@ -44,21 +44,21 @@ test("catalog discovery reads immediate user and project skill packages", async 
     expect(catalog.warnings).toEqual([]);
 });
 
-test("a project skill overrides a user skill with the same name", async () => {
+test("a repo skill overrides a user skill with the same name", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const userDirectory = join(root, "user");
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     writeSkill(userDirectory, "review", "user review");
-    writeSkill(projectSkillDirectory(projectRoot), "review", "project review");
+    writeSkill(repoSkillDirectory(repoRoot), "review", "repo review");
 
     const catalog = await loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         systemDirectory: join(root, "system"),
     });
 
     expect(findSkill(catalog, "review")?.metadata.description).toBe(
-        "project review",
+        "repo review",
     );
     expect(catalog.warnings).toHaveLength(1);
     expect(catalog.warnings[0]).toContain("overrides");
@@ -67,14 +67,14 @@ test("a project skill overrides a user skill with the same name", async () => {
 test("invalid packages become warnings without hiding valid skills", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const userDirectory = join(root, "user");
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     writeSkill(userDirectory, "valid", "works");
     const invalid = join(userDirectory, "invalid");
     mkdirSync(invalid);
     writeFileSync(join(invalid, SKILL_FILENAME), "missing frontmatter\n");
 
     const catalog = await loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         systemDirectory: join(root, "system"),
     });
@@ -100,7 +100,7 @@ description: ${description}
 test("bundled skills include guidance and explicit authoring", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory: join(root, "user"),
         disabledSkills: [],
         extensionRoots: [],
@@ -130,7 +130,7 @@ test("copyable example skills are valid opt-in packages", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const examples = join(import.meta.dir, "../../examples/skills");
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory: join(root, "user"),
         systemDirectory: examples,
     });
@@ -148,7 +148,7 @@ test("catalog discovery follows a symlinked skill directory", async () => {
     symlinkSync(join(canonical, "review"), join(userDirectory, "review"));
 
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory,
         systemDirectory: join(root, "system"),
     });
@@ -167,7 +167,7 @@ test("disabled skills leave the catalog and are listed separately", async () => 
     writeSkill(userDirectory, "data-plot", "plot");
 
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory,
         systemDirectory: join(root, "system"),
         disabledSkills: ["review", "data-*"],
@@ -189,7 +189,7 @@ test("a disabled skill is found by path only through the disabled lookup", async
     writeSkill(userDirectory, "deploy", "ship it");
 
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory,
         systemDirectory: join(root, "system"),
         disabledSkills: ["deploy"],
@@ -207,7 +207,7 @@ test("a disabled skill is found by path only through the disabled lookup", async
 test("a lone star disables every skill including bundled ones", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
     const catalog = await loadSkillCatalog({
-        projectRoot: join(root, "project"),
+        repoRoot: join(root, "repo"),
         userDirectory: join(root, "user"),
         disabledSkills: ["*"],
         extensionRoots: [],
@@ -222,20 +222,20 @@ test("a lone star disables every skill including bundled ones", async () => {
     ]);
 });
 
-test("a project's disabled_skills adds to the home list and covers every source", async () => {
+test("a repo's disabled_skills adds to the home list and covers every source", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     const userDirectory = join(root, "user");
     writeSkill(userDirectory, "review", "user review");
     writeSkill(userDirectory, "deploy", "ship it");
-    writeSkill(projectSkillDirectory(projectRoot), "plunder", "count the hoard");
+    writeSkill(repoSkillDirectory(repoRoot), "plunder", "count the hoard");
     writeFileSync(
-        join(projectRoot, ".vera", "config.json"),
+        join(repoRoot, ".vera", "config.json"),
         JSON.stringify({ disabled_skills: ["deploy", "vera-*"], inbox: { admit: [] } }),
     );
 
     const catalog = await loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         disabledSkills: ["review"],
         extensionRoots: [],
@@ -255,17 +255,17 @@ test("a project's disabled_skills adds to the home list and covers every source"
     expect(catalog.warnings).toEqual([]);
 });
 
-test("a broken project config keeps its last list, or turns every skill off if it never loaded", async () => {
+test("a broken repo config keeps its last list, or turns every skill off if it never loaded", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skills-"));
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     const userDirectory = join(root, "user");
     writeSkill(userDirectory, "review", "user review");
     writeSkill(userDirectory, "crow-call", "caw");
     writeSkill(userDirectory, "plunder", "take the loot");
-    mkdirSync(join(projectRoot, ".vera"), { recursive: true });
-    const configPath = join(projectRoot, ".vera", "config.json");
+    mkdirSync(join(repoRoot, ".vera"), { recursive: true });
+    const configPath = join(repoRoot, ".vera", "config.json");
     const load = () => loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         systemDirectory: join(root, "system"),
         disabledSkills: ["review"],
@@ -313,17 +313,17 @@ test("extension skills sit between bundled and user skills", async () => {
     const systemDirectory = join(root, "system");
     const extensionDirectory = join(root, "extension");
     const userDirectory = join(root, "user");
-    const projectRoot = join(root, "project");
+    const repoRoot = join(root, "repo");
     writeSkill(systemDirectory, "analyze", "bundled analyze");
     writeSkill(extensionDirectory, "analyze", "extension analyze");
     writeSkill(extensionDirectory, "plot", "extension plot");
     writeSkill(systemDirectory, "plot", "bundled plot");
     writeSkill(userDirectory, "plot", "user plot");
     writeSkill(extensionDirectory, "notebook", "extension notebook");
-    writeSkill(projectSkillDirectory(projectRoot), "notebook", "project notebook");
+    writeSkill(repoSkillDirectory(repoRoot), "notebook", "repo notebook");
 
     const catalog = await loadSkillCatalog({
-        projectRoot,
+        repoRoot,
         userDirectory,
         systemDirectory,
         disabledSkills: [],

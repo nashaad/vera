@@ -10,7 +10,7 @@ import type { SkillFileCheck } from "../tools/runtime.ts";
 export async function skillFileRefusal(
     check: SkillFileCheck,
 ): Promise<string | undefined> {
-    const catalog = await loadSkillCatalog({ projectRoot: check.projectRoot });
+    const catalog = await loadSkillCatalog({ repoRoot: check.repoRoot });
     const disabled = findDisabledSkillByPath(catalog, check.path);
     if (disabled !== undefined) {
         return `Skill ${disabled.metadata.name} is disabled by disabled_skills.`;

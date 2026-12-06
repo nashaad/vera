@@ -31,13 +31,13 @@ export type SkillInvocationDecision =
     | SkillInvocationRefused;
 
 export async function loadSkillCommandCatalog(options: {
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly allowedSkills?: readonly string[];
     readonly pluginCatalog?: PluginCatalog;
 }): Promise<SkillCommandCatalog> {
     const catalog = filterAllowedSkills(
         await loadSkillCatalog({
-            ...(options.projectRoot === undefined ? {} : { projectRoot: options.projectRoot }),
+            ...(options.repoRoot === undefined ? {} : { repoRoot: options.repoRoot }),
             ...(options.pluginCatalog === undefined ? {} : { pluginCatalog: options.pluginCatalog }),
         }),
         options.allowedSkills,
@@ -54,7 +54,7 @@ export async function loadSkillCommandCatalog(options: {
 }
 
 export async function decideSkillInvocation(options: {
-    readonly projectRoot: string;
+    readonly repoRoot: string;
     readonly name: string;
     readonly allowedSkills?: readonly string[];
     readonly isSubagent: boolean;
@@ -66,7 +66,7 @@ export async function decideSkillInvocation(options: {
         };
     }
     const catalog = filterAllowedSkills(
-        await loadSkillCatalog({ projectRoot: options.projectRoot }),
+        await loadSkillCatalog({ repoRoot: options.repoRoot }),
         options.allowedSkills,
     );
     if (findSkill(catalog, options.name) === undefined) {

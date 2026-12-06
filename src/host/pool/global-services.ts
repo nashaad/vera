@@ -112,7 +112,7 @@ export function createHostGlobals(options: {
                     await InboxAdmissionPolicy.fromConfig(options.config(), undefined, options.configPath).remember(args[0], "user");
                     options.changed("config");
                     return;
-                case "globals.inboxRememberProject":
+                case "globals.inboxRememberRepo":
                     if (typeof args[0] !== "string" || typeof args[1] !== "string") break;
                     await InboxAdmissionPolicy.fromConfig(options.config(), args[1], options.configPath).remember(args[0], "project");
                     options.changed("config");

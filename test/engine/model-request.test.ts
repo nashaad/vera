@@ -29,7 +29,7 @@ test("model request uses one frozen message and tool snapshot", () => {
         tools,
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -71,7 +71,7 @@ test("a prompt that arrived during a turn is wrapped only in the request", () =>
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -125,7 +125,7 @@ test("model requests strip durable tool presentation metadata", () => {
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -147,7 +147,7 @@ test("@core exit metadata leaves consecutive model requests unchanged", () => {
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     };
     const result = {
@@ -198,7 +198,7 @@ test("model requests omit empty assistant failures from durable history", () => 
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 7, 6),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -229,7 +229,7 @@ test("model requests omit stop causes from non-empty assistant history across re
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 7, 6),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     };
     const first = buildModelRequest({
@@ -282,7 +282,7 @@ test("model requests preserve signed reasoning without visible assistant text", 
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 7, 6),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -297,7 +297,7 @@ test("equal boundary snapshots produce equal prompts including empty tools", () 
         tools: [] as readonly ModelTool[],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     };
 
@@ -328,7 +328,7 @@ test("append-only history and contextual changes preserve the stable prefix", ()
             content: [{ type: "text", text: "first" }],
         }],
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
     });
     const second = buildModelRequest({
         ...base,
@@ -340,7 +340,7 @@ test("append-only history and contextual changes preserve the stable prefix", ()
             },
         ],
         date: new Date(2026, 6, 22),
-        projectInstructions: {
+        repoInstructions: {
             files: [],
             warnings: ["AGENTS.md could not be read"],
         },
@@ -373,7 +373,7 @@ test("prompt diagnostics stay outside the provider request", () => {
         tools: [],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
 
@@ -387,6 +387,8 @@ test("prompt diagnostics stay outside the provider request", () => {
     expect(Object.keys(projection.request)).not.toContain(
         "promptContributions",
     );
+    expect(projection.request.projectInstructions).toEqual({ files: [], warnings: [] });
+    expect(Object.keys(projection.request)).not.toContain("repoInstructions");
     expect(Object.isFrozen(projection.promptContributions)).toBe(true);
 });
 
@@ -398,7 +400,7 @@ test("a request carries the notes contribution in its stable prompt only when th
         tools: [] satisfies ModelTool[],
         workspace: "/work/vera",
         date: new Date(2026, 6, 21),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     };
     const offered = projectModelRequest({ ...base, notesOffer: true });

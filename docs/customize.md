@@ -98,7 +98,7 @@ Discover shows the theme catalog. Yours shows the list above.
 On Home, `/plugins` starts a conversation and opens the browser there.
 
 Tab moves between Search and the list. Escape returns one level. The preview
-shows where a source comes from and whether it belongs to the project or home.
+shows where a source comes from and whether it belongs to the repo or home.
 A skill turned off by `disabled_skills` stays in the Skills list, marked
 disabled. See [Turn a skill off](skills.md#turn-a-skill-off).
 

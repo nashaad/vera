@@ -50,7 +50,7 @@ const request: ToolApprovalUiRequestUpdate = {
 test.each([
     { name: "145x60 link-skills", width: 145, height: 60, command: "link-skills", changes: {}, session: ask },
     { name: "100x20 link-skills", width: 100, height: 20, command: "link-skills", changes: {}, session: ask },
-    { name: "80x18 warning", width: 80, height: 18, command: "printf crow", changes: { warning: "This is outside the project folder." }, session: ask },
+    { name: "80x18 warning", width: 80, height: 18, command: "printf crow", changes: { warning: "This is outside the repo folder." }, session: ask },
     { name: "80x12 wrapped with reason", width: 80, height: 12, command: `printf '${"sail ".repeat(120)}'`, changes: { reason: "This command may need permission." }, session: ask },
     { name: "80x8 no grant", width: 80, height: 8, command: "printf crow", changes: { permissionGrants: undefined }, session: ask },
     { name: "80x6 restricted", width: 80, height: 6, command: "link-skills", changes: { restrictedChoices: true as const }, session: ask },
@@ -103,7 +103,7 @@ test("TUI approval renders delete and outside-write warnings", async () => {
     try {
         for (const { command, warning } of [
             { command: "rm old.txt", warning: "Deleted files don't go to the Trash." },
-            { command: "touch /outside/new.txt", warning: "This is outside the project folder." },
+            { command: "touch /outside/new.txt", warning: "This is outside the repo folder." },
         ]) {
             const update: ToolApprovalUiRequestUpdate = {
                 ...request,

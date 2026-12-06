@@ -170,7 +170,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     const createAdapter = options.createAdapter
         ?? ((
             provider?: string,
-            projectRoot?: string,
+            repoRoot?: string,
             captureFailedRequest?: FailedRequestCapture,
         ) => {
             const config = currentConfig();
@@ -183,7 +183,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                 authStorage,
                 log: hostLog,
                 openRouterAllowanceGuard,
-                ...scoped(projectRoot),
+                ...(repoRoot === undefined ? {} : { projectRoot: repoRoot }),
                 ...(captureFailedRequest === undefined
                     ? {}
                     : { captureFailedRequest }),
@@ -300,7 +300,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             : {
                 workerAdapterSpec: (context: {
                     readonly provider: string;
-                    readonly projectRoot: string;
+                    readonly repoRoot: string;
                     readonly sessionId: string;
                 }) => ({
                     module: WORKER_ADAPTER_MODULE,
@@ -501,10 +501,6 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             }
         },
     };
-}
-
-function scoped(projectRoot?: string): { readonly projectRoot?: string } {
-    return projectRoot === undefined ? {} : { projectRoot };
 }
 
 const WORKER_ADAPTER_MODULE = isCompiledRelease() ? "vera:worker-adapter" : runtimePath(fileURLToPath(

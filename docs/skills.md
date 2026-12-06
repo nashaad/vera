@@ -7,7 +7,7 @@ description: "Run, write, and turn off reusable instructions for recurring tasks
 
 A skill packages instructions for a recurring task in a directory containing
 `SKILL.md`. Vera discovers bundled skills, skills from enabled extensions and
-plugins, and skills you write for your home or a project. The current
+plugins, and skills you write for your home or a repo. The current
 definition determines which skills are available.
 
 ## Run a skill
@@ -38,8 +38,8 @@ comments current as work changes. See [Arc](arc.md).
 
 Use `/create-skill` to describe a recurring job. Vera drafts the skill and any
 needed reference files or scripts, shows their contents and destinations, and
-asks before saving. It proposes the project unless you want the skill in every
-project. It checks for existing names, checks whether the saved skill loads,
+asks before saving. It proposes the repo unless you want the skill in every
+repo. It checks for existing names, checks whether the saved skill loads,
 and offers a small trial. When it cannot check the catalog itself, it asks you
 to check the skill in Plugins.
 
@@ -88,12 +88,12 @@ so write the instructions to work with or without it.
 
 | Directory | Available |
 | --- | --- |
-| `~/.vera/skills/` | In every project. |
-| `.vera/skills/` in the project root | In that project only. |
+| `~/.vera/skills/` | In every repo. |
+| `.vera/skills/` in the repo root | In that repo only. |
 
-The project root is the folder Vera runs in, the same folder it reads
+The repo root is the folder Vera runs in, the same folder it reads
 `AGENTS.md` from. In a git worktree, that is the worktree. See
-[Files in a project](config-reference.md#files-in-a-project).
+[Files in a repo](config-reference.md#files-in-a-repo).
 
 An enabled plugin's own `skills/` directory is read too, and a plugin's host
 extension can add more skill directories. Plugin skills use the same
@@ -101,16 +101,16 @@ extension can add more skill directories. Plugin skills use the same
 switch a plugin with [Plugins](plugins.md).
 
 Skills load in this order: bundled with Vera, enabled extensions, enabled
-plugins, your home, then the project. When two skills share a name, the later
+plugins, your home, then the repo. When two skills share a name, the later
 one replaces the earlier one and Vera reports the replacement as a warning. A
-project `loot-ledger` replaces your home `loot-ledger` in that project.
+repo `loot-ledger` replaces your home `loot-ledger` in that repo.
 
 To ship skills with an extension, see
 [Contribute skills](extension-apis.md#contribute-skills).
 
 ### Link a skill from another folder
 
-A skill folder can be a symlink, so one copy serves several projects or a
+A skill folder can be a symlink, so one copy serves several repos or a
 checkout you keep editing. Name the link after the skill:
 
 ```text
@@ -182,7 +182,7 @@ A trailing `*` matches every name that starts with the text before it, and
 `["*"]` turns off every skill. A `*` anywhere else makes the config invalid.
 This works for bundled, plugin and extension skills too.
 
-To turn skills off in one project, put the same list in the project's
+To turn skills off in one repo, put the same list in the repo's
 `.vera/config.json`. Vera adds it to the home list, and it applies to skills
 from every source.
 
@@ -208,7 +208,7 @@ role:
 
 Vera drafts a definition, shows where it will be saved, explains its model
 assignment, and proposes a small trial. Choose to save and try it, revise it,
-or cancel. Project scope is proposed unless you ask for reuse across projects.
+or cancel. Repo scope is proposed unless you ask for reuse across repos.
 An existing definition is replaced only with your approval.
 
 ### Save and try the result

@@ -6,7 +6,7 @@ import {
     MEMORY_INDEX_MAX_BYTES,
     MEMORY_INDEX_WARN_BYTES,
     MEMORY_TOPIC_MAX_BYTES,
-    projectMemoryDir,
+    repoMemoryDir,
     userMemoryDir,
 } from "../engine/memory-paths.ts";
 import type { ToolRuntime } from "./runtime.ts";
@@ -24,8 +24,8 @@ export const memoryWriteTool: RegisteredTool = {
         name: "memory_write",
         description: [
             "Record a durable fact in Vera's memory. `user` scope is about the",
-            "person and follows them everywhere; `project` scope is about this",
-            "codebase. Writes are whole-file: send the complete new body, which",
+            "person and follows them everywhere; `project` scope is about the",
+            "current repo. Writes are whole-file: send the complete new body, which",
             "lets you correct a stale fact in place. Every topic file needs an",
             `index line in ${MEMORY_INDEX_FILENAME}, so pass title and hook;`,
             "the index is always in context and topic bodies are only read when",
@@ -81,7 +81,7 @@ export const memoryWriteTool: RegisteredTool = {
 function scopeDirectory(scope: MemoryScope, context: ToolRuntime): string {
     return scope === "user"
         ? userMemoryDir()
-        : projectMemoryDir(context.instructionRoot);
+        : repoMemoryDir(context.instructionRoot);
 }
 
 async function writeIndex(

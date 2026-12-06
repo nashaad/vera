@@ -171,7 +171,7 @@ window.
   you pick another, and lists no chats. The page asks the host to read the
   folder, so it needs no session: a stopped session is not started and no
   message is sent. With no folder picked it lists what a new chat loads from the
-  home, and no project items. If the host was started before this request existed, the page says
+  home, and no repo items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
   The toolbar has a search box, a kind control for Plugins, Extensions and
   Skills, an icon-only Reload button, and Add. On Skills, Add offers Create
@@ -1200,7 +1200,7 @@ own title instead of a question, or for a script that shows in full. The
 classifier's risk and any warning stay above the answers.
 
 A card warns `Deleted files don't go to the Trash.` when the call includes a
-delete action, and `This is outside the project folder.` when it includes a
+delete action, and `This is outside the repo folder.` when it includes a
 write outside the workspace. A delete outside the workspace alone gets only
 the first warning; both appear only when separate actions include a delete and
 an outside write.

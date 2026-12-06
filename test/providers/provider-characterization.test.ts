@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -254,6 +254,48 @@ test("every current shipped row still selects an adapter", () => {
             authStorage: storage({}),
             env,
         })).not.toThrow();
+    }
+});
+
+test("the public projectRoot option loads the repo pool for configured adapters", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-provider-repo-"));
+    const previous = process.env.VERA_HOME;
+    try {
+        const repoRoot = join(root, "repo");
+        mkdirSync(join(repoRoot, ".vera"), { recursive: true });
+        writeFileSync(join(repoRoot, ".vera", "pool.json"), JSON.stringify({
+            models: {
+                "gateway/crow": { images: false },
+                "openrouter/crow": { images: true },
+            },
+        }));
+        process.env.VERA_HOME = join(root, "home");
+        const generic = createConfiguredModelAdapter({
+            schema_version: 1,
+            provider: "gateway",
+            model: "crow",
+            approval_mode: "ask",
+            providers: {
+                gateway: {
+                    protocol: "openai-chat",
+                    base_url: "https://gateway.example/v1",
+                    credential: "none",
+                },
+            },
+        }, { projectRoot: repoRoot, authStorage: storage({}), env: NO_ENV });
+        const contributed = createConfiguredModelAdapter({
+            schema_version: 1,
+            provider: "openrouter",
+            model: "crow",
+            approval_mode: "ask",
+        }, { projectRoot: repoRoot, authStorage: storage({}), env: { OPENROUTER_API_KEY: "test-key" } });
+
+        expect(generic.imageInputSupport?.("crow")).toBe(false);
+        expect(contributed.imageInputSupport?.("crow")).toBe(true);
+    } finally {
+        if (previous === undefined) delete process.env.VERA_HOME;
+        else process.env.VERA_HOME = previous;
+        rmSync(root, { recursive: true, force: true });
     }
 });
 

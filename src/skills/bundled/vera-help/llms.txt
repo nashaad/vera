@@ -265,11 +265,11 @@ A custom mode rule can name a website by its host, such as github.com or every s
 An unanswered tool approval expires after 60 seconds and the call is refused; headless runs refuse it immediately. Manual: `docs/permission-rules.md`.
 An approval can allow an action once, switch from ask to Approve for me, or deny the call.
 Remember answers appear only when the action can be remembered, for this chat or every session.
-An approval card may show a short warning for deletes and for writes outside the project.
+An approval card may show a short warning for deletes and for writes outside the repo.
 A web fetch or download grant names the host, so another host still asks; a saved rule naming only the operation matches every host.
 Typing what Vera should do instead (Tab in the terminal, or the card's field on the desktop) refuses the call and passes the text to Vera.
 Review granted permissions in the command palette lists and removes them.
-An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and project definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs.
+An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and repo definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs.
 A TypeScript program can bind an included or file-backed agent by name without a resident host (`docs/embedded-sdk-reviewer.md`).
 A TypeScript agent run's result lists the tools the agent ran and that run's own usage (`docs/embedded-sdk-reviewer.md`).
 A Python program can put its own functions in an agent's `tools`, and the model calls them without asking for approval (`docs/python-agents.md`).
@@ -284,7 +284,7 @@ The subagent tool lists available agent names and descriptions so the parent can
 A delegated child starts without the parent conversation; put the task in the spawn description.
 Vera's delegation guidance defaults to direct work, prefers waiting for delegated results, and reserves background delegation for substantial independent work.
 A background subagent's completed summary joins its parent's next model request after the current tool step, or starts a new turn when the parent is idle.
-A chat is a conversation started without a project folder. The host gives it its own folder beside its session file (`<id>.jsonl.files`) and starts it on the default agent with all of that agent's tools. The included chat agent is a narrower role a person can pick with `/agent chat`: web search, web fetch, reading and writing files in that folder, the built-in browser when its tools are on, and saving feedback reports, with no shell and no subagents. `/agent` switches agents in a chat as anywhere else, and the desktop's New Chat picks an agent before the first message. Manual: `docs/agents.md`. A chat's instructions identify its folder as its own.
+A chat is a conversation started without a repo folder. The host gives it its own folder beside its session file (`<id>.jsonl.files`) and starts it on the default agent with all of that agent's tools. The included chat agent is a narrower role a person can pick with `/agent chat`: web search, web fetch, reading and writing files in that folder, the built-in browser when its tools are on, and saving feedback reports, with no shell and no subagents. `/agent` switches agents in a chat as anywhere else, and the desktop's New Chat picks an agent before the first message. Manual: `docs/agents.md`. A chat's instructions identify its folder as its own.
 A chat's folder goes to the trash with the chat, is recreated empty when a chat whose folder is missing is resumed, and is copied for a branch or fork; a temporary branch shares it. Delegated children of a chat work in the same folder.
 The Help button, the right pane's Help tile and launcher row, and the Help menu each open a new Help chat in the right pane.
 The included help agent answers questions about Vera and can open a dialog or a page to show where something is.
@@ -302,16 +302,16 @@ Manual: `docs/agents.md`, `docs/permission-rules.md`, `docs/how-vera-works.md`.
 
 ## Skills, rules, and standing instructions
 Skills are directories containing `SKILL.md`. Allowed skills appear as slash commands and may be invoked explicitly or, unless disabled, by the model.
-Write a skill as `SKILL.md` in `~/.vera/skills/<name>/` or in the project's `.vera/skills/<name>/`.
+Write a skill as `SKILL.md` in `~/.vera/skills/<name>/` or in the repo's `.vera/skills/<name>/`.
 The bundled `/arc` skill helps Vera find, file and work Arc tasks.
 The bundled `/create-agent` skill runs only when you invoke its slash command. Describe a recurring job; it drafts a reusable definition, shows its scope and assignment, then saves, validates, and tries it after approval.
 The bundled `/create-skill` skill drafts a skill for a recurring job, shows its files for approval, and checks the saved skill before offering a trial.
 On the desktop Plugins page, Skills > Add opens the skills folders or starts a new chat with `/create-skill` in the composer.
 Skill invocation does not add tools, widen permissions, or replace the selected agent's restrictions.
-Skills come from Vera, enabled extensions (`contributes.skills` in the manifest), the home, then the project; later wins. `disabled_skills` in the home `config.json` or the project's `.vera/config.json` turns skills off by name, a trailing `*` matches a prefix, and `/plugins` still lists them as disabled.
-Project instruction files, selected-agent instructions, imports, and standing nudges may contribute context. Memory loading and writing are disabled; saved files may still appear in the terminal's Plugins browser.
-`~/.vera/AGENTS.md` holds your own instructions for every project and chat, and comes before your rules and the project's `AGENTS.md`; Vera does not read an `AGENTS.local.md` in `~/.vera`. Manual: `docs/config-reference.md`.
-Rules are markdown files kept in the home and in the project. A rule with no frontmatter applies for the whole session; a rule with a `paths:` list arrives when Vera reads a file one of its globs matches, at most once until the conversation compacts.
+Skills come from Vera, enabled extensions (`contributes.skills` in the manifest), the home, then the repo; later wins. `disabled_skills` in the home `config.json` or the repo's `.vera/config.json` turns skills off by name, a trailing `*` matches a prefix, and `/plugins` still lists them as disabled.
+Repo instruction files, selected-agent instructions, imports, and standing nudges may contribute context. Memory loading and writing are disabled; saved files may still appear in the terminal's Plugins browser.
+`~/.vera/AGENTS.md` holds your own instructions for every repo and chat, and comes before your rules and the repo's `AGENTS.md`; Vera does not read an `AGENTS.local.md` in `~/.vera`. Manual: `docs/config-reference.md`.
+Rules are markdown files kept in the home and in the repo. A rule with no frontmatter applies for the whole session; a rule with a `paths:` list arrives when Vera reads a file one of its globs matches, at most once until the conversation compacts.
 `vera rules which <path>` reports which rules a read of that path would bring in. It reads and reports; it changes nothing.
 Standing nudges are short home-level preferences. They can match an agent or workspace and apply every turn or at a chosen frequency.
 `/plugins` with no argument browses Agents, Skills, Instructions, Memory, Extensions, and plugin packages through menus, search, and previews.

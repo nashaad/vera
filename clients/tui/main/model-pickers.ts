@@ -224,7 +224,7 @@ export function catalogSizeOf(rt: TuiRuntime, provider: string): number {
 }
 
 export function currentModelAssignmentRows(rt: TuiRuntime): readonly ModelAssignmentRow[] {
-    return assignmentRows(readLastGoodConfig(rt).config, { projectRoot: process.cwd() });
+    return assignmentRows(readLastGoodConfig(rt).config, { repoRoot: process.cwd() });
 }
 
 export function openModelAssignmentPicker(rt: TuiRuntime, 
@@ -288,7 +288,7 @@ export function bindModelAssignmentFromPicker(rt: TuiRuntime,
     selection: AssignmentEdit,
     options: AssignmentPickerOptions = {},
 ): string | undefined {
-    const files = { projectRoot: process.cwd() };
+    const files = { repoRoot: process.cwd() };
     const refusal = assignmentRefusal(selection, files);
     if (refusal !== undefined) return refusal;
     let edited: EditedAssignment;
@@ -343,7 +343,7 @@ export function openAssignAllPicker(rt: TuiRuntime, parent?: TuiSettingsPickerSt
 
 // Each default is its own config write, so a failure part way leaves the earlier ones written.
 export function bindModelToAllAssignments(rt: TuiRuntime, provider: string, model: string): string | undefined {
-    const files = { projectRoot: process.cwd() };
+    const files = { repoRoot: process.cwd() };
     const refusal = modelRefusal(provider, model, files);
     if (refusal !== undefined) return refusal;
     const result = assignModelToAll(provider, model, currentModelAssignmentRows(rt), files);
@@ -363,7 +363,7 @@ export function bindModelToAllAssignments(rt: TuiRuntime, provider: string, mode
 
 // Subagents only run models in the pool, and an agent can run on any slot, so assigning a model favorites it.
 function keepAssignedModel(rt: TuiRuntime, provider: string, model: string): void {
-    if (!needsFavorite(provider, model, { projectRoot: process.cwd() })) return;
+    if (!needsFavorite(provider, model, { repoRoot: process.cwd() })) return;
     rt.state = appendTuiNotice(rt.state, `Adding ${model} to favorites so subagents can use it.`, "soft");
     runModelOperation(rt, { operation: "keep", models: [{ provider, model }] }, (feedback) => {
         if (feedback.status !== "error") return;
@@ -402,13 +402,13 @@ export function configureFiles(rt: TuiRuntime): readonly TuiConfigureFile[] {
     }
     const workspace = focusedAgentClient(rt).workspace;
     if (workspace !== undefined) {
-        const projectConfig = join(workspace, ".vera", "config.json");
-        if (existsSync(projectConfig)) {
+        const repoConfig = join(workspace, ".vera", "config.json");
+        if (existsSync(repoConfig)) {
             files.push({
-                label: "Project config",
-                path: projectConfig,
+                label: "Repo config",
+                path: repoConfig,
                 displayPath: ".vera/config.json",
-                scope: "Project",
+                scope: "Repo",
                 createIfMissing: false,
             });
         }
@@ -635,7 +635,7 @@ export function onboardingInput(
 ): OnboardingInput {
     return {
         providers: setupProviders(config),
-        pool: loadPoolFile({ projectRoot: process.cwd() }).merged,
+        pool: loadPoolFile({ repoRoot: process.cwd() }).merged,
         ...(config === undefined ? {} : { config }),
         authStorage: rt.authStorage,
     };

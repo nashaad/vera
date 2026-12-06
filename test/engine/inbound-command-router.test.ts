@@ -1522,10 +1522,10 @@ test("approval warnings use action and workspace facts", async () => {
         { predicates: [], warning: "" },
         { predicates: [{ verb: "read", path: "/elsewhere/a" }], warning: "" },
         { predicates: [{ verb: "write", path: "/work/project/a" }], warning: "" },
-        { predicates: [{ verb: "write", path: "/work/project-other/a" }], warning: "This is outside the project folder." },
+        { predicates: [{ verb: "write", path: "/work/project-other/a" }], warning: "This is outside the repo folder." },
         { predicates: [{ verb: "delete", path: "/work/project/a" }], warning: "Deleted files don't go to the Trash." },
         { predicates: [{ verb: "delete", scope: "outside_workspace" }], warning: "Deleted files don't go to the Trash." },
-        { predicates: [{ verb: "delete" }, { verb: "write", scope: "outside_workspace" }], warning: "Deleted files don't go to the Trash. This is outside the project folder." },
+        { predicates: [{ verb: "delete" }, { verb: "write", scope: "outside_workspace" }], warning: "Deleted files don't go to the Trash. This is outside the repo folder." },
     ];
     for (const { predicates, warning } of cases) {
         const channel = createInProcessChannel();

@@ -308,8 +308,8 @@ test("a denied model is not offered, whatever the pool says about it", () => {
 test("the project file contributes entries alongside the user file", () => {
     const options = fixture();
     admit(options, "test/no-levels", {});
-    const projectPath = join(makeDirectory(), "pool.json");
-    writeFileSync(projectPath, JSON.stringify({
+    const repoPath = join(makeDirectory(), "pool.json");
+    writeFileSync(repoPath, JSON.stringify({
         models: {
             "test/with-levels": { added: true, learned: probed() },
         },
@@ -317,7 +317,7 @@ test("the project file contributes entries alongside the user file", () => {
 
     expect(pooledModels(
         [suggested("test", "no-levels"), suggested("test", "with-levels")],
-        { ...options, projectPath },
+        { ...options, repoPath },
     ).map((entry) => entry.model)).toEqual(["no-levels", "with-levels"]);
 });
 

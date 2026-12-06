@@ -13,7 +13,7 @@ export type PreimageRecorder = (
 ) => Promise<void>;
 
 export interface SkillFileCheck {
-    readonly projectRoot: string;
+    readonly repoRoot: string;
     readonly path: string;
     readonly allowedSkills?: readonly string[];
     readonly isSubagent: boolean;

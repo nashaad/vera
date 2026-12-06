@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { renderSkillCatalog } from "../../src/skills/contribution.ts";
+import { loadSkillContribution, renderSkillCatalog } from "../../src/skills/contribution.ts";
 import type { SkillCatalog } from "../../src/skills/catalog.ts";
 
 test("the catalog exposes metadata and paths without loading instructions", () => {
@@ -44,6 +47,27 @@ test("plugin warnings stay out of the prompt catalog", () => {
 
     expect(content).not.toContain("plugins.json");
     expect(content).not.toContain("Plugins:");
+});
+
+test("a repo skill directory warning keeps its model-facing scope text", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-skill-warning-"));
+    const previous = process.env.VERA_HOME;
+    try {
+        const repoRoot = join(root, "repo");
+        mkdirSync(join(repoRoot, ".vera"), { recursive: true });
+        writeFileSync(join(repoRoot, ".vera", "skills"), "not a directory");
+        process.env.VERA_HOME = join(root, "home");
+
+        const contributions = await loadSkillContribution(repoRoot);
+
+        expect(contributions).toHaveLength(1);
+        expect(contributions[0]?.content).toContain("project skill directory could not be read:");
+        expect(contributions[0]?.content).not.toContain("repo skill directory could not be read:");
+    } finally {
+        if (previous === undefined) delete process.env.VERA_HOME;
+        else process.env.VERA_HOME = previous;
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 function catalog(skills: SkillCatalog["skills"]): SkillCatalog {

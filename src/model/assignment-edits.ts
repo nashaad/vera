@@ -20,11 +20,11 @@ import { loadPoolFile, type LoadedPoolFile } from "./pool-file-loader.ts";
 import { isCuratedPoolEntry } from "./pool-file.ts";
 import type { ModelReasoningEffort } from "./types.ts";
 
-// Without configPath the selected home's config.json and pool.json are used. projectRoot adds
+// Without configPath the selected home's config.json and pool.json are used. repoRoot adds
 // that folder's pool to the eligibility check; the config writer itself reads only the home pool.
 export interface AssignmentFiles {
     readonly configPath?: string;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
 }
 
 export interface AssignmentEdit {
@@ -64,7 +64,7 @@ const NOT_PERMITTED = "This model is not permitted by your model policy.";
 export function assignmentPool(files: AssignmentFiles = {}): LoadedPoolFile {
     return loadPoolFile({
         ...(files.configPath === undefined ? {} : { userPath: join(dirname(files.configPath), "pool.json") }),
-        ...(files.projectRoot === undefined ? {} : { projectRoot: files.projectRoot }),
+        ...(files.repoRoot === undefined ? {} : { repoRoot: files.repoRoot }),
     });
 }
 

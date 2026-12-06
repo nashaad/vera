@@ -14,7 +14,7 @@ const ANSWER: FolderCustomizationsAnswer = {
     ],
     sources: [
         { id: "skills:nest-check", category: "skills", name: "nest-check", description: "Checks the nest", scope: "project", content: "Body", editable: true },
-        { id: "instructions:/nest/AGENTS.md", category: "instructions", name: "AGENTS.md", description: "Project instructions and imports", scope: "project", content: "Caw", editable: true },
+        { id: "instructions:/nest/AGENTS.md", category: "instructions", name: "AGENTS.md", description: "Repo instructions and imports", scope: "project", content: "Caw", editable: true },
     ],
     warnings: ["Skipped broken.md"],
 };
@@ -25,7 +25,7 @@ test("@core an answer from the host is a ready reading and a failure keeps its r
         .toEqual({ phase: "failed", reason: "Vera needs a restart to read what this folder loads." });
 });
 
-test("@core a reading read with no session builds the project's items beside the home's", () => {
+test("@core a reading read with no session builds the repo's items beside the home's", () => {
     const items = buildItems(ANSWER, []);
     expect(items.find((item) => item.name === "nest-check")).toMatchObject({ kind: "skills", group: "This folder" });
     expect(items.find((item) => item.name === "plan")).toMatchObject({ kind: "agents", group: "This folder", current: false });

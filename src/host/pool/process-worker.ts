@@ -97,7 +97,7 @@ export function processWorkerStartOptions(
         blockedDirectory: sessionOptions.blockedDirectory,
         modelFailureLedgerPath: sessionOptions.modelFailureLedgerPath,
         ...(hostOptions.sessionDirectory === undefined ? {} : { sessionDirectory: hostOptions.sessionDirectory }),
-        ...(hostOptions.projectRoot === undefined ? {} : { projectRoot: hostOptions.projectRoot }),
+        ...(hostOptions.projectRoot === undefined ? {} : { repoRoot: hostOptions.projectRoot }),
         ...(hostOptions.permissionPreferencesPath === undefined ? {} : { permissionPreferencesPath: hostOptions.permissionPreferencesPath }),
         ...(hostOptions.eventLogDirectory === undefined ? {} : { eventLogDirectory: hostOptions.eventLogDirectory }),
         ...(hostOptions.importRoots === undefined ? {} : { importRoots: hostOptions.importRoots }),

@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { veraProfileDirectory } from "../profile-paths.ts";
-import { projectRulesDirectory } from "../project-paths.ts";
+import { repoRulesDirectory } from "../repo-paths.ts";
 
 export const RULES_DIR_NAME = "rules";
 
@@ -32,22 +32,22 @@ export interface RuleSnapshot {
 /** Defaulted from the home; passed explicitly by callers that must not read the real home. */
 export interface RuleDirectories {
     readonly user: string;
-    // Absent when there is no project folder.
-    readonly project?: string;
+    // Absent when there is no repo folder.
+    readonly repo?: string;
 }
 
 export function userRulesDir(): string {
     return join(veraProfileDirectory(), RULES_DIR_NAME);
 }
 
-export function projectRulesDir(workspace: string): string {
-    return projectRulesDirectory(workspace);
+export function repoRulesDir(workspace: string): string {
+    return repoRulesDirectory(workspace);
 }
 
 export function ruleDirectories(workspace?: string): RuleDirectories {
     return workspace === undefined
         ? { user: userRulesDir() }
-        : { user: userRulesDir(), project: projectRulesDir(workspace) };
+        : { user: userRulesDir(), repo: repoRulesDir(workspace) };
 }
 
 export async function loadRules(
@@ -55,8 +55,10 @@ export async function loadRules(
 ): Promise<RuleSnapshot> {
     const rules: Rule[] = [];
     const warnings: RuleWarning[] = [];
-    for (const scope of ["user", "project"] as const) {
-        const directory = directories[scope];
+    for (const [scope, directory] of [
+        ["user", directories.user],
+        ["project", directories.repo],
+    ] as const) {
         if (directory === undefined) continue;
         rules.push(...await loadScope(scope, directory, warnings));
     }
@@ -133,6 +135,10 @@ export function workspaceRelativePath(
     return posixPath(rel);
 }
 
+function scopeLabel(scope: RuleScope): string {
+    return scope === "project" ? "repo" : scope;
+}
+
 async function loadScope(
     scope: RuleScope,
     dir: string,
@@ -145,7 +151,7 @@ async function loadScope(
         if (!isMissingFile(error)) {
             warnings.push({
                 scope,
-                message: `${dir} could not be read, so no ${scope} rules were loaded`,
+                message: `${dir} could not be read, so no ${scopeLabel(scope)} rules were loaded`,
             });
         }
         return [];

@@ -1105,7 +1105,7 @@ export class AgentRegistry {
         }
         const loadAgents = async (): Promise<readonly AgentDefinition[]> => {
             const catalog = await loadAgentCatalog({
-                projectRoot: store.header.cwd,
+                repoRoot: store.header.cwd,
                 permissionModes: [
                     ...BUILT_IN_PERMISSION_MODE_NAMES,
                     ...Object.keys(this.options.permissionModes ?? {}),
@@ -1264,7 +1264,7 @@ export class AgentRegistry {
                         ...registry.catalog,
                         ...(registry.options.home === undefined
                             ? {} : { userPath: join(registry.options.home, "pool.json") }),
-                        projectRoot: store.header.cwd,
+                        repoRoot: store.header.cwd,
                     },
                 );
             },
@@ -1454,7 +1454,7 @@ export class AgentRegistry {
                                 ...this.catalog,
                                 ...(this.options.home === undefined
                                     ? {} : { userPath: join(this.options.home, "pool.json") }),
-                                projectRoot: store.header.cwd,
+                                repoRoot: store.header.cwd,
                             },
                         );
                     return {
@@ -1684,7 +1684,7 @@ export class AgentRegistry {
             const inbox = inboxDelivery.attach({
                 label: agent.id,
                 actor: this.options.inboxActorForSession?.(agent.id) ?? null,
-                projectRoot: agent.workspace,
+                repoRoot: agent.workspace,
                 session: entry.identity?.name ?? agent.id,
                 notify: (notice) => {
                     if (!agent.closed && !agent.failed) {

@@ -16,7 +16,7 @@ import {
 function workspaceWithRules(
     files: Readonly<Record<string, string>>,
     scope: "user" | "project" = "project",
-): { readonly dir: string; readonly directories: { user: string; project: string } } {
+): { readonly dir: string; readonly directories: { user: string; repo: string } } {
     const root = mkdtempSync(join(tmpdir(), "vera-rules-"));
     const dir = scope === "project"
         ? join(root, ".vera", "rules")
@@ -29,7 +29,7 @@ function workspaceWithRules(
         dir: root,
         directories: {
             user: scope === "user" ? dir : join(root, "absent-user"),
-            project: scope === "project" ? dir : join(root, "absent-project"),
+            repo: scope === "project" ? dir : join(root, "absent-project"),
         },
     };
 }
@@ -110,13 +110,13 @@ test("rules load in file name order, user scope before project", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-rules-"));
     try {
         const user = join(root, "home", "rules");
-        const project = join(root, "work", ".vera", "rules");
+        const repo = join(root, "work", ".vera", "rules");
         mkdirSync(user, { recursive: true });
-        mkdirSync(project, { recursive: true });
+        mkdirSync(repo, { recursive: true });
         writeFileSync(join(user, "zz.md"), "user zz\n");
         writeFileSync(join(user, "aa.md"), "user aa\n");
-        writeFileSync(join(project, "mm.md"), "project mm\n");
-        const { rules } = await loadRules({ user, project });
+        writeFileSync(join(repo, "mm.md"), "project mm\n");
+        const { rules } = await loadRules({ user, repo });
         expect(rules.map((rule) => rule.displayPath)).toEqual([
             "<home>/rules/aa.md",
             "<home>/rules/zz.md",
@@ -148,7 +148,7 @@ test("a missing rules directory is no rules and no warning", async () => {
     try {
         expect(await loadRules({
             user: join(root, "absent-user"),
-            project: join(root, "absent-project"),
+            repo: join(root, "absent-project"),
         })).toEqual({ rules: [], warnings: [] });
     } finally {
         rmSync(root, { recursive: true, force: true });

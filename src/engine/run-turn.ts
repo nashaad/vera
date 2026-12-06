@@ -98,9 +98,9 @@ import {
     rulesForReadPaths,
 } from "./rules.ts";
 import {
-    loadProjectInstructions,
+    loadRepoInstructions,
     loadUserInstructions,
-} from "./project-instructions.ts";
+} from "./repo-instructions.ts";
 import {
     type ContextualContributionContext,
     promptContributionMetadata,
@@ -1409,8 +1409,8 @@ export async function runTurn(
             const userInstructions = state.loadOptionalContext !== false
                 ? await loadUserInstructions()
                 : undefined;
-            const projectInstructions = state.loadOptionalContext !== false
-                ? await loadProjectInstructions(state.toolRuntime.workspace)
+            const repoInstructions = state.loadOptionalContext !== false
+                ? await loadRepoInstructions(state.toolRuntime.workspace)
                 : { files: [], warnings: [] };
             const rules = state.loadOptionalContext !== false
                 ? await loadRules(ruleDirectories(state.toolRuntime.workspace))
@@ -1510,7 +1510,7 @@ export async function runTurn(
                     : { scratchDir: state.scratchDir }),
                 date: requestDate,
                 ...(userInstructions === undefined ? {} : { userInstructions }),
-                projectInstructions,
+                repoInstructions,
                 ...(rules === undefined ? {} : { rules }),
                 memory,
                 ...(state.disabledPromptContributions === undefined ? {} : {
@@ -1545,7 +1545,7 @@ export async function runTurn(
                             ...(userInstructions === undefined
                                 ? {}
                                 : { userInstructions }),
-                            projectInstructions,
+                            repoInstructions,
                             ...(rules === undefined ? {} : { rules }),
                             ...(memory === undefined ? {} : { memory }),
                             ...(selected?.name === undefined ? {} : { agentName: selected.name }),

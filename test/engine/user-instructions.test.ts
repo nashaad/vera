@@ -10,9 +10,9 @@ import { ToolHooks } from "../../src/engine/hooks.ts";
 import { InboundCommandRouter } from "../../src/engine/inbound-command-router.ts";
 import { createInProcessChannel } from "../../src/engine/message-channel.ts";
 import {
-    loadProjectInstructions,
+    loadRepoInstructions,
     loadUserInstructions,
-} from "../../src/engine/project-instructions.ts";
+} from "../../src/engine/repo-instructions.ts";
 import {
     collectContextualPromptContributions,
     DEFAULT_PROMPT_CONTRIBUTION_ORDER,
@@ -101,7 +101,7 @@ test("loading without a path reads the selected Vera home", async () => {
     expect(snapshot.files.map((file) => file.content)).toEqual(["From the selected home.\n"]);
 });
 
-test("@core user instructions render before user rules, project instructions and project rules", async () => {
+test("@core user instructions render before user rules, repo instructions and repo rules", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const workspace = join(root, "project");
@@ -117,10 +117,10 @@ test("@core user instructions render before user rules, project instructions and
         workspace,
         date: DATE,
         userInstructions: await loadUserInstructions(home),
-        projectInstructions: await loadProjectInstructions(workspace),
+        projectInstructions: await loadRepoInstructions(workspace),
         rules: await loadRules({
             user: join(home, "rules"),
-            project: join(workspace, ".vera", "rules"),
+            repo: join(workspace, ".vera", "rules"),
         }),
     });
 
@@ -129,8 +129,8 @@ test("@core user instructions render before user rules, project instructions and
         "## Date",
         "## User instructions",
         "## User rules",
-        "## Project instructions",
-        "## Project rules",
+        "## Repo instructions",
+        "## Repo rules",
     ].map((heading) => prompt.indexOf(heading));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));

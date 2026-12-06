@@ -312,7 +312,7 @@ export function settingsForClient(
     reviewerDefault?: ReviewerModelDefault,
     contextLimit?: number,
     configured?: ConfiguredOverrides,
-    projectRoot?: string,
+    repoRoot?: string,
     refreshableProviders?: readonly string[],
     providerCatalogs?: readonly ProviderCatalogState[],
 ): HostModelCatalogSettings {
@@ -338,7 +338,7 @@ export function settingsForClient(
         : efforts;
     const admittedAsked = admittedEffortIds(provider, settings.model, asked, {
         ...catalog,
-        ...(projectRoot === undefined ? {} : { projectRoot }),
+        ...(repoRoot === undefined ? {} : { repoRoot }),
     });
     const admitted = admittedAsked.filter((level) => efforts.includes(level));
     const served = admitted.length > 0 && reasoningEffort !== undefined
@@ -346,7 +346,7 @@ export function settingsForClient(
     const listed = withListedFacts(
         availableModelsWithLevels(models, {
             ...catalog,
-            ...(projectRoot === undefined ? {} : { projectRoot }),
+            ...(repoRoot === undefined ? {} : { repoRoot }),
         }),
         pooled,
         { snapshot: readWebDevArenaSnapshot(catalog.cacheDir) },

@@ -4,7 +4,7 @@
 export type Writer = 'you' | 'vera' | 'both';
 export type Placement = 'home' | 'committed' | 'local';
 export type NodeKind = 'file' | 'directory';
-export type TreeName = 'home' | 'project';
+export type TreeName = 'home' | 'repo';
 
 export interface DirectoryNode {
     name: string;
@@ -126,9 +126,9 @@ const homeNodes: DirectoryNode[] = [
         kind: 'directory',
         writer: 'both',
         placement: 'home',
-        summary: 'Reusable agent definitions for every project.',
+        summary: 'Reusable agent definitions for every repo.',
         loads: 'Listed when you choose a definition with `/agent` or delegate work.',
-        detail: 'Write a definition by hand, or have `/create-agent` save one here when you ask for reuse across projects. A definition sets instructions and a tool list. It can narrow permissions but never widen them.',
+        detail: 'Write a definition by hand, or have `/create-agent` save one here when you ask for reuse across repos. A definition sets instructions and a tool list. It can narrow permissions but never widen them.',
         documentedIn: 'config-reference',
     },
     {
@@ -139,7 +139,7 @@ const homeNodes: DirectoryNode[] = [
         placement: 'home',
         summary: 'Installed skills, one directory each with a `SKILL.md`.',
         loads: 'Allowed skills appear as slash commands. A skill loads when you invoke it or, unless disabled, when the model does.',
-        detail: 'A project skill with the same name wins over a home skill.',
+        detail: 'A repo skill with the same name wins over a home skill.',
         example: `---
 name: deploy
 description: Deploy the current service.
@@ -175,9 +175,9 @@ disable-model-invocation: true
         kind: 'file',
         writer: 'you',
         placement: 'home',
-        summary: 'Your own instructions for every project and chat.',
+        summary: 'Your own instructions for every repo and chat.',
         loads: 'Read again before each turn and included in every request, before your rules.',
-        detail: 'Imports work as in a project `AGENTS.md` and stay inside this home. Vera does not read an `AGENTS.local.md` here.',
+        detail: 'Imports work as in a repo `AGENTS.md` and stay inside this home. Vera does not read an `AGENTS.local.md` here.',
         documentedIn: 'config-reference',
     },
     {
@@ -186,9 +186,9 @@ disable-model-invocation: true
         kind: 'directory',
         writer: 'you',
         placement: 'home',
-        summary: 'Rules that apply in every project, one markdown file each.',
+        summary: 'Rules that apply in every repo, one markdown file each.',
         loads: 'A rule with no frontmatter joins the system prompt. A rule with a `paths:` list arrives when Vera reads a matching file.',
-        detail: 'A project rule does not replace a home rule; both apply. Home rules render before the project\'s `AGENTS.md`.',
+        detail: 'A repo rule does not replace a home rule; both apply. Home rules render before the repo\'s `AGENTS.md`.',
         documentedIn: 'rules',
     },
     {
@@ -298,16 +298,16 @@ disable-model-invocation: true
     },
 ];
 
-const projectNodes: DirectoryNode[] = [
+const repoNodes: DirectoryNode[] = [
     {
         name: 'AGENTS.md',
         path: 'AGENTS.md',
         kind: 'file',
         writer: 'you',
         placement: 'committed',
-        summary: 'Project instructions shared with everyone on the project.',
-        loads: 'Read from the project root and included in every request.',
-        detail: 'Vera reads it from the project root only. It does not walk parent directories. Your home `AGENTS.md` and rules come before it. `/context` lists it under loaded instruction files with its size.',
+        summary: 'Repo instructions shared with everyone on the repo.',
+        loads: 'Read from the repo root and included in every request.',
+        detail: 'Vera reads it from the repo root only. It does not walk parent directories. Your home `AGENTS.md` and rules come before it. `/context` lists it under loaded instruction files with its size.',
         documentedIn: 'config-reference',
     },
     {
@@ -316,8 +316,8 @@ const projectNodes: DirectoryNode[] = [
         kind: 'file',
         writer: 'you',
         placement: 'local',
-        summary: 'Your own instructions for this project.',
-        loads: 'Read from the project root and included in every request.',
+        summary: 'Your own instructions for this repo.',
+        loads: 'Read from the repo root and included in every request.',
         detail: 'Loaded the same way as `AGENTS.md`. Add it to `.gitignore` so it stays on your machine.',
         documentedIn: 'config-reference',
     },
@@ -327,9 +327,9 @@ const projectNodes: DirectoryNode[] = [
         kind: 'directory',
         writer: 'you',
         placement: 'committed',
-        summary: 'Project configuration and customization.',
-        loads: 'Read when Vera works in this project.',
-        detail: 'Project files you can commit so everyone working on the project gets the same setup.',
+        summary: 'Repo configuration and customization.',
+        loads: 'Read when Vera works in this repo.',
+        detail: 'Repo files you can commit so everyone working on the repo gets the same setup.',
         documentedIn: 'config-reference',
         children: [
             {
@@ -338,9 +338,9 @@ const projectNodes: DirectoryNode[] = [
                 kind: 'file',
                 writer: 'you',
                 placement: 'committed',
-                summary: 'Project configuration.',
-                loads: 'Read when Vera works in this project.',
-                detail: 'Appears in `/configure` as Project config when it exists. Choosing it there does not create it.',
+                summary: 'Repo configuration.',
+                loads: 'Read when Vera works in this repo.',
+                detail: 'Appears in `/configure` as Repo config when it exists. Choosing it there does not create it.',
                 documentedIn: 'configuration-files',
             },
             {
@@ -349,9 +349,9 @@ const projectNodes: DirectoryNode[] = [
                 kind: 'directory',
                 writer: 'both',
                 placement: 'committed',
-                summary: 'Agent definitions for this project.',
+                summary: 'Agent definitions for this repo.',
                 loads: 'Listed when you choose a definition with `/agent` or delegate work.',
-                detail: '`/create-agent` proposes project scope unless you ask for reuse across projects.',
+                detail: '`/create-agent` proposes repo scope unless you ask for reuse across repos.',
                 example: `---
 description: Finds concrete defects in a code change
 tools:
@@ -367,9 +367,9 @@ posture: readonly
                 kind: 'directory',
                 writer: 'you',
                 placement: 'committed',
-                summary: 'Skills for this project.',
+                summary: 'Skills for this repo.',
                 loads: 'Allowed skills appear as slash commands.',
-                detail: 'A project skill wins over a home skill with the same name.',
+                detail: 'A repo skill wins over a home skill with the same name.',
                 documentedIn: 'config-reference',
             },
             {
@@ -378,7 +378,7 @@ posture: readonly
                 kind: 'directory',
                 writer: 'you',
                 placement: 'committed',
-                summary: 'Rules for this project, one markdown file each.',
+                summary: 'Rules for this repo, one markdown file each.',
                 loads: 'A rule with no frontmatter joins the system prompt. A rule with a `paths:` list arrives when Vera reads a matching file.',
                 detail: 'The directory is flat. A scoped rule arrives at most once until the conversation compacts. `vera rules which <path>` reports what applies.',
                 example: `---
@@ -402,10 +402,10 @@ export const directoryTrees: DirectoryTree[] = [
         nodes: homeNodes,
     },
     {
-        name: 'project',
-        label: 'Project',
-        root: 'your-project',
-        intro: 'Instructions and customization for one project, kept with the project.',
-        nodes: projectNodes,
+        name: 'repo',
+        label: 'Repo',
+        root: 'your-repo',
+        intro: 'Instructions and customization for one repo, kept with the repo.',
+        nodes: repoNodes,
     },
 ];

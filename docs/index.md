@@ -1,6 +1,6 @@
 ---
 title: "Vera manual"
-description: "Use Vera in a project and customize its behavior."
+description: "Use Vera in a repo and customize its behavior."
 ---
 
 # Vera manual
@@ -10,7 +10,7 @@ Vera is an agent that helps you with your work. It runs on its own agent harness
 - **For everyday use**\
   Ask it to research, search the web, or sort through files.
 - **For coding**\
-  It reads and changes code in your project, within your permissions.
+  It reads and changes code in your repo, within your permissions.
 - **For app builders**\
   Put agents in your own software: call Vera from code, add tools, and define agents.
 - **Harness**\
@@ -46,7 +46,7 @@ your first conversation.
 - [Models, favorites, and defaults](models.md)
 - [Find a command](commands.md)
 
-## Work in a project
+## Work in a repo
 
 - [Tasks, todos and projects with Arc](arc.md)
 - [Switch and search conversations](session-switching.md)

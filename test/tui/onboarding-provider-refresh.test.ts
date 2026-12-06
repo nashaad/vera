@@ -45,7 +45,7 @@ test("the DeepSeek first-run wizard opens on the bundled Flash recommendation", 
             model: model.id,
             label: model.label,
             description: model.description ?? "",
-        })), { cacheDir, curated: curatedSeed(), userPath: join(root, "pool.json"), projectPath: join(root, "project-pool.json") });
+        })), { cacheDir, curated: curatedSeed(), userPath: join(root, "pool.json"), repoPath: join(root, "repo-pool.json") });
         const screen = wizardScreen(input, {
             ...newWizardSession("model"),
             chosen: "deepseek",

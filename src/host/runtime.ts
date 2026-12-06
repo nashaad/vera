@@ -496,9 +496,6 @@ async function startHostRuntime(
     let announceGlobalChange: (kind: GlobalChange) => void = () => {};
     const readConfig = createLiveEffectiveVeraConfigReader(options.config, {
         path: configPath,
-        ...(options.projectRoot === undefined
-            ? {}
-            : { projectRoot: options.projectRoot }),
     });
     const currentConfig = options.processWorker !== true ? readConfig : () => {
         const before = fileReadStamp(configPath);
@@ -919,10 +916,10 @@ async function startHostRuntime(
                 return {
                     ...sharedServices,
                     inboxDelivery: new InboxDeliveryCoordinator(createConsumerRegistry(inbox, undefined, true), {
-                        admissionFor: (projectRoot) => projectRoot === undefined
+                        admissionFor: (repoRoot) => repoRoot === undefined
                             ? undefined
                             : InboxAdmissionPolicy.fromConfig(
-                                options.config, projectRoot, options.inboxUserConfigPath ?? configPath,
+                                options.config, repoRoot, options.inboxUserConfigPath ?? configPath,
                             ),
                     }),
                 };
@@ -931,17 +928,17 @@ async function startHostRuntime(
             inbox = workerReservations === undefined ? Inbox.open(inboxPath) : Inbox.openReadOnly(inboxPath);
             consumers = createConsumerRegistry(inbox, undefined, workerReservations !== undefined);
             inboxDelivery = new InboxDeliveryCoordinator(consumers, {
-                admissionFor: (projectRoot) => projectRoot === undefined
+                admissionFor: (repoRoot) => repoRoot === undefined
                     ? undefined
                     : InboxAdmissionPolicy.fromConfig(
                         options.config,
-                        projectRoot,
+                        repoRoot,
                         options.inboxUserConfigPath ?? configPath,
                         workerGlobals === undefined ? undefined
                             : (family) => workerGlobals.request<void>("inboxRemember", family),
                         options.processWorker === true ? () => announceGlobalChange("config") : undefined,
                         workerGlobals === undefined ? undefined
-                            : (family, projectRoot) => workerGlobals.request<void>("inboxRememberProject", family, projectRoot),
+                            : (family, repoRoot) => workerGlobals.request<void>("inboxRememberRepo", family, repoRoot),
                     ),
             });
             const schedulePath = options.schedulePath ?? defaultSchedulePath(home);
@@ -1116,15 +1113,15 @@ async function startHostRuntime(
                         catalogRefreshes = refreshed.then(() => undefined, () => undefined);
                         return refreshed;
                     },
-                    readPool: (projectRoot) => {
+                    readPool: (repoRoot) => {
                         const config = currentConfig();
                         return pooledModels(models, {
-                            ...scoped(projectRoot), ...(options.processWorker === true ? { userPath: join(home, "pool.json") } : {}),
+                            ...scoped(repoRoot), ...(options.processWorker === true ? { userPath: join(home, "pool.json") } : {}),
                         }).filter((entry) => providerEnabled(config, entry.provider));
                     },
-                    createEffortPool: (projectRoot) => {
+                    createEffortPool: (repoRoot) => {
                         const pool = createPoolEffortPool({
-                            ...scoped(projectRoot),
+                            ...scoped(repoRoot),
                             ...(options.processWorker === true ? { userPath: join(home, "pool.json"), path: join(home, "pool.json") } : {}),
                             onWriteRefused: (error) =>
                                 hostLog({ type: "pool_write_refused", message: error.message }),
@@ -1137,11 +1134,11 @@ async function startHostRuntime(
                             },
                         } : pool;
                     },
-                    readPolicy: (projectRoot) => {
+                    readPolicy: (repoRoot) => {
                         const config = currentConfig();
                         return {
-                            ...subagentPoolPolicy({ ...scoped(projectRoot), config }),
-                            candidates: pooledModels(models, { ...scoped(projectRoot), includeUncurated: true })
+                            ...subagentPoolPolicy({ ...scoped(repoRoot), config }),
+                            candidates: pooledModels(models, { ...scoped(repoRoot), includeUncurated: true })
                                 .filter((entry) => providerEnabled(config, entry.provider)),
                         };
                     },
@@ -1171,9 +1168,9 @@ async function startHostRuntime(
                         }, hostLog);
                         announceGlobalChange("pool");
                     },
-                    namePoolEntry: (entry, name, projectRoot) => {
+                    namePoolEntry: (entry, name, repoRoot) => {
                         const id = `${entry.provider}/${entry.model}`;
-                        const merged = loadPoolFile({ projectRoot,
+                        const merged = loadPoolFile({ repoRoot,
                             ...(options.processWorker === true ? { userPath: join(home, "pool.json") } : {}) }).merged;
                         if (
                             name !== null
@@ -1259,23 +1256,23 @@ async function startHostRuntime(
                         providerCatalogs: () => workerGlobals.providerCatalogs(),
                         refreshableProviders: () => workerGlobals.refreshableProviders(),
                         refreshCatalog: (provider: string) => workerGlobals.refreshCatalog(provider),
-                        readPool: (projectRoot?: string) => {
+                        readPool: (repoRoot?: string) => {
                             const config = currentConfig();
                             return pooledModels(workerGlobals.models(), {
-                                ...scoped(projectRoot), userPath: join(home, "pool.json"),
+                                ...scoped(repoRoot), userPath: join(home, "pool.json"),
                             }).filter((entry) => providerEnabled(config, entry.provider));
                         },
-                        readPolicy: (projectRoot?: string) => {
+                        readPolicy: (repoRoot?: string) => {
                             const config = currentConfig();
                             return {
-                                ...subagentPoolPolicy({ ...scoped(projectRoot), config, userPath: join(home, "pool.json") }),
+                                ...subagentPoolPolicy({ ...scoped(repoRoot), config, userPath: join(home, "pool.json") }),
                                 candidates: pooledModels(workerGlobals.models(), {
-                                    ...scoped(projectRoot), userPath: join(home, "pool.json"), includeUncurated: true,
+                                    ...scoped(repoRoot), userPath: join(home, "pool.json"), includeUncurated: true,
                                 }).filter((entry) => providerEnabled(config, entry.provider)),
                             };
                         },
-                        createEffortPool: (projectRoot: string) => ({
-                            ...createPoolEffortPool({ ...scoped(projectRoot), userPath: join(home, "pool.json") }),
+                        createEffortPool: (repoRoot: string) => ({
+                            ...createPoolEffortPool({ ...scoped(repoRoot), userPath: join(home, "pool.json") }),
                             recordLearned: () => {},
                         }),
                         admitToPool: (entry: { provider: string; model: string }, onStep: Parameters<typeof admitToPool>[1],
@@ -1294,10 +1291,10 @@ async function startHostRuntime(
                         });
                         },
                         removeFromPool: (entry: { provider: string; model: string }) => workerGlobals.request<void>("poolRemove", entry),
-                        namePoolEntry: (entry: { provider: string; model: string }, name: string | null, projectRoot: string) =>
-                            workerGlobals.request<boolean>("poolName", entry, name, projectRoot),
-                        movePoolEntry: (entry: { provider: string; model: string }, delta: number, projectRoot: string) =>
-                            workerGlobals.request<boolean>("poolMove", entry, delta, projectRoot),
+                        namePoolEntry: (entry: { provider: string; model: string }, name: string | null, repoRoot: string) =>
+                            workerGlobals.request<boolean>("poolName", entry, name, repoRoot),
+                        movePoolEntry: (entry: { provider: string; model: string }, delta: number, repoRoot: string) =>
+                            workerGlobals.request<boolean>("poolMove", entry, delta, repoRoot),
                         updateModelDefaults: (settings: ModelTurnSettings) => workerGlobals.request<void>("modelDefaults", settings),
                         updateContextLimit: (limit: number | null) => workerGlobals.request<void>("contextLimit", limit),
                         updateApprovalDefault: (mode: ApprovalMode) => workerGlobals.request<void>("approvalDefault", mode),
@@ -1617,7 +1614,7 @@ async function startHostRuntime(
                     : { buildId: options.buildId }),
                 ...(options.projectRoot === undefined
                     ? {}
-                    : { projectRoot: options.projectRoot }),
+                    : { repoRoot: options.projectRoot }),
                 ...(inProcessWorker === undefined ? {} : {
                     onListening: (identity) => inProcessWorker!.start(identity),
                 }),
@@ -2050,8 +2047,8 @@ async function startHostRuntime(
     };
 }
 
-function scoped(projectRoot?: string): { readonly projectRoot?: string } {
-    return projectRoot === undefined ? {} : { projectRoot };
+function scoped(repoRoot?: string): { readonly repoRoot?: string } {
+    return repoRoot === undefined ? {} : { repoRoot };
 }
 
 function hostErrorFields(error: unknown): Record<string, unknown> {

@@ -40,7 +40,7 @@ Replace `provider/model` with a model ID from `vera library list`.
 
 | Flag | Effect |
 | --- | --- |
-| `--bare` | Omit model-side extensions, project instructions, memory, and scratch context. Client UI extensions remain available. |
+| `--bare` | Omit model-side extensions, repo instructions, memory, and scratch context. Client UI extensions remain available. |
 | `--prompt-only` | Send only the identity prompt and user message, with no tools. |
 
 Both also work without print mode. The selected startup mode is saved with
@@ -164,5 +164,5 @@ prints the previous turn's request; during a session's first turn there is
 none yet.
 
 > [!WARNING]
-> The export can contain project files, tool results, prompts, and private
+> The export can contain repo files, tool results, prompts, and private
 > reasoning from earlier messages. Treat it as sensitive local data.

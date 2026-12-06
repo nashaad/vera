@@ -28,7 +28,7 @@ const CONFIG_FILES: readonly ConfigFile[] = [
         holds: "Theme, layout, animation, live reasoning rows, and the keybindings block.",
     },
     {
-        name: "Project config",
+        name: "Repo config",
         path: ".vera/config.json in the attached workspace",
         holds: "Configuration for the workspace the session is attached to.",
     },

@@ -4,9 +4,9 @@ import type { SandboxConfig } from "../config/sandbox.ts";
 import type { PermissionRule } from "../engine/permissions.ts";
 import { normalizePermissionRulePath } from "../engine/permission-rules.ts";
 import {
-    projectRulesDirectory,
-    projectVeraConfigPath,
-} from "../project-paths.ts";
+    repoRulesDirectory,
+    repoVeraConfigPath,
+} from "../repo-paths.ts";
 import { fencesReads, fixedReadable } from "./read-fence.ts";
 
 export interface SandboxPolicyInput {
@@ -32,11 +32,11 @@ export interface SandboxPolicyInput {
     /** The shared git directory of a linked worktree; absent in a main checkout. */
     readonly sharedGitDir?: string;
     /**
-     * The folder Vera reads the project's `.vera` settings from. It is the
+     * The folder Vera reads the repo's `.vera` settings from. It is the
      * session's working folder, which is also the command's workspace; the
      * input exists so a caller that knows they differ can say so.
      */
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     /**
      * Absolute write denies found by a scan at the manager boundary. Linux
      * needs it because srt scans from the folder its own process runs in,
@@ -119,17 +119,17 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         }
     }
 
-    // The project's own Vera settings: the config both readers open and the
+    // The repo's own Vera settings: the config both readers open and the
     // rules the loader reads. Everything else under `.vera` stays writable.
-    const projectRoot = resolve(input.projectRoot ?? workspace);
-    addProjectProtected(
+    const repoRoot = resolve(input.repoRoot ?? workspace);
+    addRepoProtected(
         denyWrite,
-        projectVeraConfigPath(projectRoot),
+        repoVeraConfigPath(repoRoot),
         input.platform,
     );
-    addProjectProtected(
+    addRepoProtected(
         denyWrite,
-        projectRulesDirectory(projectRoot),
+        repoRulesDirectory(repoRoot),
         input.platform,
     );
 
@@ -228,7 +228,7 @@ function addProtected(
     }
 }
 
-function addProjectProtected(
+function addRepoProtected(
     denyWrite: Set<string>,
     path: string,
     platform: NodeJS.Platform,

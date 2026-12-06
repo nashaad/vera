@@ -22,7 +22,7 @@ export interface WorkerAdapterOptions {
     readonly config: VeraConfig;
     readonly configPath?: string;
     readonly provider: string;
-    readonly projectRoot: string;
+    readonly repoRoot: string;
     readonly sessionId: string;
 }
 
@@ -54,7 +54,7 @@ export function createWorkerAdapter(
             }, {
                 authStorage,
                 openRouterAllowanceGuard: allowanceGuard,
-                projectRoot: options.projectRoot,
+                projectRoot: options.repoRoot,
                 captureFailedRequest,
             });
         },

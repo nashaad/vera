@@ -47,7 +47,7 @@ export const readTool: RegisteredTool = {
         const safePath = await resolveReadPath(context.workspace, path);
         if (basename(safePath) === SKILL_FILENAME) {
             const check = {
-                projectRoot: context.workspace,
+                repoRoot: context.workspace,
                 path: safePath,
                 allowedSkills: context.allowedSkills,
                 isSubagent: context.isSubagent,

@@ -85,7 +85,7 @@ export function AgentsSection() {
             ) : null}
             {body}
             <p className="settings-note">
-                Agents are Markdown files in the agents folder of a project or the Vera home. Choose the agent a session runs as from
+                Agents are Markdown files in the agents folder of a repo or the Vera home. Choose the agent a session runs as from
                 that session with Choose Agent in the command palette.
             </p>
         </>

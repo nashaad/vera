@@ -417,7 +417,7 @@ test("a delegated child of a chat works in its parent's folder and is not a chat
     });
 });
 
-const CHAT_FOLDER_PARAGRAPH = "This conversation has no project folder. The working directory is its own folder, created empty when the conversation started, and the person sees its files only under Files. Keep anything they may want in it.";
+const CHAT_FOLDER_PARAGRAPH = "This conversation has no repo folder. The working directory is its own folder, created empty when the conversation started, and the person sees its files only under Files. Keep anything they may want in it.";
 
 function textResponse(text: string): AssistantMessage {
     return {
@@ -471,7 +471,7 @@ test("a chat's system prompt says its folder is its own, on every turn and after
         expect(stable(second)).toBe(stable(first));
         expect(stable(afterResume)).toBe(stable(first));
         expect(promptOf(plainRequest)).toContain(`Working directory: ${plain.workspace}`);
-        expect(promptOf(plainRequest)).not.toContain("This conversation has no project folder");
+        expect(promptOf(plainRequest)).not.toContain("This conversation has no repo folder");
     }, {
         createAdapter: () => ({
             stream(request) {

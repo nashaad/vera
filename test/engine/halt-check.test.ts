@@ -152,7 +152,7 @@ test("a halted batch persists skipped results as withheld", async () => {
             tools: [],
             workspace,
             date: new Date(2026, 10, 16),
-            projectInstructions: { files: [], warnings: [] },
+            repoInstructions: { files: [], warnings: [] },
             signal: new AbortController().signal,
         }).messages;
         expect(requestMessages(skipped)).toEqual(requestMessages(withoutFlag));

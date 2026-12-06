@@ -6,7 +6,7 @@ description: "Find your settings, reusable instructions, and saved conversations
 # Vera's files and settings
 
 Vera keeps your personal settings and conversation history in `~/.vera`.
-Project-specific customization lives with the project. The installed
+Repo-specific customization lives with the repo. The installed
 application is separate from both.
 
 For most changes, use the relevant settings screen. `/configure` opens
@@ -21,13 +21,13 @@ definitions, skills, and extensions.
 | --- | --- |
 | Connect a provider or change credentials | [Configure providers](first-run-setup.md) |
 | Choose or assign a model | [Models and defaults](models.md) |
-| Edit a home or project setting | [Configuration files](configuration-files.md) |
+| Edit a home or repo setting | [Configuration files](configuration-files.md) |
 | Change folders skipped by file searches | [Folders skipped by file search](how-vera-works.md#folders-skipped-by-file-search) |
 | Inspect instructions or a skill | [Plugins](customize.md) |
 | Change keyboard shortcuts | [Keybindings](keybindings.md) |
 | Return to saved work | [Saved conversations](sessions.md) |
 
-Home settings apply to this Vera home. An existing project configuration at
+Home settings apply to this Vera home. An existing repo configuration at
 `.vera/config.json` appears separately in `/configure`.
 
 Outrider's guided setup is off by default. To offer it in provider setup, add
@@ -42,11 +42,11 @@ These paths are inside `~/.vera`:
 | --- | --- |
 | `config.json` | Host, provider, permission, model, extension, skill, and hook settings. |
 | `tui.json` | Display preferences and keybindings. |
-| `AGENTS.md` | Your own instructions, included in every request in every project and chat. |
+| `AGENTS.md` | Your own instructions, included in every request in every repo and chat. |
 | `skills/` | Installed skills. Turn one off with `disabled_skills`; see [Turn a skill off](skills.md#turn-a-skill-off). |
 | `agents/` | Reusable definitions. |
 | `hooks/` | Executables named by the `hooks` list in `config.json`. See [Hooks](hooks.md). |
-| `rules/` | [Rules](rules.md) that apply in every project. |
+| `rules/` | [Rules](rules.md) that apply in every repo. |
 | `extensions/` | Installed extensions. |
 | `standing-nudges.json` | Preferences managed through `/nudges`. |
 | `tui-themes.json` | Your own [themes](themes.md) for the TUI. |
@@ -59,20 +59,20 @@ for the default, set it to a positive integer for a specific number, or set
 it to `0` for a single-process host. Changes apply the next time the host
 starts. See [Configuration files](configuration-files.md#host-processes).
 
-## Files in a project
+## Files in a repo
 
-These paths are relative to the project root:
+These paths are relative to the repo root:
 
 | Path | Purpose |
 | --- | --- |
-| `AGENTS.md` | Project instructions, included in every request. |
-| `AGENTS.local.md` | Your own project instructions, loaded the same way. Keep it out of git. |
-| `.vera/config.json` | Project configuration. A `disabled_skills` list here turns skills off in this project; see [Turn a skill off](skills.md#turn-a-skill-off). |
-| `.vera/agents/` | Agent definitions for this project. |
-| `.vera/skills/` | Skills for this project. A project skill wins over a home skill with the same name. |
-| `.vera/rules/` | [Rules](rules.md) for this project. |
+| `AGENTS.md` | Repo instructions, included in every request. |
+| `AGENTS.local.md` | Your own repo instructions, loaded the same way. Keep it out of git. |
+| `.vera/config.json` | Repo configuration. A `disabled_skills` list here turns skills off in this repo; see [Turn a skill off](skills.md#turn-a-skill-off). |
+| `.vera/agents/` | Agent definitions for this repo. |
+| `.vera/skills/` | Skills for this repo. A repo skill wins over a home skill with the same name. |
+| `.vera/rules/` | [Rules](rules.md) for this repo. |
 
-Vera reads `AGENTS.md` and `AGENTS.local.md` from the project root only. It
+Vera reads `AGENTS.md` and `AGENTS.local.md` from the repo root only. It
 does not look for them in parent directories. Your `~/.vera/AGENTS.md` comes
 before them in the prompt, and before your rules. Vera does not read an
 `AGENTS.local.md` in `~/.vera`.

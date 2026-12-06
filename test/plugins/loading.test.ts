@@ -64,23 +64,23 @@ function writeManifest(source: string, name = "sample-plugin"): void {
     }));
 }
 
-test("skills win in scope order: project, user, plugin, extension, system", async () => {
+test("skills win in scope order: repo, user, plugin, extension, system", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-plugin-precedence-"));
     try {
         const system = join(root, "system");
         const extension = join(root, "extension");
         const plugin = join(root, "plugin");
         const user = join(root, "user");
-        const project = join(root, "project");
+        const repo = join(root, "repo");
         writeSkill(system, "shared", "system copy");
         writeSkill(extension, "shared", "extension copy");
         writeSkill(plugin, "shared", "plugin copy");
         writeSkill(user, "shared", "user copy");
-        writeSkill(join(project, ".vera", "skills"), "shared", "project copy");
+        writeSkill(join(repo, ".vera", "skills"), "shared", "project copy");
         writeSkill(plugin, "plugin-only", "plugin only");
 
         const catalog = await loadSkillCatalog({
-            projectRoot: project,
+            repoRoot: repo,
             systemDirectory: system,
             userDirectory: user,
             disabledSkills: [],
@@ -112,7 +112,7 @@ test("disabled_skills turns off a plugin skill and still lists it", async () => 
         writeSkill(plugin, "plunder", "Takes the cargo");
 
         const catalog = await loadSkillCatalog({
-            projectRoot: join(root, "project"),
+            repoRoot: join(root, "repo"),
             systemDirectory: join(root, "system"),
             userDirectory: join(root, "user"),
             disabledSkills: ["plunder"],
@@ -267,7 +267,7 @@ test("a host extension's skill roots join the plugin's own skills without duplic
     }
 });
 
-test("plugin agents are read-only and let user and project agents shadow them", async () => {
+test("plugin agents are read-only and let user and repo agents shadow them", async () => {
     const { root, home } = temporaryHome();
     try {
         const source = join(root, "source");
@@ -278,13 +278,13 @@ test("plugin agents are read-only and let user and project agents shadow them", 
         writeAgent(join(source, "dev.vera", "agents"), "planner", "Plugin planner");
         installPlugin(source, { home });
 
-        const project = join(root, "project");
+        const repo = join(root, "repo");
         writeAgent(join(root, "user", "agents"), "reviewer", "User reviewer");
-        writeAgent(join(project, ".vera", "agents"), "planner", "Project planner");
+        writeAgent(join(repo, ".vera", "agents"), "planner", "Project planner");
         const catalog = readPluginCatalog({ home });
 
         const agents = await loadAgentCatalog({
-            projectRoot: project,
+            repoRoot: repo,
             userDirectory: join(root, "user", "agents"),
             pluginRoots: catalog.agent_roots,
         });
@@ -303,7 +303,7 @@ test("plugin agents are read-only and let user and project agents shadow them", 
             "agent reviewer: user definition shadows the plugin sample-plugin one",
         );
         expect(agents.notices).toContain(
-            "agent planner: project definition shadows the plugin sample-plugin one",
+            "agent planner: repo definition shadows the plugin sample-plugin one",
         );
     } finally {
         rmSync(root, { recursive: true, force: true });

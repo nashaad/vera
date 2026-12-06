@@ -1291,7 +1291,7 @@ test("bare and prompt-only startup profiles remove optional context", async () =
         await turn;
 
         expect(request?.systemPrompt).not.toContain("PRIVATE_SENTINEL");
-        expect(request?.systemPrompt).not.toContain("Project instructions");
+        expect(request?.systemPrompt).not.toContain("Repo instructions");
         expect(request?.systemPrompt).not.toContain("Scratch directory");
         if (profile === "bare") {
             expect(request?.tools?.length ?? 0).toBeGreaterThan(0);

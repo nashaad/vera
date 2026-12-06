@@ -292,7 +292,7 @@ export interface ExtensionLoadFailuresResponse {
  * The agents a new session would offer, read without starting one.
  *
  * A folder reads that folder's own agents beside the home's and the extensions'.
- * Without a folder the session is a chat, which has no project agents.
+ * Without a folder the session is a chat, which has no repo agents.
  */
 export interface NewSessionAgentsRequest {
     readonly type: "new_session_agents";

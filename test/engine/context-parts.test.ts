@@ -5,9 +5,9 @@ import {
     contextContributionParts,
 } from "../../src/engine/context-parts.ts";
 
-test("project instruction files keep root names and mark imports", () => {
+test("repo instruction files keep root names and mark imports", () => {
     const parts = contextContributionParts({
-        projectInstructions: {
+        repoInstructions: {
             files: [
                 {
                     name: "AGENTS.local.md",

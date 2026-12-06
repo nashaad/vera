@@ -883,7 +883,7 @@ export async function startConfiguredTui(
         const startupNotices = [
             ...(worktreeNotice === undefined ? [] : [worktreeNotice]),
             ...poolFileIssueNotices(
-                loadPoolFile({ projectRoot: process.cwd() }).issues,
+                loadPoolFile({ repoRoot: process.cwd() }).issues,
             ),
         ];
         const reconnectHost = async (options?: TuiReconnectOptions, home = false, currentAgentId?: string): Promise<void> => {

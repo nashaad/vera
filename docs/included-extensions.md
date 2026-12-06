@@ -281,7 +281,7 @@ add a `config.json` `extensions` entry whose path is the absolute path of
 | `compose_suggestion: true` | Offer to switch from the composer. Off by default. |
 | `skills` | List allowed skills. Omit for installed skills, or use `[]` for none. |
 
-A home or project `plan.md` overrides the extension's definition. Restart
+A home or repo `plan.md` overrides the extension's definition. Restart
 the host and client after changing its configuration.
 
 ### Telemetry

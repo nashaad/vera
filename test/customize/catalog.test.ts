@@ -41,7 +41,7 @@ test("@core plugin skills and agents keep their plugin name in the catalog", asy
     );
     installPlugin(source);
 
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
 
     expect(catalog.sources).toContainEqual(expect.objectContaining({
@@ -97,7 +97,7 @@ test("catalog uses winning definitions, keeps source bodies, and reports invalid
     await writeFile(path, "---\ndescription: Project reader\nposture: readonly\n---\nProject instructions\n");
     await writeFile(join(workspace, ".vera/agents/broken.md"), "---\nposture: invented\n---\nBody\n");
     await writeFile(join(workspace, "AGENTS.md"), "Instructions for this project\n");
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const reader = catalog.sources.find((source) => source.name === "reader");
     expect(reader?.scope).toBe("project");
@@ -106,7 +106,9 @@ test("catalog uses winning definitions, keeps source bodies, and reports invalid
     expect(catalog.sources.filter((source) => source.name === "reader")).toHaveLength(1);
     expect(catalog.sources.some((source) => source.name === "broken")).toBe(false);
     expect(catalog.warnings.join("\n")).toContain("broken");
-    expect(catalog.sources.find((source) => source.name === "AGENTS.md")?.editable).toBe(true);
+    expect(catalog.sources.find((source) => source.name === "AGENTS.md")).toMatchObject({
+        editable: true, scope: "project", description: "Repo instructions and imports",
+    });
     expect(catalog.sources.find((source) => source.name === "vera-help")?.editable).toBe(false);
 });
 
@@ -141,7 +143,7 @@ test("@core included and core extensions are not listed, installed and configure
     const workspace = join(root, "project");
     process.env.VERA_HOME = home;
     await mkdir(workspace, { recursive: true });
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const load = () => loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const extensionRows = (catalog: Awaited<ReturnType<typeof load>>) => catalog.sources.filter((source) => source.category === "extensions");
 
@@ -183,7 +185,7 @@ test("a copy of an included extension in the home is listed once, as the user's 
             { path: join(home, "context"), enabled: false },
         ],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const extensions = catalog.sources.filter((source) => source.category === "extensions");
     expect(extensions.map((source) => [source.name, source.scope, source.status]).sort())
@@ -204,7 +206,7 @@ test("skills turned off by disabled_skills still appear, marked disabled", async
         model: "faux/test",
         disabled_skills: ["review", "vera-*"],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const skills = catalog.sources.filter((source) => source.category === "skills");
     expect(skills.find((source) => source.name === "review")?.status).toBe("disabled");
@@ -228,7 +230,7 @@ test("a broken config.json keeps skills and configured extensions on their last 
         disabled_skills: ["plunder"],
         extensions: [{ path: join(home, "crow"), enabled: false }],
     }));
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     await writeFile(join(home, "config.json"), "{ not json");
 
@@ -241,7 +243,7 @@ test("a broken config.json keeps skills and configured extensions on their last 
     expect(notices[0]).toEndWith(". Skills use the last settings that loaded.");
 });
 
-test("catalog lists home and project rules as instructions keyed by their loaded path", async () => {
+test("catalog lists home and repo rules as instructions keyed by their loaded path", async () => {
     const root = await mkdtemp(join(tmpdir(), "customize-rules-")); roots.push(root);
     const home = join(root, "home"); const workspace = join(root, "project");
     process.env.VERA_HOME = home;
@@ -250,7 +252,7 @@ test("catalog lists home and project rules as instructions keyed by their loaded
     const global = join(home, "rules/global.md");
     await writeFile(global, "Keep the parrot off the rigging.\n");
     await writeFile(join(workspace, ".vera/rules/tui.md"), "---\npaths:\n  - \"clients/tui/**\"\n---\nCrow's nest rules.\n");
-    const agents = await loadAgentCatalog({ projectRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
     const catalog = await loadCustomizationCatalog({ workspace, instructionRoot: { path: root, source: "git" }, agents });
     const user = catalog.sources.find((source) => source.name === "<home>/rules/global.md");
     expect(user?.category).toBe("instructions");
@@ -258,9 +260,9 @@ test("catalog lists home and project rules as instructions keyed by their loaded
     expect(user?.contextIds).toEqual([global]);
     expect(user?.content).toContain("parrot");
     expect(user?.description).toBe("User rule, always on");
-    const project = catalog.sources.find((source) => source.name === ".vera/rules/tui.md");
-    expect(project?.scope).toBe("project");
-    expect(project?.description).toBe("Project rule for clients/tui/**");
+    const repo = catalog.sources.find((source) => source.name === ".vera/rules/tui.md");
+    expect(repo?.scope).toBe("project");
+    expect(repo?.description).toBe("Repo rule for clients/tui/**");
 });
 
 test("@core without a workspace only what the home holds is listed", async () => {

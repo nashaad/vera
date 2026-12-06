@@ -115,7 +115,7 @@ export interface HostLockfileOptions {
     readonly pid?: number;
     readonly startedAt?: string;
     readonly buildId?: string;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly role?: "host";
     readonly workerCount?: number;
     readonly inspectSocket?: (
@@ -223,9 +223,9 @@ export function createHostLockfile(
                 started_at: startedAt,
                 socket_path: nonEmpty(socketPath, "host socket path"),
                 build_id: nonEmpty(buildId, "host build id"),
-                ...(options.projectRoot === undefined
+                ...(options.repoRoot === undefined
                     ? {}
-                    : { project_root: nonEmpty(options.projectRoot, "host project root") }),
+                    : { project_root: nonEmpty(options.repoRoot, "host repo root") }),
                 ...(options.role === undefined ? {} : { role: options.role }),
                 ...(options.workerCount === undefined ? {} : { worker_count: options.workerCount }),
                 ...(stamp === undefined ? {} : { start_stamp: stamp }),

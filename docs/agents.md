@@ -29,7 +29,7 @@ notice as its own.
 The included `default`, `explorer`, `chat`, and `help` definitions load from
 `src/agents/bundled/<name>.md` with system scope. The desktop labels them
 `Built in`. They use the same Markdown parser as other definitions. Vera loads
-extension, plugin, home, and project definitions after them, in that order;
+extension, plugin, home, and repo definitions after them, in that order;
 later definitions with the same name take precedence. If no default definition
 loads, Vera uses its default constant as a fallback.
 
@@ -73,18 +73,18 @@ instructions and tools. It leaves the conversation model unchanged.
 
 ## Use the chat agent
 
-Chat is an included role for conversations that are not about a project. It
+Chat is an included role for conversations that are not about a repo. It
 has no instructions of its own. Its tools are `web_search`, `web_fetch`,
 `read`, `list`, `write`, `edit`, `builtin_browser`, `builtin_browser_eval`, and
 `file_feedback`. It can look things up on the web, keep files in the
 conversation's own folder, use the built-in browser when its tools are on, and
 save a feedback report.
 
-A conversation started without a project folder is a chat. The host creates
+A conversation started without a repo folder is a chat. The host creates
 its folder beside the session file, as `<session-id>.jsonl.files`, works in
 it, and starts the conversation on the default agent with all of its tools.
 `/agent chat` switches a chat to the chat agent, and `/agent default` switches
-it back. A `chat` agent in your own or a project's agents folder replaces the
+it back. A `chat` agent in your own or a repo's agents folder replaces the
 included one.
 
 The model is told that a chat's folder is the chat's own.
@@ -96,8 +96,8 @@ approval pill. It shows the agent the new session starts on, which is `default`
 until you pick another. Click it, or type `/agent` with no name, to open Choose
 Agent. It lists the agents a session started there would offer: the included
 ones, agents from enabled plugins, your own, and, when a folder is picked, that
-folder's project agents. With no folder picked it lists what a chat offers,
-which has no project agents.
+folder's repo agents. With no folder picked it lists what a chat offers,
+which has no repo agents.
 `/agent crow` picks the agent `crow` directly, and says `No agent named crow`
 when the list does not offer it. The host reads the list without starting a
 session.
@@ -236,7 +236,7 @@ An enabled plugin can bring agent definitions, from its `agents/` directory or
 the `dev.vera/agents/` directory named in its `plugin.json`. Plugin agents load
 after included and extension definitions and before your own. They are read-only:
 their files cannot be edited from Vera or given a different default model. When a user or
-project agent has the same name, that agent wins and Vera reports a notice
+repo agent has the same name, that agent wins and Vera reports a notice
 naming the plugin whose definition it replaced. Install and switch plugins
 with [Plugins](plugins.md).
 

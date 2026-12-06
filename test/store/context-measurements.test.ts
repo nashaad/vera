@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ContextMeasurement } from "../../src/engine/context-measurement.ts";
-import { buildContextReport } from "../../src/core-extensions/context/context-report.ts";
+import { buildContextReport, contextReportMarkdown } from "../../src/core-extensions/context/context-report.ts";
 import type { VeraClientContextSnapshot } from "../../src/sdk/context.ts";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 import { readIndexedLiveContext, SessionStore } from "../../src/store/session-store.ts";
@@ -75,6 +75,63 @@ test("a reloaded session keeps the latest measurement at every rewind point", as
         contextReport(undefined),
     );
     expect(onBranch?.tokens).toBe(310);
+});
+
+test("stored project measurements reopen with repo display labels", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "session.jsonl");
+    const store = await SessionStore.create(path, {
+        sessionId: "retained-project-measurements",
+        cwd: directory,
+        createId: counter(),
+    });
+    await store.appendMessage(user("read instructions"));
+    const original: ContextMeasurement = {
+        tokens: 250,
+        estimated: true,
+        projection: {
+            estimatedTokens: 250,
+            components: [{
+                kind: "prompt_contribution",
+                id: "core.project-instructions",
+                owner: "core",
+                source: "contextual",
+                displayName: "Project instructions",
+                count: 1,
+                estimatedTokens: 200,
+                parts: [{
+                    id: join(directory, "AGENTS.md"),
+                    displayName: "AGENTS.md",
+                    scope: "project",
+                    bytes: 800,
+                    estimatedTokens: 200,
+                }],
+            }, {
+                kind: "prompt_contribution",
+                id: "core.project-rules",
+                owner: "core",
+                source: "contextual",
+                displayName: "Project rules",
+                count: 1,
+                estimatedTokens: 50,
+            }],
+        },
+    };
+    await store.appendContextMeasurement(original);
+    const reopened = await SessionStore.open(path);
+    const persisted = reopened.latestContextMeasurement();
+    expect(persisted).toEqual(original);
+    expect((await readIndexedLiveContext(path)).measurement).toEqual(original);
+    const snapshot: VeraClientContextSnapshot = {
+        availability: "available",
+        model: { provider: "faux", model: "test", capacity: 1_000 },
+        headline: { tokens: persisted!.tokens, estimated: persisted!.estimated },
+        projection: persisted!.projection,
+    };
+    const markdown = contextReportMarkdown(snapshot, true, 80);
+    expect(markdown).toMatch(/repo\s+AGENTS\.md/);
+    expect(markdown).toContain("Repo rules");
+    expect(reopened.latestContextMeasurement()).toEqual(original);
 });
 
 test("every rewind point keeps the answer it had before the session was reloaded", async () => {

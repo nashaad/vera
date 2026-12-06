@@ -750,7 +750,7 @@ export async function requestInboxAdmission(reg: AgentRegistry, entry: Registere
                 {
                     id: "always",
                     label: "Always",
-                    description: "Then pick User or Project.",
+                    description: "Then pick User or Repo.",
                 },
             ],
         } : {
@@ -791,7 +791,7 @@ export async function requestInboxAdmission(reg: AgentRegistry, entry: Registere
                 },
                 {
                     id: "project",
-                    label: "Project",
+                    label: "Repo",
                     description: "Apply this admission in this workspace.",
                 },
             ],

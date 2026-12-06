@@ -65,16 +65,16 @@ export function discoverManagedExtensionConfigs(
 
 export function mergeExtensionScopes(
     profile: readonly VeraExtensionConfig[],
-    project: readonly VeraExtensionConfig[],
+    repo: readonly VeraExtensionConfig[],
 ): readonly VeraExtensionConfig[] {
-    const projectIds = new Set(
-        project.map((extension) => extensionIdentity(extension)),
+    const repoIds = new Set(
+        repo.map((extension) => extensionIdentity(extension)),
     );
     return [
         ...profile.filter((extension) =>
-            !projectIds.has(extensionIdentity(extension))
+            !repoIds.has(extensionIdentity(extension))
         ),
-        ...project,
+        ...repo,
     ];
 }
 

@@ -7,12 +7,12 @@ import {
     decideSkillInvocation,
     loadSkillCommandCatalog,
 } from "../../src/skills/commands.ts";
-import { projectSkillDirectory } from "../../src/skills/catalog.ts";
+import { repoSkillDirectory } from "../../src/skills/catalog.ts";
 
 test("the command catalog applies the active agent's skill allow-list", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "vera-skill-commands-"));
     for (const name of ["deploy", "inspect"]) {
-        const directory = join(projectSkillDirectory(workspace), name);
+        const directory = join(repoSkillDirectory(workspace), name);
         await mkdir(directory, { recursive: true });
         await writeFile(join(directory, "SKILL.md"), `---
 name: ${name}
@@ -23,7 +23,7 @@ Body.
     }
 
     const catalog = await loadSkillCommandCatalog({
-        projectRoot: workspace,
+        repoRoot: workspace,
         allowedSkills: ["deploy"],
     });
     expect(catalog.skills).toEqual([{
@@ -33,13 +33,13 @@ Body.
     }]);
 
     await expect(decideSkillInvocation({
-        projectRoot: workspace,
+        repoRoot: workspace,
         name: "deploy",
         allowedSkills: ["deploy"],
         isSubagent: false,
     })).resolves.toEqual({ allowed: true });
     await expect(decideSkillInvocation({
-        projectRoot: workspace,
+        repoRoot: workspace,
         name: "inspect",
         allowedSkills: ["deploy"],
         isSubagent: false,
@@ -51,7 +51,7 @@ Body.
 
 test("child sessions cannot invoke user slash commands", async () => {
     await expect(decideSkillInvocation({
-        projectRoot: "/missing",
+        repoRoot: "/missing",
         name: "deploy",
         isSubagent: true,
     })).resolves.toEqual({

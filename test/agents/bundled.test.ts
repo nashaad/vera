@@ -113,25 +113,25 @@ test("@core registered extensions emit a notice when they shadow a system agent"
     }
 });
 
-test("@core extension, plugin, user and project agents shadow included definitions in order", async () => {
+test("@core extension, plugin, user and repo agents shadow included definitions in order", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-precedence-"));
     try {
         const plugin = join(root, "plugin");
         const userDirectory = join(root, "user");
-        const projectRoot = join(root, "project");
-        const projectDirectory = join(projectRoot, ".vera", "agents");
-        await Promise.all([plugin, userDirectory, projectDirectory].map((directory) => mkdir(directory, { recursive: true })));
+        const repoRoot = join(root, "repo");
+        const repoDirectory = join(repoRoot, ".vera", "agents");
+        await Promise.all([plugin, userDirectory, repoDirectory].map((directory) => mkdir(directory, { recursive: true })));
         await Promise.all([
             writeFile(join(plugin, "chat.md"), definition("plugin chat")),
             writeFile(join(plugin, "default.md"), definition("plugin default")),
             writeFile(join(userDirectory, "help.md"), definition("user help")),
             writeFile(join(userDirectory, "default.md"), definition("user default")),
-            writeFile(join(projectDirectory, "explorer.md"), definition("project explorer")),
-            writeFile(join(projectDirectory, "default.md"), definition("project default")),
+            writeFile(join(repoDirectory, "explorer.md"), definition("project explorer")),
+            writeFile(join(repoDirectory, "default.md"), definition("project default")),
         ]);
         const catalog = await loadAgentCatalog({
             ...parseOptions,
-            projectRoot,
+            repoRoot,
             userDirectory,
             pluginRoots: [{ plugin: "crow", path: plugin }],
             registered: [
@@ -150,8 +150,8 @@ test("@core extension, plugin, user and project agents shadow included definitio
             "agent default: plugin crow definition shadows the extension one",
             "agent default: user definition shadows the plugin crow one",
             "agent help: user definition shadows the system one",
-            "agent default: project definition shadows the user one",
-            "agent explorer: project definition shadows the system one",
+            "agent default: repo definition shadows the user one",
+            "agent explorer: repo definition shadows the system one",
         ]) {
             expect(catalog.notices).toContain(notice);
         }

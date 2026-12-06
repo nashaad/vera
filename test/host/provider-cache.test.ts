@@ -76,7 +76,7 @@ test("warm host settings and policy reads reuse catalogs and follow live inputs"
     const readSettings = () => host.registry.readHostModelSettings(home);
     try {
         const catalog = effectiveCatalog("ollama");
-        const policy = subagentPoolPolicy({ projectRoot: home, config: loadVeraConfig({ path: configPath }) });
+        const policy = subagentPoolPolicy({ repoRoot: home, config: loadVeraConfig({ path: configPath }) });
         const settings = readSettings();
         readPolicy();
         const reads = spyOn(fs, "readFileSync");
@@ -84,7 +84,7 @@ test("warm host settings and policy reads reuse catalogs and follow live inputs"
         try {
             for (let index = 0; index < 5; index++) {
                 expect(effectiveCatalog("ollama")).toBe(catalog);
-                expect(subagentPoolPolicy({ projectRoot: home, config: loadVeraConfig({ path: configPath }) })).toBe(policy);
+                expect(subagentPoolPolicy({ repoRoot: home, config: loadVeraConfig({ path: configPath }) })).toBe(policy);
                 expect(readSettings()).toEqual(settings);
                 readPolicy();
             }
@@ -115,12 +115,12 @@ test("warm host settings and policy reads reuse catalogs and follow live inputs"
         }));
         expect(readPolicy().deny).toEqual([ref]);
         expect(readSettings().pooled?.some((row) => row.model === rows[0]!.id)).toBe(false);
-        const projectPool = join(home, ".vera", "pool.json");
+        const repoPool = join(home, ".vera", "pool.json");
         fs.mkdirSync(join(home, ".vera"));
-        fs.writeFileSync(projectPool, JSON.stringify({ defaults: { deny: [] }, models: { [ref]: { displayName: "Captain" } } }));
+        fs.writeFileSync(repoPool, JSON.stringify({ defaults: { deny: [] }, models: { [ref]: { displayName: "Captain" } } }));
         expect(readPolicy().deny).toEqual([]);
         expect(readSettings().pooled?.find((row) => row.model === rows[0]!.id)?.label).toBe("Captain");
-        fs.unlinkSync(projectPool);
+        fs.unlinkSync(repoPool);
         expect(readPolicy().deny).toEqual([ref]);
         fs.writeFileSync(process.env.VERA_POOL_FILE, JSON.stringify(pool));
 

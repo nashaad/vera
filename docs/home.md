@@ -10,7 +10,7 @@ layout: homepage
 ## Install
 
 From a Vera checkout, install dependencies and activate a local release.
-Then run `vera` in your project directory.
+Then run `vera` in your repo directory.
 
 [Installation instructions](installation.md)
 

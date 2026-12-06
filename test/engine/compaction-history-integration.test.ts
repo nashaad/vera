@@ -27,7 +27,7 @@ test("compacted history is not a turn and is not wrapped", () => {
     const request = buildModelRequest({
         model: "test", maxTokens: 1000, messages: [history], tools: [],
         workspace: "/work", date: new Date(0),
-        projectInstructions: { files: [], warnings: [] },
+        repoInstructions: { files: [], warnings: [] },
         signal: new AbortController().signal,
     });
     expect(request.messages).toEqual([history]);

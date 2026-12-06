@@ -256,7 +256,7 @@ test("@core fallback levels come from catalog and admitted pool facts, not provi
     const root = await workspace();
     const cacheDir = join(root, "cache");
     const userPath = join(root, "pool.json");
-    const projectPath = join(root, "project-pool.json");
+    const repoPath = join(root, "repo-pool.json");
     await mkdir(cacheDir);
     await writeFile(join(cacheDir, "faux.json"), JSON.stringify({
         schema_version: 2, build_id: cacheBuildId(), provider: "faux",
@@ -265,7 +265,7 @@ test("@core fallback levels come from catalog and admitted pool facts, not provi
             levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
         }],
     }));
-    const options = { cacheDir, userPath, projectPath, overridesPath: join(root, "overrides.json") };
+    const options = { cacheDir, userPath, repoPath, overridesPath: join(root, "overrides.json") };
     expect(knownReasoningEfforts("faux", "catalogued", [], options)).toEqual(["low", "high"]);
     expect(knownReasoningEfforts("ollama", "unknown-test-model", [], options)).toEqual([]);
     const pooled: PooledModel = {

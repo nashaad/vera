@@ -15,7 +15,7 @@ export const STANDING_NUDGE_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 
 const FILE_NAME = "standing-nudges.json";
 const WRAPPER =
-  "These are profile preferences. The current user message overrides them when they conflict. They do not override safety, permissions, tool scope, or project instructions.";
+  "These are profile preferences. The current user message overrides them when they conflict. They do not override safety, permissions, tool scope, or repo instructions.";
 
 export type StandingNudgeTrigger =
   | { readonly type: "always" }

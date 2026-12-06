@@ -122,7 +122,7 @@ function authorityWarning(options: ToolApprovalOptions): string {
         && (predicate.scope === "outside_workspace"
             || (predicate.scope === undefined && outsideWorkspace(predicate.path, options.workspace)))
     )) {
-        warnings.push("This is outside the project folder.");
+        warnings.push("This is outside the repo folder.");
     }
     return warnings.join(" ");
 }

@@ -15,9 +15,9 @@ skill grants no additional access.
 1. Identify the job, expected result, and boundaries from the request and
    conversation. Ask only about missing choices that change the result or
    access. Choose routine details, including a short name, and show them.
-2. Propose the project's `.vera/skills/<name>/` unless the user wants reuse
-   across projects, in which case use the active Vera home's `skills/<name>/`.
-   If there is no project folder or the active home cannot be determined, ask
+2. Propose the repo's `.vera/skills/<name>/` unless the user wants reuse
+   across repos, in which case use the active Vera home's `skills/<name>/`.
+   If there is no repo folder or the active home cannot be determined, ask
    for the destination rather than guessing. Show the resolved destination.
 3. Check existing skill names, including disabled skills, and inspect the
    destination for existing files and symlinks. Use an available skill catalog
@@ -50,7 +50,7 @@ immediately before saving. If anything changed, show the new conflict and obtain
 approval before writing. Save only the approved files with ordinary file tools;
 preserve unrelated files. Show changes for approval before saving them.
 
-Check that the saved skill loads in the intended project using an available
+Check that the saved skill loads in the intended repo using an available
 catalog view, including its source and any warnings. If that view is not
 available to you, ask the user to open `/plugins`, choose Skills, and report the
 entry, source, and warnings after the catalog refreshes. A new command appears

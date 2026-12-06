@@ -24,7 +24,7 @@ export function createLearnedFactObserver(globals: WorkerGlobals, home: string, 
         } else if (event.type === "done" && request.provider !== undefined
             && event.message.stopReason !== "error" && event.message.stopReason !== "aborted") {
             const ref = { provider: request.provider, model: request.model };
-            const pool = createPoolEffortPool({ projectRoot: workspace, userPath: join(home, "pool.json") });
+            const pool = createPoolEffortPool({ repoRoot: workspace, userPath: join(home, "pool.json") });
             if (pool.resolveImageSupport(ref) === undefined && request.messages.some((message) =>
                 message.role === "user" && message.content.some((block) => block.type === "image")
             )) {

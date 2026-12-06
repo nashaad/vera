@@ -154,7 +154,7 @@ export async function listAgentsFor(reg: AgentRegistry, id: string): Promise<Age
         };
     }
 
-// A new session, folder or chat, starts on the default agent. A chat has no project folder to read.
+// A new session, folder or chat, starts on the default agent. A chat has no repo folder to read.
 export async function listNewSessionAgents(reg: AgentRegistry, workspace: string | undefined): Promise<NewSessionAgents> {
         return newSessionAgentsOf(await loadAgentCatalogFor(reg, workspace));
     }
@@ -173,7 +173,7 @@ export async function listSkillsFor(reg: AgentRegistry, id: string): Promise<Ski
             return { skills: [], warnings: ["Skill commands are unavailable."] };
         }
         return loadSkillCommandCatalog({
-            projectRoot: entry.store.header.cwd,
+            repoRoot: entry.store.header.cwd,
             ...(entry.selectedAgent?.skills === undefined
                 ? {}
                 : { allowedSkills: entry.selectedAgent.skills }),
@@ -186,7 +186,7 @@ export async function decideSkillInvocationFor(reg: AgentRegistry, id: string, n
             return { allowed: false, reason: `/${name} is unavailable.` };
         }
         return decideSkillInvocation({
-            projectRoot: entry.store.header.cwd,
+            repoRoot: entry.store.header.cwd,
             name,
             ...(entry.selectedAgent?.skills === undefined
                 ? {}
@@ -205,11 +205,11 @@ export async function agentCatalogFor(
 
 export async function loadAgentCatalogFor(
     reg: AgentRegistry,
-    projectRoot: string | undefined,
+    repoRoot: string | undefined,
     pluginCatalog?: PluginCatalog,
 ): Promise<AgentCatalog> {
         return loadAgentCatalog({
-            ...(projectRoot === undefined ? {} : { projectRoot }),
+            ...(repoRoot === undefined ? {} : { repoRoot }),
             ...(pluginCatalog === undefined ? {} : { pluginCatalog }),
             permissionModes: [
                 ...BUILT_IN_PERMISSION_MODE_NAMES,

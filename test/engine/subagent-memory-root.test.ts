@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { MEMORY_ENABLED } from "../../src/engine/memory.ts";
-import { projectMemoryDir } from "../../src/engine/memory-paths.ts";
+import { repoMemoryDir } from "../../src/engine/memory-paths.ts";
 import { runSubagent } from "../../src/engine/subagent.ts";
 import {
     emptyUsage,
@@ -91,14 +91,14 @@ function registerTests(): void {
 
             expect(result.isError).toBe(false);
             const written = join(
-                projectMemoryDir(parentRoot),
+                repoMemoryDir(parentRoot),
                 "layout.md",
             );
             expect(await Bun.file(written).text())
                 .toBe("Engine never imports UI.\n");
             expect(
                 await Bun.file(
-                    join(projectMemoryDir(workspace), "layout.md"),
+                    join(repoMemoryDir(workspace), "layout.md"),
                 ).exists(),
             ).toBe(false);
         } finally {

@@ -60,7 +60,7 @@ socketTest("@core attached new and resumed sessions recover after whole-file rep
         host = await startResidentHost({
             home, configPath, config: { ...initial.config, curated_models_url: "" }, inProcessWorker: true,
             startAnnex: async () => ({ url: "http://127.0.0.1:1/", pid: process.pid, port: 1, busyPort: undefined, close: async () => {} }),
-            createAdapter: () => createWorkerAdapter({ config: initial.config, configPath, provider: initial.config.provider, projectRoot: root, sessionId: "setup-repair" }),
+            createAdapter: () => createWorkerAdapter({ config: initial.config, configPath, provider: initial.config.provider, repoRoot: root, sessionId: "setup-repair" }),
         });
         const created = await host.registry.create({ id: "new-session", workspace: root });
         for (const id of ["saved-selected", "saved-default", created.id]) {

@@ -13,7 +13,7 @@ const shellWrite: ApprovalRequest = {
     tool: "bash",
     input: { command: "cd .. && printf 'hello' > hello.txt" },
     reason: "The command writes a file.",
-    warning: "This is outside the project folder.",
+    warning: "This is outside the repo folder.",
     grants: ["write /Users/ana/.vera/runtime/sessions/hello.txt"],
     grantPredicates: [{ verb: "write", path: "/Users/ana/.vera/runtime/sessions/hello.txt" }],
 };
@@ -205,7 +205,7 @@ describe("the fold", () => {
     test("a delete outside the workspace shows the Trash warning above the choices", () => {
         const html = render(deleteOutside);
         expect(html).toContain("Deleted files don&#x27;t go to the Trash.");
-        expect(html).not.toContain("This is outside the project folder.");
+        expect(html).not.toContain("This is outside the repo folder.");
         expect(html.indexOf("Deleted files")).toBeLessThan(html.indexOf("data-choice="));
         expect(html).not.toContain('request-warning"><svg');
         expect(html).not.toContain("remembers");
@@ -215,14 +215,14 @@ describe("the fold", () => {
         const html = render({
             ...deleteOutside,
             input: { command: "rm old.txt && touch /outside/new.txt" },
-            warning: "Deleted files don't go to the Trash. This is outside the project folder.",
+            warning: "Deleted files don't go to the Trash. This is outside the repo folder.",
         });
-        expect(html).toContain("Deleted files don&#x27;t go to the Trash. This is outside the project folder.");
+        expect(html).toContain("Deleted files don&#x27;t go to the Trash. This is outside the repo folder.");
         expect(html.indexOf("Deleted files")).toBeLessThan(html.indexOf("data-choice="));
     });
 
     test("an outside write shows its warning and a request with none omits the line", () => {
-        expect(render(shellWrite)).toContain("This is outside the project folder.");
+        expect(render(shellWrite)).toContain("This is outside the repo folder.");
         expect(render(curl)).not.toContain("request-warning");
     });
 
