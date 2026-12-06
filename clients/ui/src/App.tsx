@@ -122,7 +122,7 @@ export function App() {
                         />
                     ) : <div className="workbench" />}
                     <BrowserToolsStatus />
-                    {firstRun ? <ProviderWizard onClose={() => setFirstRun(false)} /> : null}
+                    {firstRun ? <ProviderWizard firstRun onClose={() => setFirstRun(false)} /> : null}
                     <Overlays commands={commands} />
                     <WindowFind commands={commands} />
                     <SessionWindowCommands commands={commands} />

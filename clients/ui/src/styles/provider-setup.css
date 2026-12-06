@@ -149,6 +149,27 @@
     gap: calc(var(--vera-space) * 3);
 }
 
+.provider-wizard-starter-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--vera-space) * 36), 1fr));
+    gap: calc(var(--vera-space) * 2);
+    margin-bottom: calc(var(--vera-space) * 4);
+}
+
+.provider-wizard-starter {
+    display: grid;
+    gap: calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 3);
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.provider-wizard-starter:has(input:checked) {
+    border-color: var(--vera-accent);
+}
+
 .provider-wizard-model-step {
     display: grid;
     gap: calc(var(--vera-space) * 2);

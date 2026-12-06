@@ -1,5 +1,5 @@
 import type { ProviderStatus } from "../../../protocol/bridge.ts";
-type ProviderWizardStep = "provider" | "key" | "model";
+type ProviderWizardStep = "provider" | "key" | "model" | "extras";
 
 interface ProviderWizardFooterProps {
     readonly step: ProviderWizardStep;
@@ -24,6 +24,7 @@ export function ProviderWizardFooter({ step, provider, replacing, busy, id, apiK
         <footer className="provider-wizard-foot">
             {showKeyAction ? <button type="submit" autoFocus={continueExisting || browser} className="button button-primary" disabled={keyActionDisabled}>{keyActionLabel}</button> : null}
             {step === "model" ? <button type="submit" className="button button-primary" disabled={busy || model === ""}>{busy ? "Checking…" : "Check and use"}</button> : null}
+            {step === "extras" ? <button type="submit" className="button button-primary">Start chatting</button> : null}
         </footer>
     );
 }

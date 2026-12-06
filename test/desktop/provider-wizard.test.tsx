@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { KeyStep, keyEcho } from "../../clients/ui/src/pages/settings/provider-wizard/KeyStep.tsx";
 import { ModelStep } from "../../clients/ui/src/pages/settings/provider-wizard/ModelStep.tsx";
+import { StarterStep } from "../../clients/ui/src/pages/settings/provider-wizard/StarterStep.tsx";
 import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
 import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
@@ -22,6 +23,21 @@ const models: readonly ModelEntry[] = [
 ];
 
 describe("provider wizard components", () => {
+    test("starter cards use available curated models for the connected provider", () => {
+        const choices = [
+            { ...models[0]!, role: "Best for hard problems", description: "For hard problems" },
+            { ...models[1]!, recommended: true, role: "Quick tasks" },
+            { ...models[0]!, provider: "other", model: "other-model", label: "Other model" },
+            { ...models[0]!, model: "unavailable", label: "Unavailable", available: false },
+        ];
+        const html = renderToStaticMarkup(createElement(StarterStep, { models: choices, provider: "deepseek", model: "deepseek-v4-pro", onModelChange: () => undefined }));
+        expect(html).toContain("Best for hard problems");
+        expect(html).toContain("Quick tasks");
+        expect(html).toContain("For hard problems");
+        expect(html).not.toContain("Other model");
+        expect(html).not.toContain("Unavailable");
+        expect(html).not.toContain("$0.1");
+    });
     test("successful key save confirmation renders with both bundled models", () => {
         const confirmation = keySaveConfirmation("DeepSeek", "fake-key", true);
         expect(confirmation).toBe("DeepSeek key works");
@@ -32,7 +48,7 @@ describe("provider wizard components", () => {
         expect(html).toContain('<p class="provider-wizard-success" role="status">DeepSeek key works</p>');
         expect(html).toContain("DeepSeek V4 Pro");
         expect(html).toContain("DeepSeek V4.1 Flash 1017");
-        expect(html).toContain("$0.1 / $0.3");
+        expect(html).not.toContain("$0.1 / $0.3");
     });
 
     test("keyless saves and unsuccessful replacements have no confirmation", () => {
@@ -125,7 +141,7 @@ describe("provider wizard components", () => {
         expect(html).toContain('placeholder="Search models"');
         expect(html).not.toContain("visually-hidden");
         expect(html).toContain("DeepSeek V4.1 Flash 1017");
-        expect(html).toContain("$0.1 / $0.3");
+        expect(html).not.toContain("$0.1 / $0.3");
         expect(html).not.toContain("DeepSeek V4 Pro");
         expect(models.map((entry) => entry.model)).toEqual(["deepseek-v4-pro", "deepseek-flash"]);
         expect(models.map((entry) => entry.levels.map((level) => level.id))).toEqual([["max", "high", "off"], ["max", "high", "off"]]);

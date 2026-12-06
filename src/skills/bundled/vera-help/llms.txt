@@ -152,8 +152,8 @@ Assistant message dots can be changed or hidden through `assistant_marker` in th
 Manual: `docs/commands.md`, `docs/themes.md`, `docs/programmatic-use.md`.
 
 ## First-run setup
-In the window, choose a provider on first run, enter a key or sign in in the browser, then choose a model to check and use; Settings > Providers, the Models browser and provider setup requests open the same screen.
-With Vera's shipped recommendations and no existing selection, DeepSeek setup starts on DeepSeek V4.1 Flash 1017 with High effort; you can choose Pro instead. Manual: `docs/first-run-setup.md`.
+In the window, choose a provider on first run, enter a key or sign in in the browser, then choose a recommended model or search for another to check and use; Settings > Providers, the Models browser and provider setup requests open the same screen.
+On first run, you can also choose whether to show Discover before starting a chat. Manual: `docs/first-run-setup.md`.
 Choose Connect a provider on Home, or Configure providers from Ctrl+P, then Add provider.
 Enter the provider name, endpoint, and API key. Known API providers prefill the endpoint; custom endpoints also expose protocol and credential choices.
 Save reads the provider's catalog or shows its bundled models, and says when a key checked against the models endpoint works; it does not verify, assign, or select a model.
