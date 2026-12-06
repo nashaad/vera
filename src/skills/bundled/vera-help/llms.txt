@@ -31,6 +31,7 @@ The desktop app requires an installed `vera` command and runs `vera boot --json`
 In the desktop sidebar, use a session row's menu to choose a color and an emoji or glyph; subagents have a generated icon that you can replace. Manual: `docs/desktop.md`.
 On desktop, move conversations and app pages between panes using their move actions or by dragging their tabs. Manual: `docs/desktop.md`.
 On desktop, Cmd+Shift+[ and Cmd+Shift+] switch between tabs in the current pane, and Cmd+Shift+T reopens a recently closed tab; use Ctrl instead of Cmd on Windows and Linux. Manual: `docs/desktop.md`.
+In the desktop context pill, page through lists of messages and prompt contributions; see `docs/desktop.md`.
 Drag an Arc task or note to a pane to open or focus its tab without duplicating it. Manual: `docs/desktop.md`.
 On desktop, right-click a view header or open its actions menu to find its view and layout actions. Manual: `docs/desktop.md`.
 While background shell commands run, the desktop title bar shows an indicator that opens the Background tasks panel, and so does Show Background Tasks in the command palette. The panel lists running and finished commands across conversations with their output and controls to stop a command, open its session or clear finished ones. The session's subagents are listed in a separate Subagents sheet and tab. Manual: `docs/desktop.md`.

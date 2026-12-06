@@ -116,8 +116,6 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
 
     const segments = report.summary === undefined ? contextSegments(context) : contextSummarySegments(context, report.summary.categories);
     const capacity = context.capacity;
-    const messages = context.components.filter((component) => component.kind === "message");
-    const contributions = context.components.filter((component) => component.kind === "prompt_contribution");
     let usedRemaining = context.tokens;
     const headline = context.capacity === undefined
         ? `${tokenCount(context.tokens)} tokens`
@@ -170,29 +168,55 @@ function ContextPopover({ context, report, onCompact, onStart, onOpenView, style
                 {listing ? "Hide messages" : "List every message"}
             </button>
             {listing ? report.summary?.projection_available === true ? <PopoverPage page={report.pages.Messages} onPage={(cursor) => report.loadPage("Messages", cursor)} /> : (
-                <ul className="context-messages">
-                    {messages.length === 0 ? <li className="context-message-empty">No messages available.</li> : null}
-                    {messages.map((message) => (
-                        <li key={message.id} className="context-message">
-                            <span className="context-message-name">{message.displayName}</span>
-                            <span className="context-message-tokens">{tokenCount(message.estimatedTokens)}</span>
-                        </li>
-                    ))}
-                </ul>
+                <FallbackPage components={context.components} kind="message" empty="No messages available." />
             ) : null}
             <button type="button" className="context-toggle" aria-expanded={prompts} onClick={() => { if (prompts) { report.releasePage("Instructions"); report.releasePage("System prompt"); } setPrompts(!prompts); }}>{prompts ? "Hide prompt contributions" : "List prompt contributions"}</button>
             {prompts ? report.summary?.projection_available === true ? <>
                 <PopoverPage page={report.pages.Instructions} onPage={(cursor) => report.loadPage("Instructions", cursor)} />
                 <PopoverPage page={report.pages["System prompt"]} onPage={(cursor) => report.loadPage("System prompt", cursor)} />
-            </> : <ul className="context-messages">
-                {contributions.length === 0 ? <li className="context-message-empty">No prompt contributions available.</li> : null}
-                {contributions.map((item, index) => <li className="context-message" key={`${item.id}-${index}`}><span className="context-message-name">{item.displayName}</span><span className="context-message-tokens">{tokenCount(item.estimatedTokens)}</span></li>)}
-            </ul> : null}
+            </> : <FallbackPage components={context.components} kind="prompt_contribution" empty="No prompt contributions available." /> : null}
 
             <button type="button" className="context-toggle" onClick={onOpenView}>Open context view</button>
             <CompactAction onCompact={onCompact} onStart={onStart} />
         </div>
     );
+}
+
+const FALLBACK_PAGE_SIZE = 40;
+
+interface FallbackPageProps {
+    readonly components: ContextState["components"];
+    readonly kind: "message" | "prompt_contribution";
+    readonly empty: string;
+}
+
+function FallbackPage({ components, kind, empty }: FallbackPageProps) {
+    const [index, setIndex] = useState(0);
+    let count = 0;
+    for (const component of components) {
+        if (component.kind === kind) count += 1;
+    }
+    const pages = Math.ceil(count / FALLBACK_PAGE_SIZE);
+    const current = Math.min(index, Math.max(0, pages - 1));
+    const first = current * FALLBACK_PAGE_SIZE;
+    const shown: ContextState["components"][number][] = [];
+    let matchingIndex = 0;
+    for (const component of components) {
+        if (component.kind !== kind) continue;
+        if (matchingIndex >= first && shown.length < FALLBACK_PAGE_SIZE) shown.push(component);
+        matchingIndex += 1;
+    }
+    return <>
+        <ul className="context-messages">
+            {count === 0 ? <li className="context-message-empty">{empty}</li> : null}
+            {shown.map((item, offset) => <li className="context-message" key={`${item.id}-${offset}`}><span className="context-message-name">{item.displayName}</span><span className="context-message-tokens">{tokenCount(item.estimatedTokens)}</span></li>)}
+        </ul>
+        {pages > 1 ? <div className="context-page">
+            <button type="button" className="context-toggle" disabled={current === 0} onClick={() => setIndex(0)}>First page</button>
+            <span>Page {current + 1} of {pages}</span>
+            <button type="button" className="context-toggle" disabled={current + 1 >= pages} onClick={() => setIndex(current + 1)}>Next page</button>
+        </div> : null}
+    </>;
 }
 
 function PopoverPage({ page, onPage }: { readonly page: ContextReportPageState | undefined; readonly onPage: (cursor?: { readonly component: number; readonly part: number }) => void }) {

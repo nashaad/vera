@@ -1493,7 +1493,8 @@ measured or estimated, a bar split by context category, anything else the total
 holds (`Other`), free space and compaction reserve, a mark for the automatic
 compaction check, and the token count at that mark. `List every message` lists messages with their
 estimated sizes; `List prompt contributions` lists the available prompt parts.
-`Open context view` opens the detailed Context tab. `Compact` compacts
+Long lists are paged, and the window says when an older host can provide only a
+partial breakdown. `Open context view` opens the detailed Context tab. `Compact` compacts
 the conversation. When the session is not running, the popover says
 `This session is not running.` and offers `Start session` in place of
 `Compact`. With the pill hidden, `Compact` stays in the session menu and as
