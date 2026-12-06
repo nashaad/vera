@@ -57,8 +57,10 @@ Cmd+S or Ctrl+S also works with automatic saving on or History open, and opens r
 Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.
 Choose View change to review incoming edits, apply changes to your draft or resolve a save conflict. Manual: `docs/desktop.md`.
 A project record holds a title, an ask, a description, coordinator and thread sessions and values, and is reached through its `vera.projects` host requests. Manual: `docs/projects.md`.
-A project's markdown description has Goals, Scope, Budget and Decisions sections and is read and replaced through its `get-description` and `set-description` host requests.
-A project description's version is a hash of its text, so an edit made outside Vera makes an older version stale.
+A project's markdown description can be read and replaced through its
+`get-description` and `set-description` host requests.
+A description edited outside Vera changes on the next read and makes an older
+version stale.
 Start a project's coordinator with the `start_project_coordinator` host request, which needs the project and its workspace.
 A project coordinator is a full session with artifact tools that starts, messages, reads, checks and closes threads, each a full session in the same project.
 Words a coordinator forwards from the project chat are shown as `Forwarded from project chat`, and a thread keeps an internal plan in the project record.

@@ -133,7 +133,9 @@ A change writes `description.md` first and `project.json` second, and moves
 fails, the old text and the old version stay in place. If the record write
 fails after the text is written, the store restores the old text, so a retry
 with the old `base_version` works. An oversized file is held by a hard link
-during the replacement and put back on failure.
+during the replacement and put back on failure. A crash during that
+replacement can leave a `description.md.<pid>.<token>.old` hard link beside
+the file; it is harmless and left in place.
 
 `list` and `get` never read `description.md`. A list row does not carry the
 version, and `get` has no description field.
