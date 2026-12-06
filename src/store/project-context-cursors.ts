@@ -3,9 +3,11 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export interface ProjectContextCursor {
-    readonly messageId: string;
+    readonly messageId: string | null;
     readonly timestamp: string;
     readonly updatedAt: number;
+    /** Turns applied from non-final pages since the last soft line. */
+    readonly pendingTurns?: number;
 }
 
 export interface ProjectContextCursorFile {
@@ -22,9 +24,11 @@ const EMPTY_FILE: ProjectContextCursorFile = { version: 1, projects: {} };
 
 export class ProjectContextCursorStore {
     readonly directory: string;
+    private readonly onWarning: ((message: string) => void) | undefined;
 
-    constructor(directory: string) {
+    constructor(directory: string, onWarning?: (message: string) => void) {
         this.directory = directory;
+        this.onWarning = onWarning;
     }
 
     async read(sessionId: string): Promise<ProjectContextCursorFile> {
@@ -38,6 +42,7 @@ export class ProjectContextCursorStore {
         try {
             return parseCursorFile(text);
         } catch {
+            this.onWarning?.(`project context cursor file ${this.pathFor(sessionId)} is corrupt; starting first sight`);
             return EMPTY_FILE;
         }
     }
@@ -60,7 +65,11 @@ export class ProjectContextCursorStore {
         sessionId: string,
         projectId: string,
         threadId: string,
-        cursor: { readonly messageId: string; readonly timestamp: string },
+        cursor: {
+            readonly messageId: string | null;
+            readonly timestamp: string;
+            readonly pendingTurns?: number;
+        },
     ): Promise<void> {
         const file = await this.read(sessionId);
         const projects = { ...file.projects };
@@ -78,7 +87,7 @@ export class ProjectContextCursorStore {
     async seed(
         sessionId: string,
         projectId: string,
-        seeds: readonly { readonly threadId: string; readonly messageId: string; readonly timestamp: string }[],
+        seeds: readonly { readonly threadId: string; readonly messageId: string | null; readonly timestamp: string }[],
     ): Promise<void> {
         const file = await this.read(sessionId);
         const projects = { ...file.projects };
@@ -113,27 +122,36 @@ export class ProjectContextCursorStore {
 
 function parseCursorFile(text: string): ProjectContextCursorFile {
     const value: unknown = JSON.parse(text);
-    if (!isRecord(value) || value.version !== 1 || !isRecord(value.projects)) return EMPTY_FILE;
+    if (!isRecord(value) || value.version !== 1 || !isRecord(value.projects)) {
+        throw new Error("invalid project context cursor file");
+    }
     const projects: Record<string, Record<string, ProjectContextCursor>> = {};
     for (const [projectId, threads] of Object.entries(value.projects)) {
-        if (!isRecord(threads)) continue;
+        if (!isRecord(threads)) throw new Error("invalid project context cursor file");
         const parsed: Record<string, ProjectContextCursor> = {};
         for (const [threadId, cursor] of Object.entries(threads)) {
             if (!isRecord(cursor)
-                || typeof cursor.messageId !== "string"
+                || (cursor.messageId !== null && typeof cursor.messageId !== "string")
                 || typeof cursor.timestamp !== "string"
-                || typeof cursor.updatedAt !== "number") continue;
+                || typeof cursor.updatedAt !== "number"
+                || (cursor.pendingTurns !== undefined
+                    && (!Number.isSafeInteger(cursor.pendingTurns) || (cursor.pendingTurns as number) < 0))) {
+                throw new Error("invalid project context cursor file");
+            }
             parsed[threadId] = {
                 messageId: cursor.messageId,
                 timestamp: cursor.timestamp,
                 updatedAt: cursor.updatedAt,
+                ...(cursor.pendingTurns === undefined ? {} : { pendingTurns: cursor.pendingTurns as number }),
             };
         }
         if (Object.keys(parsed).length > 0) projects[projectId] = parsed;
     }
-    const seeded = Array.isArray(value.seeded)
-        ? value.seeded.filter((projectId): projectId is string => typeof projectId === "string")
-        : [];
+    if (value.seeded !== undefined
+        && (!Array.isArray(value.seeded) || !value.seeded.every((projectId) => typeof projectId === "string"))) {
+        throw new Error("invalid project context cursor file");
+    }
+    const seeded = Array.isArray(value.seeded) ? value.seeded as string[] : [];
     return { version: 1, projects, ...(seeded.length === 0 ? {} : { seeded }) };
 }
 
@@ -145,7 +163,8 @@ function pruneCursorFile(file: ProjectContextCursorFile): string {
     }> = [];
     for (const [projectId, threads] of Object.entries(file.projects)) {
         for (const [threadId, cursor] of Object.entries(threads)) {
-            if (typeof cursor?.messageId !== "string" || typeof cursor.timestamp !== "string") continue;
+            if ((cursor?.messageId !== null && typeof cursor?.messageId !== "string")
+                || typeof cursor.timestamp !== "string") continue;
             entries.push({ projectId, threadId, cursor });
         }
     }

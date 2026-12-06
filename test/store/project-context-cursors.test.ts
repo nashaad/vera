@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,16 +34,27 @@ test("@core project context cursors survive a reopen and replace files atomicall
     expect(await reopened.read("coordinator")).toEqual({ version: 1, projects: {} });
 });
 
-test("a corrupt cursor file is treated as first sight", async () => {
+test("a corrupt cursor file is treated as first sight and logs one warning", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
     const directory = join(root, "project-context");
-    const store = new ProjectContextCursorStore(directory);
+    const warnings: string[] = [];
+    const store = new ProjectContextCursorStore(directory, (message) => warnings.push(message));
     await store.update("coordinator", "project-1", "thread-1", {
         messageId: "message-1",
         timestamp: "2026-01-01T00:00:01.000Z",
     });
     await writeFile(join(directory, "coordinator.json"), "{ not json");
     expect(await store.read("coordinator")).toEqual({ version: 1, projects: {} });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("corrupt");
+});
+
+test("a cursor file that cannot be read rejects", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const directory = join(root, "project-context");
+    const store = new ProjectContextCursorStore(directory);
+    await mkdir(join(directory, "coordinator.json"), { recursive: true });
+    await expect(store.read("coordinator")).rejects.toThrow();
 });
 
 test("a project seed marker survives later cursor writes", async () => {
