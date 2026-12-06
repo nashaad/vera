@@ -22,7 +22,11 @@ function loadPage() {
     return { window, document: window.document, sent, message };
 }
 
-test("the page opens on the first pick and sends the post's model ids", () => {
+function modelList(models: readonly { readonly model: string; readonly provider: string }[]) {
+    return { channel: DISCOVER_CHANNEL, type: "model-list", models };
+}
+
+test("the page opens on the first pick and sends it", () => {
     const { window, document, sent } = loadPage();
     expect(document.querySelector(".page-title")?.textContent).toBe("Discover");
     expect(document.querySelector(".badge")?.textContent).toBe("Extension");
@@ -36,7 +40,6 @@ test("the page opens on the first pick and sends the post's model ids", () => {
     expect(document.querySelector(".detail h3")?.textContent).toBe("Example model");
     expect(document.querySelectorAll(".earlier button")).toHaveLength(1);
     expect(document.documentElement.style.getPropertyValue("--discover-bg")).toBe("#101010");
-    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "post-models", models: ["example-model", "example-everyday", "example-quick"] });
     expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "select", model: "example-model", provider: "Example provider one" });
     window.close();
 });
@@ -89,50 +92,39 @@ test("a single point repeats no x tick label", () => {
     window.close();
 });
 
-test("the share banner sits in the page and controls sharing", () => {
-    const { window, document, sent, message } = loadPage();
-    expect(document.querySelector(".share")).toBeNull();
-    message({ channel: DISCOVER_CHANNEL, type: "model-list", shared: false, models: [], onlyMine: false });
-    const banner = document.querySelector(".share");
-    expect(banner?.getAttribute("data-shared")).toBe("false");
-    expect(banner?.textContent).toContain("Showing every model in the post.");
-    (banner?.querySelector(".share-action") as unknown as { click(): void }).click();
-    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "request-model-list" });
-    message({ channel: DISCOVER_CHANNEL, type: "model-list", shared: true, models: [{ model: "example-model", provider: "one" }], onlyMine: false });
-    const sharedBanner = document.querySelector(".share");
-    expect(sharedBanner?.getAttribute("data-shared")).toBe("true");
-    expect(sharedBanner?.textContent).toContain("1 of 3 in this post are yours");
-    const checkbox = sharedBanner?.querySelector('input[type="checkbox"]') as unknown as { checked: boolean; dispatchEvent(event: Event): boolean };
-    checkbox.checked = true;
-    checkbox.dispatchEvent(new window.Event("change") as unknown as Event);
-    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "only-mine", value: true });
-    (document.querySelector(".share-text") as unknown as { click(): void }).click();
-    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "stop-sharing" });
+test("a model list marks the models this device has and hides the filter until it arrives", () => {
+    const { window, document, message } = loadPage();
+    expect(document.querySelector(".only-mine")).toBeNull();
+    message(modelList([{ model: "example-model", provider: "Example provider one" }]));
+    expect(document.querySelector(".only-mine")?.textContent).toContain("Only models I have");
+    expect(document.querySelectorAll("circle.point.hollow")).toHaveLength(2);
+    expect(document.querySelectorAll("circle.point")).toHaveLength(3);
     window.close();
 });
 
-test("a model list keeps the page selection and only-mine filters hollow models", () => {
+test("only models I have filters the chart locally and moves the selection", () => {
     const { window, document, sent, message } = loadPage();
     const second = [...document.querySelectorAll(".pick")][1] as unknown as { click(): void } | undefined;
     second?.click();
     expect([...document.querySelectorAll(".pick")].map((pick) => pick.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
-    message({ channel: DISCOVER_CHANNEL, type: "model-list", shared: true, models: [{ model: "example-model", provider: "Example provider one" }], onlyMine: false });
+    message(modelList([{ model: "example-model", provider: "Example provider one" }]));
     expect([...document.querySelectorAll(".pick")].map((pick) => pick.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
     expect(document.querySelectorAll("circle.point.hollow")).toHaveLength(2);
-    message({ channel: DISCOVER_CHANNEL, type: "model-list", shared: true, models: [{ model: "example-model", provider: "Example provider one" }], onlyMine: true });
+    const checkbox = document.querySelector('.only-mine input[type="checkbox"]') as unknown as { checked: boolean; dispatchEvent(event: Event): boolean };
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new window.Event("change") as unknown as Event);
     expect([...document.querySelectorAll(".pick")].map((pick) => pick.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
     expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "select", model: "example-model", provider: "Example provider one" });
     expect(document.querySelectorAll("circle.point")).toHaveLength(1);
     window.close();
 });
 
-test("another post resets the default pick and sends its own scope", () => {
+test("another post resets the default pick and reports its own selection", () => {
     const { window, document, sent } = loadPage();
     const earlier = document.querySelector(".earlier button") as unknown as { click(): void } | null;
     earlier?.click();
     expect(document.querySelector(".post-title")?.textContent).toBe("Example earlier comparison");
     expect(document.querySelector(".pick")?.getAttribute("aria-pressed")).toBe("true");
-    expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "post-models", models: ["example-earlier"] });
     expect(sent).toContainEqual({ channel: DISCOVER_CHANNEL, type: "select", model: "example-earlier", provider: "Example provider one" });
     window.close();
 });

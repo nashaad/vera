@@ -19,7 +19,6 @@
         "danger": "--discover-danger",
     };
     let models;
-    let shared = false;
     let onlyMine = false;
     let connected = false;
     let selected;
@@ -50,9 +49,7 @@
 
     function send(type, value) {
         const message = { channel, type };
-        if (type === "post-models") message.models = value;
         if (type === "open-post") message.url = value;
-        if (type === "only-mine") message.value = value === true;
         parent.postMessage(message, "*");
     }
 
@@ -93,47 +90,31 @@
     }
 
     function visiblePoints(post) {
-        return post.points.filter((point) => !shared || !onlyMine || hasModel(point.id));
+        return post.points.filter((point) => !onlyMine || !connected || hasModel(point.id));
     }
 
-    function postModelIds(post) {
-        const ids = [];
-        for (const pick of post.picks) if (!ids.includes(pick.model)) ids.push(pick.model);
-        for (const point of post.points) if (!ids.includes(point.id)) ids.push(point.id);
-        return ids;
-    }
-
-    function sendPostModels(post) {
-        send("post-models", postModelIds(post));
-    }
-
-    function drawShare(post) {
+    function drawFilter() {
         if (!connected) return undefined;
-        const banner = node("div", "share");
-        banner.dataset.shared = String(shared);
-        if (shared) {
-            const ids = postModelIds(post);
-            const mine = ids.filter((id) => hasModel(id)).length;
-            banner.append(node("span", "share-check", "✓"));
-            banner.append(node("p", "share-copy", `Model list shared${ids.length === 0 ? "" : ` · ${mine} of ${ids.length} in this post are yours`}`));
-            const label = node("label", "share-only-mine");
-            const input = node("input");
-            input.type = "checkbox";
-            input.checked = onlyMine;
-            input.addEventListener("change", () => send("only-mine", input.checked));
-            label.append(input, " Only mine");
-            const stop = node("button", "share-text", "Stop sharing");
-            stop.type = "button";
-            stop.addEventListener("click", () => send("stop-sharing"));
-            banner.append(label, stop);
-        } else {
-            banner.append(node("p", "share-copy", "Showing every model in the post. Share your model list to see which ones you can use."));
-            const personalize = node("button", "share-action", "Personalize…");
-            personalize.type = "button";
-            personalize.addEventListener("click", () => send("request-model-list"));
-            banner.append(personalize);
-        }
-        return banner;
+        const bar = node("div", "only-mine");
+        const label = node("label", "only-mine-label");
+        const input = node("input");
+        input.type = "checkbox";
+        input.checked = onlyMine;
+        input.addEventListener("change", () => {
+            onlyMine = input.checked;
+            const post = currentPost();
+            if (post !== undefined && onlyMine && selected !== undefined && !hasModel(selected)) {
+                const fallback = visiblePoints(post)[0]?.id;
+                if (fallback !== undefined) {
+                    selected = fallback;
+                    sendSelect(fallback);
+                }
+            }
+            draw();
+        });
+        label.append(input, " Only models I have");
+        bar.append(label);
+        return bar;
     }
 
     function choose(id, announce) {
@@ -149,7 +130,6 @@
         postIndex = index;
         selected = defaultSelection(posts[index]);
         sendSelect(selected);
-        sendPostModels(posts[index]);
         send("post");
         draw();
     }
@@ -171,8 +151,8 @@
             root.append(page);
             return;
         }
-        const share = drawShare(post);
-        if (share !== undefined) page.append(share);
+        const filter = drawFilter();
+        if (filter !== undefined) page.append(filter);
         page.append(
             node("div", "byline", `Vera Picks · posted ${formatDate(post.date)} by the Vera team`),
             node("h2", "post-title", post.title),
@@ -322,7 +302,7 @@
             const x = xAt(point);
             const y = yAt(point.score);
             const off = onFrontier.has(point.id) ? "" : " off-frontier";
-            const hollow = shared && !hasModel(point.id) ? " hollow" : "";
+            const hollow = connected && !hasModel(point.id) ? " hollow" : "";
             const current = selected === point.id ? " selected" : "";
             if (current !== "") {
                 const ring = svgNode("circle");
@@ -439,14 +419,11 @@
         const data = event.data;
         if (data === null || typeof data !== "object" || data.channel !== channel || data.type !== "model-list") return;
         connected = true;
-        shared = data.shared === true;
-        onlyMine = shared && data.onlyMine === true;
-        models = shared && Array.isArray(data.models)
+        models = Array.isArray(data.models)
             ? data.models.filter((model) => model !== null && typeof model === "object" && typeof model.model === "string")
-            : undefined;
+            : [];
         const post = currentPost();
         if (post !== undefined) {
-            sendPostModels(post);
             if (selected === undefined) selected = defaultSelection(post);
             if (onlyMine && selected !== undefined && !hasModel(selected)) {
                 const fallback = visiblePoints(post)[0]?.id;
@@ -463,7 +440,6 @@
     if (first !== undefined) {
         selected = defaultSelection(first);
         if (selected !== undefined) sendSelect(selected);
-        sendPostModels(first);
     }
     draw();
 })();

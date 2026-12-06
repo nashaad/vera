@@ -1348,25 +1348,27 @@ provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
 "GPT-5.6 Luna"; a name you gave the model shows as you wrote it. The tooltip
 has the full name and the provider. It opens a menu:
 
-- A search box at the top searches the catalog, including models the catalog
-  normally hides; it stays in place while the list scrolls. A pin beside a model
-  adds it to favorites.
-- `Auto` is shown but disabled, since the host does not serve it.
+- `Recent` comes first, with up to four models used in recent sessions in this
+  home; keys 1 to 4 pick them. The section is omitted when empty.
 - `Recommended` shows curated picks offered by connected providers. A pick can
-  carry a role such as `Everyday`; otherwise its provider appears below its name.
-- `Favorites` shows your saved models and their default efforts. Keys 1 to 4
-  pick the first four while search is empty. A favorite its provider no longer
-  offers is left out unless it is the running model.
-- `Recent` shows models used in recent sessions in this home, excluding models
-  already in Recommended or Favorites. The section is omitted when empty.
-- `All models` lists offered models by provider in a scrolling list. Up and Down
-  move through the list, and Enter picks a model. The current model has a check.
-- Below the list, a footer stays in place: `Fast` is shown but disabled, then
-  `Refresh models` refreshes all enabled providers that support catalog refresh
-  in place. The menu reports catalogs that need a refresh or whose latest
-  refresh failed; a saved list remains available after a failure. The `All
-  models` row opens Settings > Models, and `Discover models · Open pane` opens
-  Discover.
+  carry a role such as `Everyday`; otherwise its provider appears below its
+  name. The group starts open and folds when its heading is clicked.
+- `Providers` lists connected providers as collapsible groups, each with its
+  logo, name and model count. The current model's provider starts open and the
+  others start closed. A group shows its first eight models, then
+  `Show all N in Settings ›`, which opens Settings > Models filtered to that
+  provider. A refresh button on a group's heading reads that provider's models
+  again.
+- A star on a row adds the model to favorites; the current model has a check.
+- The search box sits at the bottom with `All` and `Favorites` tabs. It
+  searches the whole catalog, including models the catalog normally hides, and
+  shows flat results. `Favorites` lists your saved models; a favorite its
+  provider no longer offers is left out unless it is the running model.
+- The footer holds `More models · Settings ›`, which opens Settings > Models,
+  and `Discover models · Open pane ›`, which opens Discover.
+
+Up and Down move through the list, and Enter picks a model. Keys 1 to 4 pick a
+Recent row while the search is empty.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1380,13 +1382,15 @@ top, the model's name under it, and a track with a stop for each level the model
 offers, running from least to most effort. The knob sits on the current level
 and the track is filled up to it. Click a stop or drag the knob to change the
 effort, or use Left and Right, Home and End; the pill follows as it moves.
-Escape closes the popover. Hovering the track shows the level's description.
+Escape closes the popover. Hovering the track shows the level's description. A
+model that supports a fast mode shows an `Options` area above the track with a
+`Fast` switch that asks for a quicker answer.
 The reset button at the top right goes back to the model's default level; it is
 dimmed while the model already runs that level and left out when the model
 lists no default. The picker opens above the pill using the
 room there up to about 70% of the window height, or below when there is more
-room below, and never covers the pill; search stays at the top and the All
-models footer at the bottom.
+room below, and never covers the pill; the list scrolls above the search and
+the footer.
 
 When the composer is too narrow for every pill, the approval pill shows only its
 hand icon, and if that is not enough the effort pill hides, so the model's name
@@ -1396,28 +1400,29 @@ composer widens.
 Settings > Models has four tabs, in this order: `All models`, `Favorites`,
 `Defaults` and `Help`.
 
-- `All models` and `Favorites` list models with their context size, image support and a pin.
+- `All models` and `Favorites` list models with their context size, image support and a star.
   Search, the provider filter and `Hide not offered` narrow the list. Select a
   row to see its details, add or remove it from favorites, or use `Probe it` to
   send a short test request. `Use in chat`, double-clicking a row or pressing
-  Enter returns to the current chat and switches its model. The header names
-  that chat's model. Without a current chat, it opens New Chat with that model
-  selected. `Use in chat` also sits at the end of the name row, so it never
-  covers the name. The footer counts every listed model and names the ones no
-  connected provider offers, such as `404 models, 3 not offered now`; the model
-  pickers still leave those out. A section at least about 580 pixels wide keeps
-  the details beside the list in a 300-pixel panel, 320 or 360 when there is
-  room, and the list fills the height. Below that the details stack under a
-  capped list, so the details top and `Use in chat` show in an 800-pixel window;
-  at a very narrow section the details scroll and selecting a row scrolls them
-  into view. Columns drop by the list's own width, Images first and then
-  Context. The header wraps when it is narrow, so the current-chat chip drops
-  under the title and takes the full row; its label never shortens, and only the
-  model name is ellipsized instead of covering it. A model no provider offers
-  shows a known name from the curated list, your favorites or the last catalog
-  that listed it, and the raw id only when none is known. A narrow toolbar
-  moves the provider filter onto its own row and keeps `Connect provider` on
-  one line, with no horizontal scrolling.
+  Enter returns to the current chat and switches its model. The header reads
+  `Changes apply to chat <title> · now on <model>`, or `Changes apply to new
+  chats · now on <model>` without a current chat. Without a current chat,
+  `Use in chat` opens New Chat with that model selected. `Use in chat` also sits
+  at the end of the name row, so it never covers the name. The footer counts
+  every listed model and names the ones no connected provider offers, such as
+  `404 models, 3 not offered now`; the model pickers still leave those out. A
+  section at least about 580 pixels wide keeps the details beside the list in a
+  300-pixel panel, 320 or 360 when there is room, and the list fills the height.
+  Below that the details stack under a capped list, so the details top and
+  `Use in chat` show in an 800-pixel window; at a very narrow section the
+  details scroll and selecting a row scrolls them into view. Columns drop by
+  the list's own width, Images first and then Context. The header wraps when it
+  is narrow, so the target line drops under the title and takes the full row; a
+  long chat title or model name is ellipsized instead of covering it. A model
+  no provider offers shows a known name from the curated list, your favorites
+  or the last catalog that listed it, and the raw id only when none is known.
+  A narrow toolbar moves the provider filter onto its own row, and
+  `+ Add provider` stays whole, with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model
@@ -1459,8 +1464,7 @@ on: `In this chat`, `In New Chat`, `Via <provider>`, or `No chat open`. Selectin
 strip; `Hide` or `Not now` collapses it again, and the bar returns to the slim
 form when another post loads. At a window 800 pixels tall the collapsed bar
 leaves the post's detail and `Earlier posts` readable. The full strip says
-whether your list is shared, and whether the
-selected model is available from a connected provider. `Add to chat` names the
+whether the selected model is available from a connected provider. `Add to chat` names the
 provider, offers a provider choice when the model is on more than one connected
 provider, asks for confirmation and changes only the open chat, not the default
 for new chats. On New Chat it sets that page's model, which the new session
@@ -1470,23 +1474,23 @@ in use and `Undo` restores the previous model when it is still available. A
 model that is not on your providers offers `Connect`, which opens setup for its
 provider.
 
-Discover starts without the list of your models. The banner above the page
-offers `Personalize`, which asks whether to share model names and their
-providers and offers the exact list before you decide. The list names each model
-once and all of its providers, and the summary counts distinct models and
-entries across providers, such as `2 models, 3 entries across providers`. It
-does not share credentials, plans, conversations, files, usage or spend.
-Sharing covers only the models named in the current post, and the banner says
-how many of them are yours. After sharing, `Only mine` filters the comparison and `Stop sharing` in
-the banner or Settings > Privacy revokes the choice. Settings > Show controls
-its sidebar entry.
+Vera gives the page the models available on this device and their providers.
+The page marks which of them you have and offers `Only models I have`, which
+filters the comparison and moves the selection to a model you have. Nothing is
+sent to the Vera server. The page's content security policy allows no outbound
+request of its own; the server loads the feed before it serves the page.
+Settings > Show controls its sidebar entry.
 
-Settings > Providers groups connected providers and providers you can add.
-Select a connected provider to manage its credential. `Turn off` keeps its
-connection and settings but stops using it; the card shows `Off` and the button
-becomes `Turn on`. A session already running on its models finishes. `Forget`
-asks first, then removes the provider's saved connection and what Vera learned
-about its models.
+Settings > Providers lists connected providers under `Connected` and the rest
+under `Add a provider`, with `Show all →` on each section. A row has the
+provider's logo, its name and a muted line with its kind, model count, whether
+this chat uses it, and `Off` when it is switched off. A switch on the right
+turns the provider off or on; turning it off keeps its setup but stops new use,
+and a session already running on its models finishes. The `⋯` menu offers
+`Refresh models`, `Edit key` and `Forget`; `Forget` asks first, then removes
+the provider's saved connection and what Vera learned about its models. The
+add list uses full-width rows with `+ Connect`, then `and N more` when some
+are hidden.
 Select an available provider or `Custom provider` to connect with a key or
 browser sign-in. Choose a model and select `Check and use` to check it and make
 it the default. Escape and the back arrow return to the previous setup screen,

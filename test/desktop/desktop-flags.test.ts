@@ -36,7 +36,7 @@ function writeFlags(home: string, text: string): string {
 
 test("@core every optional part has one flag, and core parts have none", () => {
     expect([...FLAG_KEYS].sort()).toEqual([
-        "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics", "discover", "discoverShare",
+        "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics", "discover",
         "doctor", "extensions", "failures", "files", "nudges", "output", "plan", "review", "search", "searchAll",
         "showReasoning", "tour", "work",
     ]);
@@ -50,7 +50,6 @@ test("@core packaged defaults hide the developer group and keep shipped behavior
     expect(packaged.showReasoning).toBe("off");
     expect(packaged.browser).toBe("on");
     expect(packaged.discover).toBe("off");
-    expect(packaged.discoverShare).toBe("off");
     for (const key of ["search", "work", "customize", "arc", "review", "changes", "plan", "files", "output", "contextPill", "doctor"] as const) {
         expect(packaged[key]).toBe("auto");
     }
@@ -65,7 +64,7 @@ test("@core development defaults turn the developer group on and leave the windo
 test("@core only parts with an auto condition offer auto", () => {
     const withoutAuto = FLAG_SPECS.filter((spec) => !spec.auto).map((spec) => spec.key).sort();
     expect(withoutAuto).toEqual([
-        "browser", "buildLine", "configure", "coverage", "devices", "diagnostics", "discover", "discoverShare", "extensions", "failures", "nudges",
+        "browser", "buildLine", "configure", "coverage", "devices", "diagnostics", "discover", "extensions", "failures", "nudges",
         "searchAll", "showReasoning", "tour",
     ]);
 });
@@ -162,15 +161,6 @@ test("@core saving writes only what was chosen, keeps keys it does not know, and
     writeFileSync(path, JSON.stringify({ work: "off", futureFlag: "on" }));
     expect(store.update({ plan: "on" })).toEqual({ ...DEFAULT_DESKTOP_FLAGS, work: "off", plan: "on" });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ work: "off", futureFlag: "on", plan: "on" });
-});
-
-test("Discover sharing consent survives restart and revocation", () => {
-    const path = flagsPath(trialHome());
-    expect(new FlagsStore(path, true).read().discoverShare).toBe("off");
-    expect(new FlagsStore(path, true).update({ discoverShare: "on" })?.discoverShare).toBe("on");
-    expect(new FlagsStore(path, true).read().discoverShare).toBe("on");
-    expect(new FlagsStore(path, true).update({ discoverShare: "off" })?.discoverShare).toBe("off");
-    expect(new FlagsStore(path, true).read().discoverShare).toBe("off");
 });
 
 test("a saved choice survives a new store on the same file, in either build", () => {

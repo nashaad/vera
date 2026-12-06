@@ -16,8 +16,8 @@ arrow and Escape return to the previous screen, or close setup from the provider
 list.
 Open the same window later from Settings > Providers or the Models browser. A
 provider setup request can open it from the conversation. Settings > Providers
-lists connected providers and connections to add. Select a connected provider to
-manage its credential, or choose **Forget** to remove the connection. Settings >
+lists connected providers and connections to add. Each connected row has a
+switch and a `⋯` menu with **Refresh models**, **Edit key** and **Forget**. Settings >
 Models searches and refreshes connected catalogs and controls which models appear
 in the model picker.
 
@@ -137,7 +137,7 @@ not appear in the picker. Sessions already running on its models finish. Turn
 it on again to read its catalog and use it again. If that read fails, Vera
 says so and keeps the saved list.
 
-In the window, choose **Turn off** beside **Forget** on the provider's card.
+In the window, switch the provider off on its row in Settings > Providers.
 In the terminal, press Enter on the provider and choose **Turn off**, or press
 Ctrl+Shift+O on its row. The row shows `Off` while it is off.
 
