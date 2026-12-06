@@ -323,19 +323,23 @@ later pass.
 ## Desktop
 
 The Sessions sidebar shows a Projects group above its session groups. It loads
-the first 50 projects, with their session IDs and roles, and `Show more` adds 50
-at a time up to the 200 project cap. A pinned project sits under Pinned before
-the pinned sessions and leaves the Projects group. A pinned project outside the
-loaded pages is read by id and still shows under Pinned; one the host no longer
-has is hidden and its pin stays. The group and its `Show more` stay while more
-pages exist, even when every loaded project is pinned. The loaded pages reload
-when the window gains focus (at most once every 30 seconds) and when the
-session list gains a session newer than any seen before (at most once a
-second). A reload reads the pages already open into a local list and swaps it
-in once, so the visible rows do not shrink while it reads and a failed reload
-keeps them. A reload requested during another runs once after it. Collapsing
-the Projects group drops it to the first 50 projects; the pinned rows stay,
-and a reload cancelled by the collapse runs when the group opens again. The
+the first 50 projects, with their session IDs and roles, and `Show more` adds
+50 at a time up to the 200 project cap. Projects past the 200 most recently
+updated are not listed, and `Show more` stops without notice. A project returns
+to the list when it is updated; its coordinator and threads still appear as
+ordinary sessions in the sessions list. A pinned project sits under Pinned
+before the pinned sessions and leaves the Projects group. A pinned project
+outside the loaded pages is read by id and still shows under Pinned; one the
+host no longer has is hidden and its pin stays. The group and its `Show more`
+stay while more pages exist, even when every loaded project is pinned. The
+loaded pages reload when the window gains focus (at most once every 30 seconds)
+and when the session list gains a session newer than any seen before (at most
+once a second). A reload reads the pages already open into a local list and
+swaps it in once, so the visible rows do not shrink while it reads and a
+failed reload keeps them. A reload requested during another runs once after
+it. Collapsing the Projects group drops it to the first 50 projects; the
+pinned rows stay, and a reload cancelled by the collapse runs when the group
+opens again. The
 most recently updated project starts expanded. An expanded project shows up to
 25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
 the thread page size last for the window run.
@@ -349,12 +353,12 @@ sessions outside the loaded session rows. It reads each visible id once when
 the project expands, asks for newly shown ids when the thread page grows, and
 retries unresolved ids when the list changes (Show more projects, a pin change
 or a reload). An id the host cannot resolve is not asked for again until the
-project collapses and expands, or the list changes. Names
-stay cached only while their project is expanded and on screen; collapsing the
-project or closing the Projects group releases them, except for a pinned
-project that stays visible under Pinned. A project has at most 100 sessions,
-with or without a coordinator, which bounds its expanded thread list. There is no polling and no count-based
-eviction.
+project collapses and expands, or the list changes. Names stay cached only
+while their project is expanded and on screen; collapsing the project or
+closing the Projects group releases them, except for a pinned project that
+stays visible under Pinned. A project has at most 100 sessions, with or
+without a coordinator, which bounds its expanded thread list. There is no
+polling and no count-based eviction.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and
@@ -394,8 +398,13 @@ refusal message, not the status or code.
 
 A missing or unknown project or session is 404. A malformed `project.json`
 makes `get` fail with 409 and names the file; `list` skips that record.
-The desktop list decoder leaves out a row that fails these checks instead of
-rejecting the page.
+The desktop list decoder leaves out a malformed row instead of rejecting the
+page: its id must be 1 to 128 characters from letters, digits, `_` and `-`,
+its title must be a string, its times and counts must be non-negative integers,
+and its `sessions` must be a list of references with valid ids and roles. The
+page's `total` and `next_cursor` are unchanged. Among the records the host
+lists, a project with more than 100 sessions is the one reason a project is
+left out; title, ask and `by` length are not checked.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
 `update`, `add-session`, `set-values` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with the message

@@ -595,10 +595,14 @@ Eight views ship with the app:
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
 
-  Above the session groups, a Projects group lists every project with its title,
-  project icon, status, time and Pin or Unpin button. Its first 50 projects load
-  with their session IDs and roles, and `Show more` adds 50 at a time up to 200
-  projects. A pinned project moves under Pinned before the pinned sessions. A pinned project
+  Above the session groups, a Projects group lists the most recently updated
+  projects with their titles, project icons, status, time and Pin or Unpin
+  buttons. Its first 50 projects load with their session IDs and roles, and
+  `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
+  recently updated are not listed, and `Show more` stops without notice. A
+  project returns to the list when it is updated; its coordinator and threads
+  still appear as ordinary sessions in the sessions list. A project with more
+  than 100 sessions is left out of the list, pinned included. A pinned project
   outside the loaded pages is read by id and still shows under Pinned; one the
   host no longer has is hidden and its pin stays. The group and its `Show more`
   stay while more pages exist, even when every loaded project is pinned. The

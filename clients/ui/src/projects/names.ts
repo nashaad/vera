@@ -13,7 +13,7 @@ interface CachedName {
 // Names read for expanded projects. It holds only ids on screen; release follows the visible set.
 export class ProjectNameCache {
     private readonly entries = new Map<string, CachedName>();
-    // Ids asked for in this expansion that the host did not return. Cleared by retain or a reload.
+    // Ids asked for in this expansion that the host did not return. Cleared by retain or a new list.
     private readonly attempted = new Map<string, string>();
 
     remember(projectId: string, id: string, facts: WorkRowFacts): void {
@@ -28,7 +28,7 @@ export class ProjectNameCache {
         return true;
     }
 
-    // Retrying unresolved ids is allowed when a reload brings the project rows back.
+    // Retrying unresolved ids is allowed when the project list changes.
     retryUnresolved(): boolean {
         if (this.attempted.size === 0) return false;
         this.attempted.clear();
@@ -98,7 +98,7 @@ function visibleIds(
     return [...ids];
 }
 
-// Reads names once when a project expands, its thread page grows or projects reload. No polling.
+// Reads names once when a project expands, its thread page grows or the project list changes. No polling.
 export function useProjectNames(input: ProjectNamesInput): WorkDetails {
     const cache = useRef<ProjectNameCache | undefined>(undefined);
     if (cache.current === undefined) cache.current = new ProjectNameCache();
@@ -146,7 +146,7 @@ export function useProjectNames(input: ProjectNamesInput): WorkDetails {
                     }
                     if (changed) setDetails(names.snapshot());
                 } catch {
-                    // The attempted id stays unresolved until the project is expanded again or reloads.
+                    // The attempted id stays unresolved until the project is expanded again or the list changes.
                 } finally {
                     for (const id of missing) loading.current.delete(id);
                 }
