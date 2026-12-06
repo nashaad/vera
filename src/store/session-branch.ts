@@ -159,23 +159,27 @@ export async function completedProjectPage(
             && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
             current.person.push(part.text);
         }
-        if (entry.message.role === "assistant" && entry.message.internal !== true) {
-            const toolCall = entry.message.stopReason === "tool_use";
-            const raw = assistantRawText(entry.message);
-            const hasText = raw.trim().length > 0;
-            if (toolCall) {
+        if (entry.message.role === "assistant") {
+            if (entry.message.internal === true) {
                 current.replyContinues = false;
-                current.complete = false;
             } else {
-                const continues = current.replyContinues;
-                if (continues && current.reply.length > 0 && raw.length > 0) {
-                    current.reply[current.reply.length - 1] += raw;
-                } else if (hasText) {
-                    current.reply = [raw];
+                const toolCall = entry.message.stopReason === "tool_use";
+                const raw = assistantRawText(entry.message);
+                const hasText = raw.trim().length > 0;
+                if (toolCall) {
+                    current.replyContinues = false;
+                    current.complete = false;
+                } else {
+                    const continues = current.replyContinues;
+                    if (continues && current.reply.length > 0 && raw.length > 0) {
+                        current.reply[current.reply.length - 1] += raw;
+                    } else if (hasText) {
+                        current.reply = [raw];
+                    }
+                    current.replyContinues = hasText && entry.message.stopReason === "length";
+                    current.complete = true;
+                    current.last = entry;
                 }
-                current.replyContinues = hasText && entry.message.stopReason === "length";
-                current.complete = true;
-                current.last = entry;
             }
         }
     }
