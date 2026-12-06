@@ -61,6 +61,8 @@ A project's markdown description can be read and replaced through its
 `get-description` and `set-description` host requests.
 A description edited outside Vera changes on the next read and makes an older
 version stale.
+A project coordinator can read and write the description; a thread is told its
+path and reads it with its normal read tool.
 Start a project's coordinator with the `start_project_coordinator` host request, which needs the project and its workspace.
 A project coordinator is a full session with artifact tools that starts, messages, reads, checks and closes threads, each a full session in the same project.
 Words a coordinator forwards from the project chat are shown as `Forwarded from project chat`, and a thread keeps an internal plan in the project record.

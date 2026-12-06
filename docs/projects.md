@@ -199,10 +199,21 @@ project's `updated_at`.
 project is titled `<title> 2`, a third `<title> 3`. The session is added to the
 record with role `coordinator`.
 
-The `coordinator` agent has twelve tools: `start_thread`, `message_thread`,
-`read_thread`, `thread_status`, `close_thread`, `read`, `list`, `grep`,
-`artifact_write`, `artifact_edit`, `artifact_read` and `artifact_comments`. It
-has no skills.
+The `coordinator` agent has fourteen tools: `start_thread`, `message_thread`,
+`read_thread`, `thread_status`, `close_thread`, `read_description`,
+`write_description`, `read`, `list`, `grep`, `artifact_write`, `artifact_edit`,
+`artifact_read` and `artifact_comments`. It has no skills.
+
+The coordinator's `read_description` and `write_description` act on the caller's
+project and take no project id. `read_description` returns the description text
+and its version. `write_description` takes the whole new text and the
+`base_version` it was read at and returns the new version. Both call the same
+in-process requests as a socket caller, before the socket would drop the code,
+so they map a stale version to `The description changed since you read it. Call
+read_description and apply your change to the current text.`, a text over the
+cap to `The description is over 65536 bytes. Shorten it.`, and an oversized file
+to `The description file is over 65536 bytes, so it was not read. Write a shorter
+replacement with base_version "oversized".` A read never writes.
 
 A thread is a full session with the `thread` agent, not a subagent.
 `start_thread` adds a thread to the project, creates its session in the
@@ -224,6 +235,13 @@ them to `start_thread` or `message_thread`; clients show the exact label
 A thread title is 1 to 200 bytes, a brief is 1 to 32 KiB, and forwarded words
 are at most 32 KiB. `read_thread` returns 20 messages by default, at most 50,
 each at most 4 KiB and 16 KiB in total; one message page is 32 KiB.
+
+`start_thread` appends `Project description: <path>` as the last line of the
+thread's first message, with the absolute path to the project's
+`description.md`. The thread reads it with its normal `read` tool and gets no
+description tool and no write right. A project made before this version may not
+have the file: the path is still sent, and the thread's read returns its normal
+missing-file error.
 
 Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
 prompt mentions it.
