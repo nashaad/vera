@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,19 +27,20 @@ interface FakeSession {
 
 interface SentPrompt {
     content: string;
-    forwarded?: { content: string; from: "project_chat" };
+    forwarded?: { content: string; from: string };
+    sourceAgentId?: string;
 }
 
-function harness(coordinatorId = "coordinator-1") {
-    const root = mkdtempSync(join(tmpdir(), "vera-project-threads-"));
-    roots.push(root);
+function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
+    const root = rootOverride ?? mkdtempSync(join(tmpdir(), "vera-project-threads-"));
+    if (rootOverride === undefined) roots.push(root);
     const sessions: FakeSession[] = [
         { id: coordinatorId, role: "coordinator", values: {} },
     ];
     const agents = new Map<string, {
         store: SessionStore;
         agent: {
-            sendPrompt: (content: string, release?: boolean, forwarded?: SentPrompt["forwarded"]) => void;
+            sendPrompt: (content: string, release?: boolean, forwarded?: SentPrompt["forwarded"], sourceAgentId?: string) => void;
             failed: boolean;
             status: string;
             closed: boolean;
@@ -764,7 +765,11 @@ test("@core thread_status reports closed, failed, working, missing and stored st
 });
 
 test("@core the thread plan grant allows its plan and asks outside it in ask mode", async () => {
-    const h = harness();
+    const realRoot = mkdtempSync(join(tmpdir(), "vera-project-threads-real-"));
+    const linkRoot = `${realRoot}-link`;
+    symlinkSync(realRoot, linkRoot);
+    roots.push(realRoot, linkRoot);
+    const h = harness("coordinator-1", linkRoot);
     const coordinator = await addCoordinator(h);
     await coordinator.appendMessage(user("Please fix the crow."));
     const workspace = join(h.root, "thread-workspace");
@@ -777,6 +782,10 @@ test("@core the thread plan grant allows its plan and asks outside it in ask mod
         folder: workspace,
     }, new AbortController().signal));
     const payload = JSON.parse(started.output) as { thread_id: string; plan_path: string };
+    const planGrantPath = canonicalPermissionPath(payload.plan_path);
+    expect(payload.plan_path).not.toBe(planGrantPath);
+    expect(h.agents.get(payload.thread_id)!.store.permissionGrants().map((grant) => grant.when.path))
+        .toEqual([planGrantPath, planGrantPath]);
     const grants = h.agents.get(payload.thread_id)!.store.permissionGrants();
     const edit = (path: string) => ({
         id: "call_1",
