@@ -153,6 +153,53 @@ test("@core coordinators receive thread turns as hidden context after first sigh
     }
 });
 
+test("@core coordinator hidden text omits a marked thread prompt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-context-marked-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => ({ stream: () => { throw new Error("no model turn expected"); } }),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    const cursors = new ProjectContextCursorStore(join(root, "project-context"));
+
+    try {
+        await registry.create({
+            id: "thread",
+            workspace: root,
+            sessionPath: join(root, "thread.jsonl"),
+        });
+        await registry.create({
+            id: "coordinator",
+            workspace: root,
+            sessionPath: join(root, "coordinator.jsonl"),
+        });
+        const threadStore = registry.agents.get("thread")!.store;
+        const coordinatorStore = registry.agents.get("coordinator")!.store;
+        await threadStore.appendMessage(user("one"));
+        await threadStore.appendMessage(answer("first"));
+        await feed(registry, membership(() => ["thread"]), cursors);
+
+        await threadStore.appendMessage({
+            ...user("coordinator brief"),
+            sourceAgentId: "coordinator",
+        }, { turnStart: true });
+        await threadStore.appendMessage(answer("reply"));
+        await feed(registry, membership(() => ["thread"]), cursors);
+        const hidden = hiddenTexts(coordinatorStore).at(-1)!;
+        expect(hidden).toBe('Thread "one" replied:\nreply');
+        expect(hidden).not.toContain("Person in thread");
+        expect(hidden).not.toContain("coordinator brief");
+
+        await coordinatorStore.appendMessage(user("coordinator asks"));
+        expect(coordinatorStore.projectedHarnessMessages().map((message) => message.text)).toEqual([
+            'Caught up with 1 new turn from thread "one".',
+        ]);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("a thread added later starts at its added time", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-context-added-"));
     const registry = new AgentRegistry({

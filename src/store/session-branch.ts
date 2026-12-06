@@ -159,7 +159,8 @@ export async function completedProjectPage(
         const part = sessionTurnTextPart(entry.message);
         if (part !== undefined && part.role === "user"
             && entry.deliveryId === undefined
-            && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)) {
+            && !(entry.message.role === "user" && entry.message.forwardedFrom !== undefined)
+            && !(entry.message.role === "user" && entry.message.sourceAgentId !== undefined)) {
             current.person.push(part.text);
         }
         if (entry.message.role === "assistant") {

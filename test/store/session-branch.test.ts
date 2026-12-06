@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AttachmentStore } from "../../src/attachments/store.ts";
-import { emptyUsage } from "../../src/model/types.ts";
+import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 import { completedBranchDelta, completedProjectPage, createSessionBranch } from "../../src/store/session-branch.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 
@@ -781,6 +781,143 @@ test("@core project context page skips forwarded person words", async () => {
             { person: "brief", reply: "first reply" },
             { person: "brief two", reply: "second reply" },
         ]);
+    }
+});
+
+test("@core project context page skips a marked prompt and keeps its reply", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("marked", "reply"),
+        now,
+    });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "coordinator brief" }],
+        sourceAgentId: "coordinator",
+    }, { turnStart: true });
+    // Marked at runtime so a guard that skips every marked entry fails here.
+    await store.appendMessage({
+        ...answer("reply"),
+        sourceAgentId: "coordinator",
+    } as unknown as ModelMessage);
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: null, reply: "reply" }]);
+    }
+});
+
+test("@core project context page keeps person text for a typed prompt", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("marked", "reply", "typed", "reply-two"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage({
+        ...user("coordinator brief"),
+        sourceAgentId: "coordinator",
+    }, { turnStart: true });
+    await store.appendMessage(answer("first reply"));
+    await store.appendMessage(user("typed words"));
+    await store.appendMessage(answer("second reply"));
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([
+            { person: null, reply: "first reply" },
+            { person: "typed words", reply: "second reply" },
+        ]);
+    }
+});
+
+test("@core project context page keeps only typed text in a mixed turn", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("marked", "typed", "reply"),
+        now,
+    });
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "coordinator brief" }],
+        sourceAgentId: "coordinator",
+    }, { turnStart: true });
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "typed words" }],
+        arrivedDuringTurn: true,
+    });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "reply" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    });
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "typed words", reply: "reply" }]);
+    }
+});
+
+test("@core project context page skips a marked prompt that carries forwarded words", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("marked", "reply"),
+        now,
+    });
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "forwarded words" }],
+        forwardedFrom: "project_chat",
+        sourceAgentId: "coordinator",
+    }, { turnStart: true });
+    await store.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "reply" }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop",
+    });
+
+    const page = await completedProjectPage(store, null);
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: null, reply: "reply" }]);
     }
 });
 
