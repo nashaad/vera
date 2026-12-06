@@ -602,9 +602,14 @@ Eight views ship with the app:
   outside the loaded pages is read by id and still shows under Pinned; one the
   host no longer has is hidden and its pin stays. The group and its `Show more`
   stay while more pages exist, even when every loaded project is pinned. The
-  loaded pages reload when the window gains focus and when the session list
-  gains a session id, at most once a second. Collapsing the Projects group
-  drops it to the first 50 projects; the pinned rows stay. The most recently
+  loaded pages reload when the window gains focus, at most once every 30
+  seconds, and when the session list gains a session newer than the newest row
+  seen, once a second. A reload reads the open pages, including a `Show more`
+  still in flight, builds one list and swaps it in, so the rows stay while it
+  reads, and a failed reload keeps them. A reload asked for during another runs
+  once after it. Collapsing the Projects group drops it to the first 50
+  projects and cancels a reload; the pinned rows stay, and expanding the group
+  reloads the loaded pages. The most recently
   updated project starts expanded. An expanded project shows up to 25 thread
   rows, and `Show more` adds 25. A project is Waiting on you when any of its
   sessions waits, otherwise Working when any works, otherwise Idle. Thread rows
@@ -617,10 +622,11 @@ Eight views ship with the app:
   Clicking a project opens its first coordinator, and clicking a thread opens
   that session. Either opens Artifacts in the center for the session and its
   Chat tab in the right pane, opening the pane if it was hidden. A tab already
-  showing that session is focused instead of duplicated; a Chat tab already
-  open in the center is focused where it is. When the window has no Artifacts
-  page, it opens Chat and says `Vera's pages are not available`. A project with no
-  coordinator opens nothing. A session-only Artifacts page shows the session's
+  showing that session is focused instead of duplicated. A Chat tab already
+  open in the center stays where it sits and is not brought to the front,
+  while one in the right pane is. Artifacts opens even when the window has no
+  Artifacts page yet, and the frame shows its own state: loading, not available
+  with the reason, or not found. A project with no coordinator opens nothing. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
   with artifact_write.`

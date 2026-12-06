@@ -329,27 +329,35 @@ the pinned sessions and leaves the Projects group. A pinned project outside the
 loaded pages is read by id and still shows under Pinned; one the host no longer
 has is hidden and its pin stays. The group and its `Show more` stay while more
 pages exist, even when every loaded project is pinned. The loaded pages reload
-when the window gains focus and when the session list gains a session id, at
-most once a second. Collapsing the Projects group drops it to the first 50
-projects; the pinned rows stay. The most recently updated project starts
-expanded. An expanded project shows up to 25 thread rows, and `Show more` adds
-25. Project pins persist; expansion and the thread page size last for the
-window run.
+when the window gains focus (at most once every 30 seconds) and when the
+session list gains a session newer than any seen before (at most once a
+second). A reload reads the pages already open into a local list and swaps it
+in once, so the visible rows do not shrink while it reads and a failed reload
+keeps them. A reload requested during another runs once after it. Collapsing
+the Projects group drops it to the first 50 projects; the pinned rows stay,
+and a reload cancelled by the collapse runs when the group opens again. The
+most recently updated project starts expanded. An expanded project shows up to
+25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
+the thread page size last for the window run.
 
 A project row shows the project icon, title, status, time and a Pin or Unpin
 button. Its status is Waiting on you when any session waits, otherwise Working
 when any works, otherwise Idle. Thread rows show the session title, status and
 time, or the first eight characters of the session ID when no live row exists.
-A thread or coordinator missing from the loaded session rows is read by id, so
-its title still shows.
+Only an expanded project reads the coordinator and thread names for its
+sessions outside the loaded session rows. It reads them when it expands, when
+its thread page grows and when projects reload. They are cached by session id, up to 100 with the oldest
+evicted, and a project's entries are dropped when it collapses. There is no
+polling.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and
 the session's Chat tab in the right pane, which opens if hidden. A tab already
-showing that session is focused instead of duplicated; a Chat tab already open
-in the center is focused where it is. When the window has no Artifacts page, it
-opens Chat and says `Vera's pages are not available`. A project with no coordinator
-opens nothing.
+showing that session is focused instead of duplicated. A Chat tab already open
+in the center stays where it is and is not activated while the Artifacts tab
+is in the center; a Chat tab in the right pane is activated. The Artifacts tab
+opens even when its page is still loading or unavailable, and the page shows
+that state. A project with no coordinator opens nothing.
 
 A session-only Artifacts page asks `session-tabs?newest=1`, replaces the URL
 with the newest artifact's name and shows it. With no artifacts it shows
