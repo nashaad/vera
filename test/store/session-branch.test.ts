@@ -338,6 +338,36 @@ test("@core project context page restarts a stale cursor from its timestamp afte
     expect(first.id).toBe("a1");
 });
 
+test("@core project context page starts a null cursor at the first turn after its time", async () => {
+    let tick = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const root = await mkdtemp(join(tmpdir(), "vera-project-page-"));
+    const store = await SessionStore.create(join(root, "thread.jsonl"), {
+        sessionId: "thread",
+        cwd: root,
+        createId: values("u1", "a1", "u2", "a2"),
+        now,
+    });
+    const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+    const answer = (text: string) => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        source: { provider: "faux", api: "scripted", model: "test" },
+        usage: emptyUsage(),
+        stopReason: "stop" as const,
+    });
+    await store.appendMessage(user("one"));
+    const first = await store.appendMessage(answer("first"));
+    await store.appendMessage(user("two"));
+    await store.appendMessage(answer("second"));
+
+    const page = await completedProjectPage(store, null, { afterTimestamp: first.timestamp });
+    expect(page.status).toBe("ready");
+    if (page.status === "ready") {
+        expect(page.turns).toEqual([{ person: "two", reply: "second" }]);
+    }
+});
+
 function values(...items: string[]): () => string {
     let index = 0;
     return () => items[index++]!;

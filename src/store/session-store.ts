@@ -1235,35 +1235,54 @@ export class SessionStore {
             members[number >>> 3]! |= 1 << (number & 7);
             number = this.recordIndex.parent(number);
         }
-        let start = 0;
-        let started = false;
-        if (after.id !== undefined) {
-            const cursorNumber = this.recordIndex.messageRecord(after.id);
-            if (cursorNumber !== undefined && (members[cursorNumber >>> 3]! & (1 << (cursorNumber & 7))) !== 0) {
-                start = cursorNumber + 1;
-                started = true;
-            }
-        }
-        if (!started && after.timestamp === undefined) started = true;
         const source = this.readSource;
         const file = source ?? await open(this.path, "r");
         try {
+            let start = 0;
+            let started = false;
+            if (after.id !== undefined) {
+                const cursorNumber = this.recordIndex.messageRecord(after.id);
+                if (cursorNumber !== undefined && (members[cursorNumber >>> 3]! & (1 << (cursorNumber & 7))) !== 0) {
+                    start = cursorNumber + 1;
+                    started = true;
+                }
+            }
+            if (!started && after.timestamp !== undefined) {
+                start = await this.firstProjectTurnAfter(members, recordCount, after.timestamp, file);
+                started = true;
+            }
+            if (!started) started = true;
             for (let record = start; record < recordCount; record += 1) {
                 if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
                 const entry = await this.readMessageRecord(record, file);
-                const walked: SessionMessageEntry = this.recordIndex.kind(record) === "turn_start"
+                yield this.recordIndex.kind(record) === "turn_start"
                     ? { ...entry, turnStartRecord: true }
                     : entry;
-                if (!started) {
-                    if (!startsProjectTurnEntry(walked)) continue;
-                    if (walked.timestamp <= after.timestamp!) continue;
-                    started = true;
-                }
-                yield walked;
             }
         } finally {
             if (source === undefined) await file.close();
         }
+    }
+
+    // Session records are appended in timestamp order, so the scan can stop
+    // at the first record at or before the cursor time.
+    private async firstProjectTurnAfter(
+        members: Uint8Array,
+        recordCount: number,
+        timestamp: string,
+        file: FileHandle,
+    ): Promise<number> {
+        let candidate = recordCount;
+        for (let record = recordCount - 1; record >= 0; record -= 1) {
+            if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
+            const entry = await this.readMessageRecord(record, file);
+            const walked: SessionMessageEntry = this.recordIndex.kind(record) === "turn_start"
+                ? { ...entry, turnStartRecord: true }
+                : entry;
+            if (startsProjectTurnEntry(walked) && walked.timestamp > timestamp) candidate = record;
+            if (walked.timestamp <= timestamp) break;
+        }
+        return candidate;
     }
 
     private async readMessageRecord(record: number, file: FileHandle): Promise<SessionMessageEntry> {

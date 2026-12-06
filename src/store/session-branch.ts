@@ -144,9 +144,7 @@ export async function completedProjectPage(
 
     for await (const entry of source.walkMessageBranchAfter(headId, {
         ...(cursor === null ? {} : { id: cursor }),
-        ...(cursor === null || options.afterTimestamp === undefined
-            ? {}
-            : { timestamp: options.afterTimestamp }),
+        ...(options.afterTimestamp === undefined ? {} : { timestamp: options.afterTimestamp }),
     })) {
         if (isProjectContextTurnStart(entry)) {
             const full = finishTurn();
