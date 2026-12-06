@@ -1,6 +1,6 @@
 import { useEffect, type KeyboardEvent } from "react";
 
-import { PinIcon } from "../../components/Icons.tsx";
+import { StarFilledIcon, StarIcon } from "../../components/Icons.tsx";
 import { formatContext } from "../catalog.ts";
 import { useWindowedRows } from "../useWindowedRows.ts";
 import type { ModelChoice, ModelEntry } from "../settings.ts";
@@ -48,7 +48,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                 <span className="models-cell models-col-name">Model</span>
                 <span className="models-cell models-col-context">Context</span>
                 <span className="models-cell models-col-image">Images</span>
-                <span className="models-cell models-col-pin">Pin</span>
+                <span className="models-cell models-col-pin" aria-hidden="true" />
             </div>
             <div className="models-list" ref={windowed.ref} onScroll={windowed.onScroll} tabIndex={0} onKeyDown={onKeyDown}>
                 <div style={{ height: windowed.top }} />
@@ -77,7 +77,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                             <span className="models-cell models-col-pin">
                                 <button
                                     type="button"
-                                    className="models-pin"
+                                    className="models-star"
                                     data-on={on}
                                     disabled={!enabled}
                                     aria-label={on ? "Remove from favorites" : "Add to favorites"}
@@ -88,7 +88,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                                         onPin(entry, !on);
                                     }}
                                 >
-                                    <PinIcon className="models-pin-icon" />
+                                    {on ? <StarFilledIcon className="models-star-icon" /> : <StarIcon className="models-star-icon" />}
                                 </button>
                             </span>
                         </div>

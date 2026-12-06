@@ -49,9 +49,10 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         expect(rows()).toHaveLength(2);
         const many = Array.from({ length: 100 }, (_, index) => make(`item-${index}`, true));
         await act(async () => { root.render(<ModelsBrowser hasTargetChat choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
-        expect(container.querySelector(".models-current-chat")?.textContent).toBe("Current chat: alpha");
-        expect(container.querySelector(".models-current-chat-label")?.textContent).toBe("Current chat: ");
-        expect(container.querySelector(".models-current-chat-name")?.textContent).toBe("alpha");
+        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to new chats · now on alpha");
+        expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "+ Add provider")).toBe(true);
+        await act(async () => { root.render(<ModelsBrowser hasTargetChat chatTitle="Planning" choice={{ provider: "one", model: "alpha" }} controls={{ ...controls, settings: { ...settings, catalog: many } }} />); });
+        expect(container.querySelector(".models-target")?.textContent).toBe("Changes apply to chat Planning · now on alpha");
         const list = container.querySelector(".models-list")!;
         for (let index = 0; index < 70; index += 1) {
             await act(async () => { list.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });

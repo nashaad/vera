@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
-import { ChevronDownIcon, LayersIcon, SearchIcon } from "../../components/Icons.tsx";
+import { ChevronDownIcon, SearchIcon } from "../../components/Icons.tsx";
 import { allModels, matchesQuery, shortModelName } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
@@ -27,10 +27,12 @@ export interface ModelsBrowserProps {
     readonly controls: ModelControls;
     readonly initialTab?: BrowserTab;
     readonly hasTargetChat?: boolean;
+    readonly chatTitle?: string;
+    readonly initialProvider?: string;
     readonly onSubagentsChanged?: () => void;
 }
 
-const NO_FAVORITES = "You have no favorites. Pin a model under All models.";
+const NO_FAVORITES = "You have no favorites. Star a model under All models.";
 const NO_MATCH = "No model clears that filter.";
 
 interface ProbeResult {
@@ -38,12 +40,12 @@ interface ProbeResult {
     readonly outcome: ProbeOutcome;
 }
 
-export function ModelsBrowser({ controls, initialTab = "All models", hasTargetChat = false, onSubagentsChanged }: ModelsBrowserProps) {
+export function ModelsBrowser({ controls, initialTab = "All models", initialProvider, hasTargetChat = false, chatTitle, onSubagentsChanged }: ModelsBrowserProps) {
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
     const [query, setQuery] = useState("");
     const [hideNotOffered, setHideNotOffered] = useState(false);
-    const [provider, setProvider] = useState<string>(ANY_PROVIDER);
+    const [provider, setProvider] = useState<string>(initialProvider ?? ANY_PROVIDER);
     const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
@@ -101,7 +103,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
     };
 
     const providerName = (provider: string): string => (settings === undefined ? provider : providerLabel(settings, provider));
-    const chatName = choice === undefined ? "Loading" : settings === undefined ? choice.model : shortModelName(settings, choice);
+    const chatName = choice === undefined ? "no model yet" : settings === undefined ? choice.model : shortModelName(settings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
@@ -109,16 +111,16 @@ export function ModelsBrowser({ controls, initialTab = "All models", hasTargetCh
         <section className="models-settings-browser" aria-label="Models">
             <div className="models-settings-content">
                 <div className="sheet-head">
-                    <LayersIcon className="models-head-icon" />
-                    <span className="models-title">Models</span>
+                    <div className="models-head-main">
+                        <h2 className="models-title">Models</h2>
+                        <p className="models-target">
+                            {hasTargetChat && chatTitle !== undefined
+                                ? <>Changes apply to chat <strong>{chatTitle}</strong> · now on <strong>{chatName}</strong></>
+                                : <>Changes apply to new chats · now on <strong>{chatName}</strong></>}
+                        </p>
+                    </div>
                     <div className="models-head-actions">
-                        {hasTargetChat ? (
-                            <span className="models-current-chat" title={`Current chat: ${chatName}`}>
-                                <span className="models-current-chat-label">Current chat: </span>
-                                <span className="models-current-chat-name">{chatName}</span>
-                            </span>
-                        ) : null}
-                        <button type="button" className="button" onClick={() => setConnecting(true)}>Connect provider</button>
+                        <button type="button" className="button" onClick={() => setConnecting(true)}>+ Add provider</button>
                     </div>
                 </div>
 

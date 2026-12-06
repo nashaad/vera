@@ -230,7 +230,7 @@ function SettingsModelsBrowser({ bridge, origin: remembered }: { readonly bridge
     const target = settingsModelTarget(workbench.router);
     const origin = opening === undefined ? { ...remembered, route: target.route, choice: target.choice, tab: "All models" as const, setupRequestId: undefined } : { ...remembered, route: opening.route, choice: remembered.choice ?? opening.choice };
     const { controls } = useDraftModels(bridge, origin.route.kind === "session" ? origin.route.workspace : origin.route.folder, true, true);
-    return <ModelsBrowser key={`${origin.route.kind}:${origin.route.kind === "session" ? origin.route.agentId : origin.route.folder ?? ""}:${origin.tab}:${origin.setupRequestId ?? ""}`} initialTab={origin.tab} onSubagentsChanged={origin.setupRequestId === undefined ? undefined : () => {
+    return <ModelsBrowser key={`${origin.route.kind}:${origin.route.kind === "session" ? origin.route.agentId : origin.route.folder ?? ""}:${origin.tab}:${origin.setupRequestId ?? ""}:${origin.provider ?? ""}`} initialTab={origin.tab} initialProvider={origin.provider} chatTitle={origin.route.kind === "session" ? origin.route.title : undefined} onSubagentsChanged={origin.setupRequestId === undefined ? undefined : () => {
         markSetupConfigured(origin.setupRequestId!);
     }} hasTargetChat={origin.route.kind === "session"} controls={{
         ...controls,

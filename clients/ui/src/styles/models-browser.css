@@ -105,10 +105,6 @@
     border-top: thin solid var(--vera-border);
 }
 
-.models-head-icon {
-    color: var(--vera-text-muted);
-}
-
 .models-tabs {
     display: flex;
     flex: 0 0 auto;
@@ -385,7 +381,7 @@
     color: var(--vera-text-disabled);
 }
 
-.models-pin {
+.models-star {
     display: inline-flex;
     padding: calc(var(--vera-space) * 0.5);
     color: var(--vera-text-disabled);
@@ -395,19 +391,15 @@
     cursor: pointer;
 }
 
-.models-pin:hover:not(:disabled) {
+.models-star:hover:not(:disabled) {
     color: var(--vera-text);
 }
 
-.models-pin[data-on="true"] {
+.models-star[data-on="true"] {
     color: var(--vera-accent);
 }
 
-.models-pin[data-on="true"] .models-pin-icon {
-    fill: currentColor;
-}
-
-.models-pin:disabled {
+.models-star:disabled {
     cursor: default;
     opacity: 0.5;
 }
@@ -915,31 +907,35 @@
     color: var(--vera-text-dim);
 }
 
-.models-current-chat {
-    display: inline-flex;
-    flex: 1 1 auto;
+.models-target {
+    flex: 1 1 100%;
     min-width: 0;
-    gap: var(--vera-space);
-    align-items: center;
-    padding: var(--vera-space) calc(var(--vera-space) * 2);
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius-xl);
-    color: var(--vera-text-muted);
+    margin: calc(var(--vera-space) * 0.5) 0 0;
+    overflow: hidden;
+    color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: calc(var(--vera-space) * 70);
 }
 
-/* Only the model name gives up characters; the label keeps its full text. */
-.models-current-chat-label {
+.models-target strong {
+    color: var(--vera-text-muted);
+    font-weight: 500;
+}
+
+.models-head-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    align-items: baseline;
+    gap: var(--vera-space) calc(var(--vera-space) * 2);
+}
+
+.models-head-main .models-title {
     flex: 0 0 auto;
 }
 
-.models-current-chat-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
 
 .models-text-link {
     padding: 0;

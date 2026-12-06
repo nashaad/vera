@@ -75,6 +75,10 @@ export function ProvidersSection() {
         setWizard(undefined);
         reload();
     }, [reload]);
+    const modelCounts = new Map<string, number>();
+    if (state.status === "ready") {
+        for (const entry of state.data.settings.catalog) modelCounts.set(entry.provider, (modelCounts.get(entry.provider) ?? 0) + 1);
+    }
 
     return (
         <>
@@ -93,6 +97,7 @@ export function ProvidersSection() {
                     bridge={bridge}
                     providers={state.data.providers}
                     runningProvider={state.data.settings.provider}
+                    modelCounts={modelCounts}
                     onConnect={(provider) => setWizard({ provider, custom: false, replace: false })}
                     onCustom={() => setWizard({ custom: true, replace: false })}
                     onReload={reload}
