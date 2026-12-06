@@ -227,11 +227,11 @@ test("projects: the record stays fast at ten times expected size", () => {
 
         const direct = new ProjectStore(profile, { now: () => clock++ });
         const internals = direct as unknown as {
-            readDescription: (projectId: string) => { text: string; exists: boolean };
+            inspectDescription: (projectId: string) => unknown;
         };
-        const original = internals.readDescription.bind(direct);
+        const original = internals.inspectDescription.bind(direct);
         let descriptionReads = 0;
-        internals.readDescription = (projectId) => {
+        internals.inspectDescription = (projectId) => {
             descriptionReads += 1;
             return original(projectId);
         };

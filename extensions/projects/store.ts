@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
     existsSync,
+    linkSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -47,6 +48,7 @@ import type {
 const PLAN_TEXT = "# Plan\n\n## Open questions\n";
 const DESCRIPTION_TEMPLATE = "## Goals\n\n## Scope\n\n## Budget\n\n## Decisions\n";
 const DESCRIPTION_VERSION = hashText(DESCRIPTION_TEMPLATE);
+const OVERSIZED_VERSION = "oversized";
 const VERSION_SHAPE = /^[0-9a-f]{64}$/;
 
 interface CachedSession {
@@ -72,6 +74,11 @@ interface RootStamp {
     readonly ctimeNs: bigint | null;
     readonly size: bigint | null;
 }
+
+type DescriptionState =
+    | { readonly size: "missing" }
+    | { readonly size: "oversized"; readonly path: string }
+    | { readonly size: "present"; readonly text: string; readonly version: string };
 
 export interface ProjectStoreOptions {
     readonly now?: () => number;
@@ -321,33 +328,49 @@ export class ProjectStore {
     getDescription(projectId: string): ProjectDescription {
         const id = requireProjectId(projectId);
         const record = this.readRecord(id);
-        const current = this.readDescription(id);
+        const current = this.inspectDescription(id);
+        if (current.size === "oversized") throw this.oversizedDescription();
         return {
-            text: current.text,
-            version: current.version,
+            text: current.size === "missing" ? DESCRIPTION_TEMPLATE : current.text,
+            version: current.size === "missing" ? DESCRIPTION_VERSION : current.version,
             updated_at: record.updated_at,
         };
     }
 
     setDescription(input: SetDescriptionInput): SetDescriptionResult {
         const projectId = requireProjectId(input.projectId);
-        if (typeof input.baseVersion !== "string" || !VERSION_SHAPE.test(input.baseVersion)) {
+        if (typeof input.baseVersion !== "string"
+            || (!VERSION_SHAPE.test(input.baseVersion) && input.baseVersion !== OVERSIZED_VERSION)) {
             throw new ProjectRefusal("base_version must be a 64-character lowercase hex string", 400);
         }
         if (Buffer.byteLength(input.text, "utf8") > MAX_DESCRIPTION_BYTES) {
             throw new ProjectRefusal(`description exceeds the ${MAX_DESCRIPTION_BYTES}-byte limit`, 400);
         }
         const record = this.readRecord(projectId);
-        const current = this.readDescription(projectId);
-        if (input.baseVersion !== current.version) {
+        const current = this.inspectDescription(projectId);
+        if (current.size === "oversized") {
+            if (input.baseVersion !== OVERSIZED_VERSION) throw this.oversizedDescription();
+            const next: ProjectRecord = { ...record, updated_at: this.now() };
+            this.replaceOversizedDescription(current.path, input.text, next);
+            return { version: hashText(input.text), updated_at: next.updated_at };
+        }
+        if (input.baseVersion === OVERSIZED_VERSION) {
             throw new ProjectRefusal(
-                `stale description version: current description version is ${current.version}; read the description again and retry`,
+                `base_version "oversized" is only accepted when the description is larger than ${MAX_DESCRIPTION_BYTES} bytes`,
+                400,
+            );
+        }
+        const text = current.size === "missing" ? DESCRIPTION_TEMPLATE : current.text;
+        const version = current.size === "missing" ? DESCRIPTION_VERSION : current.version;
+        if (input.baseVersion !== version) {
+            throw new ProjectRefusal(
+                `stale description version: current description version is ${version}; read the description again and retry`,
                 409,
                 "stale_description_version",
             );
         }
-        if (current.text === input.text) {
-            return { version: current.version, updated_at: record.updated_at };
+        if (text === input.text) {
+            return { version, updated_at: record.updated_at };
         }
         const path = this.descriptionPath(projectId);
         atomicWrite(path, input.text);
@@ -358,14 +381,39 @@ export class ProjectStore {
         try {
             this.writeRecord(next);
         } catch (error) {
-            if (current.exists) {
-                atomicWrite(path, current.text);
+            if (current.size === "present") {
+                atomicWrite(path, text);
             } else {
                 rmSync(path, { force: true });
             }
             throw error;
         }
         return { version: hashText(input.text), updated_at: next.updated_at };
+    }
+
+    private replaceOversizedDescription(path: string, text: string, record: ProjectRecord): void {
+        const backup = `${path}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.old`;
+        linkSync(path, backup);
+        try {
+            atomicWrite(path, text);
+            this.writeRecord(record);
+        } catch (error) {
+            try {
+                renameSync(backup, path);
+            } catch {
+                // A failed restore leaves the backup beside the new text instead of losing the old one.
+            }
+            throw error;
+        }
+        try {
+            rmSync(backup, { force: true });
+        } catch {
+            // The new text and record are written; a leftover backup is harmless.
+        }
+    }
+
+    private oversizedDescription(): ProjectRefusal {
+        return new ProjectRefusal(`project description is larger than ${MAX_DESCRIPTION_BYTES} bytes`, 409);
     }
 
     forProject(projectId: string): ProjectPlanResult {
@@ -642,15 +690,21 @@ export class ProjectStore {
         return join(this.root, id, "description.md");
     }
 
-    private readDescription(id: string): { text: string; exists: boolean; version: string } {
+    private inspectDescription(id: string): DescriptionState {
         const path = this.descriptionPath(id);
+        let size: number;
+        try {
+            size = statSync(path).size;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return { size: "missing" };
+            throw new ProjectRefusal(`unreadable project description ${path}`, 409);
+        }
+        if (size > MAX_DESCRIPTION_BYTES) return { size: "oversized", path };
         try {
             const text = readFileSync(path, "utf8");
-            return { text, exists: true, version: hashText(text) };
+            return { size: "present", text, version: hashText(text) };
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-                return { text: DESCRIPTION_TEMPLATE, exists: false, version: DESCRIPTION_VERSION };
-            }
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return { size: "missing" };
             throw new ProjectRefusal(`unreadable project description ${path}`, 409);
         }
     }

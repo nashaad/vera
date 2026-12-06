@@ -6,6 +6,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     statSync,
     utimesSync,
@@ -291,6 +292,37 @@ test("@core projects: a record that carries description_version is read and igno
     expect(setDescription(h, id, "new", TEMPLATE_VERSION).version).toBe(hash("new"));
 });
 
+test("@core projects: an oversized description is refused and still replaceable", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const path = join(h.root, id, "description.md");
+    writeFileSync(path, "a".repeat(65_537));
+    chmodSync(path, 0o000);
+    try {
+        const refused = failure(() => getDescription(h, id));
+        expect(refused.status).toBe(409);
+        expect(refused.message).toBe("project description is larger than 65536 bytes");
+        expect(request<{ total: number }>(h, "list", {}).total).toBe(1);
+        expect(request<ProjectRecord>(h, "get", { id }).id).toBe(id);
+    } finally {
+        chmodSync(path, 0o600);
+    }
+
+    const stale = failure(() => setDescription(h, id, "replacement", TEMPLATE_VERSION));
+    expect(stale.status).toBe(409);
+    expect(stale.message).toBe("project description is larger than 65536 bytes");
+    expect(statSync(path).size).toBe(65_537);
+
+    const text = "## Goals\n\nreplacement\n";
+    expect(setDescription(h, id, text, "oversized")).toEqual({ version: hash(text), updated_at: h.clock.now });
+    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(getDescription(h, id)).toEqual({ text, version: hash(text), updated_at: h.clock.now });
+
+    const late = failure(() => setDescription(h, id, "again", "oversized"));
+    expect(late.status).toBe(400);
+    expect(readFileSync(path, "utf8")).toBe(text);
+});
+
 test("@core projects: a description is read on demand and a missing file reads as the template", () => {
     const h = harness();
     const id = create(h, "Crow project");
@@ -339,11 +371,11 @@ test("@core projects: list and get never read a description", () => {
     const id = store.create({ title: "Crow project" }).id;
     store.setDescription({ projectId: id, text: "x".repeat(1_000), baseVersion: TEMPLATE_VERSION });
     const internals = store as unknown as {
-        readDescription: (projectId: string) => { text: string; exists: boolean };
+        inspectDescription: (projectId: string) => unknown;
     };
-    const original = internals.readDescription.bind(store);
+    const original = internals.inspectDescription.bind(store);
     let reads = 0;
-    internals.readDescription = (projectId) => {
+    internals.inspectDescription = (projectId) => {
         reads += 1;
         return original(projectId);
     };
@@ -353,6 +385,44 @@ test("@core projects: list and get never read a description", () => {
     expect(reads).toBe(0);
     expect(store.getDescription(id).text).toHaveLength(1_000);
     expect(reads).toBe(1);
+
+    writeFileSync(join(profile, "projects", id, "description.md"), "x".repeat(65_537));
+    reads = 0;
+    store.list({});
+    store.get(id);
+    expect(reads).toBe(0);
+    expect(() => store.getDescription(id)).toThrow("project description is larger than 65536 bytes");
+    expect(reads).toBe(1);
+    store.dispose();
+});
+
+test("@core projects: a failed record write restores an oversized description", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vera-projects-store-"));
+    homes.push(dir);
+    const profile = join(dir, "profile");
+    mkdirSync(profile, { recursive: true });
+    const store = new ProjectStore(profile);
+    const id = store.create({ title: "Crow project" }).id;
+    const folder = join(profile, "projects", id);
+    const path = join(folder, "description.md");
+    writeFileSync(path, "a".repeat(65_537));
+
+    const internals = store as unknown as { writeRecord: (record: ProjectRecord) => void };
+    const original = internals.writeRecord.bind(store);
+    internals.writeRecord = () => {
+        throw new Error("record write failed");
+    };
+    try {
+        expect(() => store.setDescription({ projectId: id, text: "new", baseVersion: "oversized" }))
+            .toThrow("record write failed");
+    } finally {
+        internals.writeRecord = original;
+    }
+    expect(statSync(path).size).toBe(65_537);
+    expect(() => store.getDescription(id)).toThrow("project description is larger than 65536 bytes");
+    expect(readdirSync(folder).some((name) => name.endsWith(".old"))).toBe(false);
+    expect(store.setDescription({ projectId: id, text: "new", baseVersion: "oversized" }).version).toBe(hash("new"));
+    expect(store.getDescription(id)).toMatchObject({ text: "new", version: hash("new") });
     store.dispose();
 });
 
