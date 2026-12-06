@@ -250,3 +250,43 @@ test("@core a multi-page catch-up appends one soft line with the total", async (
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("@core every coordinator in a project receives the same thread turn", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-context-two-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => ({ stream: () => { throw new Error("no model turn expected"); } }),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    const cursors = new ProjectContextCursorStore(join(root, "project-context"));
+    const two = {
+        forSession: async (id: string) => ["thread", "coordinator-a", "coordinator-b"].includes(id)
+            ? { projectId: "project-1", title: "Project", role: id === "thread" ? "thread" : "coordinator" }
+            : undefined,
+        project: async () => ({
+            id: "project-1",
+            title: "Project",
+            coordinators: ["coordinator-a", "coordinator-b"],
+            threads: ["thread"],
+        }),
+    } as unknown as ProjectMembershipReader;
+
+    try {
+        await registry.create({ id: "thread", workspace: root, sessionPath: join(root, "thread.jsonl") });
+        await registry.create({ id: "coordinator-a", workspace: root, sessionPath: join(root, "coordinator-a.jsonl") });
+        await registry.create({ id: "coordinator-b", workspace: root, sessionPath: join(root, "coordinator-b.jsonl") });
+        const threadStore = registry.agents.get("thread")!.store;
+        await threadStore.appendMessage(user("first ask"));
+        await threadStore.appendMessage(answer("first answer"));
+        await feed(registry, two, cursors);
+        await threadStore.appendMessage(user("second ask"));
+        await threadStore.appendMessage(answer("second answer"));
+        await feed(registry, two, cursors);
+        const expected = ['Person in thread "first ask":\nsecond ask\n\nThread "first ask" replied:\nsecond answer'];
+        expect(hiddenTexts(registry.agents.get("coordinator-a")!.store)).toEqual(expected);
+        expect(hiddenTexts(registry.agents.get("coordinator-b")!.store)).toEqual(expected);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
