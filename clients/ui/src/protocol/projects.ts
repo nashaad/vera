@@ -42,6 +42,7 @@ export interface ProjectSession {
     readonly id: string;
     readonly role: ProjectRole;
     readonly values: Readonly<Record<string, StoredProjectValue>>;
+    readonly added_at?: number;
 }
 
 export interface ProjectRecord {
@@ -117,7 +118,12 @@ function session(value: unknown): ProjectSession | undefined {
     if (!plain(value) || !id(value.id) || !role(value.role)) return undefined;
     const stored = values(value.values);
     if (stored === undefined) return undefined;
-    return { id: value.id, role: value.role, values: stored };
+    return {
+        id: value.id,
+        role: value.role,
+        values: stored,
+        ...(count(value.added_at) ? { added_at: value.added_at } : {}),
+    };
 }
 
 function summary(value: unknown): ProjectSummary | undefined {

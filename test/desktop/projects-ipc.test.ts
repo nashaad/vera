@@ -64,13 +64,19 @@ test("@core project record parsing bounds sessions and values", () => {
         sessions: [{
             id: "thread-1",
             role: "thread",
+            added_at: 3,
             values: { status: { value: "working", by: "vera", at: 3 } },
         }],
         values: { backpressure: { value: { level: 2 }, by: "activmem", at: 4 } },
     };
     const parsed = parseProjectRecord(record);
     expect(parsed?.sessions[0]?.values.status?.value).toBe("working");
+    expect(parsed?.sessions[0]?.added_at).toBe(3);
     expect(parsed?.values.backpressure?.value).toEqual({ level: 2 });
+    const withoutAdded = parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], added_at: undefined }] });
+    expect(withoutAdded?.sessions[0]).not.toHaveProperty("added_at");
+    const badAdded = parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], added_at: "later" }] });
+    expect(badAdded?.sessions[0]).not.toHaveProperty("added_at");
     expect(parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], role: "boss" }] })).toBeUndefined();
     expect(parseProjectRecord({ ...record, values: { "bad key": { value: 1, by: "x", at: 1 } } })).toBeUndefined();
     expect(parseProjectRecord({ ...record, ask: "x".repeat(17 * 1024) })).toBeUndefined();
