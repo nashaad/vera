@@ -127,7 +127,7 @@ test("five expanded projects keep all 130 names across rows changes", async () =
     await unmount();
 });
 
-test("unresolved ids retry only on collapse and expand or a reload", async () => {
+test("unresolved ids retry only on collapse and expand or a list change", async () => {
     const item = project(1, 1);
     const calls: string[][] = [];
     const request = async (ids: readonly string[]) => {
@@ -162,6 +162,35 @@ test("unresolved ids retry only on collapse and expand or a reload", async () =>
         await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(calls).toHaveLength(3);
+    await unmount();
+});
+
+test("a late name result for an id that left the screen is not cached", async () => {
+    const item = project(1, 1);
+    let resolveRows: ((value: { sessions: Record<string, WorkRowFacts> }) => void) | undefined;
+    const request = (_ids: readonly string[]) => new Promise<{ sessions: Record<string, WorkRowFacts> }>((resolve) => {
+        resolveRows = resolve;
+    });
+    const unmount = await mount([item], [item.id], request);
+    await flush(20);
+    expect(typeof resolveRows).toBe("function");
+
+    await act(async () => {
+        controls!.setLoaded(new Map([["thread-1-0", {}]]));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => {
+        resolveRows!({
+            sessions: {
+                "coordinator-1": facts("Captain"),
+                "thread-1-0": facts("Late thread"),
+            },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(latest["coordinator-1"]?.name).toBe("Captain");
+    expect(latest["thread-1-0"]).toBeUndefined();
     await unmount();
 });
 
